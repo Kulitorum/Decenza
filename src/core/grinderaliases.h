@@ -10,7 +10,6 @@
 
 namespace GrinderAliases {
 
-// How this grinder's `grinder_setting` strings encode a linear dial value.
 //   NumericWithSuffix : "25", "8.5", "24 1400rpm", "30 clicks" — leading
 //                        decimal number, optional trailing whitespace +
 //                        ignorable annotation. The default.
@@ -35,17 +34,13 @@ struct GrinderEntry {
     QString mountPattern;    // Compatible mount group (e.g. "mazzer64", "mazzer83", "ek98")
     SettingNotation notation = SettingNotation::NumericWithSuffix;
     int positionsPerRev = 0; // Compound only; ignored for NumericWithSuffix
-    // True when the motor RPM is user-adjustable (Turin V models, Varia VS4/VS6,
-    // Sculptor S, single-dose Lagom/Weber/Kafatek, etc.). Mahlkonig "W"/"GbW" is
-    // grind-by-weight, NOT variable speed; Eureka Turbo/Single Dose are fixed. Users
-    // commonly annotate the grinder_setting with the RPM (`24 1400rpm`
-    // on a DF83V); parseGrinderSetting tolerates that suffix so the
-    // shot is not silently discarded. The calibration block today does
-    // NOT split within-batch pairs by RPM (Phase-2 work); instead, when
-    // this flag is true and the block publishes `approximate`, the
-    // usageConstraint string is extended with a per-RPM caveat so the
-    // model quotes the recommended setting only relative to the
-    // anchor's RPM. Manual hand grinders are false (no motor).
+    // User-adjustable motor RPM (Turin V models, Varia VS4/VS6, Sculptor S,
+    // single-dose Lagom/Weber/Kafatek, etc.). Mahlkonig "W"/"GbW" is
+    // grind-by-weight, NOT variable speed; Eureka Turbo/Single Dose are fixed.
+    // Users annotate the setting with the RPM (`24 1400rpm` on a DF83V). The
+    // calibration block does NOT split within-batch pairs by RPM; when this is
+    // true and it publishes `approximate`, usageConstraint gains a per-RPM caveat
+    // so the model quotes the setting only relative to the anchor's RPM.
     bool variableRpm = false;
 };
 
@@ -57,9 +52,7 @@ struct LookupResult {
     bool found = false;
 };
 
-// By const reference: findEntry() returns a POINTER INTO this, and while it
-// returned by value that pointer stayed valid only because QVector is implicitly
-// shared, so the copy's buffer was the static's. Correct by luck, not lifetime.
+// By const reference: findEntry() returns a POINTER INTO this.
 inline const QVector<GrinderEntry>& allGrinders()
 {
     static const QVector<GrinderEntry> entries = {
@@ -188,8 +181,7 @@ inline const QVector<GrinderEntry>& allGrinders()
     return entries;
 }
 
-// Case-insensitive lookup: tries each alias, longest-first for ambiguity resolution.
-// Returns found=true if the raw string matches any alias.
+// The longest matching alias wins, for ambiguity resolution.
 inline LookupResult lookup(const QString& rawGrinderString)
 {
     LookupResult result;
@@ -199,7 +191,6 @@ inline LookupResult lookup(const QString& rawGrinderString)
     const QString lower = rawGrinderString.trimmed().toLower();
     const auto& grinders = allGrinders();
 
-    // First pass: exact alias match (case-insensitive)
     qsizetype bestLen = 0;
     const GrinderEntry* bestMatch = nullptr;
 
@@ -212,7 +203,7 @@ inline LookupResult lookup(const QString& rawGrinderString)
         }
     }
 
-    // Second pass: check if the raw string contains an alias (for strings like "Niche Zero (modded)")
+    // For strings like "Niche Zero (modded)".
     if (!bestMatch) {
         for (const auto& entry : grinders) {
             for (const auto& alias : entry.aliases) {
@@ -235,17 +226,14 @@ inline LookupResult lookup(const QString& rawGrinderString)
     return result;
 }
 
-// Get suggested burrs for a given brand+model.
-// Returns: stock burrs for this model first, then compatible burrs from other
-// grinders sharing the same mount pattern (e.g. "mazzer64"). Only grinders
-// with a non-empty mountPattern get cross-compatible suggestions.
+// Stock burrs first, then those of other grinders sharing the mount pattern
+// (e.g. "mazzer64").
 inline QStringList suggestedBurrs(const QString& brand, const QString& model)
 {
     QStringList burrs;
     const auto& grinders = allGrinders();
     QString mount;
 
-    // First: stock burrs for the exact model
     for (const auto& entry : grinders) {
         if (entry.brand.compare(brand, Qt::CaseInsensitive) == 0 &&
             entry.model.compare(model, Qt::CaseInsensitive) == 0) {
@@ -255,7 +243,6 @@ inline QStringList suggestedBurrs(const QString& brand, const QString& model)
         }
     }
 
-    // Second: compatible burrs from other grinders with the same mount pattern
     if (!mount.isEmpty()) {
         for (const auto& entry : grinders) {
             if (entry.mountPattern != mount)
@@ -273,7 +260,6 @@ inline QStringList suggestedBurrs(const QString& brand, const QString& model)
     return burrs;
 }
 
-// Check if a grinder model supports swappable burrs
 inline bool isBurrSwappable(const QString& brand, const QString& model)
 {
     const auto& grinders = allGrinders();
@@ -286,7 +272,6 @@ inline bool isBurrSwappable(const QString& brand, const QString& model)
     return false;
 }
 
-// Get all known brands (unique, sorted)
 inline QStringList allBrands()
 {
     QStringList brands;
@@ -299,7 +284,6 @@ inline QStringList allBrands()
     return brands;
 }
 
-// Get all known models for a brand
 inline QStringList modelsForBrand(const QString& brand)
 {
     QStringList models;
@@ -311,11 +295,6 @@ inline QStringList modelsForBrand(const QString& brand)
     return models;
 }
 
-// Find the registry entry for an exact brand+model (case-insensitive).
-// Returns nullptr when not found; the dialing-context payload code
-// gracefully falls back to a default-constructed entry's notation
-// (NumericWithSuffix) so unknown grinders behave like plain numeric.
-//
 // Memoized on the last (brand, model), for ONE caller: SettingsDye::
 // grinderIsClickIndexed(), which GrindRowSource.stepGrind() reaches per row on
 // the custom-grinder JS fallback. A grinder outside the registry misses, so each
@@ -323,15 +302,12 @@ inline QStringList modelsForBrand(const QString& brand)
 // NEGATIVE results are cached too. A window of ±400 steps around a small value
 // puts several hundred of those in front of the picker painting.
 //
-// It is NOT justified by the 801-row loop, and an earlier version of this comment
-// said it was. stepGrinderSettingRange() resolves the grinder once for the whole
-// wheel — see that function, which records that memoizing this lookup did nothing for the
-// loop, because the cost there was the crossings rather than the work behind them.
-// The two statements only look contradictory if this one still claims the loop.
+// It is NOT justified by the 801-row loop: stepGrinderSettingRange() resolves
+// the grinder once for the whole wheel.
 //
 // thread_local because dialing_blocks reaches the registry from a background
-// thread (dialing_blocks.cpp:1170). Cached pointers never dangle — allGrinders() returns a function-local
-// static by reference.
+// thread (dialing_blocks.cpp:1054). Cached pointers never dangle: allGrinders()
+// returns a function-local static by reference.
 inline const GrinderEntry* findEntry(const QString& brand, const QString& model)
 {
     struct Memo {
@@ -356,10 +332,7 @@ inline const GrinderEntry* findEntry(const QString& brand, const QString& model)
     return found;
 }
 
-// Convenience: resolve a raw grinder string (e.g. shot.grinderModel) to
-// the registry entry by alias, in one call. Returns nullptr when no
-// alias matches — callers should fall back to a default-constructed
-// entry (NumericWithSuffix, plain numeric).
+// On nullptr, callers fall back to a default-constructed entry (plain numeric).
 inline const GrinderEntry* findEntryByAlias(const QString& raw)
 {
     const LookupResult r = lookup(raw);
@@ -372,16 +345,10 @@ inline const GrinderEntry* findEntryByAlias(const QString& raw)
 //     trailing text starting with `+`/`-` (Eureka multi-turn with a space:
 //     "1 + 4") so structured notations never silently lose information.
 //   Compound: ^\s*(-?\d+)\s*\+\s*(\d+(?:\.\d+)?)\s*$ → linear = a·N + b.
-//     The `\s*\+\s*` allows whitespace around the `+`, so BOTH "1+4" and
-//     "1 + 4" are accepted on Compound grinders (the +/- rejection above
-//     applies only on NumericWithSuffix — on Compound the structured form
-//     wins via this branch first). Compound grinders ALSO accept plain
-//     numeric (some users record decimal positions like "0.5" on a
-//     Mignon), interpreted as a direct linear value, so we don't drop
-//     the cohort that collapses notation.
-//
-// The two regexes are defined once here so every consumer agrees on what a
-// setting looks like; a copy in any of them would be free to drift.
+//     BOTH "1+4" and "1 + 4" are accepted on Compound grinders (the +/-
+//     rejection above applies only on NumericWithSuffix). Compound grinders
+//     ALSO accept plain numeric (some users record decimal positions like
+//     "0.5" on a Mignon) as a direct linear value.
 namespace detail {
 inline const QRegularExpression& compoundRe()
 {
@@ -395,10 +362,9 @@ inline const QRegularExpression& numRe()
 }
 }  // namespace detail
 
-// Syntactic check: could a user have RECORDED this string as their dial
-// setting? Notation-agnostic on purpose — it takes no GrinderEntry, because
-// callers that only have a setting string (adherence scoring) have no grinder
-// to look up, and the answer does not depend on one.
+// Could a user have RECORDED this string as their dial setting? Takes no
+// GrinderEntry: adherence scoring has no grinder to look up, and the answer
+// does not depend on one.
 //
 // This exists to tell a setting from PROSE. Models do write prose into the
 // advisor's `structuredNext.grinderSetting` — "a touch coarser than 9"
@@ -408,44 +374,30 @@ inline const QRegularExpression& numRe()
 //
 // Whitespace alone does NOT mean prose: Compound notation accepts "1 + 4" as
 // readily as "1+4" (see the notation rules above), and every Eureka Mignon and
-// 1Zpresso entry in the catalog uses it. An earlier version rejected on any
-// whitespace and would have silently stopped scoring all of them. (Deliberately
-// no count here: the first attempt at this comment said "19", which was a
-// grep -c that had swept up two code references alongside the catalog rows.)
+// 1Zpresso entry in the catalog uses it.
 inline bool looksLikeSetting(const QString& raw)
 {
     const QString s = raw.trimmed();
     if (s.isEmpty())
         return false;
 
-    // Every accepted form must begin with a dial number, whether or not it
-    // contains whitespace. An earlier version returned true for ANY
-    // whitespace-free string, which let a bare "coarser" through as a setting
-    // — it was then scored as an ignored recommendation rather than an
-    // unusable one, the exact failure this function exists to prevent.
-    //
-    // numRe covers plain numerics ("8.25") and a number with a recorded
-    // annotation ("24 1400rpm"); compoundRe covers "1+4" and "1 + 4".
+    // Every accepted form must begin with a dial number, so a bare "coarser" is
+    // not a setting.
     if (detail::numRe().match(s).hasMatch() || detail::compoundRe().match(s).hasMatch())
         return true;
 
-    // Lettered dials ("3F", "8C") — a leading number with a short letter
-    // suffix and no whitespace. Bounded length so a word cannot qualify.
-    // NOT letter-first ("C2"): the leading-dial-number rule above admits no
-    // exception, and this regex has never matched that form despite an
-    // earlier version of this comment offering it as an example.
+    // Lettered dials ("3F", "8C"); bounded length so a word cannot qualify. NOT
+    // letter-first ("C2"): the leading-dial-number rule admits no exception.
     //
-    // Declared here rather than in detail:: on purpose — parseGrinderSetting()
-    // rejects lettered dials outright, so unlike numRe/compoundRe this one has
-    // no second caller to stay in step with. Lettered settings are compared
-    // downstream by exact string equality in grinderMatches().
+    // Not in detail::: parseGrinderSetting() rejects lettered dials, so there is
+    // no second caller to stay in step with. grinderMatches() compares them by
+    // exact string equality.
     static const QRegularExpression letteredRe(QStringLiteral(R"(^-?\d+(?:\.\d+)?[A-Za-z]{1,3}$)"));
     return letteredRe.match(s).hasMatch();
 }
 
-// The comparable key for a compound setting, or an empty string if `raw` is not
-// compound. "1 + 4" and "1+4" are the same dial position, so adherence must not
-// turn on which spacing the model happened to emit.
+// Empty if `raw` is not compound. "1 + 4" and "1+4" are the same dial position,
+// so adherence must not turn on which spacing the model emitted.
 inline QString compoundKey(const QString& raw)
 {
     const auto m = detail::compoundRe().match(raw.trimmed());
@@ -454,12 +406,8 @@ inline QString compoundKey(const QString& raw)
     return m.captured(1) + QLatin1Char('+') + m.captured(2);
 }
 
-// The leading dial number, ignoring any recorded annotation: "24 1400rpm" → 24.
-// Returns nullopt for compound and for prose. Lets adherence compare a
-// recommended "23.5" against a recorded "23.5 1400rpm" — the variable-RPM
-// cohort commonly annotates the setting that way (see GrinderEntry above), and
-// a bare QString::toDouble() rejects the trailing text, scoring a shot the user
-// dialled exactly as asked as "ignored".
+// "24 1400rpm" → 24; nullopt for compound and prose. A bare QString::toDouble()
+// rejects the annotation, scoring a shot dialled exactly as asked as "ignored".
 inline std::optional<double> leadingDialNumber(const QString& raw)
 {
     const QString s = raw.trimmed();
@@ -473,13 +421,9 @@ inline std::optional<double> leadingDialNumber(const QString& raw)
     return ok ? std::optional<double>(v) : std::nullopt;
 }
 
-// Parse a raw grinder_setting string into a linear scalar suitable for
-// arithmetic (within-batch slope, anchor + cap). Returns std::nullopt
-// for strings that cannot be interpreted as a numeric/compound dial
-// (letters, free-text, Eureka "1+4" on a non-compound grinder, structured
-// ranges) — those rows are excluded from the numeric calibration path but
-// still served by the directional path (which doesn't need parsing).
-// Notation rules are documented above the regexes.
+// A linear scalar for arithmetic (within-batch slope, anchor + cap). nullopt
+// rows (letters, free-text, "1+4" on a non-compound grinder, ranges) are still
+// served by the calibration's directional path.
 inline std::optional<double> parseGrinderSetting(const GrinderEntry& g,
                                                  const QString& raw)
 {
@@ -507,11 +451,8 @@ inline std::optional<double> parseGrinderSetting(const GrinderEntry& g,
     return ok ? std::optional<double>(v) : std::nullopt;
 }
 
-// Format a linear scalar back into the user's own notation. For Compound
-// grinders this emits "a+b"; for plain/numeric-with-suffix grinders it
-// emits the decimal with trailing-zero stripped (the existing convention).
-// The suffix is intentionally NOT round-tripped — recommended-grind output
-// is a dial number, not a verbatim copy of a historical "24 1400rpm" cell.
+// The suffix is intentionally NOT round-tripped: recommended-grind output is a
+// dial number, not a copy of a historical "24 1400rpm" cell.
 inline QString formatGrinderSetting(const GrinderEntry& g, double linear)
 {
     if (g.notation == SettingNotation::Compound && g.positionsPerRev > 0) {

@@ -4,30 +4,18 @@
 #include <QDateTime>
 #include <QRegularExpression>
 
-// Minimal EXIF DateTimeOriginal scanner for JPEG bytes.
+// Minimal EXIF date scanner for JPEG bytes, pure so it is testable apart from
+// its caller, ShotServer::extractImageDate.
 //
-// Split out of ShotServer::extractImageDate so it can be tested: it is pure
-// (bytes in, date out) while its caller needs a running server, a storage
-// backend, a DE1 device and an AI manager to link. That asymmetry is why this
-// logic went untested for its whole life, and it is not a hypothetical cost —
-// a half-applied rename in the caller (`dt` vs `parsedDt`) had made this entire
-// fallback path dead code, and nothing noticed, because there was no test that
-// could run without standing up a web server.
-//
-// Scope, so nobody mistakes this for an EXIF library: it does not parse the
-// TIFF/IFD structure. It finds the APP1 segment, confirms the "Exif\0\0"
-// header, and regex-searches for the first "YYYY:MM:DD HH:MM:SS" string in it.
-// That is deliberately loose — DateTimeOriginal, DateTimeDigitized and
-// ModifyDate all share the format, and this takes whichever appears first.
-// Good enough to date a photo, and the caller only reaches it when exiftool
-// (which does parse properly) is unavailable or came up empty.
+// Not an EXIF library: it does not parse TIFF/IFD. It finds the APP1 segment,
+// confirms the "Exif\0\0" header and takes the first "YYYY:MM:DD HH:MM:SS",
+// which may be DateTimeOriginal, DateTimeDigitized or ModifyDate. The caller
+// reaches it only when exiftool is unavailable or came up empty.
 
 namespace ExifDate {
 
-// Scans JPEG bytes for an EXIF date. Returns an invalid QDateTime when the
-// data is not a JPEG, carries no APP1/Exif segment, or holds no plausible
-// date. Years outside 1990..2100 are rejected as parse noise rather than
-// dates — the regex will happily match unrelated binary that looks numeric.
+// Years outside 1990..2100 are rejected: the regex matches unrelated binary
+// that looks numeric.
 inline QDateTime fromJpegBytes(const QByteArray& data)
 {
     // JPEG magic (SOI marker).

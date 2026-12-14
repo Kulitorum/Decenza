@@ -4,8 +4,6 @@
 #include "appsettings.h"
 #include <QString>
 
-// MCP server settings: enable, access level, confirmation level, API key.
-//
 // Remote-connector settings live here too (not in settings_network): they sit
 // next to mcpAccessLevel/mcpConfirmationLevel — which remote sessions reuse
 // unchanged — and QML already addresses everything MCP as `Settings.mcp.*`.
@@ -24,12 +22,10 @@ class SettingsMcp : public QObject {
     Q_PROPERTY(QString remoteMcpMode READ remoteMcpMode WRITE setRemoteMcpMode NOTIFY remoteMcpModeChanged FINAL)
     Q_PROPERTY(int remoteMcpPort READ remoteMcpPort WRITE setRemoteMcpPort NOTIFY remoteMcpPortChanged FINAL)
     Q_PROPERTY(QString remoteMcpCustomBaseUrl READ remoteMcpCustomBaseUrl WRITE setRemoteMcpCustomBaseUrl NOTIFY remoteMcpCustomBaseUrlChanged FINAL)
-    // The capability token. QML normally consumes it only via the composed
-    // connector URL (RemoteMcpAccess.connectorUrl), but it is a readable property
-    // so the NOTIFY can drive that URL binding and local UI. Rotation is the
-    // revocation story; the token is no more sensitive than the existing plaintext
-    // mcpApiKey and never leaves the owner's device except inside the URL they
-    // paste into their AI app.
+    // The capability token. Readable so the NOTIFY can drive the composed
+    // RemoteMcpAccess.connectorUrl binding; rotation is the revocation story. It
+    // is no more sensitive than the plaintext mcpApiKey and leaves the device
+    // only inside the URL the owner pastes into their AI app.
     Q_PROPERTY(QString remoteMcpToken READ remoteMcpToken NOTIFY remoteMcpTokenChanged FINAL)
 
 public:

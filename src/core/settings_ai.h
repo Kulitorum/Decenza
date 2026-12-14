@@ -5,7 +5,6 @@
 #include "appsettings.h"
 #include <QString>
 
-// AI Dialing Assistant settings: provider selection, API keys, endpoints.
 class SettingsAI : public QObject {
     Q_OBJECT
 
@@ -20,7 +19,7 @@ class SettingsAI : public QObject {
     Q_PROPERTY(QString openrouterApiKey READ openrouterApiKey WRITE setOpenrouterApiKey NOTIFY openrouterApiKeyChanged FINAL)
     // When true (default), tapping AI Advice opens the tap-only taste intake
     // picker before the conversation; when false, it opens the conversation
-    // directly (pre-existing behavior). See add-ai-taste-intake.
+    // directly. See add-ai-taste-intake.
     Q_PROPERTY(bool tasteIntakeOnAsk READ tasteIntakeOnAsk WRITE setTasteIntakeOnAsk NOTIFY tasteIntakeOnAskChanged FINAL)
 
 public:
@@ -80,8 +79,7 @@ signals:
     void openrouterApiKeyChanged();
     void tasteIntakeOnAskChanged();
 
-    // Aggregate signal — emitted whenever any AI setting changes. Lets consumers
-    // (e.g. AIManager) refresh all providers without subscribing to each signal.
+    // Emitted whenever any AI setting changes.
     void configurationChanged();
 
 private:

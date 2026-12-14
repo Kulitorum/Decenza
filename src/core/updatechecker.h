@@ -19,9 +19,6 @@ class QTemporaryDir;
 class UpdateChecker : public QObject {
     Q_OBJECT
 
-    // Compile-time QML registration, so qmllint, qmlcachegen and the language server can
-    // follow MainController's property through to this class. A runtime qmlRegister* call is
-    // invisible to all three. Full rationale in src/controllers/maincontroller.h.
     QML_ELEMENT
     QML_UNCREATABLE("UpdateChecker is created in C++ and reached via MainController")
 
@@ -52,9 +49,7 @@ class UpdateChecker : public QObject {
 
     // True at the teachable moment: this startup followed a self-update where
     // the receiver fired but the activity launch was BAL-blocked because SAW
-    // wasn't granted, AND we haven't shown the one-time prompt yet. QML binds
-    // a Dialog to this. Either button on the Dialog calls
-    // dismissAutoRelaunchPrompt() which clears this for good.
+    // wasn't granted, AND we haven't shown the one-time prompt yet.
     Q_PROPERTY(bool shouldShowAutoRelaunchPrompt READ shouldShowAutoRelaunchPrompt
                NOTIFY shouldShowAutoRelaunchPromptChanged)
 
@@ -62,10 +57,8 @@ public:
     explicit UpdateChecker(QNetworkAccessManager* networkManager, Settings* settings, QObject* parent = nullptr);
     ~UpdateChecker();
 
-    // Inject the TranslationManager so user-visible error messages localize
-    // (mirrors VisualizerImporter/VisualizerUploader). Wired from
-    // MainController::setTranslationManager. Until injected, tr_() returns the
-    // English fallback.
+    // Wired from MainController::setTranslationManager; until then tr_() returns
+    // the English fallback.
     void setTranslationManager(TranslationManager* tm) { m_translationManager = tm; }
 
     bool isChecking() const { return m_checking; }
@@ -91,7 +84,6 @@ public:
     // Android PackageInstaller worker reads it; never expose host paths to QML.
     bool installLocalApk(const QString& path, std::shared_ptr<QTemporaryDir> upload);
 
-    // Always false on non-Android platforms.
     bool autoRelaunchPermissionGranted() const;
     bool currentLaunchWasAutoRelaunch() const { return m_currentLaunchWasAutoRelaunch; }
     bool autoRelaunchSupported() const;
@@ -102,22 +94,14 @@ public:
     Q_INVOKABLE void downloadAndInstall();
     Q_INVOKABLE void dismissUpdate();
 
-    /// Re-queries Settings.canDrawOverlays() and emits the change notification
-    /// if it differs from the cached value. Cheap to call repeatedly; bound
-    /// from QML on app-resume so shouldShowAutoRelaunchPrompt stays accurate
-    /// after the user returns from Android system Settings.
+    /// Cheap; QML calls it on app-resume so shouldShowAutoRelaunchPrompt stays
+    /// accurate after the user returns from Android system Settings.
     Q_INVOKABLE void refreshAutoRelaunchPermission();
 
-    /// Opens Android Settings → "Display over other apps" (Samsung One UI:
-    /// "Appear on top") deeplinked to the Decenza package. No-op on
-    /// non-Android. Called by the one-time auto-relaunch prompt's "Open
-    /// Settings" button.
+    /// Android Settings → "Display over other apps" (Samsung One UI:
+    /// "Appear on top"). No-op on non-Android.
     Q_INVOKABLE void requestAutoRelaunchPermission();
 
-    /// Marks the one-time prompt as shown so shouldShowAutoRelaunchPrompt
-    /// returns false from now on. Called by both the "Open Settings" and
-    /// "Not now" buttons of the prompt — either way, the user has been
-    /// asked, so we don't ask again.
     Q_INVOKABLE void dismissAutoRelaunchPrompt();
 
 signals:
@@ -131,15 +115,12 @@ signals:
     void errorMessageChanged();
     void updatePromptRequested();  // Emitted when auto-check finds update
 
-    // Emitted from onPeriodicCheck() whenever the app is active, on both the
-    // 30s post-startup kick and every hourly tick thereafter — independent of
-    // whether THIS checker itself is currently busy (m_checking/m_downloading
-    // gate what happens next in onPeriodicCheck(), not this emit). Not raised
-    // on iOS at all: the timer and the startup kick that drive it are compiled
-    // out there (App Store handles updates), so iOS continues to rely solely
-    // on resume-from-suspend for HDS refresh. MainController connects this to
+    // Emitted from onPeriodicCheck() whenever the app is active, on the 30s
+    // post-startup kick and every hourly tick — even while this checker is
+    // busy. Never on iOS, where the timer is compiled out and HDS refresh relies
+    // on resume-from-suspend. MainController connects it to
     // HdsFirmwareUpdateController::checkForUpdates so the HDS scale-firmware
-    // catalog rides the same clock instead of needing one of its own.
+    // catalog rides the same clock.
     void periodicCheckTriggered();
     void installingChanged();
     void latestIsBetaChanged();
@@ -170,17 +151,11 @@ private slots:
     void onPeriodicCheck();
 
 private:
-    // The two periodic lines, collapsed. Both are byte-identical between checks
-    // and were 132 occurrences each in one submitted log.
-    //
-    // PERIODIC, not episodic: this checker runs for the process lifetime, so
-    // there is no run end and nothing to flush — the case logcollapse.h names as
-    // unable to leak. A CHANGED comparison emits at once, which is the whole
-    // point: the transition is what a reader came for.
+    // Both periodic lines are byte-identical between checks and were 132 occurrences each in one submitted log. PERIODIC, not
+    // episodic: there is no run end and nothing to flush. A CHANGED comparison
+    // emits at once.
     LogCollapse m_periodicCheckLog{LogCollapse::kChangesOnly};
     LogCollapse m_versionCompareLog{LogCollapse::kChangesOnly};
-    // The GitHub releases request, shared by the manual check and the hourly
-    // poll so both carry the same headers and connection policy.
     QNetworkRequest releaseInfoRequest() const;
 
     void parseReleaseInfo(const QByteArray& data);
@@ -188,8 +163,6 @@ private:
     bool installApk(const QString& apkPath);
     bool isNewerVersion(const QString& latest, const QString& current) const;
 
-    // Translate a user-visible string via the injected TranslationManager,
-    // falling back to the English source when none is set.
     QString tr_(const char* key, const char* fallback) const;
 
     Settings* m_settings = nullptr;
@@ -218,29 +191,16 @@ private:
     std::shared_ptr<QTemporaryDir> m_localApkUpload;
     std::function<bool()> m_installAllowed;
 
-    // Auto-relaunch state.
-    // m_currentLaunchWasAutoRelaunch: set once in the constructor from the
-    //   launching Activity's Intent extras and the receiver's flag file, never
-    //   mutated after that.
-    // m_autoRelaunchPermissionGranted: cached result of Settings.canDrawOverlays();
-    //   updated by refreshAutoRelaunchPermission().
+    // m_currentLaunchWasAutoRelaunch: set once in the constructor, never mutated.
     // m_receiverFiredOnThisStartup: set in readAutoRelaunchDiagnostic() if the
-    //   diagnostic flag file was present this startup. Session-only signal —
-    //   distinguishes "receiver fired moments ago" from "lastAutoRelaunchAt
-    //   is a stale persisted timestamp from sessions past." Used by
-    //   shouldShowAutoRelaunchPrompt() to scope the one-time prompt to the
-    //   teachable moment.
-    // All default to false on non-Android platforms.
+    //   diagnostic flag file was present this startup — unlike the persisted
+    //   lastAutoRelaunchAt, it means the receiver fired moments ago. Scopes the
+    //   one-time prompt to the teachable moment.
     bool m_currentLaunchWasAutoRelaunch = false;
     bool m_autoRelaunchPermissionGranted = false;
     bool m_receiverFiredOnThisStartup = false;
 
 #ifdef Q_OS_ANDROID
-    // Called from the constructor on Android. Reads the flag file written by
-    // UpdateRelaunchReceiver (if present), updates SettingsApp diagnostic state,
-    // then deletes the file. Reads the launching Activity's Intent extras to
-    // determine whether THIS launch came through the auto-relaunch path and
-    // sets m_currentLaunchWasAutoRelaunch accordingly.
     void readAutoRelaunchDiagnostic();
 #endif
     void abandonDownload();

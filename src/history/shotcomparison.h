@@ -85,7 +85,7 @@ const QList<MetricDef>& metricDefs();
 // Missing keys are metrics the shot cannot support (no weight curve, no pour marker…).
 QMap<QString, double> metricsFor(const ShotProjection& shot);
 
-// The badge keys raised on a shot, in display order.
+// In display order.
 QStringList badgesFor(const ShotProjection& shot);
 
 // What moved between two shots, for a reader that sees them as a pair: the
@@ -110,8 +110,7 @@ QJsonObject pairChanges(const ShotProjection& from, const ShotProjection& to,
 // without weight data.
 enum class MetricRows { Supported, Defaults };
 
-// The whole comparison, base first and the other shots in the given order.
-// `baseIndex` indexes `shots`.
+// Base first, then the other shots in the given order.
 QJsonObject compare(const QList<ShotProjection>& shots, qsizetype baseIndex);
 QJsonObject compare(const QList<ShotProjection>& shots, qsizetype baseIndex, MetricRows rows);
 

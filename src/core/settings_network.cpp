@@ -48,7 +48,7 @@ void SettingsNetwork::addSavedSearch(const QString& search) {
     if (trimmed.isEmpty()) return;
     QStringList current = savedSearches();
     if (!current.contains(trimmed)) {
-        if (current.size() >= 30) return;  // Cap at 30 saved searches
+        if (current.size() >= 30) return;
         current.append(trimmed);
         m_settings.setValue("shotHistory/savedSearches", current);
         emit savedSearchesChanged();
@@ -87,8 +87,7 @@ void SettingsNetwork::setShotHistorySortDirection(const QString& direction) {
     }
 }
 
-// Recipes page sort (recipe-list-organization). Defaults reproduce the page's
-// prior order: most-recently-used first.
+// Recipes page sort (recipe-list-organization)
 
 QString SettingsNetwork::recipeSortField() const {
     return m_settings.value("recipes/sortField", "dateUsed").toString();
@@ -112,7 +111,7 @@ void SettingsNetwork::setRecipeSortDirection(const QString& direction) {
     }
 }
 
-// Beans page sort. Defaults reproduce the page's prior order: most-recently-used first.
+// Beans page sort
 
 QString SettingsNetwork::bagSortField() const {
     return m_settings.value("bags/sortField", "dateUsed").toString();
@@ -343,10 +342,7 @@ QString SettingsNetwork::defaultLayoutJson() const {
 
     zones["topLeft"] = QJsonArray();
     zones["topRight"] = QJsonArray();
-    // Center status readouts are intentionally empty by default: temperature,
-    // waterLevel and machineStatus all live in the status bar below, so showing
-    // them again here would just duplicate the status bar. Users can still add
-    // readouts to this zone if they want the larger center display.
+    // Empty: its readouts would duplicate the status bar below.
     zones["centerStatus"] = QJsonArray();
     zones["centerTop"] = QJsonArray({
         QJsonObject({{"type", "recipes"}, {"id", "recipes1"}}),
@@ -367,8 +363,7 @@ QString SettingsNetwork::defaultLayoutJson() const {
         QJsonObject({{"type", "espresso"}, {"id", "espresso1"}}),
         QJsonObject({{"type", "settings"}, {"id", "settings1"}}),
     });
-    // Status bar uses icon display mode for its readouts — more compact and
-    // legible in the bar than text labels.
+    // Icon display mode: more compact and legible in the bar than text.
     zones["statusBar"] = QJsonArray({
         QJsonObject({{"type", "pageTitle"}, {"id", "pagetitle1"}}),
         QJsonObject({{"type", "spacer"}, {"id", "spacer_sb1"}}),
@@ -382,9 +377,7 @@ QString SettingsNetwork::defaultLayoutJson() const {
         QJsonObject({{"type", "separator"}, {"id", "sep_sb4"}}),
         QJsonObject({{"type", "clock"}, {"id", "clock_sb1"}, {"displayMode", "icon"}}),
     });
-    // Lower-mid bar: optional, general-purpose full-width band above the bottom
-    // action bar. Empty by default so it reserves no space and changes nothing
-    // until a user adds widgets to it (composable-brew-bar).
+    // Empty so it reserves no space until a user adds widgets (composable-brew-bar).
     zones["lowerMidBar"] = QJsonArray();
 
     layout["zones"] = zones;
@@ -579,8 +572,7 @@ bool SettingsNetwork::typeSupportsGestureOverrides(const QString& type) { return
 
 QVector<QPair<QString, QString>> SettingsNetwork::layoutCatalogTranslationStrings() {
     QVector<QPair<QString, QString>> out = LayoutCatalog::translationStrings();
-    // The comparison wording, profile-diff fields, puck-prep flags, and coffee
-    // storage hints are separate domains and remain aggregated here.
+    // Other domains' C++ catalogs, aggregated here.
     out.append(ShotComparisonText::translationStrings());
     for (const auto& e : ProfileDialInText::entries())
         out.append({ QString::fromLatin1(e.key), QString::fromLatin1(e.english) });
@@ -670,11 +662,10 @@ void SettingsNetwork::resetZoneToDefault(const QString& zoneName) {
 
     QJsonObject layout = getLayoutObject();
     QJsonObject zones = layout["zones"].toObject();
-    // Default items (empty array if the zone isn't in the default layout).
+    // Empty if the zone isn't in the default layout.
     zones[zoneName] = defZones.value(zoneName).toArray();
     layout["zones"] = zones;
 
-    // Drop this zone's per-zone options/offset/scale so they revert to defaults.
     for (const QString& mapKey : { QStringLiteral("zoneOptions"), QStringLiteral("offsets"), QStringLiteral("scales") }) {
         QJsonObject m = layout[mapKey].toObject();
         if (m.contains(zoneName)) {
@@ -686,8 +677,6 @@ void SettingsNetwork::resetZoneToDefault(const QString& zoneName) {
 }
 
 void SettingsNetwork::ensureSettingsAccessible() {
-    // Keep in sync with the (now-delegating) QML copy in
-    // qml/pages/settings/SettingsLayoutTab.qml::ensureSettingsAccessible().
     static const QStringList kZones = {
         QStringLiteral("statusBar"), QStringLiteral("topLeft"), QStringLiteral("topRight"),
         QStringLiteral("centerStatus"), QStringLiteral("centerTop"), QStringLiteral("centerMiddle"),
@@ -707,20 +696,15 @@ void SettingsNetwork::ensureSettingsAccessible() {
         }
     }
 
-    // No settings access found — add a settings widget to bottom right.
     addItem(QStringLiteral("settings"), QStringLiteral("bottomRight"));
     if (!m_layoutPreview)
         DIAG_DEBUG(APP, "SettingsNetwork") << "Added settings widget to bottomRight (no settings access found)";
 }
 
 bool SettingsNetwork::setItemProperty(const QString& itemId, const QString& key, const QVariant& value) {
-    // A JS array/object passed from QML reaches a QVariant parameter as a
-    // wrapped QJSValue, and a JS `undefined` as an invalid QVariant — both of
-    // which QJsonValue::fromVariant silently turns into null, so the property
-    // would be SAVED as null and read back as absent. Refuse the write instead
-    // of corrupting the stored value; arrays must come through the typed
-    // setItemPropertyList (typed parameters are converted by the engine — the
-    // setZoneItems pattern), and JS objects have no storable mapping here.
+    // A JS array/object arrives as a wrapped QJSValue and `undefined` as an invalid
+    // QVariant; QJsonValue::fromVariant would SAVE either as null, so
+    // setItemProperties refuses them.
     if (key.isEmpty()) return false;
     return setItemProperties(itemId, {{key, value}});
 }
@@ -754,17 +738,14 @@ bool SettingsNetwork::setItemProperties(const QString& itemId, const QVariantMap
             }
         }
     }
-    // Stale id (widget deleted since the editor was opened, possibly from
-    // another device). Without this warning the edit vanishes with success
-    // reported at every layer.
+    // Stale id: without this warning the edit vanishes with success reported at
+    // every layer.
     DIAG_WARN(APP, "settings_network") << "setItemProperties: no layout item with id" << itemId
                                        << "- patch dropped";
     return false;
 }
 
 bool SettingsNetwork::setItemPropertyList(const QString& itemId, const QString& key, const QVariantList& value) {
-    // The typed parameter makes the QML engine convert a JS array to a real
-    // QVariantList; from here the generic path stores it as a JSON array.
     return setItemProperties(itemId, {{key, QVariant(value)}});
 }
 

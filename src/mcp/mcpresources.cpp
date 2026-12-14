@@ -41,10 +41,8 @@ void registerMcpResources(McpResourceRegistry* registry, DE1Device* device,
                           ShotHistoryStorage* shotHistory, MemoryMonitor* memoryMonitor,
                           Settings* settings)
 {
-    // decenza://tools/<topic> — the long-form tool documentation, for clients that
-    // read resources rather than calling get_agent_file(topic). Both surfaces
-    // derive from the same resource directory (see mcpagentdocs.h), so a new
-    // markdown file appears in both without a list to update.
+    // For clients that read resources rather than calling get_agent_file(topic).
+    // See mcpagentdocs.h.
     for (const QString& topic : McpAgentDocs::availableTopics()) {
         registry->registerResource(
             QStringLiteral("decenza://tools/%1").arg(topic),
@@ -60,7 +58,6 @@ void registerMcpResources(McpResourceRegistry* registry, DE1Device* device,
             });
     }
 
-    // decenza://machine/state
     registry->registerResource(
         "decenza://machine/state",
         "Machine State",
@@ -82,7 +79,6 @@ void registerMcpResources(McpResourceRegistry* registry, DE1Device* device,
             return result;
         });
 
-    // decenza://machine/telemetry
     registry->registerResource(
         "decenza://machine/telemetry",
         "Machine Telemetry",
@@ -106,7 +102,6 @@ void registerMcpResources(McpResourceRegistry* registry, DE1Device* device,
             return result;
         });
 
-    // decenza://profiles/active
     registry->registerResource(
         "decenza://profiles/active",
         "Active Profile",
@@ -123,7 +118,6 @@ void registerMcpResources(McpResourceRegistry* registry, DE1Device* device,
             return result;
         });
 
-    // decenza://shots/recent
     registry->registerAsyncResource(
         "decenza://shots/recent",
         "Recent Shots",
@@ -178,10 +172,7 @@ void registerMcpResources(McpResourceRegistry* registry, DE1Device* device,
             thread->start();
         });
 
-    // decenza://dialing/current_context
-    // Compact snapshot of the active bean, grinder, last 3 shots, active profile, and machine
-    // phase — intended for any MCP client (Claude Desktop, Claude mobile, Claude Code, etc.) to
-    // read at session start and re-read when the user pulls a new shot.
+    // Clients read this at session start and re-read it after a new shot.
     registry->registerAsyncResource(
         "decenza://dialing/current_context",
         "Current Dialing Context",
@@ -191,10 +182,8 @@ void registerMcpResources(McpResourceRegistry* registry, DE1Device* device,
             QJsonObject bean;
             QJsonObject grinder;
             if (settings) {
-                // The dye fields are read-throughs of the active coffee bag
-                // (bean-bag-inventory), so this block describes the active
-                // bag without needing a separate lookup.
-                // The same currentBean block every AI surface sends, from the live bag.
+                // The same currentBean block every AI surface sends. The dye fields
+                // are read-throughs of the active bag (bean-bag-inventory).
                 const SettingsDye* dye = settings->dye();
                 DialingBlocks::CurrentBeanBlockInputs in;
                 in.identity.beanBrand = dye->dyeBeanBrand();
@@ -291,7 +280,6 @@ void registerMcpResources(McpResourceRegistry* registry, DE1Device* device,
             thread->start();
         });
 
-    // decenza://profiles/list
     registry->registerResource(
         "decenza://profiles/list",
         "All Profiles",
@@ -300,8 +288,7 @@ void registerMcpResources(McpResourceRegistry* registry, DE1Device* device,
         [profileManager]() -> QJsonObject {
             QJsonObject result;
             if (!profileManager) {
-                // Same reason as the tool guards: an empty object is not an
-                // answer, and a reader cannot tell it from "no profiles".
+                // An empty object would read as "no profiles".
                 result["error"] = "Profile manager not available";
                 return result;
             }
@@ -319,7 +306,6 @@ void registerMcpResources(McpResourceRegistry* registry, DE1Device* device,
             return result;
         });
 
-    // decenza://debug/log
     registry->registerResource(
         "decenza://debug/log",
         "Debug Log",
@@ -337,7 +323,6 @@ void registerMcpResources(McpResourceRegistry* registry, DE1Device* device,
             return result;
         });
 
-    // decenza://debug/memory
     registry->registerResource(
         "decenza://debug/memory",
         "Memory Stats",
@@ -349,13 +334,8 @@ void registerMcpResources(McpResourceRegistry* registry, DE1Device* device,
         });
 }
 
-// Builds the {"log", "lines"} response fields shared by every debug_get_log
-// mode: `log` stays the newline-joined text (unchanged shape for existing
-// callers), `lines` is the additive per-line {"line", "text"} array that lets
-// a caller follow up a filtered/tailed hit with a precise offset request.
-// When `deduped` is true, each `lines[]` entry also carries `count`/`lastLine`
-// (see McpLogFilter::dedupeConsecutive) and `log` annotates a collapsed run
-// with "(xN)"; when false, entries and `log` are exactly as before dedupe existed.
+// Shared by every debug_get_log mode. `lines` lets a caller follow up a hit
+// with a precise offset request.
 static void appendLogFields(QJsonObject& result, const QList<McpLogFilter::LineMatch>& matches,
                             bool deduped = false)
 {
@@ -391,26 +371,11 @@ void registerDebugTools(McpToolRegistry* registry, MemoryMonitor* memoryMonitor)
         },
         "read", McpTierNiche);
 
-    // The subsystem-marker paragraph, BUILT FROM THE REGISTRY (core/logtags.h) rather
-    // than restated here.
-    //
-    // This matters more than it looks. The whole point of the markers is that an
-    // assistant reading a user's log can retrieve one subsystem's story with one
-    // query — and it can only do that if this description names the markers that
-    // exist. A hand-written list here would be a second copy free to drift, and the
-    // failure mode is invisible: a marker the description omits is a marker the
-    // assistant never tries, so the story simply looks absent.
-    // The registered-marker CATALOG (every marker and what it covers) is returned by
-    // `families=true`, derived from DecenzaLog::subsystems() — it is NOT written into
-    // this tool's description. It used to be: 7024 characters, of which 6.5 KB was
-    // this table, on every tools/list — 21% of all tool descriptions in the tree and
-    // 3x the next-largest description, while clients were already truncating the
-    // list. Deriving it is still right; the question is where it is SERVED, and
-    // on-demand is where a 40-line table belongs. The guidance that went with it —
-    // the regex trap, what each severity is for, why older markers may cover only part of
-    // the log — is in resources/ai/tools/debug_get_log.md.
+    // The registered-marker CATALOG is returned by `families=true`, derived from
+    // DecenzaLog::subsystems() (core/logtags.h), NOT written into this tool's
+    // description: inline it was 6.5 KB on every tools/list, 21% of all tool
+    // descriptions. Its guidance is in resources/ai/tools/debug_get_log.md.
 
-    // debug_get_log — chunked access to the persisted debug log with session awareness
     registry->registerTool(
         "debug_get_log",
         "Read the persisted debug log. `families=true` censuses this log's prefixes and returns "
@@ -486,9 +451,7 @@ void registerDebugTools(McpToolRegistry* registry, MemoryMonitor* memoryMonitor)
             if (!minLevel.isEmpty() && McpLogFilter::levelRank(minLevel) < 0) {
                 return QJsonObject{{"error", "Invalid minLevel: " + minLevel + " (must be DEBUG, INFO, WARN, ERROR, or FATAL)"}};
             }
-            // tail:0 (or a negative value, clamped to 0) means "no tail" — must NOT be
-            // treated the same as a real tail request below, or hasMore gets forced to
-            // false on an ordinary paginated page that may have more lines beyond it.
+            // tail <= 0 means "no tail"; treating it as one would force hasMore false.
             const qsizetype tail = args.contains("tail")
                 ? qMax(qsizetype(0), static_cast<qsizetype>(args["tail"].toInt(0))) : 0;
             const bool tailActive = tail > 0;
@@ -497,26 +460,15 @@ void registerDebugTools(McpToolRegistry* registry, MemoryMonitor* memoryMonitor)
             const qsizetype limit = qBound(qsizetype(1), static_cast<qsizetype>(args["limit"].toInt(500)), qsizetype(2000));
             const bool narrowed = !filter.isEmpty() || !minLevel.isEmpty() || tailActive || dedupe;
 
-            // Mode 0: families=true — a census of this log's prefixes.
-            //
-            // Computed from the log in hand rather than from a list in the source.
-            // A static list would be one more thing to drift, and would describe
-            // the build rather than the file the reader is holding — a family that
-            // never fired this run would still be advertised, and one added since
-            // would be missing. This cannot be wrong about the log it just read.
+            // Mode 0: families=true — a census of this log's prefixes, computed from
+            // the log in hand so it describes the file, not the build.
             if (args["families"].toBool()) {
                 QSet<QString> registered;
                 for (const auto& s : DecenzaLog::subsystems())
                     registered.insert(QString::fromUtf8(s.marker));
 
-                // Honours `session`, because a whole-file census answers the wrong
-                // question after a change. The log is a ring buffer spanning app
-                // versions, so "did that subsystem get quieter" is only answerable
-                // by comparing ONE session against another — and the first real use
-                // of this tool wanted exactly that and could not do it. Without
-                // `session` the census reports the sum of every build that ever
-                // wrote to the file, which is honest about the file and useless for
-                // the comparison.
+                // Honours `session`: the log is a ring buffer spanning app versions,
+                // so "did that subsystem get quieter" needs ONE session at a time.
                 QJsonObject scopeFields;
                 qsizetype scanFrom = 0;
                 qsizetype scanCount = 1000000;
@@ -553,17 +505,14 @@ void registerDebugTools(McpToolRegistry* registry, MemoryMonitor* memoryMonitor)
                     case McpLogFilter::PrefixKind::None:                 ++none;           break;
                     }
                 }
-                // Carried into every `searchWith` so the string stays pasteable: a
-                // scoped census whose filters silently addressed the whole log
-                // would hand the reader counts from one session and lines from all
-                // of them.
+                // Carried into every `searchWith` so a scoped census's filters
+                // address the same session as its counts.
                 const QString scopeSuffix = scopeFields.contains("session")
                     ? QStringLiteral(", session=%1").arg(scopeFields["session"].toInt())
                     : QString();
 
                 const auto toArray = [&scopeSuffix](const QMap<QString, int>& m, const QString& how) {
-                    // Descending by line count: the families worth knowing about are
-                    // the ones with volume, and an alphabetical list buries them.
+                    // Descending by line count: volume is what matters.
                     QList<QPair<int, QString>> rows;
                     for (auto it = m.constBegin(); it != m.constEnd(); ++it)
                         rows.append({it.value(), it.key()});
@@ -577,19 +526,12 @@ void registerDebugTools(McpToolRegistry* registry, MemoryMonitor* memoryMonitor)
                     return out;
                 };
 
-                // An empty census has two causes and MUST NOT report them the same
-                // way. "Every list is empty" reads as a quiet log — a reader draws
-                // the conclusion that nothing happened and moves on — when the
-                // actual state may be that the file is missing or unreadable and
-                // NOTHING has been examined. That is the same
-                // absence-looks-like-evidence failure the census exists to fix, so
-                // it would be a poor thing for the census itself to commit.
+                // An empty census must say why: a missing or unreadable file is
+                // not a quiet log.
                 QString emptyReason;
                 if (all.isEmpty() && scopeFields.contains("session")) {
-                    // A scoped census that found nothing says nothing about the
-                    // FILE — the file is plainly readable, since the session index
-                    // came out of it. Running the file probe here would report
-                    // "genuinely holds no lines" about a log with thousands.
+                    // The file is readable (the session index came out of it), so
+                    // the file probe would wrongly report "holds no lines".
                     emptyReason = QStringLiteral("session %1 contains no lines")
                                       .arg(scopeFields["session"].toInt());
                 } else if (all.isEmpty()) {
@@ -607,9 +549,7 @@ void registerDebugTools(McpToolRegistry* registry, MemoryMonitor* memoryMonitor)
                                                      "genuinely holds no lines").arg(path);
                 }
 
-                // The catalog of registered markers, derived from the subsystem
-                // registry so it cannot drift from what the app actually logs. This
-                // is where it is served now — see the note above markerHelp.
+                // Derived from the subsystem registry so it cannot drift.
                 QJsonArray markerCatalog;
                 for (const DecenzaLog::Subsystem& sub : DecenzaLog::subsystems()) {
                     markerCatalog.append(QJsonObject{
@@ -650,37 +590,20 @@ void registerDebugTools(McpToolRegistry* registry, MemoryMonitor* memoryMonitor)
                 return census;
             }
 
-            // Mode 1/2: sessions=true or session=N — resolve via the cached index.
+            // Mode 1/2: sessions=true or session=N.
             if (args.contains("sessions") || args.contains("session")) {
                 qsizetype totalLines = 0;
                 const QList<WebDebugLogger::SessionBoundary> sessions = logger->sessionIndex(&totalLines);
 
-                // One writer for a session's start time, because it is reported
-                // from two places (the list below and the single-session result
-                // further down) and they must not describe an unknown start
-                // differently.
-                //
-                // An unknown start is reported as JSON null plus an explicit
-                // flag and reason, never as "". An empty string reads to a
-                // consumer as a parse failure in the tool, which sends the reader
-                // looking for a bug here instead of understanding that the
-                // information was destroyed by a log trim before they arrived.
-                // The note must not assert a CAUSE it cannot know. An empty
-                // timestamp has two sources, and only the first is a trim:
+                // An unknown start is JSON null plus a flag
+                // and reason, never "" (which reads as a tool parse failure).
+                // An empty timestamp has two sources, and only the first is a trim:
                 //
                 //   startLine == 0  the leading fragment, whose marker the trim
                 //                   took. Oldest in the file, by construction.
-                //   startLine  > 0  a marker that parsed as a boundary but whose
-                //                   timestamp did not read — a line truncated by
-                //                   a killed process, say. Nothing to do with
-                //                   trimming, and NOT the oldest session.
-                //
-                // The note used to state the trim story unconditionally, so a
-                // torn mid-file marker was reported with a confident wrong
-                // explanation and a false claim about its position. Writing a
-                // cause you have not established is the same defect as the forged
-                // timestamp this whole change exists to remove; it is just harder
-                // to catch, because prose does not fail a test.
+                //   startLine  > 0  a marker whose timestamp did not read — a line
+                //                   truncated by a killed process, say. NOT the
+                //                   oldest session.
                 const auto describeStart = [](const WebDebugLogger::SessionBoundary& b,
                                               QJsonObject& into) {
                     if (b.timestamp.isEmpty()) {
@@ -743,10 +666,7 @@ void registerDebugTools(McpToolRegistry* registry, MemoryMonitor* memoryMonitor)
                 QJsonObject result;
                 result["session"] = static_cast<int>(sessionIdx);
                 {
-                    // Same shape as the list mode, via the same writer: the key
-                    // is named sessionTimestamp here for backward compatibility,
-                    // so rename what describeStart() wrote rather than composing
-                    // a second description of an unknown start.
+                    // Named sessionTimestamp here for backward compatibility.
                     QJsonObject start;
                     describeStart(sessions[sessionIdx], start);
                     result["sessionTimestamp"] = start["timestamp"];
@@ -770,8 +690,7 @@ void registerDebugTools(McpToolRegistry* registry, MemoryMonitor* memoryMonitor)
 
             // Mode 3: whole-log addressing.
             if (!narrowed) {
-                // Unfiltered, untailed raw pagination — original narrow read,
-                // unchanged cost and response shape for existing callers.
+                // Unfiltered, untailed: raw pagination.
                 qsizetype totalLines = 0;
                 QStringList lines = logger->getPersistedLogChunk(offset, limit, &totalLines);
 

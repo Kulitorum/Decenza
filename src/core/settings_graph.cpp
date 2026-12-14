@@ -1,8 +1,7 @@
 #include "settings_graph.h"
 
 namespace {
-// Storage keys keep the `graph/` prefix they had before this class existed. Renaming one
-// would silently discard every user's saved choice for that trace.
+// Renaming a storage key would silently discard every user's saved choice for that trace.
 constexpr QLatin1String kKeyShowPortalEc{"graph/showPortalEc"};
 constexpr QLatin1String kKeyShowPortalTemperature{"graph/showPortalTemperature"};
 constexpr QLatin1String kKeyShowPressure{"graph/showPressure"};
@@ -66,11 +65,9 @@ bool SettingsGraph::readBool(QLatin1String key, bool defaultValue) const {
 
 void SettingsGraph::writeBool(QLatin1String key, bool defaultValue, bool value,
                               void (SettingsGraph::*signal)()) {
-    // Compare against the property's REAL default, not `!value`. With `!value` the guard
-    // could not fire while the key was unset, so writing a property its own default on a
-    // fresh install — Settings.graph.advancedMode = false, say — stored the key and emitted
-    // a change nothing had made. Every graph, the legend, the inspect bar and the last-shot
-    // chart's cache key then re-evaluated for a value that had not moved.
+    // Compare against the property's REAL default, so writing its own default while the key
+    // is unset emits nothing: every graph, the legend, the inspect bar and the last-shot
+    // chart's cache key re-evaluate on a change.
     if (readBool(key, defaultValue) == value) return;
     m_settings.setValue(key, value);
     emit(this->*signal)();

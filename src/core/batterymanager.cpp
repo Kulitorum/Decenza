@@ -31,10 +31,7 @@ QString chargingModeLabel(bool usbChargerEnabled, int mode)
 BatteryManager::BatteryManager(QObject* parent)
     : QObject(parent)
 {
-    // Poll every 60 seconds — same cadence as de1app. This is also the frequency at
-    // which we resend the charger command to the DE1. The DE1 has a 10-minute built-in
-    // timeout that re-enables its USB port automatically; 60 s gives us a 10× safety
-    // margin so we always win the race to keep the port in the state we want.
+    // de1app's cadence; 10x inside the DE1's 10-minute port auto-enable.
     m_checkTimer.setInterval(60000);
     connect(&m_checkTimer, &QTimer::timeout, this, &BatteryManager::checkBattery);
     m_checkTimer.start();
@@ -50,9 +47,7 @@ void BatteryManager::setAppActive(bool active) {
     if (m_appActive == active)
         return;
     m_appActive = active;
-    // One line per transition so the gap in the periodic battery telemetry is
-    // attributable from the log — a silently gated poll is indistinguishable
-    // from a frozen event loop otherwise.
+    // A silently gated poll is otherwise indistinguishable from a frozen event loop.
     DIAG_DEBUG(BATTERY, "BatteryManager") << "poll" << (active ? "re-armed (app no longer suspended)"
                                                   : "gated (app suspended)");
 }
@@ -60,14 +55,8 @@ void BatteryManager::setAppActive(bool active) {
 void BatteryManager::setDE1Device(DE1Device* device) {
     m_device = device;
 
-    // Apply smart charging the moment the DE1 connects rather than waiting up to 60 s
-    // for the next timer tick. Without this the DE1 can reconnect after a BLE drop and
-    // sit for up to a minute with its USB port in the wrong state — on at 70 % when we
-    // want it off, for example. We only act on the rising edge (isConnected == true);
-    // the disconnect edge is handled by the early return in applySmartCharging().
-    // If the DE1 reconnects while the app is suspended this apply is gated (see
-    // m_appActive) — resume re-runs checkBattery(), and the DE1's 10-minute
-    // auto-enable keeps the tablet charging in the interim.
+    // Otherwise a reconnect after a BLE drop leaves the port in the wrong state for
+    // up to a minute. While suspended this is gated (m_appActive); resume re-runs it.
     connect(device, &DE1Device::connectedChanged, this, [this]() {
         if (m_device && m_device->isConnected())
             checkBattery();
@@ -82,11 +71,8 @@ void BatteryManager::setSettings(Settings* settings) {
     m_settings = settings;
     m_chargingMode = m_settings->value("smartBatteryCharging", On).toInt();
 
-    // Restore the discharging flag so the charge/discharge cycle survives restarts.
-    // Without this, m_discharging always resets to false on startup. That means if
-    // the battery was at 60 % and actively discharging toward the 55 % floor, after
-    // a restart the app would see 60 % < 65 % and immediately re-enable the port,
-    // charging back to 65 % — the lower threshold would effectively never be reached.
+    // Without it a restart at 60 % mid-drain would re-enable the port, and the 55 %
+    // floor would never be reached.
     m_discharging = m_settings->value("battery/discharging", false).toBool();
     m_usbChargerEnabled = m_settings->value("battery/usbChargerEnabled", true).toBool();
 
@@ -115,8 +101,7 @@ void BatteryManager::setChargingMode(int mode) {
     m_chargingMode = mode;
     DIAG_DEBUG(BATTERY, "BatteryManager") << "Charging mode set to" << mode;
 
-    // Reset mismatch state on mode change — stale count from the previous mode is
-    // meaningless in the new context and could cause a spurious resolved emission.
+    // A count from the previous mode could cause a spurious resolved emission.
     m_chargingMismatchCount = 0;
     if (m_chargingMismatch) {
         m_chargingMismatch = false;
@@ -128,7 +113,6 @@ void BatteryManager::setChargingMode(int mode) {
 
     emit chargingModeChanged();
 
-    // Apply the new mode's port state now rather than at the next 60 s tick.
     checkBattery();
 }
 
@@ -157,8 +141,7 @@ void BatteryManager::setUsbChargerEnabled(bool enabled) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 void BatteryManager::checkBattery() {
-    // See m_appActive: nothing useful to poll while suspended, and it keeps
-    // JNI battery reads out of the suspend window.
+    // See m_appActive.
     if (!m_appActive)
         return;
 
@@ -201,7 +184,6 @@ int BatteryManager::readPlatformBatteryPercent() {
         return 100;
     }
 
-    // Battery percentage is expressed as level/scale (e.g. 72/100 = 72 %).
     jint level = intent.callMethod<jint>("getIntExtra",
         "(Ljava/lang/String;I)I",
         QJniObject::fromString("level").object<jstring>(), -1);
@@ -213,26 +195,14 @@ int BatteryManager::readPlatformBatteryPercent() {
     if (level < 0 || scale <= 0)
         return 100;
 
-    // Read the actual charging status and power-source type. These are used by
-    // applySmartCharging() to detect whether the DE1 USB port is actually delivering
-    // power, independently of what we commanded via BLE.
-    //
-    // status values (android.os.BatteryManager.BATTERY_STATUS_*):
-    //   1=UNKNOWN  2=CHARGING  3=DISCHARGING  4=NOT_CHARGING  5=FULL
-    //
-    // In this hardware setup "DISCHARGING" means the DE1's USB port is electrically
-    // off — the tablet is not receiving current, even if the cable is still plugged in.
+    // DISCHARGING here means the DE1's USB port is electrically off, even with the
+    // cable plugged in.
     m_androidBatteryStatus = intent.callMethod<jint>("getIntExtra",
         "(Ljava/lang/String;I)I",
         QJniObject::fromString("status").object<jstring>(), -1);
 
-    // plugged values (android.os.BatteryManager.BATTERY_PLUGGED_*):
-    //   0=UNPLUGGED  1=AC  2=USB (DE1 port)  4=WIRELESS
-    //
-    // "UNPLUGGED" here means the DE1 USB port is not providing voltage — either the
-    // DE1 turned the port off (our command), the DE1 went to sleep, or the cable
-    // was physically removed. If we're commanding the port ON and see UNPLUGGED, that
-    // is a mismatch worth investigating.
+    // UNPLUGGED: the port gives no voltage — our command, the DE1 asleep, or the
+    // cable removed.
     m_androidPlugged = intent.callMethod<jint>("getIntExtra",
         "(Ljava/lang/String;I)I",
         QJniObject::fromString("plugged").object<jstring>(), -1);
@@ -245,18 +215,6 @@ int BatteryManager::readPlatformBatteryPercent() {
     if (level < 0)
         return 100;  // level unknown
 
-    // Read the actual charging state from iOS so mismatch detection works cross-platform.
-    // UIDeviceBatteryState values:
-    //   0 = UIDeviceBatteryStateUnknown
-    //   1 = UIDeviceBatteryStateUnplugged
-    //   2 = UIDeviceBatteryStateCharging
-    //   3 = UIDeviceBatteryStateFull
-    //
-    // We map these to the same m_androidBatteryStatus constants used by applySmartCharging():
-    //   2=CHARGING  3=DISCHARGING  5=FULL
-    // and to m_androidPlugged:
-    //   0=UNPLUGGED  2=USB
-    // This enables the mismatch detection and log output that was previously Android-only.
     UIDeviceBatteryState iosState = [[UIDevice currentDevice] batteryState];
     switch (iosState) {
     case UIDeviceBatteryStateCharging:
@@ -289,9 +247,7 @@ int BatteryManager::readPlatformBatteryPercent() {
 // ─────────────────────────────────────────────────────────────────────────────
 
 void BatteryManager::applySmartCharging() {
-    // We can only control the DE1 USB port while BLE is connected.
-    // If the DE1 is disconnected we skip the command — the DE1 will auto-enable its
-    // port after 10 minutes anyway, so the tablet will eventually charge.
+    // Disconnected: the DE1 auto-enables its port after 10 minutes anyway.
     if (!m_device || !m_device->isConnected()) {
         if (!m_device) {
             DIAG_DEBUG(BATTERY, "BatteryManager") << "DE1 device not yet set, skipping charger command";
@@ -321,16 +277,10 @@ void BatteryManager::applySmartCharging() {
     } else switch (m_chargingMode) {
 
     case Off:
-        // Always-on mode — no smart control, just keep the port enabled.
         shouldChargerBeOn = true;
         break;
 
     case On:
-        // Smart charging 55–65 %. We use a two-state machine (m_discharging) to
-        // create hysteresis and avoid rapid switching near the boundaries:
-        //   m_discharging=false → port is on, charging. Switch port off at 65 %.
-        //   m_discharging=true  → port is off, draining. Switch port on at 55 %.
-        // m_discharging is persisted so a restart mid-cycle doesn't reset the window.
         if (m_discharging) {
             if (m_batteryPercent <= 55) {
                 shouldChargerBeOn = true;
@@ -338,7 +288,7 @@ void BatteryManager::applySmartCharging() {
                 if (m_settings) m_settings->setValue("battery/discharging", false);
                 DIAG_INFO(BATTERY, "BatteryManager") << QStringLiteral("Battery at %1%, requesting charge enable").arg(m_batteryPercent);
             } else {
-                shouldChargerBeOn = false;  // Still draining toward 55 %
+                shouldChargerBeOn = false;
             }
         } else {
             if (m_batteryPercent >= 65) {
@@ -347,14 +297,12 @@ void BatteryManager::applySmartCharging() {
                 if (m_settings) m_settings->setValue("battery/discharging", true);
                 DIAG_INFO(BATTERY, "BatteryManager") << QStringLiteral("Battery at %1%, requesting charge disable").arg(m_batteryPercent);
             } else {
-                shouldChargerBeOn = true;   // Still charging toward 65 %
+                shouldChargerBeOn = true;
             }
         }
         break;
 
     case Night:
-        // Smart charging 90–95 %. Same two-state machine as On mode, different thresholds.
-        // Designed to keep the battery high for morning use without staying at 100 %.
         if (m_discharging) {
             if (m_batteryPercent <= 90) {
                 shouldChargerBeOn = true;
@@ -362,7 +310,7 @@ void BatteryManager::applySmartCharging() {
                 if (m_settings) m_settings->setValue("battery/discharging", false);
                 DIAG_INFO(BATTERY, "BatteryManager") << QStringLiteral("Night mode - battery at %1%, requesting charge enable").arg(m_batteryPercent);
             } else {
-                shouldChargerBeOn = false;  // Still draining toward 90 %
+                shouldChargerBeOn = false;
             }
         } else {
             if (m_batteryPercent >= 95) {
@@ -371,7 +319,7 @@ void BatteryManager::applySmartCharging() {
                 if (m_settings) m_settings->setValue("battery/discharging", true);
                 DIAG_INFO(BATTERY, "BatteryManager") << QStringLiteral("Night mode - battery at %1%, requesting charge disable").arg(m_batteryPercent);
             } else {
-                shouldChargerBeOn = true;   // Still charging toward 95 %
+                shouldChargerBeOn = true;
             }
         }
         break;
@@ -384,14 +332,9 @@ void BatteryManager::applySmartCharging() {
     }
 
     // ── Step 2: log state changes ─────────────────────────────────────────────
-    //
-    // Every state change, plus five percentage points of progress, so the battery
-    // curve can still be reconstructed when diagnosing drain issues.
 
     const QString modeName = chargingModeLabel(m_usbChargerEnabled, m_chargingMode);
 
-    // Human-readable OS-reported battery status for the log.
-    // Populated on both Android (from sticky intent) and iOS (from UIDevice.batteryState).
     const char* osStatus = "n/a";
     switch (m_androidBatteryStatus) {
     case 1: osStatus = "UNKNOWN";      break;
@@ -401,8 +344,6 @@ void BatteryManager::applySmartCharging() {
     case 5: osStatus = "FULL";         break;
     }
 
-    // Human-readable plugged source for the log.
-    // On Android, USB confirms the DE1 port is electrically active.
     // On iOS, USB just means "some wired source" — iOS can't distinguish DE1 from wall.
     const char* osPlugged = "n/a";
     switch (m_androidPlugged) {
@@ -416,8 +357,8 @@ void BatteryManager::applySmartCharging() {
     case 4: osPlugged = "WIRELESS";  break;
     }
 
-    // Retain state transitions and five percentage points of progress. Normal
-    // one-percent movement otherwise defeats changes-only suppression.
+    // Progress in five-point steps, so the battery curve can be reconstructed;
+    // one-percent movement would defeat changes-only suppression.
     const QString state = QStringLiteral("mode=%1 requestedCharger=%2 appCycle=%3 status=%4 plugged=%5")
         .arg(modeName, shouldChargerBeOn ? QStringLiteral("ON") : QStringLiteral("OFF"))
         // The app's half of the charge window, not the battery's state: that is status=.
@@ -437,9 +378,8 @@ void BatteryManager::applySmartCharging() {
 
     // ── Step 3: send the command to the DE1 ──────────────────────────────────
     //
-    // Always send with force=true so we resend even when the decision hasn't changed.
-    // The DE1's 10-minute auto-enable timeout means that if we want the port OFF we
-    // must actively reassert that every cycle — otherwise the DE1 overrides us.
+    // force=true: port-OFF must be reasserted every cycle or the DE1's 10-minute
+    // auto-enable overrides it.
     //
     // The OS sample step 5 judges was read at the top of this pass, so it reflects
     // the PREVIOUS command, not this one.
@@ -449,13 +389,8 @@ void BatteryManager::applySmartCharging() {
 
     // ── Step 4: update isCharging to reflect reality, not just our intent ────
     //
-    // Previously isCharging was set from shouldChargerBeOn (what we commanded).
-    // That caused the UI to show "Charging" even when the DE1 USB port wasn't
-    // actually delivering power — misleading the user while the battery drained.
-    //
-    // On Android and iOS we now use the OS-reported status instead. CHARGING(2) or FULL(5)
-    // means current is actually flowing into the battery. On desktop platforms
-    // m_androidBatteryStatus stays -1, so we fall back to the commanded state.
+    // Not shouldChargerBeOn: the UI would show "Charging" while the port delivered
+    // no power and the battery drained.
     bool actuallyCharging = (m_androidBatteryStatus != -1)
         ? (m_androidBatteryStatus == 2 || m_androidBatteryStatus == 5)
         : shouldChargerBeOn;
@@ -467,38 +402,22 @@ void BatteryManager::applySmartCharging() {
 
     // ── Step 5: mismatch detection ───────────────────────────────────────────
     //
-    // If we commanded the port ON but the OS reports DISCHARGING, the DE1 USB port
-    // is not delivering power despite our instruction. Possible causes:
-    //   • The DE1 went to sleep and cut the USB port (most common overnight)
-    //   • The DE1 temporarily cut USB power to prioritise its own hardware (heater, etc.)
-    //   • A BLE write silently failed and the DE1 never received the command
-    //   • The physical cable between the tablet and DE1 was disconnected
-    //
-    // We retry the BLE command immediately on the first failed check, but wait for
-    // 5 consecutive mismatched samples before alerting the user. The DE1 can legally
-    // cut USB power for short periods (e.g. during preheating), so a single transient
-    // DISCHARGING reading is not worth a popup. The threshold counts observations, not measured outage duration.
-    //
-    // This block runs on Android and iOS; m_androidBatteryStatus stays -1 on desktop.
+    // Causes: the DE1 asleep (most common overnight), the DE1 briefly cutting USB
+    // power for its heater, a silently failed BLE write, or the cable removed. The
+    // threshold counts observations, not measured outage duration.
     if (m_androidBatteryStatus != -1) {
-        // The pre-command OS sample indicates discharge or an unplugged power source.
-        // Using m_androidPlugged as a second signal catches NOT_CHARGING(4) edge cases
-        // where the cable is physically connected but the DE1 cut its USB output.
-        // Note: on iOS, mismatch detection works for the primary case (Unplugged maps
-        // to DISCHARGING + UNPLUGGED). However, iOS cannot report NOT_CHARGING(4), so
-        // the edge case where a cable is connected but delivering no current is not detected.
+        // m_androidPlugged as a second signal catches NOT_CHARGING(4) with the cable
+        // connected; iOS cannot report NOT_CHARGING, so it misses that case.
         const bool osDischarging = (m_androidBatteryStatus == 3);
         const bool portActuallyOff = osDischarging || (m_androidPlugged == 0);
 
         constexpr int kMismatchAlertThreshold = 5;  // consecutive samples, including resume checks
 
         // A sample read while the port was deliberately off is not evidence against
-        // an ON command sent after it. Without this guard the drain -> charge flip
-        // counted one false mismatch and re-sent the command on every cycle.
+        // an ON command sent after it, or the drain -> charge flip counts a false mismatch.
         if (shouldChargerBeOn && portActuallyOff && sampleTakenUnderOnCommand) {
             m_chargingMismatchCount++;
 
-            // Retry the BLE command every cycle while the mismatch persists.
             m_device->setUsbChargerOn(true, true);
 
             if (m_chargingMismatchCount < kMismatchAlertThreshold) {
@@ -506,15 +425,14 @@ void BatteryManager::applySmartCharging() {
                 // and a WARN here would sit above the DEBUG line that resolves it.
                 // The escalation below is the event worth a WARN.
                 //
-                // A "cycle 1 of 5" every ~2.5 h, never reaching 2, was not a
-                // transient: it was the drain -> charge flip pass, now excluded by
-                // sampleTakenUnderOnCommand (SM-X210 log, 2026-10-25).
+                // A "cycle 1 of 5" every ~2.5 h, never reaching 2, is the drain ->
+                // charge flip pass, excluded by sampleTakenUnderOnCommand (SM-X210
+                // log, 2026-10-25).
                 DIAG_DEBUG(BATTERY, "BatteryManager") << "desiredChargerOn=true; pre-command OS sample indicates discharge/unplugged"
                          << "(battery=" << m_batteryPercent << "%, cycle"
                          << m_chargingMismatchCount << "of" << kMismatchAlertThreshold
                          << "). Retrying; not yet reported as a fault.";
             } else {
-                // Five or more consecutive mismatched OS samples — alert the user.
                 DIAG_WARN(BATTERY, "BatteryManager") << "ALERT - requested charging disagrees with OS samples; consecutiveSamples="
                            << m_chargingMismatchCount << "battery=" << m_batteryPercent << "%";
                 if (!m_chargingMismatch) {
@@ -523,21 +441,10 @@ void BatteryManager::applySmartCharging() {
                 }
             }
         } else {
-            // Charging is working as expected, we deliberately have the port off, or
-            // the sample predates our ON command.
             if (m_chargingMismatch) {
-                // INFO, up from DEBUG. Not the same tier as the WARN that
-                // announced it, and saying so rather than claiming a match: a
-                // reader filtered to WARN and above still will not see this line.
-                // What they see instead is the ALERT above ceasing — it repeats
-                // every cycle for as long as the mismatch holds, so its stopping
-                // is the WARN-level signal.
-                //
-                // INFO is nonetheless the correct tier by audience: a resolution
-                // is not a problem, and WARN is reserved for things that are. The
-                // defect being fixed is the previous DEBUG, which put the
-                // retraction below the connections view that had shown the user
-                // the fault in the first place.
+                // INFO by audience: a resolution is not a problem, so not WARN, but
+                // it must reach the connections view that showed the fault. A reader
+                // filtered to WARN sees the ALERT above stop repeating instead.
                 DIAG_INFO(BATTERY, "BatteryManager") << "Charging mismatch alert cleared; priorMismatchedSamples="
                         << m_chargingMismatchCount << "desiredChargerOn=" << shouldChargerBeOn;
                 m_chargingMismatch = false;
@@ -556,12 +463,8 @@ void BatteryManager::applySmartCharging() {
 // ─────────────────────────────────────────────────────────────────────────────
 
 void BatteryManager::ensureChargerOn() {
-    // Called on app exit or suspend. Re-enables the DE1 USB port so the tablet can
-    // charge while the app is not running to manage it. Without this, if smart
-    // charging had turned the port off (battery > 65 %, say), the DE1 would keep it
-    // off for up to 10 minutes after the app exits. Matches de1app's app_exit.
-    // Skipped when the user switched the USB charger off; the DE1 firmware still
-    // re-enables its port ~10 min after the last command.
+    // Otherwise a port smart charging turned off stays off for up to 10 minutes
+    // after exit. Matches de1app's app_exit.
     if (!m_usbChargerEnabled)
         return;
     if (m_device && m_device->isConnected()) {

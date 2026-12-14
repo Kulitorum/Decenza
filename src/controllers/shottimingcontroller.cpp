@@ -23,8 +23,7 @@ using namespace Settling;
 namespace {
 enum class SettledBy { Stillness, Silence, Average };
 
-// One wording per criterion, whichever path completes it: the sample and timer
-// paths had drifted into two formats for the same average completion.
+// One wording per criterion, whichever path (sample or timer) completes it.
 QString settledLine(SettledBy by, double settledG, qint64 heldMs, bool byTimer, double currentG = 0.0)
 {
     QString line;
@@ -52,31 +51,26 @@ ShotTimingController::ShotTimingController(DE1Device* device, QObject* parent)
     : QObject(parent)
     , m_device(device)
 {
-    // Display timer - updates UI at 20Hz for smooth timer display
     m_displayTimer.setInterval(50);
     connect(&m_displayTimer, &QTimer::timeout, this, &ShotTimingController::onDisplayTimerTick);
 
-    // SAW learning settling timer - waits for weight to stabilize after shot ends
-    // Interval set by startSettlingTimer() when settling begins (currently 10s max)
+    // Interval set by startSettlingTimer().
     m_settlingTimer.setSingleShot(true);
     connect(&m_settlingTimer, &QTimer::timeout, this, &ShotTimingController::completeSettling);
 }
 
 double ShotTimingController::shotTime() const
 {
-    // Show 0 during preheating, start counting when first extraction frame arrives
     if (!m_extractionStarted) {
         return 0.0;
     }
-    // Calculate time from wall clock during active extraction only
-    // During settling, return the frozen extraction end time so the timer
-    // display stops at the correct duration (graph timestamps are computed
-    // separately via wall clock in onShotSample/onWeightSample)
+    // Wall clock during active extraction only. During settling the frozen
+    // extraction end time stops the display at the right duration (graph
+    // timestamps are computed separately in onShotSample/onWeightSample).
     if (m_shotActive && m_displayTimeBase > 0) {
         qint64 elapsed = QDateTime::currentMSecsSinceEpoch() - m_displayTimeBase;
         return elapsed / 1000.0;
     }
-    // After shot ends (including during settling), return frozen extraction end time
     if (m_extractionEndTime > 0) {
         return m_extractionEndTime;
     }
@@ -124,10 +118,9 @@ void ShotTimingController::setCurrentProfile(const Profile* profile)
 void ShotTimingController::startShot()
 {
     flushPostSettleTrace(postSettleEndReason());
-    // Cancel settling if in progress (user started new shot before settling completed)
-    // Emit shotProcessingReady so the previous shot is saved before we reset state.
-    // IMPORTANT: m_extractionEndTime must not be reset until after shotProcessingReady
-    // is fully handled, because onShotEnded() reads extractionDuration() synchronously.
+    // A new shot during settling: emit shotProcessingReady so the previous shot is
+    // saved before the reset. m_extractionEndTime must survive until then, because
+    // onShotEnded() reads extractionDuration() synchronously.
     if (m_sawSettling) {
         SAWT_WARN(QStringLiteral("Cancelling settling timer - new shot started, saving previous shot"));
         m_sawTriggeredThisShot = false;
@@ -135,10 +128,10 @@ void ShotTimingController::startShot()
         m_settlingTimer.stop();
         m_displayTimer.stop();
         emit sawSettlingChanged();
-        emit shotProcessingReady();  // onShotEnded() reads extractionDuration() here
+        emit shotProcessingReady();
     }
 
-    // Reset all timing state (safe now — previous shot has been saved above)
+    // Safe now — the previous shot has been saved above.
     m_currentTime = 0;
     m_extractionEndTime = 0;
     m_shotActive = true;
@@ -169,10 +162,8 @@ void ShotTimingController::startShot()
     m_settleRateRecovery = {};
     m_lastCleanSettlingAvg = 0.0;
 
-    // Reset tare state (will be set to Complete when tare() is called)
     m_tareState = TareState::Idle;
 
-    // Start display timer for smooth UI updates
     m_displayTimeBase = QDateTime::currentMSecsSinceEpoch();
     m_displayTimer.start();
 
@@ -186,13 +177,10 @@ void ShotTimingController::endShot()
     // shotEnded also fires for flush/steam/hot water; only startShot() (espresso) sets this.
     const bool wasEspresso = m_shotActive;
     m_shotActive = false;
-    // Freeze extraction end time for timer display and saved duration.
-    // m_currentTime holds the last Pouring-phase sample time (Ending-phase samples
-    // are rejected before reaching onShotSample, so this is accurate).
+    // m_currentTime is the last Pouring sample: Ending-phase samples never reach
+    // onShotSample.
     m_extractionEndTime = m_currentTime;
 
-    // Start settling timer if SAW triggered this shot (for learning)
-    // Keep display timer running during settling so graph continues to update
     if (m_sawTriggeredThisShot) {
         startSettlingTimer();
         // The shot's end arrives queued, so hot water started at the Idle report
@@ -203,12 +191,11 @@ void ShotTimingController::endShot()
             emit shotTimeChanged();
             return;
         }
-        // Don't stop display timer - keep time incrementing for graph
-        // shotProcessingReady will be emitted after settling completes
+        // Display timer keeps running for the graph; shotProcessingReady
+        // follows settling.
         SAWT_LOG(QStringLiteral("Triggered - waiting for weight to settle before processing shot"));
     } else {
         m_displayTimer.stop();
-        // No SAW - shot can be processed immediately
         if (wasEspresso)
             SAWT_LOG(QStringLiteral("Shot ended without a stop-at-weight trigger — processing it now"));
         emit shotProcessingReady();
@@ -227,7 +214,6 @@ void ShotTimingController::onShotSample(const ShotSample& sample, double pressur
         return;
     }
 
-    // Track frame number change and detect extraction start (skip during settling)
     if (!isSettling && frameNumber != m_currentFrameNumber) {
         if (m_currentProfile && frameNumber >= 0 && frameNumber < m_currentProfile->steps().size()) {
             const auto& frame = m_currentProfile->steps()[frameNumber];
@@ -246,20 +232,17 @@ void ShotTimingController::onShotSample(const ShotSample& sample, double pressur
         }
     }
 
-    // Calculate time from wall clock (simple and reliable)
     double time = (QDateTime::currentMSecsSinceEpoch() - m_displayTimeBase) / 1000.0;
     m_currentTime = time;
 
     // shotTimeChanged deferred to ShotDataModel's 33ms flush timer (avoid blocking BLE handler)
 
-    // Emit unified sample with consistent timestamp
     emit sampleReady(time, sample.groupPressure, sample.groupFlow, sample.headTemp,
                      pressureGoal, flowGoal, tempGoal, frameNumber, isFlowMode);
 
-    // Emit weight sample with same timestamp as other curves (perfect sync)
-    // Weight value is cached from onWeightSample, emitted here for graph alignment
-    // The LSLR smoother produces clean flow rates even during the Ending phase,
-    // so we always emit the real value — it naturally decays to zero as dripping stops
+    // Weight is cached from onWeightSample and emitted here with the same timestamp
+    // as the other curves. The LSLR smoother stays clean through the Ending phase,
+    // so the real flow is emitted; it decays to zero as dripping stops.
     if (m_extractionStarted && m_weight >= 0.1) {
         emit weightSampleReady(time, m_weight, m_flowRate);
     }
@@ -267,7 +250,6 @@ void ShotTimingController::onShotSample(const ShotSample& sample, double pressur
 
 void ShotTimingController::onWeightSample(double weight, double flowRate, double flowRateShort)
 {
-    // Keep updating weight while settling is active (for SAW learning)
     if (m_sawSettling) {
         // The upward twins of a cup lift: more weight than drip can add, or weight
         // arriving faster than drip can run. A hand left on the cup reads this way (Oct
@@ -289,27 +271,17 @@ void ShotTimingController::onWeightSample(double weight, double flowRate, double
             return;
         }
 
-        // Track peak weight during settling for cup removal detection
         if (weight > m_settlingPeakWeight) {
             m_settlingPeakWeight = weight;
         }
 
-        // Detect cup removal during settling: any drop of CUP_REMOVED_DROP_G below
-        // the settling peak. Measuring from the peak catches a multi-step removal.
+        // Cup removal: any drop of CUP_REMOVED_DROP_G below the settling peak, which
+        // catches a multi-step removal. Drip only ADDS weight, so the drop alone is the
+        // signal; a lift reads as the cup's tared-out mass, tens of grams negative
+        // (shot 5470 logged -28.0), so no minimum weight is required.
         //
-        // It used to ALSO require the weight to have EXCEEDED 20 g, which hid the lift
-        // entirely on a shot that never got there. A lift reads as the cup's
-        // tared-out mass, tens of grams negative (shot 5470 logged -28.0), so the
-        // drop was never marginal — the precondition just blinded the detector on
-        // small shots, which then settled at that negative value. Drip can only ADD
-        // weight, so the drop test alone is the signal. The single-step clause went
-        // with it as redundant, not as a policy change: m_settlingPeakWeight is
-        // updated just above and is >= m_weight, so a drop from the previous sample
-        // implies a drop from the peak.
-        //
-        // Only catches a lift that reads NEGATIVE. One landing near ZERO on a small
-        // shot is a sub-20 g drop and still gets through; lowering the threshold
-        // needs a corpus, and the settling corpus has one shot and no cup-lift.
+        // A lift landing near ZERO on a small shot is a sub-20 g drop and gets through;
+        // lowering the threshold needs a corpus, and the settling corpus has no cup-lift.
         if (disturbance != SettleDisturbance::None || isCupLift(weight, m_settlingPeakWeight)) {
             abandonSettling(weight, flowRateShort, disturbance);
             return;
@@ -320,14 +292,10 @@ void ShotTimingController::onWeightSample(double weight, double flowRate, double
         m_flowRate = flowRate;
         emit weightChanged();
 
-        // Also emit to graph so drip is visible (use wall clock for advancing timestamps,
-        // since shotTime() is frozen at extraction end for the timer display)
-        // LSLR produces clean flow rates even during settling — emit the real value
+        // Graph the drip on the wall clock; shotTime() is frozen at extraction end.
         double time = (QDateTime::currentMSecsSinceEpoch() - m_displayTimeBase) / 1000.0;
         emit weightSampleReady(time, weight, flowRate);
 
-        // Rolling average stability detection
-        // Add sample to circular buffer
         m_settlingWindow[m_settlingWindowIndex] = weight;
         m_settlingWindowIndex = (m_settlingWindowIndex + 1) % SETTLING_WINDOW_SIZE;
         if (m_settlingWindowCount < SETTLING_WINDOW_SIZE)
@@ -335,40 +303,28 @@ void ShotTimingController::onWeightSample(double weight, double flowRate, double
 
         qint64 now = QDateTime::currentMSecsSinceEpoch();
 
-        // Also track per-sample changes for the old-style fast path
         double delta = qAbs(weight - m_lastStableWeight);
         qint64 stableMs = now - m_lastWeightChangeTime;
-        // How long the run this sample BROKE had lasted, or -1 if it broke none.
-        // `stableMs` is zeroed below on a moving sample, so without this the log
-        // reads `stable: 0 ms` and a submitted log can no longer show how long the
-        // scale had been still before it moved. Only a NEAR-MISS is worth saying:
-        // during a drip most samples move, and each one's broken "run" is just the
-        // sample interval, so reporting every one would add ~100 redundant lines a
-        // shot to the logs this subsystem is diagnosed from. Half the threshold is
-        // the point past which the sample stopped a settle that was under way.
+        // How long the run this sample BROKE had lasted, or -1. `stableMs` is zeroed
+        // below on a moving sample, so this keeps the length for the log. Only a
+        // NEAR-MISS (half the threshold) is logged: during a drip most samples move,
+        // and logging each would add ~100 redundant lines a shot.
         qint64 endedStillMs = -1;
         if (delta >= SETTLING_STILL_DELTA_G) {
             m_lastStableWeight = weight;
             m_lastWeightChangeTime = now;
-            // The run of stillness ends AT this sample, so it is 0 ms long — not
-            // the length of the run that preceded it. `stableMs` was sampled before
-            // this update, and the fast path below completes settling at `weight`,
-            // so leaving it stale let a sample that MOVED the scale be recorded as
-            // the settled weight, logging "stable for 1007 ms" for a run that had
-            // ended one sample ago.
+            // The run of stillness ends AT this sample, so it is 0 ms long. Left
+            // stale, the fast path below would record a sample that MOVED the scale
+            // as the settled weight.
             //
-            // What reaches here is any change of at least 0.1 g the gates above did
-            // not claim: an increase still within maxPlausibleDripG() of the stop
-            // weight, or a drop under CUP_REMOVED_DROP_G — a small shot lifted to
-            // near zero. So a real disturbance can reach this branch; an earlier
-            // draft claimed a cup lift "cannot happen" here and was wrong. Found
-            // from a suite failure, not from #1280.
+            // A real disturbance can reach here: an increase within
+            // maxPlausibleDripG() of the stop weight, or a drop under
+            // CUP_REMOVED_DROP_G.
             if (stableMs >= SETTLING_STABLE_MS / 2)
                 endedStillMs = stableMs;
             stableMs = 0;
         }
 
-        // Calculate rolling average
         double avg = 0;
         for (int i = 0; i < m_settlingWindowCount; i++)
             avg += m_settlingWindow[i];
@@ -383,7 +339,7 @@ void ShotTimingController::onWeightSample(double weight, double flowRate, double
                          .arg(avgDrift, 0, 'f', 2).arg(endedStillMs));
         }
 
-        // Fast path: absolute stillness for SETTLING_STABLE_MS (original behavior)
+        // Fast path: absolute stillness
         if (stableMs >= SETTLING_STABLE_MS) {
             SAWT_INFO(settledLine(SettledBy::Stillness, weight, stableMs, false));
             completeSettling();
@@ -395,33 +351,22 @@ void ShotTimingController::onWeightSample(double weight, double flowRate, double
             // still recovering from pump-vibration artifacts — don't declare stable.
             bool avgBelowStop = (m_weightAtStop > 0 && avg < m_weightAtStop - SETTLING_AVG_BELOW_STOP_G);
 
-            // Drip-still-ongoing guard: if the current weight is significantly above
-            // the rolling average, the circular buffer still contains earlier (lower)
-            // samples from the start of the drip — the average is lagging, not stable.
-            // A slow drip (e.g. 0.15 g/sample at 4Hz) produces avg drift close to the
-            // drift rate itself — near but below SETTLING_AVG_THRESHOLD — so the drift
-            // check alone is insufficient. Requiring weight ≤ avg + SETTLING_ABOVE_AVG_MARGIN
-            // ensures we don't declare stable until the current reading has caught up
-            // to the window mean (i.e. the drip has effectively stopped).
+            // Drip-still-ongoing guard: a weight well above the rolling average means
+            // the window still holds earlier drip samples and the average is lagging.
+            // A slow drip (e.g. 0.15 g/sample at 4Hz) drifts just below
+            // SETTLING_AVG_THRESHOLD, so the drift check alone is insufficient.
             bool weightAboveAvg = (weight > avg + SETTLING_ABOVE_AVG_MARGIN);
 
             if (avgDrift < SETTLING_AVG_THRESHOLD && !avgBelowStop && !weightAboveAvg) {
-                // Average is stable and current weight is within it - check how long.
                 if (m_settlingAvgStableSince == 0)
                     m_settlingAvgStableSince = now;
 
                 qint64 avgStableMs = now - m_settlingAvgStableSince;
                 // Capture the clean avg only after the gate has held continuously
-                // for SETTLING_CLEAN_CAPTURE_MS (#1280). Capturing on every gate
-                // fire (the original PR-1282 attempt) over-fired on noisy/oscillating
-                // settles where the window avg transiently satisfied the gate at
-                // values nowhere near the true cup weight; corpus-scan of 953
-                // real shots found 2 such false-positive transients vs 2
-                // legitimate recoveries before this guard was added.
+                // for SETTLING_CLEAN_CAPTURE_MS (#1280). Capturing on every gate fire
+                // caught transient averages nowhere near the true cup weight: a scan
+                // of 953 real shots found 2 such false positives vs 2 real recoveries.
                 if (avgStableMs >= SETTLING_CLEAN_CAPTURE_MS) {
-                    // Log the FIRST capture each settling cycle (m_lastCleanSettlingAvg
-                    // is reset to 0 at startShot/startSettlingTimer). Subsequent gate
-                    // fires keep updating the value silently; the final result retains it.
                     if (m_lastCleanSettlingAvg <= 0.0) {
                         SAWT_LOG(QStringLiteral("First clean-avg capture at %1 g "
                                                 "(gate held %2 ms, SAW trigger %3 g)")
@@ -432,11 +377,10 @@ void ShotTimingController::onWeightSample(double weight, double flowRate, double
                 }
                 if (avgStableMs >= SETTLING_STABLE_MS) {
                     SAWT_INFO(settledLine(SettledBy::Average, avg, avgStableMs, false, weight));
-                    m_weight = avg;  // Use the average as final weight
+                    m_weight = avg;
                     completeSettling();
                 }
             } else {
-                // Average still drifting, weight still rising, or below stop weight - reset
                 if (avgBelowStop && m_settlingAvgStableSince > 0)
                     SAWT_LOG(QStringLiteral("Avg %1 g below stop weight %2 g - not settling yet")
                                  .arg(avg, 0, 'f', 1).arg(m_weightAtStop, 0, 'f', 1));
@@ -455,7 +399,6 @@ void ShotTimingController::onWeightSample(double weight, double flowRate, double
             m_lastSettlingAvg = avg;
         }
 
-        // Don't process stop conditions - just track weight
         return;
     }
 
@@ -473,7 +416,7 @@ void ShotTimingController::onWeightSample(double weight, double flowRate, double
     // Combined with 1s LSLR window gives ~1.6s effective smoothing
     constexpr double alpha = 0.3;
     if (!m_flowRateInitialized) {
-        m_smoothedFlowRate = flowRate;  // Bootstrap first sample
+        m_smoothedFlowRate = flowRate;
         m_flowRateInitialized = true;
     } else {
         m_smoothedFlowRate = alpha * flowRate + (1.0 - alpha) * m_smoothedFlowRate;
@@ -485,9 +428,8 @@ void ShotTimingController::onWeightSample(double weight, double flowRate, double
         emit weightBaselineReady((QDateTime::currentMSecsSinceEpoch() - m_displayTimeBase) / 1000.0, weight);
     emit weightChanged();
 
-    // Weight is cached here, emitted to graph in onShotSample for perfect timestamp sync.
-    // SOW and per-frame weight checks are now handled by WeightProcessor on a dedicated
-    // worker thread, eliminating main-thread congestion from the critical stop path.
+    // Weight is graphed from onShotSample. SOW and per-frame weight checks run in
+    // WeightProcessor on its own worker thread, off the main thread's stop path.
 }
 
 // The first sample at or after each whole second since the save, labelled with its
@@ -563,8 +505,7 @@ void ShotTimingController::tare()
         m_scale->resetFlowCalculation();  // Avoid flow rate spikes after tare
     }
 
-    // Fire-and-forget: assume tare worked, set weight to 0 immediately
-    // Weight samples are ignored until extraction starts anyway (preheating phase)
+    // Fire-and-forget: weight samples are ignored until extraction starts anyway.
     m_weight = 0;
     m_tareState = TareState::Complete;
     emit tareCompleteChanged();
@@ -597,8 +538,6 @@ void ShotTimingController::onDisplayTimerTick()
             } else if (m_settlingWindowCount > 0 && m_weight > avg + SETTLING_ABOVE_AVG_MARGIN) {
                 // BLE silence during potential active drip (1-2s): weight above
                 // rolling avg. Wait for more samples before declaring stable.
-                // Throttle to 1/sec — this fires every 50ms tick and produces
-                // 100+ log lines per shot when the scale goes silent.
                 if (now - m_lastDripOngoingLogMs >= DRIP_ONGOING_LOG_THROTTLE_MS) {
                     SAWT_LOG(QStringLiteral("Timer: silent but weight %1 g still above avg %2 g "
                                             "- drip may still be ongoing")
@@ -628,11 +567,8 @@ void ShotTimingController::onDisplayTimerTick()
                     m_settlingAvgStableSince = 0;
                 } else {
                     SAWT_INFO(settledLine(SettledBy::Average, avg, avgStableMs, true, m_weight));
-                    // #1280: mirror the onWeightSample capture so the
-                    // BLE-silence completion path also records the last
-                    // clean avg. Cup-removed only fires from onWeightSample
-                    // today, so this is a future-safety capture matching
-                    // the design contract in design.md.
+                    // #1280: mirror the onWeightSample capture on the
+                    // BLE-silence completion path (design contract in design.md).
                     m_lastCleanSettlingAvg = avg;
                     m_weight = avg;
                     completeSettling();
@@ -645,8 +581,7 @@ void ShotTimingController::onDisplayTimerTick()
 void ShotTimingController::onSawTriggered(double weightAtStop, double flowRateAtStop, double targetWeight,
                                           double expectedDrip)
 {
-    // Called on main thread (via QueuedConnection) when WeightProcessor detects SAW.
-    // Captures state for SAW learning — settling will run after the shot ends.
+    // Queued from WeightProcessor. Settling runs after the shot ends.
     m_stopAtWeightTriggered = true;
     m_sawTriggeredThisShot = true;
     m_flowRateAtStop = flowRateAtStop;
@@ -661,8 +596,6 @@ void ShotTimingController::onSawTriggered(double weightAtStop, double flowRateAt
 
 void ShotTimingController::recordWeightExit(int frameNumber)
 {
-    // Called by WeightProcessor (via QueuedConnection) when per-frame weight exit fires.
-    // Tracks which frames exited by weight for transition reason inference.
     m_weightExitFrames.insert(frameNumber);
 }
 
@@ -764,7 +697,6 @@ void ShotTimingController::startSettlingTimer()
     m_settleRateRecovery = {};
     m_lastWeightChangeTime = QDateTime::currentMSecsSinceEpoch();
 
-    // Initialize rolling average window
     m_settlingWindowCount = 0;
     m_settlingWindowIndex = 0;
     m_lastSettlingAvg = m_weight;
@@ -773,7 +705,7 @@ void ShotTimingController::startSettlingTimer()
     m_lastDripOngoingLogMs = 0;  // Allow first "drip ongoing" log immediately
 
     m_sawSettling = true;
-    m_settlingTimer.setInterval(10000);  // 10 second max timeout
+    m_settlingTimer.setInterval(10000);
     m_settlingTimer.start();
     emit sawSettlingChanged();
 }
@@ -784,7 +716,6 @@ void ShotTimingController::onSettlingComplete()
     m_sawTriggeredThisShot = false;
     m_sawSettling = false;
 
-    // Settling is done - stop display timer and notify UI
     m_displayTimer.stop();
     emit sawSettlingChanged();
 
@@ -792,43 +723,20 @@ void ShotTimingController::onSettlingComplete()
                                    QDateTime::currentMSecsSinceEpoch(), 1, QString()};
     m_postSettle->lastG = m_weight;
 
-    // Emit shotProcessingReady on scope exit so qDebug from the SAW path lands in
-    // the per-shot log before the downstream slot closes the capture window.
-    // SAW_LEARNING.md requires those lines in the per-shot log. Relies on direct
-    // (same-thread) connections — a queued connection on either signal would defeat
-    // the ordering.
+    // Emit shotProcessingReady on scope exit so the SAW path's log lines land in
+    // the per-shot log (SAW_LEARNING.md) before the downstream slot closes the
+    // capture window. Relies on direct (same-thread) connections.
     auto deferProcessing = qScopeGuard([this] { emit shotProcessingReady(); });
 
-    // Check a REAL scale is still serving. isConnected() alone cannot fail the way
-    // this guard intends: every path that drops a physical scale installs FlowScale
-    // in its place, and FlowScale's constructor calls setConnected(true) — it is
-    // permanently "connected". So a USB or BLE scale lost mid-pour left this check
-    // passing and learning proceeded on a flow-integral ESTIMATE, writing a
-    // fabricated drip into the real scale's pool.
+    // Check a REAL scale is still serving. isConnected() alone is not enough: a
+    // dropped physical scale is replaced by FlowScale, which is permanently
+    // "connected" (its constructor calls setConnected(true)).
     //
-    // Without a physical scale there is no OBSERVATION of what landed in the cup, so
-    // there is nothing for SAW to learn from — the estimate and the thing it would be
-    // corrected against are the same number.
-    //
-    // Concretely, drip is what arrives after the stop command: m_weight - m_weightAtStop,
-    // where m_weightAtStop is captured in onSawTriggered() when SAW FIRES and m_weight
-    // keeps advancing until endShot() starts settling. On a real scale that spans two
-    // physical contributions — flow still leaving the group during the DE1's stop
-    // latency, AND the gravity drip off the puck afterwards. FlowScale can only ever
-    // see the first: MachineState::onFlowSample() is gated on isFlowing(), so the
-    // moment the pour ends FlowScale goes silent and every gram that drips after it is
-    // invisible. Its drip is therefore a real number but a systematically LOW one, and
-    // it is an integral of the DE1's own flow model rather than a measurement.
-    //
-    // That biased value used to land in the SAVED scale's pool (currentScaleType()
-    // falls back to it for a virtual scale), pulling a physical scale's learned drip
-    // down so SAW stops late and overshoots once the user reconnects it.
-    //
-    // (An earlier revision of this comment claimed the learned drip was structurally
-    // ZERO, reasoning that FlowScale falls silent at the stop. It does — but not until
-    // endShot(), which is well after onSawTriggered() captured m_weightAtStop, so the
-    // stop-latency flow is still integrated. Recorded because the wrong version is
-    // more memorable than the right one, and the conclusion is unchanged either way.)
+    // FlowScale's drip is an integral of the DE1's own flow model, not an
+    // observation, and systematically LOW: MachineState::onFlowSample() is gated on
+    // isFlowing(), so it sees the stop-latency flow but none of the gravity drip.
+    // Learned into the saved scale's pool (currentScaleType() falls back to it for a
+    // virtual scale), it would make SAW stop late and overshoot on reconnect.
     //
     // FlowScale still SERVES SAW; it just must never train it.
     if (!m_scale || !m_scale->isConnected() || m_scale->isFlowScale()) {
@@ -844,12 +752,9 @@ void ShotTimingController::onSettlingComplete()
         return;
     }
 
-    // Calculate how much weight came after we sent the stop command. A negative
-    // drip is physically impossible — drip only adds — so it means the weight
-    // stream is corrupt, most often a cup lift whose drop stayed under
-    // CUP_REMOVED_DROP_G. This used to be clamped to 0 and then learned from,
-    // which laundered it past addSawLearningPoint's own `drip < 0` reject — the
-    // guard written for exactly this value. Left negative so that guard sees it.
+    // Weight that came after the stop command. A negative drip means a corrupt
+    // weight stream, most often a cup lift under CUP_REMOVED_DROP_G; left
+    // unclamped so addSawLearningPoint's `drip < 0` reject sees it.
     const double drip = m_weight - m_weightAtStop;
 
     double overshoot = m_weight - m_targetWeightAtStop;
@@ -865,15 +770,9 @@ void ShotTimingController::onSettlingComplete()
         return;
     }
 
-    // Backstop for the one path that can break the per-sample gate's invariant.
-    // That gate leaves m_weight >= m_settlingPeakWeight - CUP_REMOVED_DROP_G after
-    // every accepted sample, so the fast path and both timer paths cannot arrive
-    // here violating it; only `m_weight = avg` can, and only if the window
-    // straddles the sample that raised the peak. NOT a multi-step-removal
-    // backstop, which is what this comment used to claim: the peak is sticky, so
-    // the per-sample check catches the step that crosses the threshold. Note the
-    // `m_weight < 0` guard above also claims the small-shot case first, so the
-    // 20 g precondition coming off here changed nothing on its own.
+    // Backstop for the one path that can break the per-sample gate's invariant
+    // (m_weight >= m_settlingPeakWeight - CUP_REMOVED_DROP_G): `m_weight = avg`,
+    // when the window straddles the sample that raised the peak.
     if (m_weight < m_settlingPeakWeight - CUP_REMOVED_DROP_G) {
         SAWT_WARN(QStringLiteral("Possible cup removal detected at settling complete "
                                  "(weight=%1 g peak=%2 g), skipping learning")
@@ -881,8 +780,7 @@ void ShotTimingController::onSettlingComplete()
         return;
     }
 
-    // Validate drip is in reasonable range (0 to 20 grams)
-    // Widened from 15g to allow learning from badly miscalibrated predictions
+    // Up to 20 g, so badly miscalibrated predictions can still be learned from.
     if (drip > 20.0) {
         SAWT_WARN(QStringLiteral("Drip out of range (%1 g), skipping learning")
                       .arg(drip, 0, 'f', 2));
@@ -894,6 +792,6 @@ void ShotTimingController::onSettlingComplete()
                 .arg(drip, 0, 'f', 2).arg(m_flowRateAtStop, 0, 'f', 2)
                 .arg(overshoot, 0, 'f', 2));
 
-    // Emit signal for main.cpp to handle persistence (drip and flow, not lag)
+    // main.cpp persists drip and flow (not lag).
     emit sawLearningComplete(drip, m_flowRateAtStop, overshoot, m_expectedDripAtStop);
 }

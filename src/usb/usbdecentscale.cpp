@@ -9,10 +9,8 @@
 #include <QDateTime>
 #include <QDebug>
 
-// Alias over the shared macro (ble/scales/scalelogging.h) — the [Scale] marker
-// and the double-write shape live there, not in a copy here. Note the shared
-// header also defines a two-argument SCALE_LOG, so this driver's one-argument
-// spelling gets its own name rather than shadowing it.
+// The shared header (ble/scales/scalelogging.h) also defines a two-argument
+// SCALE_LOG, so this driver's one-argument spelling gets its own name.
 #define USB_SCALE_LOG(msg)  SCALE_LOG_TAGGED("USB Scale", msg)
 #define USB_SCALE_INFO(msg) SCALE_INFO_TAGGED("USB Scale", msg)
 #define USB_SCALE_WARN(msg) SCALE_WARN_TAGGED("USB Scale", msg)
@@ -38,7 +36,6 @@ UsbDecentScale::UsbDecentScale(QObject* parent)
     connect(m_port, &QSerialPort::errorOccurred, this, &UsbDecentScale::onErrorOccurred);
 #endif
 
-    // Heartbeat every 1 second (same as BLE DecentScale)
     connect(&m_heartbeatTimer, &QTimer::timeout, this, &UsbDecentScale::onHeartbeatTimer);
 }
 
@@ -53,13 +50,12 @@ UsbDecentScale::~UsbDecentScale()
 
 void UsbDecentScale::connectToDevice(const QBluetoothDeviceInfo& device)
 {
-    // USB scale doesn't use BLE device info — call open() directly
+    // Callers use open() instead.
     Q_UNUSED(device);
 }
 
 void UsbDecentScale::tare()
 {
-    // Same as BLE: 0x0F 0x01 0x00
     sendCommand(QByteArray::fromHex("0F0100"));
 }
 
@@ -80,13 +76,13 @@ void UsbDecentScale::resetTimer()
 
 void UsbDecentScale::wake()
 {
-    // LCD enable (grams mode): 0A 01 01 00 01
+    // LCD enable, grams mode.
     sendCommand(QByteArray::fromHex("0A01010001"));
 }
 
 void UsbDecentScale::sleep()
 {
-    // LCD disable + sleep: 0A 02 00
+    // LCD disable + sleep.
     sendCommand(QByteArray::fromHex("0A0200"));
     emit sleepCompleted();
 }
@@ -115,9 +111,6 @@ void UsbDecentScale::startFirmwareUpdate(const QString& targetVersion)
     // Written raw rather than through sendCommand: USB is framed, not
     // packetised, and a targeted 0x1B is exactly a five-byte frame
     // (openscale include/decent_protocol_frame.h, decentCommandFrameLength).
-    // sendCommand's padding would leave the pad and checksum to the scale's
-    // text path, which splits a run at the first 0x03 — harmless in practice,
-    // but writing the frame the framer expects needs no such argument.
     QByteArray frame;
     frame.append(DecentScaleProtocol::PacketHeader);
     frame.append(command);
@@ -136,24 +129,20 @@ void UsbDecentScale::open(const QString& portName)
 
 #ifdef Q_OS_ANDROID
     Q_UNUSED(portName);
-    // On Android, AndroidUsbScaleHelper is already open (UsbScaleManager opened it)
-    // Log-only, like the DE1's SerialTransport. errorOccurred on a ScaleDevice
-    // reaches a MODAL (main.cpp wires it to BLEManager::errorOccurred), and
-    // UsbScaleManager::connectToScale() already handles every failure below:
-    // it checks isConnected() after open(), tears the half-open scale down, and
-    // re-arms discovery so the next poll re-probes. A dialog here interrupts a
-    // recovery already under way — and did it with a raw "[USB Scale]" log
-    // prefix in the message. (#1658)
+    // UsbScaleManager already opened AndroidUsbScaleHelper.
+    // Log-only: errorOccurred on a ScaleDevice reaches a MODAL (main.cpp wires it
+    // to BLEManager::errorOccurred), and UsbScaleManager::connectToScale() handles
+    // every failure below by checking isConnected() after open(). (#1658)
     if (!AndroidUsbScaleHelper::isOpen()) {
         USB_SCALE_WARN(QStringLiteral("Android USB connection not open — open aborted"));
         return;
     }
 
     m_buffer.clear();
-    m_readTimer.start(20);  // 50Hz polling
+    m_readTimer.start(20);
 #else
     if (portName.isEmpty()) {
-        // Programming error — the caller resolved a confirmed port before this.
+        // Programming error: the caller resolves a confirmed port first.
         USB_SCALE_WARN(QStringLiteral("No port name specified — open aborted"));
         return;
     }
@@ -179,13 +168,11 @@ void UsbDecentScale::open(const QString& portName)
     setConnected(true);
     USB_SCALE_INFO("Connected");
 
-    // Send init command (from Decaid): 0x20 0x01
+    // Init command, from Decaid.
     sendCommand(QByteArray::fromHex("200100"));
 
-    // Enable LCD
     wake();
 
-    // Start heartbeat (keeps scale connection alive)
     m_heartbeatTimer.start(1000);
 }
 
@@ -195,7 +182,7 @@ void UsbDecentScale::close()
 
 #ifdef Q_OS_ANDROID
     m_readTimer.stop();
-    // Don't close AndroidUsbScaleHelper here — UsbScaleManager manages the lifecycle
+    // UsbScaleManager owns AndroidUsbScaleHelper's lifecycle.
 #else
     if (m_port && m_port->isOpen()) {
         m_port->close();
@@ -204,8 +191,7 @@ void UsbDecentScale::close()
 
     m_buffer.clear();
 
-    // Run end for the frame-shape collapse, which is keyed by shapes this
-    // driver does not enumerate — hence flushAll (core/logcollapse.h). Without
+    // flushAll, because the shapes are not enumerated (core/logcollapse.h). Without
     // it a port's tally would surface on the next port's first odd frame.
     for (const auto& [shape, collapsed] :
          m_frameShapeLog.flushAll(QDateTime::currentMSecsSinceEpoch())) {
@@ -232,9 +218,7 @@ void UsbDecentScale::close()
 void UsbDecentScale::onReadTimer()
 {
     if (!AndroidUsbScaleHelper::isOpen()) {
-        // Unplugged. close() drops the scale, UsbScaleManager's poll notices and
-        // emits scaleLost(), and the UI follows — no dialog needed for an action
-        // the user just took. (#1658)
+        // Log-only: UsbScaleManager's poll emits scaleLost() and the UI follows. (#1658)
         USB_SCALE_WARN(QStringLiteral("Android USB connection lost"));
         close();
         return;
@@ -277,7 +261,6 @@ void UsbDecentScale::onHeartbeatTimer()
 {
     if (!isConnected()) return;
 
-    // Heartbeat: 0A 03 FF FF (same as BLE DecentScale)
     sendCommand(QByteArray::fromHex("0A03FFFF"));
 }
 
@@ -287,23 +270,17 @@ void UsbDecentScale::onHeartbeatTimer()
 
 void UsbDecentScale::processBuffer()
 {
-    // The scale sends 7-byte binary packets starting with 0x03.
-    // Scan for valid packets, skipping any garbage bytes.
     while (m_buffer.size() >= 7) {
-        // Find the next 0x03 marker byte
         qsizetype startIdx = m_buffer.indexOf(static_cast<char>(0x03));
         if (startIdx == -1) {
-            // No marker found — discard entire buffer
             m_buffer.clear();
             return;
         }
 
-        // Discard bytes before the marker
         if (startIdx > 0) {
             m_buffer.remove(0, startIdx);
         }
 
-        // Need at least 7 bytes for a complete packet
         if (m_buffer.size() < DecentScaleProtocol::StandardFrameLength) {
             return;
         }
@@ -319,10 +296,9 @@ void UsbDecentScale::processBuffer()
 
         if (command == DecentScaleProtocol::TypeAdsDebug) {
             // Consumed whole, not decoded: nothing in the app reads ADS
-            // internals. Byte-at-a-time resync used to chew through all 41
-            // bytes in silence, and each 7-byte window it tried had a 1-in-256
-            // chance of a checksum that happened to match — a fabricated weight
-            // or button event out of debug telemetry.
+            // internals. A byte-at-a-time resync through 41 bytes gives each
+            // 7-byte window a 1-in-256 chance of a matching checksum — a
+            // fabricated weight or button event out of debug telemetry.
             if (DecentScaleProtocol::checksumMatches(m_buffer, frameLen)) {
                 logFrameShapeOnce(QStringLiteral("ADS debug frame (type 0x25)"),
                                   m_buffer.left(frameLen));
@@ -330,8 +306,7 @@ void UsbDecentScale::processBuffer()
                 continue;
             }
             // Checksum fails, so this 0x03 0x25 is payload rather than a frame
-            // start. Resync, reported by the same line as any other bad
-            // checksum below rather than a second one saying the same thing.
+            // start. Resync, reported like any other bad checksum.
             logFrameShapeOnce(QString("Bad checksum on type 0x%1, resyncing")
                                   .arg(command, 2, 16, QChar('0')),
                               m_buffer.left(frameLen));
@@ -341,13 +316,9 @@ void UsbDecentScale::processBuffer()
 
         QByteArray packet = m_buffer.left(frameLen);
 
-        // Validate XOR checksum — skip for LED response (0x0A) which uses
-        // all 7 bytes for data (byte 6 is firmware version, not checksum)
+        // The LED response has no checksum: byte 6 is firmware version.
         if (command != DecentScaleProtocol::TypeLedResponse
             && !DecentScaleProtocol::checksumMatches(packet, frameLen)) {
-            // Bad checksum — skip this byte and try again. Logged once per
-            // shape: a stream this driver cannot frame was otherwise discarded
-            // in total silence.
             logFrameShapeOnce(QString("Bad checksum on type 0x%1, resyncing")
                                   .arg(command, 2, 16, QChar('0')),
                               packet);
@@ -355,12 +326,10 @@ void UsbDecentScale::processBuffer()
             continue;
         }
 
-        // Valid packet — consume and process
         m_buffer.remove(0, frameLen);
         processPacket(packet);
     }
 
-    // Safety: prevent unbounded buffer growth
     if (m_buffer.size() > 1024) {
         USB_SCALE_WARN(QStringLiteral("Buffer overflow, discarding %1 bytes").arg(m_buffer.size()));
         m_buffer.clear();
@@ -381,18 +350,14 @@ void UsbDecentScale::processPacket(const QByteArray& packet)
     uint8_t command = d[1];
 
     if (command == DecentScaleProtocol::TypeWeight || command == DecentScaleProtocol::TypeWeightAlt) {
-        // Weight data: bytes 2-3 are big-endian signed int16, divide by 10 for grams
         int16_t weightRaw = (static_cast<int16_t>(d[2]) << 8) | d[3];
         double weight = weightRaw / 10.0;
         setWeight(weight);
     } else if (command == DecentScaleProtocol::TypeLedResponse) {
         // LED response packet (openscale/HDS format):
         // [0]=0x03 header, [1]=0x0A type, [2-3]=weight, [4]=battery, [5-6]=firmware version
-        // Battery: 0-100 = percentage, 0xFF = charging.
-        // Drive charging as a first-class signal so the scale battery widget
-        // and Settings → Connections row can swap to the "Charging" icon
-        // and label instead of showing "100%" — matches DecentScale (BLE)
-        // and DecentScaleWifi (WiFi).
+        // Battery: 0-100 = percentage, 0xFF = charging, surfaced as charging
+        // rather than "100%", as DecentScale (BLE) and DecentScaleWifi do.
         uint8_t battByte = d[4];
         if (battByte <= 100) {
             setCharging(false);
@@ -411,7 +376,6 @@ void UsbDecentScale::processPacket(const QByteArray& packet)
             emit firmwareVersionChanged();
         }
     } else if (command == 0xAA) {
-        // Button press
         int button = d[2];
         emit buttonPressed(button);
     }
@@ -421,7 +385,6 @@ void UsbDecentScale::sendCommand(const QByteArray& commandData)
 {
     if (!isConnected()) return;
 
-    // Build 7-byte packet: [0x03, commandData[0..4], XOR]
     QByteArray packet(7, 0);
     packet[0] = 0x03;
 

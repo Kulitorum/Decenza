@@ -17,8 +17,7 @@ ScreenCaptureService::ScreenCaptureService(QQuickWindow* window, QWebSocket* soc
     , m_socket(socket)
     , m_scaleFactor(qBound(0.1, scaleFactor, 1.0))
 {
-    // Periodic capture timer — doesn't rely on frameSwapped which stops
-    // firing when the screen is static
+    // Not frameSwapped, which stops firing when the screen is static.
     m_captureTimer.setInterval(kCaptureIntervalMs);
     connect(&m_captureTimer, &QTimer::timeout,
             this, &ScreenCaptureService::onCaptureTimer);
@@ -26,7 +25,6 @@ ScreenCaptureService::ScreenCaptureService(QQuickWindow* window, QWebSocket* soc
 
     m_byteCounterTimer.start();
 
-    // Capture initial frame immediately
     QMetaObject::invokeMethod(this, &ScreenCaptureService::captureAndSend,
                               Qt::QueuedConnection);
 
@@ -40,10 +38,9 @@ ScreenCaptureService::~ScreenCaptureService()
 
 void ScreenCaptureService::onCaptureTimer()
 {
-    // Don't send if WebSocket has a large outgoing buffer (prevents disconnect)
+    // A large outgoing buffer gets the WebSocket disconnected.
     if (m_socket->bytesToWrite() > 50000) return;
 
-    // Byte throttle: reset counter each second
     if (m_byteCounterTimer.elapsed() >= 1000) {
         m_bytesSentThisSecond = 0;
         m_byteCounterTimer.restart();
@@ -206,7 +203,6 @@ void ScreenCaptureService::handleTouchEvent(const QByteArray& data)
     Qt::MouseButtons buttons = (eventType == QEvent::MouseButtonRelease)
                                    ? Qt::NoButton : Qt::LeftButton;
 
-    // Create and deliver mouse event directly to the window
     QMouseEvent mouseEvent(eventType, localPos, globalPos, button, buttons, Qt::NoModifier);
     QGuiApplication::sendEvent(m_window, &mouseEvent);
 }

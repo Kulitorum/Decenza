@@ -25,8 +25,8 @@ class McpTunnelTsnet : public QObject {
     Q_OBJECT
 public:
     enum State {
-        Stopped,     // not started
-        Starting,    // backend coming up
+        Stopped,
+        Starting,
         NeedsLogin,  // waiting for the user to authorize (see authUrl())
         Running,     // node up, Funnel active (see certDomain())
         Error        // see lastError()
@@ -41,7 +41,6 @@ public:
     explicit McpTunnelTsnet(QObject* parent = nullptr);
     ~McpTunnelTsnet() override;
 
-    // Compiled with tsnet support? False in stock builds.
     static bool isAvailable();
 
     // Start the node and enable Funnel to 127.0.0.1:localPort (async).
@@ -69,10 +68,8 @@ signals:
     void funnelGrantChanged();
 
 private:
-    // Applies a status update on the main thread (called via queued invocation
-    // from the worker, or directly by stop()). Updates carrying a stale epoch —
-    // posted by a worker generation that has since been stopped/superseded — are
-    // dropped, so a late queued event can't clobber the current state.
+    // Main thread only: queued from the worker, or called directly by stop().
+    // Drops updates carrying a stale epoch (see m_epoch).
     void applyUpdate(quint64 epoch, State state, const QString& authUrl,
                      const QString& certDomain, const QString& errorMsg,
                      FunnelGrant grant = GrantUnknown);
@@ -80,7 +77,7 @@ private:
     void runWorker(quint64 epoch, QString stateDir, QString hostname, quint16 localPort);
 
     QThread* m_worker = nullptr;
-    std::atomic<int> m_handle{-1};   // libtailscale handle (int), -1 when none. Owned by the worker.
+    std::atomic<int> m_handle{-1};   // -1 when none. Owned by the worker.
     std::atomic<bool> m_stopRequested{false};
     // Bumped on every start()/stop(); a worker captures its epoch at launch so
     // its queued updates are ignored once a newer generation begins.

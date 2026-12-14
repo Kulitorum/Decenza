@@ -16,23 +16,8 @@ class Settings;
 class MachineState;
 struct ShotSample;
 
-/**
- * ShotTimingController centralizes all shot timing, tare management, and weight processing.
- *
- * This eliminates the previous architecture where timing was spread across:
- * - MachineState (wall-clock timer, tare flags)
- * - MainController (DE1 BLE timer sync)
- * - ShotDataModel (raw time tracking)
- *
- * Single source of truth: DE1's BLE timer (sample.timer)
- *
- * Responsibilities:
- * 1. Shot timing using DE1's BLE timer
- * 2. Tare state (Idle -> Complete)
- * 3. Weight-to-timestamp synchronization
- * 4. Stop-at-weight detection
- * 5. Per-frame weight exit detection
- */
+// Shot clock, tare state, weight timestamps, and the settling pass after a SAW stop.
+// Stop and weight-exit decisions run in WeightProcessor.
 class ShotTimingController : public QObject {
     Q_OBJECT
     Q_PROPERTY(double shotTime READ shotTime NOTIFY shotTimeChanged)
@@ -63,21 +48,15 @@ public:
 
     // Shot lifecycle
     void startShot();   // Called when espresso cycle starts
-    void endShot();     // Called when shot ends
+    void endShot();
 
     // Transition reason tracking
     bool wasWeightExit(int frameNumber) const { return m_weightExitFrames.contains(frameNumber); }
 
-    // #1161: true iff stop-at-weight (SAW) ended this shot. Backed by
-    // m_stopAtWeightTriggered (set in onSawTriggered, reset ONLY in
-    // startShot) — NOT m_sawTriggeredThisShot, which onSettlingComplete /
-    // the cup-removal path / the settling-cancel branch all clear *before*
-    // emitting shotProcessingReady, so it is already false by the time the
-    // synchronous onShotEnded save reads it. m_stopAtWeightTriggered is
-    // reset at startShot() line ~97, which runs AFTER the settling-cancel
-    // emit (line ~83) that saves the prior shot, so it remains valid for
-    // every onShotEnded save path (normal settle, back-to-back, cup
-    // removal).
+    // #1161: backed by m_stopAtWeightTriggered, reset ONLY in startShot() after the
+    // settling-cancel emit that saves the prior shot — NOT m_sawTriggeredThisShot,
+    // which every settle-end path clears *before* emitting shotProcessingReady, so
+    // the synchronous save would read false.
     bool wasSawTriggered() const { return m_stopAtWeightTriggered; }
 
     // Data ingestion
@@ -86,14 +65,12 @@ public:
     // Called by WeightProcessor (via QueuedConnection from worker thread)
     void onWeightSample(double weight, double flowRate, double flowRateShort = 0);
 
-    // The pre-shot zero offset WeightProcessor is currently subtracting from the weights it
-    // emits (WeightProcessor::preShotZeroOffsetChanged). Cleared after each shot is saved.
+    // From WeightProcessor::preShotZeroOffsetChanged. Cleared after each shot is saved.
     void setAppliedZeroOffset(double offsetG) { m_appliedZeroOffsetG = offsetG; }
 
-    // Called by WeightProcessor when SAW triggers (captures state for learning)
+    // Queued from WeightProcessor.
     void onSawTriggered(double weightAtStop, double flowRateAtStop, double targetWeight, double expectedDrip = 0.0);
 
-    // Called by WeightProcessor when per-frame weight exit fires (for transition tracking)
     void recordWeightExit(int frameNumber);
 
     // Tare control
@@ -118,11 +95,10 @@ signals:
     void weightBaselineReady(double time, double weight);
     void weightSourceUsed(const QString& source);
 
-    // SAW learning - emits drip (grams after stop) and flow rate for learning
+    // drip: grams that landed after the stop.
     void sawLearningComplete(double drip, double flowAtStop, double overshoot, double expectedDrip);
 
-    // Emitted when shot is ready to be saved/processed
-    // (immediately if no SAW, or after settling if SAW triggered)
+    // Immediately without SAW, otherwise after settling.
     void shotProcessingReady();
 
 private slots:
@@ -137,7 +113,6 @@ private:
     void completeSettling();
     // `disturbance` is None for a cup lift.
     void abandonSettling(double reading, double flowShort, Settling::SettleDisturbance disturbance);
-    // The tail every abandon shares: save `savedG`, leave settling, release the shot.
     void finishAbandonedSettle(double savedG);
     void tracePostSettle(double weight);
     void flushPostSettleTrace(const QString& reason = QString());
@@ -149,32 +124,32 @@ private:
     MachineState* m_machineState = nullptr;
     const Profile* m_currentProfile = nullptr;
 
-    // Timing state (wall clock based - simple and reliable)
-    double m_currentTime = 0;      // Current shot time in seconds (advances during settling for graph)
+    // Timing state (wall clock)
+    double m_currentTime = 0;      // seconds; advances during settling for the graph
     double m_extractionEndTime = 0; // Frozen at extraction end (for timer display and saved duration)
     bool m_shotActive = false;
 
     // Weight state
     double m_weight = 0;
     double m_flowRate = 0;
-    double m_smoothedFlowRate = 0.0;  // EMA-smoothed flow rate for display/recording
-    bool m_flowRateInitialized = false; // First sample bootstraps EMA
+    double m_smoothedFlowRate = 0.0;
+    bool m_flowRateInitialized = false;
     bool m_stopAtWeightTriggered = false;
-    QSet<int> m_weightExitFrames;    // Frames that exited due to weight (for transition reason tracking)
-    int m_currentFrameNumber = -1;   // Current frame number from shot samples
-    bool m_extractionStarted = false; // True after frame 0 seen (preheating complete)
+    QSet<int> m_weightExitFrames;
+    int m_currentFrameNumber = -1;
+    bool m_extractionStarted = false;
 
     // SAW learning state
     bool m_sawTriggeredThisShot = false;
     double m_flowRateAtStop = 0.0;
-    double m_weightAtStop = 0.0;      // Weight when SAW triggered
+    double m_weightAtStop = 0.0;
     double m_targetWeightAtStop = 0.0;
     double m_expectedDripAtStop = 0.0;
     QTimer m_settlingTimer;
-    bool m_sawSettling = false;  // Event-based flag (not timer-backed) for settling state
-    double m_lastStableWeight = 0.0;  // For detecting weight stabilization
-    qint64 m_lastWeightChangeTime = 0; // Timestamp of last significant weight change (ms)
-    double m_settlingPeakWeight = 0.0; // Peak weight seen during settling (for cup removal detection)
+    bool m_sawSettling = false;  // event-based, not timer-backed
+    double m_lastStableWeight = 0.0;
+    qint64 m_lastWeightChangeTime = 0; // ms
+    double m_settlingPeakWeight = 0.0; // for cup-lift detection
     double m_settleStartWeight = 0.0;  // m_weight when settling began; see Settling::settleBaseG()
     double m_settleFlowRefGps = -1.0;  // Settling::settleFlowRefGps(), set on the first sample
     bool m_settleAmountCheck = true;   // the profile's drip is bounded (espresso group)
@@ -185,14 +160,12 @@ private:
     double m_pendingFlowGps = 0.0;
     Settling::SettleDisturbance m_pendingDisturbance = Settling::SettleDisturbance::None;
 
-    // Rolling average for settling stability detection
-    // Tolerates oscillations by checking if the average weight has stopped drifting.
-    // Scale cadences vary 4–10 Hz across supported hardware (Decent v1 ~4 Hz, most
-    // WiFi/v2 scales ~10 Hz); window size is chosen to absorb at least one full
+    // Rolling average for settling stability detection: tolerates oscillation by
+    // checking whether the average has stopped drifting. Scale cadences vary 4–10 Hz
+    // (Decent v1 ~4 Hz, most WiFi/v2 scales ~10 Hz); the window absorbs one full
     // BLE drop-out without losing the trend.
-    // Both "drip still ongoing" log sites throttle on this one interval. Without
-    // it onDisplayTimerTick's fires every 50 ms tick and onWeightSample's fires on
-    // every sample (4-10 Hz depending on scale) — 100+ lines a shot either way.
+    // Both "drip still ongoing" log sites throttle on this interval; unthrottled,
+    // one fires every 50 ms tick and the other per sample — 100+ lines a shot.
     static constexpr int DRIP_ONGOING_LOG_THROTTLE_MS = 1000;
     double m_settlingWindow[Settling::SETTLING_WINDOW_SIZE] = {};
     int m_settlingWindowCount = 0;
@@ -200,14 +173,12 @@ private:
     double m_lastSettlingAvg = 0.0;
     // Most recent rolling-window avg observed while the stability gate held
     // (drift < SETTLING_AVG_THRESHOLD, weight ≤ avg + SETTLING_ABOVE_AVG_MARGIN,
-    // avg ≥ m_weightAtStop − 0.5) AND the gate had been holding for at least
-    // SETTLING_CLEAN_CAPTURE_MS — see that constant for the rationale behind
-    // the time gate. Used as the cup-removal fallback for m_weight when the
-    // user lifts the cup before SETTLING_STABLE_MS elapses.
-    // 0 ⇒ no clean avg has been observed yet this settling cycle.
+    // avg ≥ m_weightAtStop − 0.5) for at least SETTLING_CLEAN_CAPTURE_MS. The
+    // cup-removal fallback when the cup is lifted before SETTLING_STABLE_MS.
+    // 0 ⇒ none observed yet this settling cycle.
     double m_lastCleanSettlingAvg = 0.0;
     qint64 m_settlingAvgStableSince = 0; // When the rolling avg stopped drifting
-    qint64 m_lastDripOngoingLogMs = 0;   // Throttle "drip still ongoing" log to 1/sec
+    qint64 m_lastDripOngoingLogMs = 0;
 
     // After-settle trace: one DEBUG line per shot with the reading for 5 s after the
     // saved weight was taken, to see whether it kept moving. Sample-driven, no timer.
@@ -231,7 +202,7 @@ private:
 
     // Display timer (for smooth UI updates between BLE samples)
     QTimer m_displayTimer;
-    qint64 m_displayTimeBase = 0;  // Wall clock when shot started
+    qint64 m_displayTimeBase = 0;
 
 #ifdef DECENZA_TESTING
     friend class tst_Settling;

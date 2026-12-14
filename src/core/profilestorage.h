@@ -5,9 +5,7 @@
 #include <QString>
 #include <QStringList>
 
-// ProfileStorage handles profile persistence with external storage on Android
-// (Documents/Decenza folder) to ensure profiles survive app reinstalls.
-// On other platforms, uses standard file paths.
+// External storage on Android (Documents/Decenza) so profiles survive app reinstalls.
 class ProfileStorage : public QObject {
     Q_OBJECT
 
@@ -17,55 +15,49 @@ class ProfileStorage : public QObject {
 public:
     explicit ProfileStorage(QObject* parent = nullptr);
 
-    // Check if storage is configured (permission granted on Android, always true on desktop)
+    // Permission granted on Android; always true on desktop.
     bool isConfigured() const;
 
-    // Check if we need to show the setup dialog (Android 11+ only, first launch)
+    // Whether to show the setup dialog: Android 6+, until permission is granted or skipped.
     bool needsSetup() const;
 
-    // Request storage permission (opens Android settings)
+    // Opens Android settings.
     Q_INVOKABLE void selectFolder();
 
-    // Skip setup (user chose not to grant permission)
     Q_INVOKABLE void skipSetup();
 
-    // Check permission status and emit signals (call when app resumes)
+    // Call when the app resumes.
     Q_INVOKABLE void checkPermissionAndNotify();
 
-    // List all profile filenames (without .json extension)
+    // Filenames without the .json extension
     QStringList listProfiles() const;
 
-    // Read profile JSON content
     QString readProfile(const QString& filename) const;
 
-    // Write profile JSON content
     bool writeProfile(const QString& filename, const QString& content);
     // Shared destination writer for worker-staged profile restores. The caller
     // supplies captured storage paths so platform APIs stay on the owning thread.
     static bool writeProfileContentToPath(const QString& path, const QByteArray& content);
 
-    // Delete a profile
     bool deleteProfile(const QString& filename);
 
-    // Check if a profile exists
     bool profileExists(const QString& filename) const;
 
-    // Get the fallback (app-internal) profiles path
+    // The app-internal profiles path
     QString fallbackPath() const;
 
-    // Get the external profiles path (Documents/Decenza on Android)
+    // Documents/Decenza on Android.
     QString externalProfilesPath() const;
 
     // Capture platform paths on the owner thread before starting a backup.
     QStringList backupRoots() const;
 
-    // Get the user profiles path (for user-created profiles)
     QString userProfilesPath() const;
 
-    // Get the downloaded profiles path (for profiles imported from Visualizer)
+    // Profiles imported from Visualizer.
     QString downloadedProfilesPath() const;
 
-    // Get the path for shot history exports. On Android with storage permission it is
+    // Shot history exports. On Android with storage permission it is
     // a sibling of user/ under Documents/Decenza; on other platforms it is a sibling
     // of profiles/ under AppDataLocation. Creates the directory if it doesn't already exist.
     QString userHistoryPath() const;
@@ -75,7 +67,7 @@ public:
     // no-ops when the feature has never been used.
     QString userHistoryPathIfExists() const;
 
-    // Migrate profiles from internal to external storage (call after permission granted)
+    // Call after permission is granted.
     Q_INVOKABLE void migrateProfilesToExternal();
 
 signals:

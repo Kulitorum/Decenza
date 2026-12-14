@@ -95,9 +95,7 @@ QJsonObject SettingsSerializer::exportToJson(Settings* settings, bool includeSen
         p["name"] = m["name"].toString();
         p["duration"] = m["duration"].toInt();
         p["flow"] = m["flow"].toInt();
-        // Per-pitcher steam temperature; legacy presets (and pre-temperature
-        // backups) fall back to the current global steam temperature. Disabled
-        // presets carry no temperature — the heater is off for them.
+        // Heater-off presets carry no temperature.
         if (!SettingsBrew::isHeaterOffPitcher(m))
             p["temperature"] = m.contains("temperature") ? m["temperature"].toDouble()
                                                          : settings->brew()->steamTemperature();
@@ -157,8 +155,8 @@ QJsonObject SettingsSerializer::exportToJson(Settings* settings, bool includeSen
     flush["presets"] = flushPresets;
     root["flush"] = flush;
 
-    // Bean presets were replaced by coffee bags (bean-bag-inventory). Bags
-    // live in the shot history database, which transfers via the DB import
+    // Coffee bags (bean-bag-inventory) live in the shot history database,
+    // which transfers via the DB import
     // path (with id remapping) — not through settings JSON. dye/activeBagId,
     // dye/activeEquipmentId (the active equipment package), dye/activeRecipeId,
     // and dye/autoLoadRecipeId (recipe-auto-load) are likewise deliberately
@@ -242,13 +240,11 @@ QJsonObject SettingsSerializer::exportToJson(Settings* settings, bool includeSen
     // Device-independent, unlike backgroundImagePath (a local filesystem path, which is
     // deliberately not exported) — a preset id means the same thing on the target device.
     theme["backgroundPreset"] = settings->theme()->backgroundPreset();
-    // As device-independent as the colour, and half the user's choice — omitting it meant a
-    // migration restored the colour and silently dropped its pattern.
+    // As device-independent as the colour, and half the user's choice.
     theme["backgroundPattern"] = settings->theme()->backgroundPattern();
     // WHICH KIND of background is chosen. Needed because a shot-chart background has no
     // parameter of its own to infer it from — omit this and a restore of a device using
-    // one comes back with no background at all, reporting success. Same omission the
-    // pattern suffered above; it is exported for the same reason.
+    // one comes back with no background at all, reporting success.
     theme["backgroundSource"] = settings->theme()->backgroundSource();
     theme["backgroundShotAdvanced"] = settings->theme()->backgroundShotAdvanced();
     theme["glassChrome"] = settings->theme()->glassChrome();
@@ -442,9 +438,6 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
                 portal.value("address").toString(settings->hardware()->portalAddress()),
                 portal.value("name").toString(settings->hardware()->portalName()));
     }
-    // Set false by any step that could not apply what the backup asked for.
-    // The single `return true` this function used to end on made every failure
-    // unreportable by construction.
     bool importOk = true;
     // Machine settings
     if (json.contains("machine") && !excludeKeys.contains("machine")) {
@@ -492,16 +485,13 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
         if (steam.contains("autoFlushSeconds")) settings->brew()->setSteamAutoFlushSeconds(steam["autoFlushSeconds"].toInt());
         if (steam.contains("twoTapStop")) settings->hardware()->setSteamTwoTapStop(steam["twoTapStop"].toBool());
 
-        // Import pitcher presets
         if (steam.contains("pitcherPresets")) {
-            // Clear existing presets first by removing them in reverse order
             // steamPitcherCount(), not steamPitcherPresets().size(): the latter
             // includes the synthetic "Heater off" entry, which has no stored row
             // to remove.
             for (int i = settings->brew()->steamPitcherCount() - 1; i >= 0; --i) {
                 settings->brew()->removeSteamPitcherPreset(i);
             }
-            // Add imported presets
             QJsonArray presets = steam["pitcherPresets"].toArray();
             for (const QJsonValue& v : presets) {
                 QJsonObject p = v.toObject();
@@ -536,7 +526,6 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
         // Apply the master toggle AFTER the preset loop: setSteamPitcherCalibration()
         // auto-enables weight-timed steaming, so applying it earlier would let a
         // calibrated preset clobber a backup where the user had the feature OFF.
-        // The serialized value must win.
         if (steam.contains("milkAutoCaptureEnabled")) settings->brew()->setMilkAutoCaptureEnabled(steam["milkAutoCaptureEnabled"].toBool());
         // A backup from before per-pitcher rates carries one global rate: give
         // it to every pitcher that came without its own.
@@ -548,17 +537,15 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
         }
         // Apply the selected pitcher AFTER any preset rebuild (and regardless of
         // whether this JSON carried a presets array) — setting it mid-rebuild would
-        // leave it clamped to a stale index. Out-of-range is dropped with a log.
+        // leave it clamped to a stale index.
         if (steam.contains("selectedPitcher")) {
             const int sel = steam["selectedPitcher"].toInt();
             if (sel == SettingsBrew::HeaterOffPitcherIndex
                 || (sel >= 0 && sel < settings->brew()->steamPitcherCount()))
                 settings->brew()->setSelectedSteamCup(sel);
             else {
-                // Reportable, not just logged. importFromJson returned an
-                // unconditional true, so the caller's `if (!import…)` branch was
-                // dead code and a restore that left the steam selection wrong
-                // still announced "Settings restored from backup".
+                // Reportable, not just logged: a restore that left the steam
+                // selection wrong must not announce "Settings restored from backup".
                 importOk = false;
                 DIAG_WARN(STORAGE, "SettingsSerializer") << "imported selectedPitcher" << sel
                            << "out of range after import; leaving current selection";
@@ -579,7 +566,6 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
         if (water.contains("volumeMode")) settings->brew()->setWaterVolumeMode(water["volumeMode"].toString());
         if (water.contains("selectedVessel")) settings->brew()->setSelectedWaterCup(water["selectedVessel"].toInt());
 
-        // Import vessel presets
         if (water.contains("vesselPresets")) {
             QVariantList existingPresets = settings->brew()->waterVesselPresets();
             for (qsizetype i = existingPresets.size() - 1; i >= 0; --i) {
@@ -590,7 +576,7 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
                 QJsonObject p = v.toObject();
                 // Legacy presets predate the per-preset temperature field; fall back to
                 // the device's current global hot-water temperature (matches the export
-                // side) rather than a hard-coded literal.
+                // side).
                 double presetTemp = p.contains("temperature") ? p["temperature"].toDouble()
                                                               : settings->brew()->waterTemperature();
                 settings->brew()->addWaterVesselPreset(p["name"].toString(), p["volume"].toInt(),
@@ -607,7 +593,6 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
         if (flush.contains("seconds")) settings->brew()->setFlushSeconds(flush["seconds"].toDouble());
         if (flush.contains("selectedPreset")) settings->brew()->setSelectedFlushPreset(flush["selectedPreset"].toInt());
 
-        // Import flush presets
         if (flush.contains("presets")) {
             QVariantList existingPresets = settings->brew()->flushPresets();
             for (qsizetype i = existingPresets.size() - 1; i >= 0; --i) {
@@ -634,7 +619,6 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
             // un-favorited; a wholesale replace is not that, so the pin is put
             // back unless the payload carries its own value below.
             const QString autoLoadBefore = settings->app()->autoLoadProfileFilename();
-            // Remove existing favorites in reverse
             QVariantList existingFavs = settings->app()->favoriteProfiles();
             for (qsizetype i = existingFavs.size() - 1; i >= 0; --i) {
                 settings->app()->removeFavoriteProfile(static_cast<int>(i));
@@ -730,14 +714,12 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
         if (theme.contains("backgroundPreset")) settings->theme()->setBackgroundPreset(theme["backgroundPreset"].toString());
         if (theme.contains("backgroundPattern")) settings->theme()->setBackgroundPattern(theme["backgroundPattern"].toString());
         // AFTER the colour, deliberately: selecting the shot chart clears the colour, so
-        // restoring it last is what makes the imported source win rather than be stomped
-        // by the colour line above.
+        // restoring it last is what makes the imported source win.
         //
-        // Every source is handled, not just "shot". Acting only on "shot" meant a backup
-        // saying "none" restored onto a device using the shot chart left the chart in place
-        // and reported success — the same silent-divergence bug the pattern once had, in the
-        // opposite direction. Gated on contains(): a legacy backup carries no source at all,
-        // and must not be read as a request to clear a device-local image.
+        // Every source is handled, not just "shot": a backup saying "none" restored onto a
+        // device using the shot chart must not leave the chart in place. Gated on contains():
+        // a legacy backup carries no source at all, and must not be read as a request to
+        // clear a device-local image.
         if (theme.contains("backgroundSource")) {
             const QString source = theme["backgroundSource"].toString();
             if (source == QStringLiteral("shot")) {
@@ -747,10 +729,8 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
             } else if (source == QStringLiteral("image")) {
                 // backgroundImagePath is deliberately not exported (a local filesystem path
                 // means nothing on the target), so this one cannot be restored. Clear to a
-                // DEFINED state that matches the message below: log-and-do-nothing left the
-                // device half-applied — the unconditional setBackgroundPreset("") above had
-                // already wiped its colour, while a shot source survived untouched, so the
-                // restore diverged from the backup in a different way per device.
+                // DEFINED state that matches the message below: setBackgroundPreset("") above
+                // has already wiped the colour, and doing nothing would leave a shot source.
                 settings->theme()->clearBackground();
                 DIAG_INFO(STORAGE, "SettingsSerializer") << "Backup used a background image; image paths are "
                            "device-local and are not restored. Pick a background again.";
@@ -758,7 +738,6 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
         }
         if (theme.contains("glassChrome")) settings->theme()->setGlassChrome(theme["glassChrome"].toBool());
 
-        // Restore dual palettes if present (new format)
         if (theme.contains("customColorsDark")) {
             settings->setValue("theme/customColorsDark",
                 QJsonDocument(theme["customColorsDark"].toObject()).toJson());
@@ -954,7 +933,7 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
             if (mt.contains("hotWaterFlowRate")) hw->setHotWaterFlowRate(mt["hotWaterFlowRate"].toInt());
         }
         // Flow calibration is machine-specific — skip during cross-device migration
-        // but restore from same-machine backups (caller passes excludeKeys to control this)
+        // but restore from same-machine backups.
         if (mt.contains("flowCalibrationMultiplier") && !excludeKeys.contains("flowCalibration")) {
             settings->calibration()->setFlowCalibrationMultiplier(mt["flowCalibrationMultiplier"].toDouble());
         }
@@ -996,7 +975,7 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
 
     // SAW learning (scale+profile specific, portable) — imported on LAN too;
     // NOT gated by the flowCalibration excludeKey (that guards machine-specific
-    // tuning). A dedicated "sawLearning" excludeKey can still opt out.
+    // tuning).
     if (json.contains("sawLearning") && !excludeKeys.contains("sawLearning")) {
         settings->calibration()->sawLearningImport(json["sawLearning"].toObject());
     }
@@ -1006,7 +985,6 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
         settings->app()->setDailyBackupHour(json["dailyBackupHour"].toInt());
     }
 
-    // Sync to disk
     settings->sync();
 
     return importOk;

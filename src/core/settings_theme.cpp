@@ -17,8 +17,7 @@
 #include <QJsonObject>
 #include <QJsonArray>
 
-// The four background kinds. Spelled once here rather than as literals at each comparison
-// so a typo is a link error rather than a source that silently never matches.
+// Named once so a typo fails to compile rather than silently never matching.
 namespace {
 constexpr const char* kBackgroundSourceNone = "none";
 constexpr const char* kBackgroundSourceColour = "colour";
@@ -127,22 +126,16 @@ void SettingsTheme::setBackgroundImagePath(const QString& path) {
         m_settings.setValue("theme/backgroundImagePath", path);
         emit backgroundImagePathChanged();
     }
-    // Image, colour and shot chart are one choice in one chooser, so picking an image
-    // clears the others. Done outside the != guard: re-selecting the image already set
-    // must still clear a colour, or the two could both be live.
+    // Outside the != guard: re-selecting the image already set must still clear a
+    // colour, or the two could both be live.
     if (!path.isEmpty()) {
         storeBackgroundSource(kBackgroundSourceImage);
         clearBackgroundPreset("a background image was chosen instead");
     } else if (storedBackgroundSource() == kBackgroundSourceImage) {
-        // Clearing the path the stored source NAMES. Without this the key kept pointing at
-        // an image that is gone — see the note in setBackgroundPreset.
-        //
-        // Reading the key is what makes this safe, and it depends on the ORDER above: every
-        // caller that switches source stores the new kind BEFORE clearing the old
-        // parameter, so by the time a nested clear reaches here the key already says
-        // "colour" or "shot" and this branch declines. Move the store after the clear and
-        // this silently releases a source that was just selected — clearingOneSourceDoes
-        // NotDisturbAnother is the test that would catch it.
+        // Safe only because every caller switching source stores the new kind BEFORE
+        // clearing the old parameter, so a nested clear finds a key that no longer names
+        // it. Reverse that and this releases a source just selected —
+        // clearingOneSourceDoesNotDisturbAnother catches it.
         storeBackgroundSource(QString::fromLatin1(kBackgroundSourceNone));
     }
     notifyBackgroundSourceChanged(before);
@@ -150,13 +143,8 @@ void SettingsTheme::setBackgroundImagePath(const QString& path) {
 
 QString SettingsTheme::backgroundPreset() const {
     const QString id = m_settings.value("theme/backgroundPreset", "").toString();
-    // An id we do not recognise — a downgrade, a hand-edited ini, a colour removed in a
-    // later release — reads back as "none" rather than rendering an undefined background.
+    // A downgrade, a hand-edited ini, or a colour removed in a later release.
     if (!id.isEmpty() && !BackgroundPresets::hasColour(id)) {
-        // Say so. The WRITE path was hardened against unknown ids and logs; the read path
-        // did not, so upgrading past a removed colour made the background silently vanish
-        // with nothing in the log to connect the two — and field diagnosis of this app
-        // starts from the log.
         if (!m_warnedUnknownIds.contains(id)) {
             m_warnedUnknownIds.insert(id);
             THEME_WARN_STDERR("Background",
@@ -172,10 +160,8 @@ QString SettingsTheme::backgroundPreset() const {
 void SettingsTheme::setBackgroundPreset(const QString& id) {
     m_settings.remove("theme/backgroundImageReference");
     const QString before = backgroundSource();
-    // An unrecognised id is a caller bug, not a request to clear. Erasing on it meant a
-    // restore from a backup naming a colour this build does not know silently wiped the
-    // colour the device already had — and reported success. Empty is how a caller asks
-    // for none; anything else unknown is refused and logged, as setFontSize does.
+    // An unknown id is a caller bug, not a request to clear: a backup naming a colour
+    // this build does not know must not wipe the device's colour.
     if (!id.isEmpty() && !BackgroundPresets::hasColour(id)) {
         THEME_WARN_STDERR("Background",
             QStringLiteral("Ignoring unknown background colour id: %1 - keeping %2")
@@ -195,23 +181,9 @@ void SettingsTheme::setBackgroundPreset(const QString& id) {
         storeBackgroundSource(kBackgroundSourceColour);
         setBackgroundImagePath(QString());
     } else if (storedBackgroundSource() == kBackgroundSourceColour) {
-        // Clearing the colour the stored source NAMES, so the key has to move with it.
-        //
-        // Without this the pair went permanently inconsistent — source "colour", preset
-        // empty — and stayed that way, because the guard above only ever wrote the key when
-        // a colour was SET. backgroundSource() derived "none" correctly so nothing looked
-        // wrong on screen, but it logged "not backed by a value this build can draw" on
-        // every launch for the life of the install: 152 times in one dev machine's log.
-        // That message exists to make an override diagnosable; one that fires forever on a
-        // state that can never resolve trains the reader to skip it.
-        //
-        // This is the write path recording the user's own action, not the read path
-        // rewriting stored data — backgroundSource() still derives and still rewrites
-        // nothing, which is what keeps an install predating the key working.
-        //
-        // Same ordering dependency as the branch in setBackgroundImagePath: this is safe
-        // only because a caller switching source stores the new kind before clearing the
-        // old parameter, so a nested clear finds a key that no longer names it.
+        // Otherwise source "colour" with no preset logs "not backed by a value" on every
+        // launch (152 times in one dev machine's log). Same ordering dependency as in
+        // setBackgroundImagePath.
         storeBackgroundSource(QString::fromLatin1(kBackgroundSourceNone));
     }
     notifyBackgroundSourceChanged(before);
@@ -219,14 +191,9 @@ void SettingsTheme::setBackgroundPreset(const QString& id) {
 
 // --- Which KIND of background is active -------------------------------------------
 //
-// The source is stored, but a stored value is only believed when its PARAMETER backs it
-// up: "colour" with no colour, or "image" with no path, describes something no renderer
-// can draw. Rather than trust it, fall through to deriving the source from the values
-// that are actually set — which is also exactly what an install predating this key needs,
-// so the migration and the self-healing are one code path instead of two.
-//
-// Nothing is rewritten on read. The derivation is unambiguous, and rewriting stored
-// user-set values is a thing this project deliberately does not do.
+// A stored source is believed only when its PARAMETER backs it up; otherwise it is
+// derived from the values set, which is also what an install predating the key needs.
+// Nothing is rewritten on read.
 QString SettingsTheme::storedBackgroundSource() const {
     return m_settings.value("theme/backgroundSource", "").toString();
 }
@@ -247,9 +214,8 @@ QString SettingsTheme::backgroundSource() const {
         ? QString::fromLatin1(kBackgroundSourceColour)
         : (!backgroundImagePath().isEmpty() ? QString::fromLatin1(kBackgroundSourceImage)
                                             : QString::fromLatin1(kBackgroundSourceNone));
-    // Overriding a stored value is correct — but silently overriding one is how "my
-    // background keeps resetting" becomes undiagnosable. clearBackgroundPreset() names its
-    // reason for exactly this purpose; the read path should not undercut it. Once per value.
+    // Silently overriding a stored value makes "my background keeps resetting"
+    // undiagnosable. Once per value.
     if (!stored.isEmpty() && stored != derived) {
         const QString note = stored + QStringLiteral("->") + derived;
         if (!m_warnedUnknownIds.contains(note)) {
@@ -266,13 +232,9 @@ bool SettingsTheme::backgroundShotAdvanced() const {
     return m_settings.value("theme/backgroundShotAdvanced", false).toBool();
 }
 
-// Writes the stored key ONLY. The signal is the other half, and it is deliberately not
-// emitted here — see notifyBackgroundSourceChanged.
 void SettingsTheme::storeBackgroundSource(const QString& source) {
     if (source != kBackgroundSourceNone && source != kBackgroundSourceColour
         && source != kBackgroundSourceImage && source != kBackgroundSourceShot) {
-        // Same stance as an unknown colour id: a bad value is a caller bug, not a request
-        // to wipe the user's background.
         THEME_WARN_STDERR("Background",
             QStringLiteral("Ignoring unknown background source: %1 - keeping %2")
                 .arg(source, backgroundSource()));
@@ -281,15 +243,9 @@ void SettingsTheme::storeBackgroundSource(const QString& source) {
     m_settings.setValue("theme/backgroundSource", source);
 }
 
-// Emit if the DERIVED source moved, comparing against a snapshot taken before the change.
-//
-// It has to be the derived value, not the stored key, because the two move independently:
-// clearing an image path leaves the key saying "image" while the getter correctly derives
-// "none". A previous version guarded on the stored key and so never fired on any clear —
-// and since Theme.hasBackgroundImage and Theme.glassChrome were rewired onto this property,
-// roughly seventy chrome call sites would have stayed in translucent-over-a-photo mode with
-// no photo. Deleting the personal image you were using as a background reached exactly that
-// state, which is the case ScreensaverVideoManager's own clearing code exists to prevent.
+// The DERIVED value, not the stored key: clearing an image path leaves the key saying
+// "image" while the getter derives "none", so guarding on the key would leave ~70 chrome
+// call sites (Theme.hasBackgroundImage, Theme.glassChrome) translucent over no photo.
 void SettingsTheme::notifyBackgroundSourceChanged(const QString& before) {
     if (backgroundSource() != before)
         emit backgroundSourceChanged();
@@ -308,10 +264,8 @@ void SettingsTheme::selectShotChartBackground(bool advanced) {
     clearBackgroundPreset("the last-shot chart was chosen instead");
     setBackgroundImagePath(QString());
 
-    // The advanced flag NOTIFYs on backgroundSourceChanged, and flipping it while already on
-    // the chart moves no source — so without this the Advanced entry would be a silent no-op
-    // forever: the cache key would never change, the renderer would never re-grab, and the
-    // picker would still show it as selected.
+    // The advanced flag NOTIFYs on backgroundSourceChanged, and flipping it while already
+    // on the chart moves no source, so without this the renderer would never re-grab.
     if (advancedChanged && backgroundSource() == before)
         emit backgroundSourceChanged();
     else
@@ -321,19 +275,14 @@ void SettingsTheme::selectShotChartBackground(bool advanced) {
 void SettingsTheme::clearBackground() {
     m_settings.remove("theme/backgroundImageReference");
     const QString before = backgroundSource();
-    // Parameters first, source last, so that when the signal fires the getter already
-    // reports the final answer. The other order emits while the old image path is still
-    // set, and a binding reading backgroundSource inside its own change handler — which is
-    // what every QML binding does — latches the value being cleared.
+    // Parameters first, source last: the other order emits while the old image path is
+    // still set, and a binding reading backgroundSource latches the value being cleared.
     clearBackgroundPreset("the background was cleared");
     setBackgroundImagePath(QString());
     storeBackgroundSource(QString::fromLatin1(kBackgroundSourceNone));
     notifyBackgroundSourceChanged(before);
 }
 
-// Clearing the colour is a SIDE EFFECT of several unrelated actions, so it says which one
-// did it. A field report of "my background keeps resetting" is otherwise undiagnosable
-// from a log, and users' AI assistants read these logs.
 void SettingsTheme::clearBackgroundPreset(const char* reason) {
     if (backgroundPreset().isEmpty())
         return;
@@ -384,12 +333,10 @@ QVariantMap SettingsTheme::deriveColorsFor(const QString& colourId) const {
 QString SettingsTheme::adjustedForContrast(const QString& foreground, const QString& background) const {
     const QColor fg(foreground);
     const QColor bg(background);
-    // An unreadable input is not something to guess at — hand the caller back exactly what
-    // it passed so a bad colour shows up as itself rather than as a silent black.
+    // A bad colour shows up as itself rather than as a silent black.
     if (!fg.isValid() || !bg.isValid())
         return foreground;
-    // Against the page as the densest pattern renders it, so the palette does not move when
-    // the pattern does — see pageUnderDensestPattern().
+    // Against the densest pattern, so the palette does not move when the pattern does.
     return BackgroundPresets::adjustForContrast(
                fg, BackgroundPresets::pageUnderDensestPattern(bg)).name();
 }
@@ -539,7 +486,6 @@ void SettingsTheme::initSystemThemeDetection() {
             }
         });
     }
-    // Resolve initial mode (for "system" mode)
     updateResolvedMode();
 }
 
@@ -557,7 +503,7 @@ void SettingsTheme::updateResolvedMode() {
         if (hints) {
             m_isDarkMode = (hints->colorScheme() != Qt::ColorScheme::Light);
         } else {
-            m_isDarkMode = true;  // fallback to dark
+            m_isDarkMode = true;
         }
     }
 
@@ -585,12 +531,11 @@ QVariantMap SettingsTheme::paletteColors(const QString& palette) const {
                               : QStringLiteral("theme/customColorsDark");
     const QVariantMap& defaults = light ? lightDefaults() : darkDefaults();
 
-    QVariantMap result = defaults;  // Start with full defaults
+    QVariantMap result = defaults;
     QByteArray data = m_settings.value(key).toByteArray();
     if (!data.isEmpty()) {
         QJsonDocument doc = QJsonDocument::fromJson(data);
         QVariantMap stored = doc.object().toVariantMap();
-        // Merge stored on top of defaults
         for (auto it = stored.constBegin(); it != stored.constEnd(); ++it) {
             result[it.key()] = it.value();
         }
@@ -614,29 +559,24 @@ void SettingsTheme::setPaletteColor(const QString& palette, const QString& color
     if (!data.isEmpty()) {
         obj = QJsonDocument::fromJson(data).object();
     }
-    // A background preset overrides exactly the value being set here, so an explicit
-    // later choice of that colour wins — otherwise the user drags a colour in the theme
-    // editor and nothing happens, which is an expensive bug to reproduce. Compared
-    // against the previous value so that re-writing the same colour (a no-op edit, or a
-    // palette round-trip) does not silently drop the preset.
+    // A background preset overrides this value, so a later explicit choice must clear
+    // it or the edit looks inert. Compared against the previous value so a no-op
+    // rewrite (a palette round-trip) does not drop the preset.
     const bool backgroundColorChanged =
         colorName == QLatin1String("backgroundColor") && obj.value(colorName).toString() != colorValue;
 
     obj[colorName] = colorValue;
     m_settings.setValue(key, QJsonDocument(obj).toJson());
 
-    // Only when the palette being edited is the one on screen — the theme editor can edit
-    // the inactive palette, and that must not drop a background the user is looking at.
+    // The editor can edit the inactive palette, which must not drop the background on screen.
     const bool editingActive = (mode == QLatin1String("dark")) == m_isDarkMode;
     if (backgroundColorChanged && editingActive)
         clearBackgroundPreset("its background colour was edited in the theme editor");
 
-    // If editing the active palette, notify QML
     if (editingActive) {
         emit customThemeColorsChanged();
     }
 
-    // Mark the edited palette's mode as custom
     if (mode == QLatin1String("dark")) {
         if (darkThemeName() != "Custom")
             setDarkThemeName("Custom");
@@ -648,11 +588,10 @@ void SettingsTheme::setPaletteColor(const QString& palette, const QString& color
 
 // Theme settings
 QVariantMap SettingsTheme::customThemeColors() const {
-    // Resolve active palette based on isDarkMode
     const QString key = m_isDarkMode ? "theme/customColorsDark" : "theme/customColorsLight";
     const QVariantMap& defaults = m_isDarkMode ? darkDefaults() : lightDefaults();
 
-    QVariantMap result = defaults;  // Start with full defaults
+    QVariantMap result = defaults;
     QByteArray data = m_settings.value(key).toByteArray();
     if (!data.isEmpty()) {
         QJsonDocument doc = QJsonDocument::fromJson(data);
@@ -665,10 +604,8 @@ QVariantMap SettingsTheme::customThemeColors() const {
 }
 
 void SettingsTheme::setCustomThemeColors(const QVariantMap& colors) {
-    // Write to the active palette
     const QString key = m_isDarkMode ? "theme/customColorsDark" : "theme/customColorsLight";
-    // Same rule as setEditingPaletteColor: an explicit new background colour wins over an
-    // active preset, which would otherwise override it and make the edit look inert.
+    // Same rule as setPaletteColor.
     const bool backgroundColorChanged =
         colors.contains("backgroundColor") &&
         colors.value("backgroundColor").toString() != customThemeColors().value("backgroundColor").toString();
@@ -748,7 +685,6 @@ void SettingsTheme::applyDarkTheme(const QString& name) {
         m_settings.setValue("theme/customColorsDark",
             QJsonDocument(QJsonObject::fromVariantMap(lightDefaults())).toJson());
     } else {
-        // Look for user theme
         QJsonArray userThemes = QJsonDocument::fromJson(
             m_settings.value("theme/userThemes", "[]").toByteArray()
         ).array();
@@ -767,15 +703,9 @@ void SettingsTheme::applyDarkTheme(const QString& name) {
     }
     const bool changed = (darkThemeName() != name);
     setDarkThemeName(name);
-    // A theme carries its own background colour, so choosing one is an explicit choice of
-    // the value a background colour overrides — the later choice wins. Two guards:
-    //
-    //   changed      — a combo box emits activated() when you re-pick the entry already
-    //                  selected. Without this, opening the dropdown to see what is set and
-    //                  tapping it destroyed the user's background having changed nothing.
-    //   m_isDarkMode — this function only touches the dark palette, so it must not clear a
-    //                  background the user is looking at in light mode. The colour is one
-    //                  global value; the theme slots are not.
+    // A theme carries its own background colour, so the later choice wins. Guards:
+    //   changed      — a combo box emits activated() on re-picking the selected entry.
+    //   m_isDarkMode — only the dark palette changed; the background colour is global.
     if (changed && m_isDarkMode) {
         clearBackgroundPreset("dark theme changed, and it carries its own background colour");
         applySavedAppearance(appearance);
@@ -792,7 +722,6 @@ void SettingsTheme::applyLightTheme(const QString& name) {
         m_settings.setValue("theme/customColorsLight",
             QJsonDocument(QJsonObject::fromVariantMap(darkDefaults())).toJson());
     } else {
-        // Look for user theme
         QJsonArray userThemes = QJsonDocument::fromJson(
             m_settings.value("theme/userThemes", "[]").toByteArray()
         ).array();
@@ -890,11 +819,9 @@ QJsonObject SettingsTheme::screenEffectJson() const {
 }
 
 void SettingsTheme::applyScreenEffect(const QJsonObject& screenEffect) {
-    // Set active effect (empty = none)
     QString active = screenEffect["active"].toString();
     setActiveShader(active);
 
-    // Restore per-effect params
     QJsonObject effects = screenEffect["effects"].toObject();
     for (auto it = effects.begin(); it != effects.end(); ++it) {
         QString effectId = it.key();
@@ -915,7 +842,6 @@ void SettingsTheme::setScreenBrightness(double brightness) {
         m_settings.setValue("theme/screenBrightness", clamped);
 
 #ifdef Q_OS_ANDROID
-        // Must run on Android UI thread
         float androidBrightness = (clamped < 0.01) ? 0.01f : static_cast<float>(clamped);
         QNativeInterface::QAndroidApplication::runOnAndroidMainThread([androidBrightness]() {
             QJniObject activity = QNativeInterface::QAndroidApplication::context();
@@ -949,7 +875,6 @@ void SettingsTheme::resetThemeToDefault() {
 }
 
 // Font size customization
-//
 namespace {
 // Set from main.cpp before the QML engine is created; read-only thereafter.
 QString g_bundledFontFamily;
@@ -984,8 +909,7 @@ QVariantMap SettingsTheme::fontSizeOverrides() const {
     QVariantMap changed;
     for (auto it = fontSizeDefaults().constBegin(); it != fontSizeDefaults().constEnd(); ++it) {
         const int stored = overrides.value(it.key()).toInt();
-        // > 0 filters unset/garbage; != default is what makes it an override. Storing a
-        // value equal to the default is not a customization worth reporting.
+        // > 0 filters unset/garbage.
         if (stored > 0 && stored != it.value())
             changed[it.key()] = stored;
     }
@@ -997,11 +921,8 @@ QVariantMap SettingsTheme::customFontSizes() const {
     if (data.isEmpty()) {
         return QVariantMap();
     }
-    // Check the parse. Without this a corrupt blob returns an empty map — byte-for-byte
-    // identical to "the user has no overrides" — and the startup log deliberately stays
-    // silent in that case, so the corruption is actively camouflaged as normal. The user
-    // sees stock sizes, assumes an update reset them, nudges one slider, and setFontSize()
-    // then writes a fresh map over the top: every other override is destroyed, silently.
+    // Unchecked, a corrupt blob reads as "no overrides" silently, and the next
+    // setFontSize() writes over every other override.
     QJsonParseError err{};
     const QJsonDocument doc = QJsonDocument::fromJson(data, &err);
     if (err.error != QJsonParseError::NoError || !doc.isObject()) {
@@ -1022,10 +943,8 @@ void SettingsTheme::setCustomFontSizes(const QVariantMap& sizes) {
 }
 
 void SettingsTheme::setFontSize(const QString& fontName, int size) {
-    // Validate here rather than trusting callers. POST /api/theme/font takes a JSON body,
-    // so an out-of-range or unknown role is reachable without touching the editor's
-    // sliders — and an unbounded value (timerSize 100000) renders the app unusable while
-    // an unknown key writes junk nothing will ever surface or clean up.
+    // POST /api/theme/font bypasses the editor's sliders, and an unbounded value
+    // (timerSize 100000) renders the app unusable.
     auto it = fontRoles().constFind(fontName);
     if (it == fontRoles().constEnd()) {
         FONT_WARN_STDERR("Overrides",
@@ -1055,7 +974,6 @@ void SettingsTheme::setCurrentPageColors(const QStringList& colors) {
 }
 
 void SettingsTheme::flashThemeColor(const QString& colorName) {
-    // Stop any existing flash
     if (m_flashTimer) {
         m_flashTimer->stop();
         m_flashTimer->deleteLater();
@@ -1087,21 +1005,18 @@ void SettingsTheme::flashThemeColor(const QString& colorName) {
 QVariantList SettingsTheme::getPresetThemes() const {
     QVariantList themes;
 
-    // Default Dark theme (built-in)
     QVariantMap defaultDark;
     defaultDark["name"] = "Default Dark";
     defaultDark["primaryColor"] = "#4e85f4";
     defaultDark["isBuiltIn"] = true;
     themes.append(defaultDark);
 
-    // Default Light theme (built-in)
     QVariantMap defaultLight;
     defaultLight["name"] = "Default Light";
     defaultLight["primaryColor"] = "#d1daee";
     defaultLight["isBuiltIn"] = true;
     themes.append(defaultLight);
 
-    // Load user-saved themes
     QJsonArray userThemes = QJsonDocument::fromJson(
         m_settings.value("theme/userThemes", "[]").toByteArray()
     ).array();
@@ -1154,7 +1069,6 @@ bool SettingsTheme::applyPresetTheme(const QString& name) {
         return true;
     }
 
-    // Look for user theme
     QJsonArray userThemes = QJsonDocument::fromJson(
         m_settings.value("theme/userThemes", "[]").toByteArray()
     ).array();
@@ -1162,21 +1076,19 @@ bool SettingsTheme::applyPresetTheme(const QString& name) {
     for (const QJsonValue& val : userThemes) {
         QJsonObject obj = val.toObject();
         if (obj["name"].toString() == name) {
-            // Apply dark palette
             if (obj.contains("colorsDark")) {
                 m_settings.setValue("theme/customColorsDark",
                     QJsonDocument(obj["colorsDark"].toObject()).toJson());
             } else {
                 m_settings.remove("theme/customColorsDark");
             }
-            // Apply light palette
             if (obj.contains("colorsLight")) {
                 m_settings.setValue("theme/customColorsLight",
                     QJsonDocument(obj["colorsLight"].toObject()).toJson());
             } else {
                 m_settings.remove("theme/customColorsLight");
             }
-            // Restore screen effect (or disable for old presets without it)
+            // Old presets carry no screen effect.
             if (obj.contains("screenEffect"))
                 applyScreenEffect(obj["screenEffect"].toObject());
             else
@@ -1190,41 +1102,33 @@ bool SettingsTheme::applyPresetTheme(const QString& name) {
         }
     }
 
-    // Neither a built-in name nor any saved user theme matched. Nothing was
-    // applied — falling off the end here used to be indistinguishable from
-    // success to every caller.
     return false;
 }
 
 void SettingsTheme::saveCurrentTheme(const QString& name) {
     if (name.isEmpty() || name == "Default" || name == "Default Dark" || name == "Default Light") {
-        return; // Can't save with empty name or overwrite built-in themes
+        return;
     }
 
-    // Load existing user themes
     QJsonArray userThemes = QJsonDocument::fromJson(
         m_settings.value("theme/userThemes", "[]").toByteArray()
     ).array();
 
-    // Remove existing theme with same name (if any)
     for (int i = static_cast<int>(userThemes.size()) - 1; i >= 0; --i) {
         if (userThemes[i].toObject()["name"].toString() == name) {
             userThemes.removeAt(i);
         }
     }
 
-    // Create new theme entry with both palettes
     QJsonObject newTheme;
     newTheme["name"] = name;
 
-    // Save dark palette
     QByteArray darkData = m_settings.value("theme/customColorsDark").toByteArray();
     if (!darkData.isEmpty())
         newTheme["colorsDark"] = QJsonDocument::fromJson(darkData).object();
     else
         newTheme["colorsDark"] = QJsonObject::fromVariantMap(darkDefaults());
 
-    // Save light palette
     QByteArray lightData = m_settings.value("theme/customColorsLight").toByteArray();
     if (!lightData.isEmpty())
         newTheme["colorsLight"] = QJsonDocument::fromJson(lightData).object();
@@ -1235,7 +1139,6 @@ void SettingsTheme::saveCurrentTheme(const QString& name) {
     newTheme["appearance"] = savedAppearance();
     userThemes.append(newTheme);
 
-    // Save to settings
     m_settings.setValue("theme/userThemes", QJsonDocument(userThemes).toJson(QJsonDocument::Compact));
     setDarkThemeName(name);
     setLightThemeName(name);
@@ -1244,7 +1147,7 @@ void SettingsTheme::saveCurrentTheme(const QString& name) {
 
 void SettingsTheme::deleteUserTheme(const QString& name) {
     if (name == "Default Dark" || name == "Default Light") {
-        return; // Can't delete built-in themes
+        return;
     }
 
     QJsonArray userThemes = QJsonDocument::fromJson(
@@ -1260,22 +1163,18 @@ void SettingsTheme::deleteUserTheme(const QString& name) {
     m_settings.setValue("theme/userThemes", QJsonDocument(userThemes).toJson(QJsonDocument::Compact));
     emit themeNamesChanged();
 
-    // If we deleted a theme that was active for either mode, reset that mode
     if (darkThemeName() == name)
         applyDarkTheme("Default Dark");
     if (lightThemeName() == name)
         applyLightTheme("Default Light");
 }
 
-// Helper function to create HSL color string
 static QString hslColor(double h, double s, double l) {
-    // Normalize values
     h = fmod(h, 360.0);
     if (h < 0) h += 360.0;
     s = qBound(0.0, s, 100.0);
     l = qBound(0.0, l, 100.0);
 
-    // Convert HSL to RGB
     double c = (1.0 - qAbs(2.0 * l / 100.0 - 1.0)) * s / 100.0;
     double x = c * (1.0 - qAbs(fmod(h / 60.0, 2.0) - 1.0));
     double m = l / 100.0 - c / 2.0;
@@ -1301,33 +1200,32 @@ static QString hslColor(double h, double s, double l) {
 QVariantMap SettingsTheme::generatePalette(double baseHue, double baseSat, double baseLight) const {
     QVariantMap palette;
 
-    // Use color harmony - different hues for different roles
-    const double complementary = baseHue + 180.0;      // Opposite
-    const double triadic1 = baseHue + 120.0;           // Triadic
-    const double triadic2 = baseHue + 240.0;           // Triadic
-    const double splitComp1 = baseHue + 150.0;         // Split-complementary
-    const double splitComp2 = baseHue + 210.0;         // Split-complementary
-    const double analogous1 = baseHue + 30.0;          // Analogous
-    const double analogous2 = baseHue - 30.0;          // Analogous
+    // Color harmony: different hues for different roles
+    const double complementary = baseHue + 180.0;
+    const double triadic1 = baseHue + 120.0;
+    const double triadic2 = baseHue + 240.0;
+    const double splitComp1 = baseHue + 150.0;
+    const double splitComp2 = baseHue + 210.0;
+    const double analogous1 = baseHue + 30.0;
+    const double analogous2 = baseHue - 30.0;
 
-    // Vibrant saturation range
     double sat = qBound(60.0, baseSat, 100.0);
     double light = qBound(45.0, baseLight, 65.0);
 
-    // Core UI colors - use different harmonies for variety!
+    // Core UI colors
     palette["primaryColor"] = hslColor(baseHue, sat, light);
     palette["accentColor"] = hslColor(complementary, sat, light);
     palette["secondaryColor"] = hslColor(analogous1, sat * 0.7, 60.0);
 
-    // Backgrounds - GO WILD! Any color, any brightness!
-    double bgLight = 5.0 + fmod(baseHue, 60.0);  // 5-65% based on hue - could be dark OR bright!
+    // Backgrounds: any color, any brightness
+    double bgLight = 5.0 + fmod(baseHue, 60.0);  // 5-65%
     double surfLight = 10.0 + fmod(baseHue * 1.5, 50.0);  // 10-60%
     palette["backgroundColor"] = hslColor(complementary, 60.0 + fmod(baseSat, 30.0), bgLight);
     palette["surfaceColor"] = hslColor(triadic1, 55.0 + fmod(baseSat, 35.0), surfLight);
     palette["borderColor"] = hslColor(triadic2, 70.0, 40.0 + fmod(baseHue, 30.0));
 
-    // Text - adaptive! Dark text on light bg, light text on dark bg
-    double textLight = (bgLight > 40.0) ? 10.0 : 95.0;  // Dark or light based on background
+    // Text: dark on a light background, light on a dark one
+    double textLight = (bgLight > 40.0) ? 10.0 : 95.0;
     double textSecLight = (bgLight > 40.0) ? 25.0 : 70.0;
     palette["textColor"] = hslColor(analogous2, 15.0, textLight);
     palette["textSecondaryColor"] = hslColor(analogous1, 20.0, textSecLight);
@@ -1389,8 +1287,7 @@ QVariantMap SettingsTheme::generatePalette(double baseHue, double baseSat, doubl
     palette["sourceBadgeGreenColor"] = hslColor(baseHue + 90.0, 65.0, 55.0);   // Green-ish
     palette["sourceBadgeOrangeColor"] = hslColor(baseHue + 330.0, 65.0, 55.0); // Warm tone
 
-    // Primary contrast - white on dark primaries, dark on light primaries
-    // Use relative luminance of the primary color to decide
+    // Primary contrast: by the primary's relative luminance
     QColor primary(palette["primaryColor"].toString());
     double lum = 0.2126 * primary.redF() + 0.7152 * primary.greenF() + 0.0722 * primary.blueF();
     palette["primaryContrastColor"] = (lum > 0.4) ? "#1a1a2e" : "#ffffff";

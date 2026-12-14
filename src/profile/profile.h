@@ -14,59 +14,36 @@
 #include "profileframe.h"
 #include "profileparams.h"
 
-// Convert a JSON value that may be string OR number to double — de1app /
-// Visualizer profile JSON encodes numbers as strings ("92.00"), so a raw
-// QJsonValue::toDouble() silently yields 0 for them. The one tolerant parse
-// shared by every profile-JSON reader (Profile::fromJson, the ProfileManager
-// catalog scan).
-
-/**
- * Profile represents a complete espresso profile for the DE1.
- *
- * Supports two execution modes:
- * 1. Frame-Based Mode: Profile is uploaded to machine, which executes it autonomously
- * 2. Direct Setpoint Control: App sends live setpoints frame-by-frame during extraction
- *
- * Profile File Formats:
- * - .json: Unified format (compatible with de1app v2)
- * - .tcl: de1app format (Tcl list syntax, importable)
- */
+// de1app / Visualizer profile JSON encodes numbers as strings ("92.00"), so a
+// raw QJsonValue::toDouble() silently yields 0 for them. Every profile-JSON
+// reader must parse through this.
 double profileJsonToDouble(const QJsonValue& val, double defaultVal = 0.0);
 
-// Tolerant boolean reader. QJsonValue::toBool() returns its default for a
-// non-bool, so de1app/Decaid's "1"/"0" string flags read as false and are
-// destroyed rather than misread. Pass `ok` when comparing two values — see the
-// definition for why a silent default is dangerous there.
+// QJsonValue::toBool() returns its default for a non-bool, so de1app/Decaid's
+// "1"/"0" string flags would read as false. Pass `ok` when comparing two
+// values — see the definition for why a silent default is dangerous there.
 bool profileJsonToBool(const QJsonValue& val, bool defaultVal = false, bool* ok = nullptr);
 
-// One field on which two profiles disagree, produced by Profile::fieldDeltas().
-//
 // TWO AUDIENCES, ONE WALK. The developer-facing frameDiffReport() (the TCL
 // import parity gate, profile_sync) and the user-facing dial-in block want
 // overlapping but different field sets, and the overlap is where the subtle
 // rules live: which setpoint axis is active, which of the four exit thresholds
-// counts. Those rules had already been three hand-maintained copies once; a
-// second walk here would be the fourth. So one traversal emits every row and
-// each row declares who it is for.
+// counts. So one traversal emits every row and each row declares who it is for.
 struct ProfileFieldDelta {
-    // Stable identifier. For a row in the developer report this IS the label
-    // that report prints, which is what keeps its text byte-identical to the
-    // hand-written version it replaced. QML switches on it to build a
-    // translated label for the user-facing rows.
+    // For a developer-report row this IS the printed label; QML switches on it
+    // to build a translated label for the user-facing rows.
     QString kind;
 
-    // Index of the frame this row is about, or -1 for a profile-level row and
-    // for a row the dial-in filter collapsed across every frame.
+    // -1 for a profile-level row and for a row the dial-in filter collapsed
+    // across every frame.
     int frameIndex = -1;
 
-    // The frame's display name in profile `a` — the BASE, for dialInDeltas().
-    // Empty when frameIndex < 0. Carried so a surface can say "Pouring" instead
-    // of "frame 3".
+    // The name in profile `a` — the BASE, for dialInDeltas(). Empty when
+    // frameIndex < 0.
     QString frameName;
 
-    // Unit token for a numeric row: "celsius", "bar", "mlPerSec", "g", "ml",
-    // plus "s" and "count" which are developer-only today. Empty for a string
-    // row.
+    // "celsius", "bar", "mlPerSec", "g", "ml", plus "s" and "count" which are
+    // developer-only today. Empty for a string row.
     //
     // Set HERE rather than inferred by the surface, because one row cannot be
     // inferred at all: the frame limiter is a max FLOW on a pressure-driven
@@ -75,21 +52,15 @@ struct ProfileFieldDelta {
     // temperature one depends on a user setting.
     QString unit;
 
-    // How far apart two values must be to count as different, derived from the
-    // field's SERIALIZATION precision (ProfileJson) rather than picked: half of
-    // the last decimal place that survives a write, so a round-trip cannot
-    // manufacture a difference and one editor step always shows.
+    // Half of the last decimal place that survives a ProfileJson write, so a
+    // round-trip cannot manufacture a difference and one editor step always shows.
     //
-    // This is deliberately TIGHTER than the flat 0.1 frameDiffReport() has
-    // always applied. That 0.1 is right for an import-parity check absorbing
-    // TCL-vs-JSON noise, and wrong for a user-facing diff: target weight's
-    // editor step IS 0.1 g, so a 36.0 -> 36.1 g edit landed exactly on the
-    // boundary and was reported as "unchanged". Rows are emitted at this
-    // tolerance and frameDiffReport() re-filters at its own 0.1, which is what
-    // keeps its output byte-identical while the dial-in block gets the truth.
+    // Deliberately TIGHTER than frameDiffReport()'s flat 0.1, which is right for
+    // an import-parity check absorbing TCL-vs-JSON noise and wrong for a
+    // user-facing diff: target weight's editor step IS 0.1 g, so a 36.0 -> 36.1 g
+    // edit lands exactly on the boundary.
     double tolerance = 0.1;
 
-    // numeric rows carry oldValue/newValue; the rest carry oldText/newText.
     // Defaults to the string branch: a delta that somehow skipped the emitters
     // then renders as missing rather than as a real value of zero.
     bool numeric = false;
@@ -98,21 +69,18 @@ struct ProfileFieldDelta {
     QString oldText;
     QString newText;
 
-    // Who this row is for. A row can be in both, in either, or (for the frame
-    // display name) in only the user-facing one — adding it to the developer
-    // report would make a renamed frame fail the TCL parity gate, which is not
-    // a portability defect.
+    // The frame display name is user-facing only — in the developer report a
+    // renamed frame would fail the TCL parity gate, which is not a portability
+    // defect.
     bool inDeveloperReport = false;
     bool inDialIn = false;
 
-    // The row shape ProfileDialInDiffBlock.qml reads, for every surface that
-    // shows one: the knowledge dialog and the shot comparison.
+    // The row shape ProfileDialInDiffBlock.qml reads.
     QVariantMap toVariantMap() const;
 };
 
 class Profile {
 public:
-    // Execution modes
     enum class Mode {
         FrameBased,     // Upload to machine, execute autonomously
         DirectControl   // App sends live setpoints during shot
@@ -123,7 +91,7 @@ public:
     // === Metadata ===
     QString title() const { return m_title; }
     void setTitle(const QString& title) {
-        // Strip leading "*" (de1app modified indicator)
+        // de1app's "modified" indicator
         m_title = title.startsWith(QLatin1Char('*')) ? title.mid(1).trimmed() : title;
     }
 
@@ -180,7 +148,6 @@ public:
     // ProfileManager::loadProfile.
     bool espressoTemperatureHealed() const { return m_espressoTemperatureHealed; }
 
-    // Temperature presets for quick adjustment (de1app feature)
     QList<double> temperaturePresets() const { return m_temperaturePresets; }
     void setTemperaturePresets(const QList<double>& presets) { m_temperaturePresets = presets; }
 
@@ -247,8 +214,7 @@ public:
 
     // === Steps/Frames ===
     const QList<ProfileFrame>& steps() const { return m_steps; }
-    // Per frame: a flow step's pressure limiter in bar, 0 for pressure steps
-    // and for flow steps with no limiter. Indexed like steps().
+    // Indexed like steps(); 0 for pressure steps and for flow steps with no limiter.
     QVector<double> flowStepPressureLimitsBar() const;
     void setSteps(const QList<ProfileFrame>& steps) {
         if (steps.size() > MAX_FRAMES) {
@@ -298,7 +264,7 @@ public:
     int preinfuseFrameCount() const { return m_preinfuseFrameCount; }
     void setPreinfuseFrameCount(int count) { m_preinfuseFrameCount = count; }
 
-    // Max frames the DE1 accepts (hardware limit)
+    // DE1 hardware limit
     static constexpr int MAX_FRAMES = 20;
 
     // === Execution Mode ===
@@ -306,8 +272,8 @@ public:
     void setMode(Mode mode) { m_mode = mode; }
 
     // === Editor Type ===
-    // Derived from title + profileType at runtime — never stored in JSON.
-    // Returns: "dflow", "aflow", "pressure", "flow", "advanced"
+    // Derived from title + profileType, never stored in JSON.
+    // "dflow", "aflow", "pressure", "flow", "advanced"
     QString editorType() const;
 
     // === Profile Parameters ===
@@ -322,19 +288,17 @@ public:
     bool recipeBlockStripped() const { return m_recipeBlockStripped; }
     void clearRecipeBlockStripped() { m_recipeBlockStripped = false; }
 
-    // Regenerate frames from stored profile parameters
     void regenerateFromParams();
 
 private:
     // Reinstate the in-place-mutation semantics the plugins have and Decenza's
     // build-from-constants generator does not: every frame field the plugin's
-    // update_* proc never assigns keeps the value it had. Called by
-    // regenerateFromParams with the pre-regeneration frames.
+    // update_* proc never assigns keeps the value it had.
     void restoreFieldsThePluginNeverWrites(const QList<ProfileFrame>& oldSteps);
 
 public:
 
-    // Regenerate frames from scalar fields for simple profiles (settings_2a/2b)
+    // settings_2a/2b only
     void regenerateSimpleFrames();
 
     // === Serialization ===
@@ -350,8 +314,6 @@ public:
     // contract (the strictest reader in the DE1 ecosystem): non-empty title and
     // steps, the required tank_temperature / target_volume_count_start keys, and
     // in-vocabulary enum values (pump/sensor/transition, exit type/condition).
-    // Returns an empty list when the object is Decaid-readable; otherwise one
-    // human-readable message per violation. Reusable from tests and profile_sync.
     static QStringList decaidReadabilityErrors(const QJsonObject& obj);
 
     // Deep semantic parity check between two serialized profiles: every key and
@@ -362,8 +324,7 @@ public:
     // Additions are allowed (a canonical serializer may add keys); LOSSES are not.
     // A dropped object/array, or a dropped or changed non-zero scalar, is an error;
     // a dropped zero/empty scalar is inert (absent and 0 mean the same to every
-    // reader in this format). Returns one message per violation, empty when parity
-    // holds.
+    // reader in this format).
     //
     // Because additions are allowed, this CANNOT detect content the reader derived
     // rather than read — a key absent from `before` is never visited. A caller that
@@ -382,17 +343,16 @@ public:
     bool saveToFile(const QString& filePath) const;
     QString toJsonString() const;
 
-    // Import from de1app .tcl file
     static Profile loadFromTclFile(const QString& filePath);
 
-    // Import from de1app TCL format string (used by Visualizer API)
+    // Used by the Visualizer API
     static Profile loadFromTclString(const QString& tclContent);
 
     // === BLE Data Generation ===
-    // Generate profile header for upload (5 bytes)
+    // 5 bytes
     QByteArray toHeaderBytes() const;
 
-    // Generate all frame data for upload (8 bytes each + extension frames + tail)
+    // 8 bytes each + extension frames + tail
     QList<QByteArray> toFrameBytes() const;
 
     // === Read-Only Flag ===
@@ -408,9 +368,8 @@ public:
 
 
     // === AI Description ===
-    // Generate a compact text description of the frame sequence for AI analysis
+    // For AI analysis
     QString describeFrames() const;
-    // Convenience: deserialize JSON then call describeFrames()
     static QString describeFramesFromJson(const QString& json);
 
     // === Validation ===
@@ -459,7 +418,7 @@ public:
     // (de1plus/machine.tcl:161, raised 8 -> 20 in the same commit). Above the DE1's own
     // maximum on purpose: it is what lets a profile authored on a higher-flow machine
     // open and save here without being clamped to a value its author never chose. Note
-    // the BLE frame encoding (U8P4) saturates at 15.9375 mL/s (binarycodec.cpp:7), so
+    // the BLE frame encoding (U8P4) saturates at 15.9375 mL/s (binarycodec.cpp:6), so
     // nothing above that reaches a machine over the current frame format in either app.
     static constexpr double kMaxSettableFlow = 20.0;
 
@@ -505,36 +464,22 @@ public:
     // 0.1 convention: functionallyEqual compares durations with a ±0.1 s
     // TOLERANCE, this signature ROUNDS them to 0.1 s. Neither predicate
     // implies the other. functionallyEqual does not imply same shape — it
-    // never compares beverage type, which the signature includes, and two
-    // frames 0.02 s apart can straddle a rounding bucket. What does hold:
-    // literal equality of every frame field the signature reads implies the
-    // same signature, by construction.
-    //
-    // Duration caveat, stated because it is a real edge: rounding and a
-    // tolerance differ at bucket boundaries — 2.04 s and 2.06 s are 0.02 s
-    // apart but round to 2.0 and 2.1. A tolerance is not transitive and so
-    // cannot produce a stable grouping key; rounding can, which is why this
-    // rounds. Profile durations are authored as whole or half seconds, so the
+    // never compares beverage type, which the signature includes, and
+    // 2.04 s and 2.06 s are 0.02 s apart but round to 2.0 and 2.1. A tolerance
+    // is not transitive and so cannot produce a stable grouping key; rounding
+    // can. Profile durations are authored as whole or half seconds, so the
     // boundary is not reachable from the shipped set, but a generated profile
     // could sit on one.
     //
     // EMPTY for a profile with no frames — no frames, no shape. Callers must
     // treat an empty signature as "matches nothing", never as a value two
     // frameless profiles have in common; ProfileShapeIndex does this at both
-    // its entry points. There is deliberately no sameShape(a, b) helper: it
-    // existed, had no production caller, and its tests only re-asserted that
-    // string comparison is reflexive and symmetric.
+    // its entry points.
     QString shapeSignature() const;
 
-    // Human-readable account of WHY functionallyEqual() said no: one line per
-    // differing field, labelled with the frame index. Empty exactly when
-    // functionallyEqual() is true.
-    //
-    // It lives next to functionallyEqual() because it has to apply the same
-    // rules — the same skipped inactive axis, the same active-exit-only
-    // threshold check. It previously existed as two hand-maintained copies, in
-    // profile_sync and in tst_tclimport, and a rule added to one of them did not
-    // reach the other.
+    // WHY functionallyEqual() said no. Empty exactly when functionallyEqual()
+    // is true, so it must apply the same rules — the same skipped inactive
+    // axis, the same active-exit-only threshold check.
     static QString frameDiffReport(const Profile& a, const Profile& b);
 
     // Every field on which `a` and `b` disagree, both audiences, in a fixed
@@ -567,11 +512,8 @@ public:
     // are decomposed and stripped, every other non-alphanumeric becomes '_',
     // runs collapse, leading/trailing '_' are trimmed.
     //
-    // ONE implementation on purpose: this used to be three (ProfileManager, the
-    // profile_sync tool, tst_tclimport) that had already drifted apart on both
-    // accent handling and a length cap. A tool that computes a different
-    // filename than the app looks in the wrong place and reports a built-in as
-    // missing.
+    // ONE implementation on purpose: a tool that computes a different filename
+    // than the app looks in the wrong place and reports a built-in as missing.
     static QString titleToFilename(const QString& title);
 
 private:
@@ -583,8 +525,8 @@ private:
     QVector<ProfileFrame> materializedSteps() const;
 
     // Log a portability failure without blocking the write. Called by BOTH write
-    // paths — saveToFile() and toJsonString() — because the latter is every write
-    // on Android and previously produced no diagnostic. `target` may be empty when
+    // paths — saveToFile() and toJsonString(), the latter being every write on
+    // Android. `target` may be empty when
     // the caller has no file path to name. See the definition for why this warns
     // rather than refuses.
     static void warnIfNotPortable(const QJsonObject& canonical, const QString& title,
@@ -595,7 +537,7 @@ private:
     QString m_author;
     QString m_profileNotes;
     QString m_beverageType = "espresso";
-    QString m_profileType = "settings_2c";  // Advanced by default
+    QString m_profileType = "settings_2c";
 
     // Targets
     double m_targetWeight = 36.0;
@@ -603,17 +545,15 @@ private:
 
     // Temperature
     double m_espressoTemperature = 93.0;
-    bool m_espressoTemperatureHealed = false;  // transient; set by fromJson() when re-derived from frames, not serialized
+    bool m_espressoTemperatureHealed = false;
     QList<double> m_temperaturePresets = {88.0, 90.0, 93.0, 96.0};
 
     // Recommended dose
     bool m_hasRecommendedDose = false;
     double m_recommendedDose = kDefaultRecommendedDose;
 
-    // Transient; set by fromJson() when the source carried a `recipe` block, so
-    // ProfileManager::loadProfile can write the stripped profile back once. Not
-    // serialized — the block is gone from the output either way, and this only
-    // says whether the copy ON DISK still has one.
+    // Not serialized — the block is gone from the output either way, and this
+    // only says whether the copy ON DISK still has one.
     bool m_recipeBlockStripped = false;
 
     // Limits
@@ -633,10 +573,7 @@ private:
     double m_preinfusionStopPressure = 4.0;
     // "used BY the settings_2a editor" — NOT "only present on settings_2a
     // profiles". de1app writes this whole block on every profile of every type,
-    // and reading it only on the matching type is what lost the flow-editor
-    // values on 2a/2c profiles and the pressure-editor ones on 2b. The
-    // annotations below used to read "settings_2a only", which is how that
-    // mistake reads as correct.
+    // so it must be read on every type.
     double m_espressoPressure = 9.2;        // settings_2a editor
     double m_espressoHoldTime = 10.0;
     double m_espressoDeclineTime = 25.0;
@@ -656,7 +593,6 @@ private:
     // Mode
     Mode m_mode = Mode::FrameBased;
 
-    // Profile Parameters (for D-Flow/A-Flow/Pressure/Flow editors)
     // Top-level keys from the source JSON that Decenza does not model. Re-emitted
     // verbatim on serialize so a profile authored in another DE1 app survives a
     // Decenza load→save round trip instead of being silently stripped (de1app
@@ -678,7 +614,6 @@ private:
     // settings_2a/2b profile does not set it: those edits write the scalar fields.
     bool m_hasProfileParams = false;
 
-    // Read-only flag (de1app compatibility: 0=editable, 1=read-only, 2=reset)
     int m_readOnly = 0;
 };
 

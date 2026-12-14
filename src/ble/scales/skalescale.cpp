@@ -96,12 +96,7 @@ void SkaleScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& servic
     m_characteristicsReady = true;
     setConnected(true);
 
-    // Follow de1app sequence exactly:
-    // 1. Enable LCD immediately
-    // 2. After 1000ms: Enable weight notifications
-    // 3. After 2000ms: Enable button notifications
-    // 4. After 3000ms: Enable LCD again
-    // Both LCD steps are skipped while displayHeldOff() (a connect under the screensaver).
+    // de1app's sequence. displayHeldOff() means a connect under the screensaver.
 
     SKALE_LOG("Starting de1app-style wake sequence");
     if (!displayHeldOff()) enableLcd();
@@ -130,7 +125,6 @@ void SkaleScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& servic
 void SkaleScale::onCharacteristicChanged(const QBluetoothUuid& characteristicUuid,
                                          const QByteArray& value) {
     if (characteristicUuid == Scale::Skale::WEIGHT) {
-        // Skale weight format: byte 0 = type, bytes 1-2 = unsigned short weight (10ths of gram)
         if (value.size() >= 3) {
             const uint8_t* d = reinterpret_cast<const uint8_t*>(value.constData());
             int16_t weightRaw = static_cast<int16_t>((d[2] << 8) | d[1]);
@@ -138,7 +132,6 @@ void SkaleScale::onCharacteristicChanged(const QBluetoothUuid& characteristicUui
             setWeight(weight);
         }
     } else if (characteristicUuid == Scale::Skale::BUTTON) {
-        // Button press notification
         if (value.size() >= 1) {
             emit buttonPressed(value[0]);
         }
@@ -196,8 +189,8 @@ void SkaleScale::sleep() {
             this, [this]() { emit sleepCompleted(); },
             Qt::SingleShotConnection);
     // Acknowledged: sleepCompleted needs characteristicWritten, which only
-    // Android emits for an unacknowledged write (qtscalebletransport.cpp:345,
-    // corebluetoothscalebletransport.mm:958).
+    // Android emits for an unacknowledged write (qtscalebletransport.cpp:307,
+    // corebluetoothscalebletransport.mm:873).
     sendCommand(0xEE, ScaleBleTransport::WriteType::WithResponse);
 }
 

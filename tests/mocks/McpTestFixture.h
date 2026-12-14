@@ -125,7 +125,7 @@ struct McpTestFixture {
         // tst_mcptools_write leaked 6,540 bytes / 70 allocations under
         // LeakSanitizer, at the QThread::create sites in mcptools_write.cpp's
         // headless static-fallback paths. RESOLVED — see the long note at
-        // src/mcp/mcptools_write.cpp:1774. Kept here because both failed
+        // src/mcp/mcptools_write.cpp:2108. Kept here because both failed
         // diagnoses pointed at THIS function, and the record is what stops the
         // next person re-deriving them:
         //

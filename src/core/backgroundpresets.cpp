@@ -27,9 +27,7 @@ Pattern pattern(const char* id, const char* name, const char* asset,
 
 const QVector<Colour>& colours() {
     // Drawn from coffee and from the things around it — roast levels, milk drinks, the
-    // machine and the cup — rather than invented greys. An earlier set was neutral by
-    // default and read as "eight variations on charcoal, seven on off-white": no range and
-    // nothing anyone would pick on purpose.
+    // machine and the cup — rather than invented greys.
     //
     // Ordered dark to light so the chooser reads as a ramp. The gap between L* 22 and 66 is
     // deliberate and measured. Plain black or white text clears 4.5:1 at every lightness;
@@ -66,16 +64,14 @@ const QVector<Colour>& colours() {
 }
 
 const QVector<Pattern>& patterns() {
-    // Opacities are much higher than the first attempt's 4-6%, which was invisible on a
-    // real screen — "subtle" overshot into "absent". They are still safe because a pattern
-    // is sparse: what matters for legibility is opacity WEIGHTED BY COVERAGE, and the
-    // densest tile here shifts the page by about 4%.
+    // Opacities of 4-6% were invisible on a real screen. These are higher and still safe
+    // because a pattern is sparse: what matters for legibility is opacity WEIGHTED BY
+    // COVERAGE, and the densest tile here shifts the page by about 4%.
     //
     // `coverage` is the ink fraction of each tile. These are MEASURED — the test renders
     // every tile and fails if a declared value drifts more than 15% from the artwork.
-    // They were hand-estimated first and three were wrong, two of them understating the
-    // shift, which is the unsafe direction: it tells the contrast floors the patterns are
-    // gentler than they are.
+    // Understating one is the unsafe direction: it tells the contrast floors the patterns
+    // are gentler than they are.
     static const QVector<Pattern> table = {
         pattern("grain",     "Grain",     "grain",     0.18, 32, 0.088),
         pattern("dots",      "Dot Grid",  "dots",      0.18, 12, 0.044),

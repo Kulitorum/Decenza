@@ -20,15 +20,13 @@ struct ExportResult {
     bool isValid() const { return error.isEmpty(); }
 };
 
-// Keep this pure lookup rule shared between the native manager and any future
-// client-side catalog adapter: empty translations fall back exactly as they do
-// in TranslationManager::translateString(). Whitespace is meaningful.
+// Empty translations fall back exactly as they do in
+// TranslationManager::translateString(). Whitespace is meaningful.
 QString resolve(const QString& fallback, const QString& translation);
 
 // Export the union of registered fallback strings and active-language
-// translations. The hard limits prevent a malformed/local registry from
-// producing an unbounded HTTP response; the endpoint fails closed rather than
-// returning a silently incomplete catalog.
+// translations. The hard limits bound the HTTP response; the endpoint fails
+// closed rather than returning a silently incomplete catalog.
 ExportResult exportSnapshot(const QString& language, quint64 revision,
                             const QMap<QString, QString>& registry,
                             const QMap<QString, QString>& translations);

@@ -19,9 +19,6 @@ public:
 public slots:
     void tare() override;
     void sendKeepAlive() override;
-    // Overridden to false, not merely left at the base default, because these
-    // three ARE overridden below — as empty bodies. Without this the scale would
-    // look like a timer implementer to anyone reading the override list.
     bool supportsTimer() const override { return false; }
     void startTimer() override {}  // Acaia scales don't support remote timer control
     void stopTimer() override {}
@@ -39,35 +36,34 @@ private slots:
     void sendIdent();
     void sendConfig();
     void enableNotifications();
-    void onInitTimer();  // Handles ident/config retry sequence
+    void onInitTimer();
 
 private:
     void parseResponse(const QByteArray& data);
     void decodeWeight(const QByteArray& payload, int payloadOffset);
     QByteArray encodePacket(uint8_t msgType, const QByteArray& payload);
     void sendCommand(const QByteArray& command);
-    void sendTareCommand();  // Internal: sends a single tare command
+    void sendTareCommand();
     void startInitSequence();
     void stopAllTimers();
 
     ScaleBleTransport* m_transport = nullptr;
     QString m_name = "Acaia";
-    bool m_isPyxis = false;  // Auto-detected during service discovery
+    bool m_isPyxis = false;
     bool m_pyxisServiceFound = false;
     bool m_ipsServiceFound = false;
     bool m_characteristicsReady = false;
     bool m_receivingNotifications = false;
-    bool m_weightReceived = false;  // Track if we've received weight data
+    bool m_weightReceived = false;
     // One-shot latches so a persistently malformed stream can't flood the log
     // ring (AsyncLogger drops on overflow, so a flood destroys the evidence).
-    // All three are reset per connection attempt in connectToDevice().
     bool m_resyncLogged = false;
     bool m_badBatteryLogged = false;
     int m_infoFrameCount = 0;  // msgType 7 frames — reported on init failure
 
     // Timers
     QTimer* m_heartbeatTimer = nullptr;
-    QTimer* m_initTimer = nullptr;  // Recurring timer for ident/config sequence
+    QTimer* m_initTimer = nullptr;
     int m_identRetryCount = 0;
 
     // Message parsing state
@@ -77,5 +73,5 @@ private:
     static constexpr int ACAIA_METADATA_LEN = 5;
     static constexpr int MAX_ACAIA_PAYLOAD_LEN = 64;  // Sanity ceiling, same as de1app
     static constexpr int MAX_IDENT_RETRIES = 10;  // Same as de1app
-    static constexpr int INIT_TIMER_INTERVAL_MS = 500;  // Ident + config every 500ms
+    static constexpr int INIT_TIMER_INTERVAL_MS = 500;  // Ident + config
 };

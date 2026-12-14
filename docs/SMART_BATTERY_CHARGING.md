@@ -44,7 +44,7 @@ Battery level:  0%────55%────65%────100%
 
 The DE1 firmware automatically re-enables the USB charger 10 minutes after it was last turned off. This is a safety net — if the tablet app crashes, the tablet won't die. To hold the charger OFF we must re-send the "off" command periodically.
 
-`BatteryManager` runs a 60 s timer that re-asserts the desired state every tick. The `force` parameter on `DE1Device::setUsbChargerOn()` / `writeMMR()` bypasses the per-register dedup (see `src/ble/de1device.cpp:1075-1083`) so these refresh writes actually hit the wire even when the value is unchanged. The dedup comment explicitly calls out this case.
+`BatteryManager` runs a 60 s timer that re-asserts the desired state every tick. The `force` parameter on `DE1Device::setUsbChargerOn()` / `writeMMR()` bypasses the per-register dedup (see `src/ble/de1device.cpp:1914-1921`) so these refresh writes actually hit the wire even when the value is unchanged. The dedup's log tag names these as `keepalive:` lines (`src/ble/de1device.cpp:1943-1944`).
 
 ## Code flow
 

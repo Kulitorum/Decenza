@@ -7,10 +7,6 @@
 #include <cmath>
 #include <limits>
 
-// The one per-sensor table. Every fact that differs between pressure and
-// temperature is a column here; nothing else in the feature branches on which
-// sensor it is.
-//
 // Bounds rationale:
 //   pressure     0-14 bar covers everything a DE1 can read. A correction beyond
 //                2 bar is a unit mix-up (PSI) or a slipped decimal — the test
@@ -64,12 +60,8 @@ SensorCalibrationController::specFor(Sensor sensor) {
 
 namespace {
 
-// Resolves an int from QML to a row, or nullptr. Kept in one place so every
-// accessor below fails the same way on a bad id.
-//
-// Looks up by ENUM VALUE, not by table position. Those agree only while the rows
-// happen to be declared in enum order — reorder sensorSpecs() and indexing by
-// position silently addresses the wrong sensor while specFor() keeps working.
+// Resolves an int from QML to a row, or nullptr. Looks up by ENUM VALUE, not
+// table position, so reordering sensorSpecs() cannot address the wrong sensor.
 const SensorCalibrationController::SensorSpec* rowFor(int sensor) {
     using Sensor = SensorCalibrationController::Sensor;
     if (sensor < 0 || sensor > static_cast<int>(Sensor::Temperature))
@@ -96,8 +88,6 @@ void SensorCalibrationController::setProfileContextProvider(
 }
 
 void SensorCalibrationController::noteProfileChanged() {
-    // Every accessor here depends on which profile is loaded, so QML has to
-    // re-read them when it changes.
     emit contextChanged();
 }
 
@@ -169,15 +159,12 @@ bool SensorCalibrationController::isTestProfileActive(int sensor) const {
 
 double SensorCalibrationController::declaredHoldFor(const SensorSpec& spec,
                                                     const ProfileContext& ctx) {
-    // Only meaningful for the profile that declares it.
     if (ctx.filename != QString::fromLatin1(spec.profileFilename))
         return kNoValue;
 
     const double value = (spec.sensor == Sensor::Pressure) ? ctx.holdPressure
                                                            : ctx.holdTemperature;
 
-    // Reject a value the sensor could never read rather than passing it on as a
-    // correction baseline.
     if (!std::isfinite(value) || value < spec.minValue || value > spec.maxValue)
         return kNoValue;
     return value;
@@ -231,17 +218,12 @@ QString SensorCalibrationController::rejectionReason(int sensor, double instrume
             .arg(spec->maxCorrection, 0, 'f', 1);
     }
 
-    // The two agree — the check succeeded and there is nothing to correct.
+    // The two agree. Blocked rather than sent: with no firmware source here, a
+    // reported == measured write either accumulates a zero delta or zeroes the
+    // offset, discarding a calibration the user already had.
     //
-    // Blocked rather than sent, because a pair that agrees is a WRITE whose
-    // effect on the machine is unverified: with no firmware source here, a
-    // reported == measured pair either accumulates a zero delta (harmless) or
-    // sets the offset to zero, which would discard a calibration the user
-    // already had. Neither is what "I checked and they match" should do.
-    //
-    // Exact equality rather than an invented tolerance: a user who reads 9.0 on
-    // the gauge and types 9.0 is saying they agree. Someone who types 8.9 means
-    // a 0.1 correction, and that is their call to make.
+    // Exact equality rather than an invented tolerance: typing 8.9 against a
+    // 9.0 hold means a 0.1 correction, and that is the user's call.
     if (qFuzzyIsNull(correction)) {
         return tr_("settings.sensorCalibration.reject.alreadyAgree",
                    "Your gauge and your machine already agree at %1 %2 \xe2\x80\x94 "
@@ -271,9 +253,6 @@ bool SensorCalibrationController::applyCorrection(int sensor, double instrumentR
         return false;
     }
 
-    // The pair, assembled here and nowhere else. The machine's half is the
-    // profile's declared hold — the number on screen the user compared against
-    // — and the caller supplies only the instrument's reading.
     const double declared = declaredHoldValue(sensor);
     CAL_INFO("Wizard") << "applying" << QString::fromLatin1(spec->labelFallback)
                        << "correction: machine holds" << declared

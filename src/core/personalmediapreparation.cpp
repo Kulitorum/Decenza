@@ -47,18 +47,15 @@ namespace {
 bool writeDecodedImage(const QImage& image, const QString& inputPath,
                        const QString& outputPath, int maxWidth, int maxHeight)
 {
-    // Scale maintaining aspect ratio (fit within bounds)
     QImage scaled = image.scaled(maxWidth, maxHeight, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     if (scaled.isNull()) {
         DIAG_WARN(NETWORK, "MediaPreparation") << "Failed to scale image (memory?):" << inputPath;
         return false;
     }
 
-    // Create target-sized canvas with black background (letterbox/pillarbox)
     QImage result(maxWidth, maxHeight, QImage::Format_RGB32);
     result.fill(Qt::black);
 
-    // Center the scaled image on the canvas using QPainter
     int x = (maxWidth - scaled.width()) / 2;
     int y = (maxHeight - scaled.height()) / 2;
 
@@ -66,7 +63,6 @@ bool writeDecodedImage(const QImage& image, const QString& inputPath,
     painter.drawImage(x, y, scaled);
     painter.end();
 
-    // Save with good quality
     QString ext = QFileInfo(outputPath).suffix().toLower();
     if (ext == "jpg" || ext == "jpeg") {
         return result.save(outputPath, "JPEG", 85);
@@ -110,13 +106,9 @@ bool resizeVideo(const QString& inputPath, const QString& outputPath, int maxWid
     DIAG_WARN(NETWORK, "MediaPreparation") << "Video resizing not supported on iOS (no QProcess)";
     return false;
 #else
-    // Use FFmpeg for video resizing
-    // FFmpeg command: ffmpeg -i input.mp4 -vf "scale='min(1920,iw)':min'(1080,ih)':force_original_aspect_ratio=decrease" -c:a copy output.mp4
-
     QString ffmpegPath = "ffmpeg";  // Assume it's in PATH
 
 #ifdef Q_OS_WIN
-    // On Windows, try common locations if not in PATH
     QStringList possiblePaths = {
         "ffmpeg",
         "C:/ffmpeg/bin/ffmpeg.exe",
@@ -132,7 +124,7 @@ bool resizeVideo(const QString& inputPath, const QString& outputPath, int maxWid
     }
 #endif
 
-    // Build filter chain: scale to fit, then pad with black to exact size (letterbox/pillarbox)
+    // Scale to fit, then pad with black to the exact size.
     QString filterChain = QString(
         "scale='min(%1,iw)':'min(%2,ih)':force_original_aspect_ratio=decrease,"
         "pad=%1:%2:(ow-iw)/2:(oh-ih)/2:black"
@@ -159,7 +151,7 @@ bool resizeVideo(const QString& inputPath, const QString& outputPath, int maxWid
         return false;
     }
 
-    // Wait up to 5 minutes for video processing
+    // 5 minutes
     if (!finishProcess(process, 300000, cancelled)) {
         if (cancelled && cancelled->load(std::memory_order_relaxed)) return false;
         DIAG_WARN(NETWORK, "MediaPreparation") << "FFmpeg timeout";
@@ -185,7 +177,6 @@ QDateTime extractDateWithExiftool(const QString& filePath, const std::shared_ptr
     Q_UNUSED(cancelled)
     return QDateTime();
 #else
-    // Use exiftool for robust date extraction from any format
     QString exiftoolPath = "exiftool";
 
 #ifdef Q_OS_WIN
@@ -259,7 +250,6 @@ QDateTime extractVideoDate(const QString& videoPath, const std::shared_ptr<std::
     Q_UNUSED(cancelled)
     return QDateTime();
 #else
-    // Use FFprobe to extract creation_time metadata
     QString ffprobePath = "ffprobe";
 
 #ifdef Q_OS_WIN
@@ -296,7 +286,6 @@ QDateTime extractVideoDate(const QString& videoPath, const std::shared_ptr<std::
         return QDateTime();
     }
 
-    // Look for creation_time in format tags
     QJsonObject root = doc.object();
     QJsonObject format = root["format"].toObject();
     QJsonObject tags = format["tags"].toObject();

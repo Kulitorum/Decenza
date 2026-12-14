@@ -7,9 +7,8 @@ class USBManager;
 
 // Which manager(s) a hotplug event belongs to. NOT either/or: the Half Decent
 // Scale ships with a CH9102 (0x55D3), the same bridge chip the DE1 uses, so that
-// id alone cannot tell them apart. Observed on hardware — an HDS attached as
-// vid=0x1a86 pid=0x55d3 (serial HDS-900910), was routed to the DE1 manager, and
-// timed out on the DE1's <+M> probe while never reaching the scale manager.
+// id alone cannot tell them apart (observed on hardware: an HDS at vid=0x1a86
+// pid=0x55d3, serial HDS-900910).
 //
 // So an ambiguous id notifies both, and the protocol probes decide: each manager's
 // pass gives up on a device that does not answer its own handshake.

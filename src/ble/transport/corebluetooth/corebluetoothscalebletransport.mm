@@ -40,17 +40,15 @@ static inline QBluetoothUuid cbUuidToQt(CBUUID* uuid) {
     QString s = nsToQs(uuid.UUIDString).trimmed();
     s.remove('{').remove('}');
 
-    // If it's 4 hex chars, treat as 16-bit UUID
     if (s.size() == 4) {
         bool ok = false;
         quint16 v = s.toUShort(&ok, 16);
         if (ok) return QBluetoothUuid(v);
     }
-    // Otherwise, let Qt parse the 128-bit UUID string
     return QBluetoothUuid(s);
 }
 
-// Parse UUID from a QString (for use in queued lambdas where we can't access ObjC objects)
+// For queued lambdas, which must not hold ObjC objects.
 static inline QBluetoothUuid uuidFromString(const QString& str) {
     QString s = str.trimmed();
     s.remove('{').remove('}');
@@ -86,17 +84,13 @@ struct CoreBluetoothScaleBleTransport::Impl {
     CBPeripheral*     periph = nullptr;
 
     bool connected = false;
-    // A connect has been handed to CoreBluetooth and has not resolved. Distinct
-    // from `connected`: between connectPeripheral: and didConnectPeripheral:
-    // both are false, yet the platform is holding the connection slot — and
-    // CoreBluetooth puts NO timeout on that wait, so it can be held
-    // indefinitely. See isConnecting().
+    // Between connectPeripheral: and didConnectPeripheral: the platform holds the
+    // connection slot with NO timeout. See isConnecting().
     bool pendingConnect = false;
     QString disconnectingUuid;
     bool servicesDiscovered = false;  // Prevent re-discovery loops
     // The characteristic a queued READ is outstanding for, so a notification on
-    // it can be told from its response. Null when the in-flight operation is not
-    // a read.
+    // it can be told from its response.
     QBluetoothUuid readKeyInFlight;
     bool isValid = true;  // Set to false when transport is being destroyed
 
@@ -105,24 +99,18 @@ struct CoreBluetoothScaleBleTransport::Impl {
 
     QHash<QBluetoothUuid, CBService*> services;
     QHash<QString, CBCharacteristic*> chars;
-    QSet<QBluetoothUuid> charsDiscoveredForService;  // Track which services have had chars discovered
+    QSet<QBluetoothUuid> charsDiscoveredForService;
 
     void log(const QString& m) { if (q && isValid) q->log(m); }
 
-    // Shared-GATT-queue forwarders. The delegate is an Objective-C class and so
-    // cannot reach ScaleBleTransport's protected members; Impl is a nested
-    // struct of the transport and can. One line each, no logic — a place to
-    // stand, not a layer.
-    // True when the slot holds a READ for this characteristic. CoreBluetooth
-    // cannot tell a read response from a notification, so the transport records
-    // which kind it asked for.
+    // Shared-GATT-queue forwarders: the ObjC delegate cannot reach
+    // ScaleBleTransport's protected members; nested Impl can.
+    // CoreBluetooth cannot tell a read response from a notification, so the
+    // transport records which kind it asked for.
     bool readInFlight(const QBluetoothUuid& key) const {
         return q && isValid && q->heldGattKey() == key && readKeyInFlight == key;
     }
-    // No clearing of readKeyInFlight here: every one of these lands in
-    // ScaleBleTransport, which calls onGattSlotReleased() on every release path
-    // including the two that never reach these shims — the operation clock
-    // firing, and disconnectFromDevice() releasing directly.
+    // readKeyInFlight is cleared by onGattSlotReleased(), not here.
     void queueSucceeded() { if (q && isValid) q->completeGattOperation(); }
     void queueSucceeded(const QBluetoothUuid& key) { if (q && isValid) q->completeGattOperation(key); }
     void queueFailed() { if (q && isValid) q->failGattOperation(); }
@@ -135,7 +123,6 @@ struct CoreBluetoothScaleBleTransport::Impl {
         servicesDiscovered = false;
     }
 
-    // Cache just services (called when services are discovered, before characteristics)
     void cacheServices() {
         services.clear();
         if (!periph) return;
@@ -147,7 +134,6 @@ struct CoreBluetoothScaleBleTransport::Impl {
         servicesDiscovered = true;
     }
 
-    // Cache services AND characteristics (called when characteristics are discovered)
     void cache() {
         services.clear();
         chars.clear();
@@ -173,14 +159,11 @@ struct CoreBluetoothScaleBleTransport::Impl {
         return chars.value(uuidKey(su, cu), nullptr);
     }
 
-    // A GATT operation is safe only when the adapter is powered on AND the
-    // peripheral is actually connected. Issuing a write/read to a stale
-    // CBPeripheral during a CBManagerStateResetting/PoweredOff transition
-    // crashes inside CoreBluetooth (issue #1405: the scale heartbeat timer kept
-    // firing through an adapter reset). CB invalidates all peripherals on those
-    // states and may NOT deliver didDisconnectPeripheral for an adapter-state
-    // change, so our `connected` flag can stay stale indefinitely — guard on the
-    // live CB state here instead.
+    // A write/read to a stale CBPeripheral during a Resetting/PoweredOff
+    // transition crashes inside CoreBluetooth (#1405: the scale heartbeat kept
+    // firing through an adapter reset). CB may NOT deliver didDisconnectPeripheral
+    // for an adapter-state change, so `connected` can stay stale; guard on the
+    // live CB state.
     bool readyForIO() const {
         return isValid && mgr && periph
             && mgr.state == CBManagerStatePoweredOn
@@ -215,20 +198,13 @@ struct CoreBluetoothScaleBleTransport::Impl {
                    (state == CBManagerStatePoweredOff ||
                     state == CBManagerStateUnsupported ||
                     state == CBManagerStateUnauthorized)) {
-            // Terminal adapter loss while connected: CB has invalidated the
-            // peripheral and (per Apple) does NOT deliver didDisconnectPeripheral
-            // for an adapter-state change, so synthesize the disconnect —
-            // otherwise our `connected` flag stays stale and the scale never
-            // reconnects after Bluetooth is toggled back on.
+            // Terminal adapter loss: CB does NOT deliver didDisconnectPeripheral
+            // for an adapter-state change, so synthesize the disconnect, or the
+            // scale never reconnects after Bluetooth is toggled back on.
             //
-            // We deliberately do NOT do this for the transient states
-            // (CBManagerStateResetting/Unknown — "an update is imminent", usually
-            // self-recovers): tearing the link down there would bounce the scale
-            // mid-shot, the exact disruption #1176 forbids. The readyForIO() guard
-            // already blocks writes during those states, and that — not this
-            // synthesized disconnect — is what prevents the #1405 crash. If a
-            // Resetting does escalate to PoweredOff, this branch fires on that
-            // follow-up state.
+            // Not for the transient Resetting/Unknown states: that would bounce
+            // the scale mid-shot (#1176). readyForIO() is what prevents the #1405
+            // crash there; an escalation to PoweredOff lands here.
             d->connected = false;
             d->pendingConnect = false;
             d->disconnectingUuid.clear();
@@ -263,8 +239,7 @@ struct CoreBluetoothScaleBleTransport::Impl {
 
     if (!match) return;
 
-    // We're already on main thread (CoreBluetooth dispatch queue), so just do CB operations here
-    // Then notify Qt thread with copied data only
+    // Already on the main queue (the manager's dispatch queue), so CB calls go inline.
     d->log(QString("Found target peripheral: %1 (%2)").arg(pname, pid));
 
     if (central.isScanning) [central stopScan];
@@ -284,10 +259,8 @@ struct CoreBluetoothScaleBleTransport::Impl {
     auto* d = self.impl;
     if (!d) return;
 
-    // Don't auto-discover services here - let the scale call discoverServices() when ready
-    // This prevents duplicate discoveries and gives scales control over timing
-
-    // Notify Qt thread (don't capture ObjC pointers)
+    // No auto-discovery: the scale calls discoverServices() when ready, which
+    // avoids duplicate discoveries.
     const QString identifier = nsToQs(peripheral.identifier.UUIDString);
     QMetaObject::invokeMethod(d->q, [d, identifier]{
         if (!d->isValid || !d->periph || !d->disconnectingUuid.isEmpty()
@@ -353,11 +326,8 @@ didDisconnectPeripheral:(CBPeripheral *)peripheral
     auto* d = self.impl;
     if (!d) return;
 
-    // Ignore if we already processed services (prevents duplicate handling).
-    // Still terminal for the operation: a queued discovery that this guard
-    // swallows would otherwise hold the shared radio for the full discovery
-    // timeout. Harmless dedupe before the queue existed; a 20 s process-wide
-    // stall after it.
+    // Already processed: still terminal for the operation, or it holds the
+    // shared radio for the full 20 s discovery timeout.
     if (d->servicesDiscovered) {
         QMetaObject::invokeMethod(d->q, [d]{
             if (d->isValid) d->queueSucceeded();
@@ -365,15 +335,12 @@ didDisconnectPeripheral:(CBPeripheral *)peripheral
         return;
     }
 
-    // Copy error message NOW, before queuing
     QString errorMsg = error ? nsToQs(error.localizedDescription) : QString();
 
-    // Mark services as discovered and cache them (prevents re-discovery loops)
     if (!error) {
         d->cacheServices();  // This also sets servicesDiscovered = true
     }
 
-    // Copy service UUIDs NOW, before queuing
     QList<QString> serviceUuids;
     if (!error && peripheral.services) {
         for (CBService* s in peripheral.services) {
@@ -381,15 +348,9 @@ didDisconnectPeripheral:(CBPeripheral *)peripheral
         }
     }
 
-    // Characteristic discovery used to be kicked off for every service right
-    // here, ahead of the Qt signals, to overlap it with notifying Qt. It is not
-    // any more: the drivers are shared with the Qt transport and they all call
-    // discoverCharacteristics() from servicesDiscoveryFinished(), so this was a
-    // platform-only head start that also put discovery on the radio outside the
-    // shared queue — the one operation #1819 shows colliding with the DE1.
-    // Ordering now matches the Qt transport exactly.
+    // No characteristic discovery here: drivers call discoverCharacteristics()
+    // from servicesDiscoveryFinished(), inside the shared queue (#1819).
 
-    // Now notify Qt thread
     QMetaObject::invokeMethod(d->q, [d, errorMsg, serviceUuids]{
         if (!d->isValid) return;
         if (!errorMsg.isEmpty()) {
@@ -398,7 +359,6 @@ didDisconnectPeripheral:(CBPeripheral *)peripheral
             return;
         }
 
-        // Ends the service-discovery operation.
         d->queueSucceeded();
 
         d->log(QString("Discovered %1 services").arg(serviceUuids.size()));
@@ -419,12 +379,9 @@ didDiscoverCharacteristicsForService:(CBService *)service
     auto* d = self.impl;
     if (!d) return;
 
-    // Get service UUID early to check for duplicates
     QBluetoothUuid serviceUuid = cbUuidToQt(service.UUID);
 
-    // Ignore if we already processed characteristics for this service (prevents
-    // duplicates). Terminal for the operation, for the same reason as the
-    // services guard above.
+    // Already processed: terminal for the operation, as above.
     if (d->charsDiscoveredForService.contains(serviceUuid)) {
         QMetaObject::invokeMethod(d->q, [d, serviceUuid]{
             if (d->isValid) d->queueSucceeded(serviceUuid);
@@ -432,16 +389,13 @@ didDiscoverCharacteristicsForService:(CBService *)service
         return;
     }
 
-    // Mark this service as having its characteristics discovered
     if (!error) {
         d->charsDiscoveredForService.insert(serviceUuid);
     }
 
-    // Copy ALL ObjC data to Qt types NOW, before queuing
     QString errorMsg = error ? nsToQs(error.localizedDescription) : QString();
     QString serviceUuidStr = nsToQs(service.UUID.UUIDString);
 
-    // Collect characteristic info before queuing
     struct CharInfo {
         QString uuidStr;
         int props;
@@ -466,7 +420,6 @@ didDiscoverCharacteristicsForService:(CBService *)service
             return;
         }
 
-        // Ends the characteristic-discovery operation for this service.
         d->queueSucceeded(su);
 
         d->log(QString("Service %1: %2 characteristics")
@@ -479,11 +432,9 @@ didDiscoverCharacteristicsForService:(CBService *)service
             emit d->q->characteristicDiscovered(su, cu, info.props);
         }
 
-        // NOTE: We do NOT auto-enable notifications here.
-        // Each scale implementation should call enableNotifications() explicitly
-        // at the appropriate time (like de1app does with "after 200 xxx_enable_weight_notifications").
-        // Auto-enabling caused issues with Bookoo scale - enabling too early or double-enabling
-        // can confuse some scales.
+        // No auto-enable: each scale calls enableNotifications() when ready (like
+        // de1app's "after 200 xxx_enable_weight_notifications"). Enabling too early
+        // or twice confuses some scales (Bookoo).
 
         d->cache();
         emit d->q->characteristicsDiscoveryFinished(su);
@@ -499,7 +450,6 @@ didUpdateNotificationStateForCharacteristic:(CBCharacteristic *)characteristic
     auto* d = self.impl;
     if (!d) return;
 
-    // Copy ALL ObjC data to Qt types NOW, before queuing
     QString uuidStr = nsToQs(characteristic.UUID.UUIDString);
     QString errorMsg = error ? nsToQs(error.localizedDescription) : QString();
     bool isNotifying = characteristic.isNotifying;
@@ -535,20 +485,12 @@ didUpdateValueForCharacteristic:(CBCharacteristic *)characteristic
     if (!d) return;
 
     if (error) {
-        // Was a bare `return`: no log at any tier, no terminal outcome, no
-        // error() to the driver. Under the shared queue that also held the radio
-        // for every device until the operation clock expired. Every sibling
-        // delegate below reports and releases; this one was missed, and it is
-        // the same defect shape as #1819 one file over.
         QString errorMsg = nsToQs(error.localizedDescription);
         QString uuidStr = nsToQs(characteristic.UUID.UUIDString);
         QMetaObject::invokeMethod(d->q, [d, uuidStr, errorMsg]{
             if (!d->isValid) return;
-            // Read-scoped, exactly like the success arm below, and for the same
-            // reason: CoreBluetooth delivers NOTIFICATION errors through this
-            // same callback, so a keyless release here could fail an unrelated
-            // write of ours that is still on the wire. The driver is told
-            // either way — only the slot release is conditional.
+            // Read-scoped like the success arm: NOTIFICATION errors arrive here
+            // too, and a keyless release could fail a write still on the wire.
             if (d->readInFlight(uuidFromString(uuidStr))) d->queueFailed();
             emit d->q->error(QString("Read failed for %1: %2")
                                  .arg(uuidFromString(uuidStr).toString(), errorMsg));
@@ -566,17 +508,11 @@ didUpdateValueForCharacteristic:(CBCharacteristic *)characteristic
     QString uuidStr = nsToQs(characteristic.UUID.UUIDString);
 
     QMetaObject::invokeMethod(d->q, [d, uuidStr, bytes]{
-        if (!d->isValid) return;  // Transport being destroyed
+        if (!d->isValid) return;
         QBluetoothUuid cu = uuidFromString(uuidStr);
-        // CoreBluetooth delivers a read RESPONSE and an unsolicited notification
-        // through this one callback with nothing to tell them apart, so this can
-        // only release a READ. Scoped to reads deliberately: it used to release
-        // whatever was in flight on this characteristic, which for a write meant
-        // a notification arriving mid-write freed the slot while the write was
-        // still on the wire — the exact concurrency this queue exists to prevent.
-        // A read released early is harmless (the response still arrives); a write
-        // released early is not. The platform does not carry the distinction, so
-        // the transport keeps it.
+        // A read RESPONSE and an unsolicited notification arrive here
+        // indistinguishably, so release only a READ: a notification mid-write
+        // must not free the slot while the write is still on the wire.
         if (d->readInFlight(cu)) d->queueSucceeded(cu);
         // Don't log every notification - too verbose at high rates (10/sec for Bookoo)
         emit d->q->characteristicChanged(cu, bytes);
@@ -592,7 +528,6 @@ didWriteValueForCharacteristic:(CBCharacteristic *)characteristic
     auto* d = self.impl;
     if (!d) return;
 
-    // Copy ALL ObjC data to Qt types NOW, before queuing
     QString uuidStr = nsToQs(characteristic.UUID.UUIDString);
     QString errorMsg = error ? nsToQs(error.localizedDescription) : QString();
 
@@ -644,7 +579,6 @@ CoreBluetoothScaleBleTransport::~CoreBluetoothScaleBleTransport() {
         // Mark as invalid FIRST - this makes pending dispatch_async blocks no-op
         m_impl->isValid = false;
 
-        // Detach delegate so callbacks become no-ops
         if (m_impl->del) {
             m_impl->del.impl = nullptr;
         }
@@ -652,14 +586,12 @@ CoreBluetoothScaleBleTransport::~CoreBluetoothScaleBleTransport() {
         // Disconnect cleanly (this handles main thread dispatch internally)
         disconnectFromDevice();
 
-        // Release manager
         if (m_impl->mgr) {
             m_impl->mgr.delegate = nil;
             CB_RELEASE(m_impl->mgr);
             m_impl->mgr = nullptr;
         }
 
-        // Release delegate
         if (m_impl->del) {
             CB_RELEASE(m_impl->del);
             m_impl->del = nullptr;
@@ -685,13 +617,9 @@ bool CoreBluetoothScaleBleTransport::isConnected() const {
 
 bool CoreBluetoothScaleBleTransport::isConnecting() const {
 #if defined(Q_OS_IOS) || defined(Q_OS_MACOS)
-    // Implemented rather than left on the base class's `return false`. The
-    // scale connection-timeout teardown gates on isConnected() || isConnecting()
-    // (blemanager.cpp), so inheriting the default would silently opt Apple
-    // platforms out of that fix — and the case is WORSE here than on Android:
-    // connectPeripheral: has no timeout of its own, so an unresolved attempt is
-    // held indefinitely rather than for ~30 s.
-    //
+    // The connection-timeout teardown gates on isConnected() || isConnecting()
+    // (blemanager.cpp), and connectPeripheral: has no timeout of its own, so an
+    // unresolved attempt is held indefinitely rather than for ~30 s.
     return m_impl && m_impl->pendingConnect;
 #else
     return false;
@@ -717,7 +645,6 @@ void CoreBluetoothScaleBleTransport::connectToDevice(const QString& address, con
         return;
     }
 
-    // Prefer retrieval by identifier if we have a UUID string
     if (!m_impl->targetUuidString.isEmpty()) {
         NSUUID* nsuuid = [[NSUUID alloc] initWithUUIDString:qsToNs(m_impl->targetUuidString)];
         if (nsuuid) {
@@ -785,10 +712,8 @@ void CoreBluetoothScaleBleTransport::disconnectFromDevice() {
         [m_impl->mgr stopScan];
     }
 
-    // targetName/targetUuidString are deliberately left set: they are what
-    // lets centralManagerDidUpdateState's PoweredOn branch reconnect a saved
-    // device after Bluetooth toggles off and on. A caller that wants to stop
-    // tracking this target (Forget) must call forgetTarget() as well.
+    // targetName/targetUuidString stay set so the PoweredOn branch reconnects a
+    // saved device after Bluetooth toggles; Forget calls forgetTarget().
     if (m_impl->periph) {
         // Only a live or pending link is an app-driven disconnect; after a remote
         // drop the periph is still set, and the receipt would make the loss look intentional.
@@ -807,9 +732,6 @@ void CoreBluetoothScaleBleTransport::disconnectFromDevice() {
     m_impl->pendingConnect = false;
     m_impl->connected = false;
     m_impl->clearCaches();
-    // Before the peripheral goes: release the slot and drop our queued
-    // operations, so nothing is issued against a released CBPeripheral and no
-    // other device waits on work that will never run.
     releaseGattQueue();
 #endif
 }
@@ -824,8 +746,7 @@ void CoreBluetoothScaleBleTransport::forgetTarget() {
 
 void CoreBluetoothScaleBleTransport::discoverServices() {
 #if defined(Q_OS_IOS) || defined(Q_OS_MACOS)
-    // Null key: service discovery targets no characteristic, and its completion
-    // names none either. Same shape as the Qt transport.
+    // Null key, as in the Qt transport.
     submitGattOperation(QBluetoothUuid(), gattLabel("discover services"), [this]() {
         if (!m_impl || !m_impl->isValid || !m_impl->periph) {
             emit error("No peripheral");
@@ -855,18 +776,13 @@ void CoreBluetoothScaleBleTransport::discoverCharacteristics(const QBluetoothUui
         CBService* svc = m_impl->findService(serviceUuid);
         if (svc) {
             log(QString("Discovering characteristics for %1").arg(serviceUuid.toString()));
-            // On iOS, Qt main thread = dispatch main queue, so just call directly
             [m_impl->periph discoverCharacteristics:nil forService:svc];
         } else if (!m_impl->servicesDiscovered) {
-            // Services not yet discovered - discover them first. This completes
-            // through didDiscoverServices, which releases the slot keylessly, so
-            // the operation still ends.
+            // Completes through didDiscoverServices, which releases keylessly.
             log(QString("Service %1 not cached, discovering all services").arg(serviceUuid.toString()));
             [m_impl->periph discoverServices:nil];
         } else {
-            // Services were discovered but this specific service wasn't found.
-            // This is normal - the device doesn't have this service. Nothing was
-            // issued, so nothing will complete it.
+            // Normal: the device lacks this service. Nothing was issued.
             log(QString("Service %1 not found on device").arg(serviceUuid.toString()));
             failGattOperation();
         }
@@ -908,10 +824,7 @@ void CoreBluetoothScaleBleTransport::enableNotifications(const QBluetoothUuid& s
         }
 
         log(QString("Enabling notifications for %1").arg(characteristicUuid.toString()));
-        // On iOS, Qt main thread = dispatch main queue, so just call directly
         [m_impl->periph setNotifyValue:YES forCharacteristic:ch];
-        // Reached the radio. See the signal's declaration for why a driver
-        // waiting on notifications must time from here and not from submit.
         emit notificationsIssued(characteristicUuid);
     });
 #else
@@ -933,10 +846,7 @@ void CoreBluetoothScaleBleTransport::writeCharacteristic(const QBluetoothUuid& s
             return;
         }
         if (!m_impl->readyForIO()) {
-            // Adapter resetting/off or peripheral no longer connected — writing to a
-            // stale CBPeripheral crashes CoreBluetooth (#1405). Drop the write; a real
-            // peripheral drop is torn down by didDisconnectPeripheral, and a terminal
-            // adapter loss by the centralManagerDidUpdateState handler.
+            // Writing to a stale CBPeripheral crashes CoreBluetooth (#1405).
             log("Skipping write — link not ready (adapter/peripheral not connected)");
             failGattOperation();
             return;
@@ -954,16 +864,13 @@ void CoreBluetoothScaleBleTransport::writeCharacteristic(const QBluetoothUuid& s
 
         // Don't log routine writes — failures are logged in the callback
 
-        // On iOS, Qt main thread = dispatch main queue, so just call directly
         NSData* ns = [NSData dataWithBytes:data.constData() length:data.size()];
         [m_impl->periph writeValue:ns forCharacteristic:ch
                               type:withoutResponse ? CBCharacteristicWriteWithoutResponse
                                                    : CBCharacteristicWriteWithResponse];
 
         if (withoutResponse) {
-            // Complete at issue: CoreBluetooth calls didWriteValueForCharacteristic
-            // only for writes WITH response. Holding the slot would mean holding
-            // it until the operation clock expired, every heartbeat.
+            // didWriteValueForCharacteristic fires only for writes WITH response.
             completeGattOperation(characteristicUuid);
         }
     }, RW_TIMEOUT_MS);
@@ -999,7 +906,6 @@ void CoreBluetoothScaleBleTransport::readCharacteristic(const QBluetoothUuid& se
 
         log(QString("Reading characteristic %1").arg(characteristicUuid.toString()));
         m_impl->readKeyInFlight = characteristicUuid;
-        // On iOS, Qt main thread = dispatch main queue, so just call directly
         [m_impl->periph readValueForCharacteristic:ch];
     }, RW_TIMEOUT_MS);
 #else

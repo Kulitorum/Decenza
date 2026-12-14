@@ -183,7 +183,7 @@ private:
     // closes the socket (McpServer::sendHttpResponse, mcpserver.cpp), the same
     // property HeldConnection above already depends on. It does not change what
     // the server sees either: callerKeyFor() keys on peerAddress, which was
-    // 127.0.0.1 for every per-call socket too (mcpserver.cpp:1802).
+    // 127.0.0.1 for every per-call socket too (mcpserver.cpp:1505).
     static HeldConnection*& pooledConnection()
     {
         static HeldConnection* pool = nullptr;

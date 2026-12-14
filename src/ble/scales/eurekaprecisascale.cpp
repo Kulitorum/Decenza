@@ -103,7 +103,6 @@ void EurekaPrecisaScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid
         EUREKA_LOG("Enabling notifications (200ms)");
         m_transport->enableNotifications(Scale::Generic::SERVICE, Scale::Generic::STATUS);
 
-        // Set unit to grams
         EUREKA_LOG("Setting unit to grams");
         setUnitToGrams();
     });
@@ -121,16 +120,13 @@ void EurekaPrecisaScale::onCharacteristicChanged(const QBluetoothUuid& character
         if (value.size() >= 9) {
             const uint8_t* d = reinterpret_cast<const uint8_t*>(value.constData());
 
-            // Check header
             if (d[0] != 0xAA || d[1] != 0x09 || d[2] != 0x41) {
                 return;
             }
 
-            // Weight is in bytes 7-8 as little-endian unsigned short (tenths of gram)
             uint16_t weightRaw = d[7] | (d[8] << 8);
             double weight = weightRaw / 10.0;
 
-            // Sign is in byte 6 (1 = negative)
             if (d[6] == 1) {
                 weight = -weight;
             }
@@ -155,9 +151,8 @@ void EurekaPrecisaScale::sendCommand(const QByteArray& cmd) {
 }
 
 void EurekaPrecisaScale::sendKeepAlive() {
-    // No keep-alive needed — this scale streams notifications continuously once
-    // subscribed; re-writing the CCCD causes AuthorizationError disconnects
-    // (de1app writes CCCD only once at connect time and never again).
+    // The scale streams once subscribed. Rewriting the CCCD causes AuthorizationError
+    // disconnects; de1app writes it once at connect.
 }
 
 void EurekaPrecisaScale::tare() {
@@ -182,7 +177,7 @@ void EurekaPrecisaScale::setUnitToGrams() {
 
 void EurekaPrecisaScale::sleep() {
     turnOff();
-    // WriteWithoutResponse: no BLE confirmation possible, emit immediately
+    // WriteWithoutResponse gives no confirmation to wait for.
     emit sleepCompleted();
 }
 

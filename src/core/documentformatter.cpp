@@ -118,7 +118,7 @@ QString DocumentFormatter::currentColor() const
 int DocumentFormatter::currentFontSize() const
 {
     auto fmt = charFormatAtCursor();
-    // Check pixel size first (what we set), then point size
+    // Pixel size is what this class sets.
     int px = fmt.property(QTextFormat::FontPixelSize).toInt();
     if (px > 0)
         return px;
@@ -157,9 +157,6 @@ QTextCursor DocumentFormatter::textCursor() const
     return cursor;
 }
 
-// Returns a cursor with a selection for formatting. Uses live selection if available,
-// falls back to saved selection (survives focus loss), then selects entire document
-// content if non-empty. Returns a cursor without selection if the document is empty.
 QTextCursor DocumentFormatter::textCursorForFormat() const
 {
     QTextDocument *doc = textDocument();
@@ -245,8 +242,6 @@ void DocumentFormatter::setColorOnRange(const QString &color, int selStart, int 
     emit formatChanged();
 }
 
-// Remove any explicit foreground from the range, returning it to the widget's theme colour.
-//
 // Not expressible as a merge: QTextCursor::mergeCharFormat can only ADD or overwrite
 // properties, never remove one — merging a default-constructed format is a no-op. So each
 // overlapping fragment's format is rewritten with the foreground cleared. Ranges are
@@ -258,11 +253,7 @@ void DocumentFormatter::clearColorOnRange(int selStart, int selEnd)
         return;
 
     // An empty range falls back the same way every other format action does — live selection,
-    // then saved selection, then select-all (textCursorForFormat). Without this, "Default" was
-    // the one control in the toolbar that silently did nothing when the user had clicked into
-    // the text rather than dragged across it, while Bold in the same bar applied to everything.
-    // Its own bg-mode branch in CustomEditorPopup is unconditional too, so the same button had
-    // two different reliabilities depending on which mode it was in.
+    // then saved selection, then select-all (textCursorForFormat).
     int from = qBound(0, qMin(selStart, selEnd), doc->characterCount() - 1);
     int to = qBound(0, qMax(selStart, selEnd), doc->characterCount() - 1);
     if (from == to) {
@@ -340,7 +331,6 @@ QVariantList DocumentFormatter::toSegments() const
     bool firstBlock = true;
 
     while (block.isValid()) {
-        // Insert newline segment between blocks (not before first)
         if (!firstBlock) {
             QVariantMap nlSeg;
             nlSeg[QStringLiteral("text")] = QStringLiteral("\n");
@@ -368,10 +358,8 @@ QVariantList DocumentFormatter::toSegments() const
                 seg[QStringLiteral("italic")] = true;
 
             // An explicit foreground is stored whatever it is, including black. The ABSENCE
-            // of a colour key is the "follow the widget's theme colour" state — which is why
-            // black must not double as that sentinel: a user who picks black in the editor
-            // got theme-coloured text back, which on a dark theme is the opposite of black.
-            // Clearing a colour is its own action (clearColorOnRange), not a shade.
+            // of a colour key is the "follow the widget's theme colour" state, so black must
+            // not double as that sentinel. Clearing a colour is clearColorOnRange, not a shade.
             if (fmt.foreground().style() != Qt::NoBrush)
                 seg[QStringLiteral("color")] = fmt.foreground().color().name();
 
@@ -430,7 +418,6 @@ void DocumentFormatter::fromSegments(const QVariantList &segments)
         if (size > 0)
             fmt.setProperty(QTextFormat::FontPixelSize, size);
 
-        // Handle newlines — insert as block separators
         if (text == QStringLiteral("\n")) {
             cursor.insertBlock();
         } else {
@@ -452,16 +439,13 @@ QString DocumentFormatter::segmentsToHtml(const QVariantList &segments)
         if (text.isEmpty())
             continue;
 
-        // Handle newlines
         if (text == QStringLiteral("\n")) {
             html += QStringLiteral("<br>");
             continue;
         }
 
-        // Escape HTML entities in text
         QString escaped = text.toHtmlEscaped();
 
-        // Build inline styles
         QStringList styles;
         QString color = seg.value(QStringLiteral("color")).toString();
         if (!color.isEmpty())
@@ -474,11 +458,9 @@ QString DocumentFormatter::segmentsToHtml(const QVariantList &segments)
         bool isBold = seg.value(QStringLiteral("bold")).toBool();
         bool isItalic = seg.value(QStringLiteral("italic")).toBool();
 
-        // Wrap in span if there are styles
         if (!styles.isEmpty())
             escaped = QStringLiteral("<span style=\"") + styles.join(QStringLiteral("; ")) + QStringLiteral("\">") + escaped + QStringLiteral("</span>");
 
-        // Wrap in bold/italic tags
         if (isBold)
             escaped = QStringLiteral("<b>") + escaped + QStringLiteral("</b>");
         if (isItalic)

@@ -98,16 +98,15 @@ void FastLineRenderer::setPoints(const QVector<QPointF>& points) {
 
 void FastLineRenderer::itemChange(ItemChange change, const ItemChangeData& data) {
     if (change == ItemVisibleHasChanged && data.boolValue) {
-        // When the item becomes visible again (e.g., StackView pop), force a repaint.
-        // The scene graph may have destroyed our QSGNode while we were hidden,
-        // and without an explicit update() call, updatePaintNode() won't be triggered.
+        // The scene graph may have destroyed our QSGNode while hidden (e.g. a
+        // StackView pop), and without update() updatePaintNode() is not called.
         m_geometryDirty = true;
         update();
     }
     QQuickItem::itemChange(change, data);
 }
 
-// Triangle strip vertex count: 2 vertices per point (left/right of the line center)
+// Triangle strip: 2 vertices per point, either side of the line.
 static constexpr int MAX_VERTICES = FastLineRenderer::MAX_POINTS * 2;
 
 QSGNode* FastLineRenderer::updatePaintNode(QSGNode* node, UpdatePaintNodeData*) {
@@ -167,7 +166,6 @@ QSGNode* FastLineRenderer::updatePaintNode(QSGNode* node, UpdatePaintNodeData*) 
             const double scaleX = w / rangeX;
             const double scaleY = h / rangeY;
 
-            // Convert data points to pixel coordinates in a temp buffer
             struct Pt { float x, y; };
             QVarLengthArray<Pt, MAX_POINTS> px(m_pointCount);
             for (int i = 0; i < m_pointCount; ++i) {
@@ -175,13 +173,10 @@ QSGNode* FastLineRenderer::updatePaintNode(QSGNode* node, UpdatePaintNodeData*) 
                 px[i].y = h - static_cast<float>((m_points[i].y() - m_minY) * scaleY);
             }
 
-            // Generate triangle strip: for each point, emit two vertices offset
-            // perpendicular to the line direction by halfWidth
             int vi = 0;
             for (int i = 0; i < m_pointCount; ++i) {
                 float nx, ny;
                 if (i == 0) {
-                    // First point: use direction to next point
                     float dx = px[1].x - px[0].x;
                     float dy = px[1].y - px[0].y;
                     float len = std::sqrt(dx * dx + dy * dy);
@@ -189,7 +184,6 @@ QSGNode* FastLineRenderer::updatePaintNode(QSGNode* node, UpdatePaintNodeData*) 
                     nx = -dy / len;
                     ny = dx / len;
                 } else if (i == m_pointCount - 1) {
-                    // Last point: use direction from previous point
                     float dx = px[i].x - px[i - 1].x;
                     float dy = px[i].y - px[i - 1].y;
                     float len = std::sqrt(dx * dx + dy * dy);
@@ -197,7 +191,7 @@ QSGNode* FastLineRenderer::updatePaintNode(QSGNode* node, UpdatePaintNodeData*) 
                     nx = -dy / len;
                     ny = dx / len;
                 } else {
-                    // Middle points: average the normals of adjacent segments (miter join)
+                    // Miter join: average the adjacent segments' normals.
                     float dx1 = px[i].x - px[i - 1].x;
                     float dy1 = px[i].y - px[i - 1].y;
                     float len1 = std::sqrt(dx1 * dx1 + dy1 * dy1);

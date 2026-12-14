@@ -27,7 +27,6 @@ LocationProvider::LocationProvider(QNetworkAccessManager* networkManager, QObjec
     , m_networkManager(networkManager)
 {
     Q_ASSERT(networkManager);
-    // Load saved manual city and coordinates
     AppSettings settings;
     m_manualCity = settings.value("shotMap/manualCity", "").toString();
     m_manualLat = settings.value("shotMap/manualLat", 0.0).toDouble();
@@ -38,7 +37,6 @@ LocationProvider::LocationProvider(QNetworkAccessManager* networkManager, QObjec
 
 void LocationProvider::startPositioning()
 {
-    // Try to create a position source
     m_source = QGeoPositionInfoSource::createDefaultSource(this);
 
     if (m_source) {
@@ -47,7 +45,7 @@ void LocationProvider::startPositioning()
         connect(m_source, &QGeoPositionInfoSource::errorOccurred,
                 this, &LocationProvider::onPositionError);
 
-        // Prefer low accuracy (network-based) for faster initial fix, especially indoors
+        // All methods, not satellite alone, so a network fix can come first (faster indoors).
         m_source->setPreferredPositioningMethods(QGeoPositionInfoSource::AllPositioningMethods);
 
         const auto methods = m_source->supportedPositioningMethods();
@@ -57,8 +55,8 @@ void LocationProvider::startPositioning()
         DIAG_DEBUG(APP, "LocationProvider") << "GPS source available:" << m_source->sourceName()
                  << "methods:" << (methodNames.isEmpty() ? QStringLiteral("none") : methodNames.join(QLatin1Char('+')));
 
-        // Try to get last known position immediately (might be cached from previous app run)
-        // Use it right away so hasLocation is true and the UI doesn't flash "GPS disabled"
+        // Use the last known position at once, even if stale or from a previous run, so
+        // hasLocation is true and the UI doesn't flash "GPS disabled". A fresh fix replaces it.
         QGeoPositionInfo lastPos = m_source->lastKnownPosition();
         if (lastPos.isValid()) {
             QGeoCoordinate coord = lastPos.coordinate();
@@ -66,15 +64,12 @@ void LocationProvider::startPositioning()
             DIAG_DEBUG(APP, "LocationProvider") << "Last known position available -"
                      << "Age:" << ageSecs << "seconds";
 
-            // Use cached position immediately (even if stale) so the UI shows a location
-            // instead of "GPS disabled". A fresh fix will replace it shortly.
             m_currentLocation.latitude = coord.latitude();
             m_currentLocation.longitude = coord.longitude();
             m_currentLocation.valid = true;
             // Defer geocoding and fresh fix to avoid blocking constructor
             QTimer::singleShot(0, this, [this, coord]() {
                 reverseGeocode(coord.latitude(), coord.longitude());
-                // Also request a fresh fix to replace the stale cached position
                 requestUpdate();
             });
         } else {
@@ -113,7 +108,6 @@ LocationProvider::~LocationProvider()
 
 double LocationProvider::roundedLatitude() const
 {
-    // Manual city takes precedence over GPS
     if (!m_manualCity.isEmpty() && m_manualGeocoded)
         return std::round(m_manualLat * 10.0) / 10.0;
     if (m_currentLocation.valid)
@@ -123,7 +117,6 @@ double LocationProvider::roundedLatitude() const
 
 double LocationProvider::roundedLongitude() const
 {
-    // Manual city takes precedence over GPS
     if (!m_manualCity.isEmpty() && m_manualGeocoded)
         return std::round(m_manualLon * 10.0) / 10.0;
     if (m_currentLocation.valid)
@@ -138,13 +131,10 @@ void LocationProvider::requestUpdate()
         return;
     }
 
-    // One outstanding request at a time. The source's own timeout is 60 s, and
-    // every applicationStateChanged → Active inside that window used to issue a
-    // second request against the same source: the 2026-08-30 SM-X210 session
-    // requested at 3.535 s, then again at 3.961 s from onAppStateChanged, for a
-    // fix that did not arrive until 11.110 s. The duplicate also re-drove the
-    // geocode and the weather fetch behind it (the weather client's own
-    // "Fetch already in progress, skipping" line is that second cascade).
+    // One outstanding request at a time: the source's timeout is 60 s, and each
+    // applicationStateChanged → Active inside it would issue a duplicate that re-drives
+    // the geocode and the weather fetch (2026-08-30 SM-X210 session: requests at
+    // 3.535 s and 3.961 s, fix at 11.110 s).
     if (m_updateInFlight) {
         DIAG_DEBUG(APP, "LocationProvider") << "Position request already in flight, skipping";
         return;
@@ -184,7 +174,7 @@ void LocationProvider::requestUpdate()
 
     DIAG_DEBUG(APP, "LocationProvider") << "Requesting position update (60s timeout)...";
     m_updateInFlight = true;
-    m_source->requestUpdate(60000);  // 60 second timeout (GPS cold start can take a while)
+    m_source->requestUpdate(60000);  // GPS cold start can take a while
 }
 
 void LocationProvider::onPositionUpdated(const QGeoPositionInfo& info)
@@ -205,7 +195,6 @@ void LocationProvider::onPositionUpdated(const QGeoPositionInfo& info)
     m_currentLocation.longitude = coord.longitude();
     m_hasFreshFix = true;
 
-    // Check if we need to reverse geocode (position changed significantly)
     double latDiff = std::abs(coord.latitude() - m_lastGeocodedLat);
     double lonDiff = std::abs(coord.longitude() - m_lastGeocodedLon);
 
@@ -213,7 +202,6 @@ void LocationProvider::onPositionUpdated(const QGeoPositionInfo& info)
         || m_currentLocation.city.isEmpty()) {
         reverseGeocode(coord.latitude(), coord.longitude());
     } else {
-        // Position hasn't changed much, just update coordinates
         m_currentLocation.valid = true;
         emit locationChanged();
     }
@@ -243,7 +231,6 @@ void LocationProvider::onPositionError(QGeoPositionInfoSource::Error error)
     case QGeoPositionInfoSource::NoError:
         return;
     case QGeoPositionInfoSource::UpdateTimeoutError:
-        // Try to use last known position as fallback
         if (m_source) {
             QGeoPositionInfo lastPos = m_source->lastKnownPosition();
             if (lastPos.isValid()) {
@@ -303,7 +290,6 @@ void LocationProvider::reverseGeocode(double lat, double lon)
         onReverseGeocodeFinished(reply);
     });
 
-    // Remember this position to avoid re-geocoding
     m_lastGeocodedLat = lat;
     m_lastGeocodedLon = lon;
 }
@@ -322,10 +308,9 @@ void LocationProvider::onReverseGeocodeFinished(QNetworkReply* reply)
     QJsonDocument doc = QJsonDocument::fromJson(data);
     QJsonObject obj = doc.object();
 
-    // Extract city and country from address
     QJsonObject address = obj["address"].toObject();
 
-    // Try different fields for city (Nominatim uses different names depending on location)
+    // Nominatim's field for the city varies by location.
     QString city = address["city"].toString();
     if (city.isEmpty()) city = address["town"].toString();
     if (city.isEmpty()) city = address["village"].toString();
@@ -346,7 +331,6 @@ void LocationProvider::onReverseGeocodeFinished(QNetworkReply* reply)
 
 QString LocationProvider::countryCode() const
 {
-    // Manual city takes precedence over GPS
     if (!m_manualCity.isEmpty() && !m_manualCountryCode.isEmpty())
         return m_manualCountryCode;
     return m_currentLocation.countryCode;
@@ -354,7 +338,6 @@ QString LocationProvider::countryCode() const
 
 QString LocationProvider::city() const
 {
-    // Manual city takes precedence over GPS
     if (!m_manualCity.isEmpty())
         return m_manualCity;
     if (m_currentLocation.valid)
@@ -371,7 +354,6 @@ void LocationProvider::setManualCity(const QString& city)
         m_manualLon = 0.0;
         m_manualCountryCode.clear();
 
-        // Save to settings
         AppSettings settings;
         settings.setValue("shotMap/manualCity", city);
         settings.setValue("shotMap/manualGeocoded", false);
@@ -384,7 +366,6 @@ void LocationProvider::setManualCity(const QString& city)
         emit manualCityChanged();
         emit locationChanged();
 
-        // Auto-geocode if city is not empty
         if (!city.isEmpty()) {
             geocodeManualCity();
         }
@@ -406,7 +387,6 @@ void LocationProvider::forwardGeocode(const QString& city)
     if (!m_geocodingEnabled)
         return;
 
-    // Use Nominatim for forward geocoding
     QString encodedCity = QUrl::toPercentEncoding(city);
     QString url = QString("https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&q=%1&limit=1")
                       .arg(encodedCity);
@@ -452,7 +432,6 @@ void LocationProvider::onForwardGeocodeFinished(QNetworkReply* reply)
     m_manualCountryCode = result["address"].toObject()["country_code"].toString().toUpper();
     m_manualGeocoded = true;
 
-    // Save to settings
     AppSettings settings;
     settings.setValue("shotMap/manualLat", m_manualLat);
     settings.setValue("shotMap/manualLon", m_manualLon);
@@ -479,15 +458,12 @@ void LocationProvider::openLocationSettings()
         return;
     }
 
-    // Create intent for Location Settings
     QJniObject intent("android/content/Intent",
                       "(Ljava/lang/String;)V",
                       QJniObject::fromString("android.settings.LOCATION_SOURCE_SETTINGS").object<jstring>());
 
-    // Add flag for new task
     intent.callObjectMethod("addFlags", "(I)Landroid/content/Intent;", 0x10000000); // FLAG_ACTIVITY_NEW_TASK
 
-    // Start the settings activity
     activity.callMethod<void>("startActivity", "(Landroid/content/Intent;)V", intent.object());
 
     DIAG_DEBUG(APP, "LocationProvider") << "Location Settings opened";
@@ -505,7 +481,6 @@ void LocationProvider::openLocationSettings()
 bool LocationProvider::isGpsEnabled() const
 {
 #ifdef Q_OS_ANDROID
-    // Get the activity context
     QJniObject activity = QJniObject::callStaticObjectMethod(
         "org/qtproject/qt/android/QtNative",
         "activity",
@@ -516,7 +491,6 @@ bool LocationProvider::isGpsEnabled() const
         return false;
     }
 
-    // Get LocationManager service
     QJniObject locationServiceName = QJniObject::fromString("location");
     QJniObject locationManager = activity.callObjectMethod(
         "getSystemService",
@@ -528,7 +502,6 @@ bool LocationProvider::isGpsEnabled() const
         return false;
     }
 
-    // Check if GPS provider is enabled
     QJniObject gpsProvider = QJniObject::fromString("gps");
     jboolean enabled = locationManager.callMethod<jboolean>(
         "isProviderEnabled",
@@ -538,7 +511,6 @@ bool LocationProvider::isGpsEnabled() const
     DIAG_DEBUG(APP, "LocationProvider") << "GPS provider enabled:" << enabled;
     return enabled;
 #else
-    // On desktop, assume GPS is available if we have a source
     return m_source != nullptr;
 #endif
 }
@@ -548,11 +520,10 @@ void LocationProvider::onAppStateChanged(Qt::ApplicationState state)
     if (state != Qt::ApplicationActive)
         return;
 
-    // If we have a fresh GPS fix or manual city, nothing to do
     if (m_hasFreshFix || !m_manualCity.isEmpty())
         return;
 
-    // No source yet (permission may have just been granted) — try creating one
+    // Permission may have just been granted.
     if (!m_source) {
         m_source = QGeoPositionInfoSource::createDefaultSource(this);
         if (m_source) {

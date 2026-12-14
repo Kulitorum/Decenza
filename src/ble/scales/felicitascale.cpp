@@ -113,34 +113,29 @@ void FelicitaScale::onCharacteristicChanged(const QBluetoothUuid& characteristic
 }
 
 void FelicitaScale::parseResponse(const QByteArray& data) {
-    // Felicita format: header1 header2 sign weight[6] ... battery
     if (data.size() < 9) return;
 
     const uint8_t* d = reinterpret_cast<const uint8_t*>(data.constData());
 
-    // Check headers
     if (d[0] != 0x01 || d[1] != 0x02) return;
 
-    // Sign is at byte 2 ('+' or '-')
     char sign = static_cast<char>(d[2]);
 
-    // Weight is 6 ASCII digits starting at byte 3
     QByteArray weightStr = data.mid(3, 6);
     bool ok;
     int weightInt = weightStr.toInt(&ok);
     if (!ok) return;
 
-    double weight = weightInt / 100.0;  // Weight in grams with 2 decimal places
+    double weight = weightInt / 100.0;
     if (sign == '-') {
         weight = -weight;
     }
 
     setWeight(weight);
 
-    // Battery level is at byte 15 if available
     if (data.size() >= 16) {
         uint8_t battery = d[15];
-        // Battery formula from de1app: ((battery - 129) / 29.0) * 100
+        // de1app's formula
         int battLevel = static_cast<int>(((battery - 129) / 29.0) * 100);
         battLevel = qBound(0, battLevel, 100);
         setBatteryLevel(battLevel);
@@ -156,8 +151,7 @@ void FelicitaScale::sendCommand(uint8_t cmd) {
 }
 
 void FelicitaScale::sendKeepAlive() {
-    // No keep-alive needed — notifications stay active without periodic CCCD re-writes.
-    // Re-writing the CCCD risks AuthorizationError disconnects.
+    // Rewriting the CCCD risks AuthorizationError disconnects.
 }
 
 void FelicitaScale::tare() {

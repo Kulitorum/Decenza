@@ -35,69 +35,52 @@ struct ShotMetadata {
     QString grinderModel;
     QString grinderBurrs;
     QString grinderSetting;
-    qint64 equipmentId = 0; // Equipment package (add-equipment-packages); 0 = none
-    qint64 rpm = 0;         // Grinder rpm dial-in; 0 = unset
-    double beanWeight = 0;  // Dose weight in grams
-    // No drinkWeight here on purpose. The yield is a per-shot MEASUREMENT, saved
-    // from saveShot()'s finalWeight argument; uploads read it from the row.
-    // Carrying a second copy in this struct — which is otherwise sticky setup
-    // state that outlives a shot — is what let the previous shot's yield reach
-    // Visualizer. One source only.
+    qint64 equipmentId = 0; // 0 = none (add-equipment-packages)
+    qint64 rpm = 0;         // 0 = unset
+    double beanWeight = 0;  // grams
+    // No drinkWeight on purpose: the yield is a per-shot measurement saved from
+    // saveShot()'s finalWeight and read from the row. A copy in this sticky setup
+    // state would carry the previous shot's yield to Visualizer.
     double drinkTds = 0;
     double drinkEy = 0;
     int espressoEnjoyment = 0;  // 0-100
     QString espressoNotes;
     QString barista;
-    // Compact-JSON linked-bean snapshot ("" = unlinked, the common free-text
-    // case) — Visualizer canonical or Bean Base sourced. Persisted per shot
-    // so history stays accurate even after the preset is edited or deleted.
+    // Compact-JSON linked-bean snapshot, "" = unlinked. Per shot, so history
+    // survives the preset being edited or deleted.
     QString beanBaseJson;
 
-    // Active coffee bag snapshot (bean-bag-inventory): the bag the shot was
-    // pulled with and its freeze lifecycle at shot time. "No bag" sentinel is
-    // bagId <= 0 (default -1) — see bagIdIsSet() in bagid.h. The dates record
-    // the beans' thermal history permanently, even after the bag's defrostDate
-    // moves on to the next portion.
+    // No bag is bagId <= 0 (bagIdIsSet() in bagid.h). The dates keep the beans'
+    // thermal history after the bag's defrostDate moves on to the next portion.
     qint64 bagId = -1;
     QString frozenDate;   // ISO yyyy-MM-dd, "" = not frozen
     QString defrostDate;  // ISO yyyy-MM-dd, "" = not defrosted
-    // Non-frozen storage lifecycle (bean-freshness-followup): the bag's
-    // storage category and opened date at shot time. Local history only —
-    // not part of the Visualizer upload payload.
+    // Local history only, not uploaded (bean-freshness-followup).
     QString storageHint;  // counter/airtight/vacuum-sealed/fridge, "" = unset
     QString openedDate;   // ISO yyyy-MM-dd, "" = not opened
     // A real shot opens the bag: the save stamps the bag's opened date first.
     bool stampOpenedDate = false;
 
-    // Recipe provenance (add-recipes): the recipe active at shot start
-    // (<= 0 = none) and compact-JSON snapshots of the steam and hot-water specs
-    // in effect, so promote-from-shot round-trips the whole drink. Local history
-    // only — not part of the Visualizer upload payload.
+    // The recipe active at shot start (<= 0 = none) and the steam and hot-water
+    // specs in effect, so promote-from-shot round-trips the whole drink. Local
+    // history only, not uploaded (add-recipes).
     qint64 recipeId = -1;
     QString steamJson;
     QString hotWaterJson;
     QString hotWaterResultJson;
 
-    // Yield anchor provenance (add-yield-ratio-anchor): the anchor that
-    // produced the shot's resolved gram target. Local history only — never
-    // part of the Visualizer upload payload (DYE has no such field).
+    // Local history only: DYE has no such field (add-yield-ratio-anchor).
     QString yieldMode;             // "none" | "absolute" | "ratio"
     double yieldAnchorValue = 0;   // grams (absolute) or dose multiplier (ratio)
 
-    // The effective flow calibration multiplier in force while the shot was
-    // pulled, latched at shot start (ProfileManager::takeFlowCalibrationLatch()).
-    // Local history only — never part of the Visualizer upload payload, which
-    // has no such field. 0 = not recorded; 1.0 is a real multiplier and must
-    // not stand in for unknown.
+    // Latched at shot start (ProfileManager::takeFlowCalibrationLatch()). Local
+    // history only. 0 = not recorded; 1.0 is a real multiplier, not unknown.
     double flowCalibration = 0;
 };
 
 class VisualizerUploader : public QObject, public ShotUploadDestination {
     Q_OBJECT
 
-    // Compile-time QML registration, so qmllint, qmlcachegen and the language server can
-    // follow MainController's property through to this class. A runtime qmlRegister* call is
-    // invisible to all three. Full rationale in src/controllers/maincontroller.h.
     QML_ELEMENT
     QML_UNCREATABLE("VisualizerUploader is created in C++ and reached via MainController")
 
@@ -131,10 +114,7 @@ public:
     // Publishes the send's result: savedShotFinished, and a failure's status.
     void sendFinished(qint64 shotId, Attempt last) override;
 
-    // Inject the TranslationManager so user-visible upload/status/error strings
-    // localize (mirrors VisualizerImporter). Wired from
-    // MainController::setTranslationManager. Until injected, tr_() returns the
-    // English fallback.
+    // Until set, tr_() returns the English fallback.
     void setTranslationManager(TranslationManager* tm) { m_translationManager = tm; }
 
     // The {"shot": ...} object of that PATCH. Pure, so the field-subset rule is
@@ -207,13 +187,11 @@ public:
     void setLocalDbPath(const QString& dbPath) { m_localDbPath = dbPath; }
 
     // Push a local bag edit to its already-synced Visualizer bag (PATCH
-    // /api/coffee_bags/:id). No-op when CM is known to be off, or the bag has
-    // no visualizerBagId (an unsynced bag is created later, on its next shot
-    // upload). When the bag has a roaster name, re-resolves the roaster by that
-    // name so a rename re-points roaster_id; with no roaster name it PATCHes the
-    // descriptive fields alone. Caller (MainController) gates on
-    // visualizerActive + upload autoUpdate and only invokes this for Visualizer-stored field
-    // edits (CoffeeBagStorage::bagVisualizerFieldsChanged).
+    // /api/coffee_bags/:id). No-op when CM is known off, or the bag has no
+    // visualizerBagId (it is created on its next shot upload). A roaster name is
+    // re-resolved so a rename re-points roaster_id. MainController gates on
+    // visualizerActive + upload autoUpdate and calls this only for Visualizer-stored
+    // field edits (CoffeeBagStorage::bagVisualizerFieldsChanged).
     Q_INVOKABLE void updateBagOnVisualizer(qint64 localBagId);
     // Re-push every sync-pending bag: from the upload read-back, and at the end
     // of each VisualizerShotSync pass so a parked edit reaches Visualizer on a
@@ -228,30 +206,23 @@ public:
     //
     // Each shot is READ first and only written when the server actually
     // disagrees; `beanRepairSettled(shotId)` then clears its flag. One request
-    // per kApiRequestIntervalMs (see there — it is derived from the server's
-    // published limits, not chosen); the first 429 or 401 abandons the pass and
-    // the flags keep the remainder for next boot.
+    // per kApiRequestIntervalMs; the first 429 or 401 abandons the pass and the
+    // flags keep the remainder for next boot.
     void repairShotBeans(const QVector<BeanRepair>& repairs);
 
-    // Build a visualizer-compatible JSON payload from a ShotProjection.
-    // Local exporters opt in to the unverified PORTAL extension.
-    // Thread-safe; does not touch instance state. Reused by ShotHistoryExporter.
+    // Local exporters opt in to the unverified PORTAL extension. Thread-safe;
+    // reused by ShotHistoryExporter.
     static QByteArray buildHistoryShotJson(const ShotProjection& shotData, bool includePortal = false,
                                            const QJsonObject& machineState = {});
 
-    // The descriptive-field PATCH body to enrich a server coffee bag: only the
-    // fields we hold locally that the server left blank (fill-blanks, never
-    // clobbering a user-set value). Pure (no network) and public so the
-    // blob→API field mapping and the fill-blanks contract are unit-tested.
+    // Only the fields the server left blank, so a user-set value is never
+    // clobbered. Public so the blob→API mapping and fill-blanks are unit-tested.
     static QJsonObject buildBagEnrichBody(const QJsonObject& remoteBag, const QVariantMap& bag);
 
 signals:
     void uploadingChanged();
     void lastUploadStatusChanged();
-    // Carries the originating local shots.id so
-    // MainController can persist the link without a UI page. dbShotId is
-    // 0 when the upload had no associated local row (should not happen
-    // on the normal paths).
+    // dbShotId is the local shots.id, 0 when the upload had no local row.
     void uploadSucceededForShot(qint64 dbShotId, const QString& visualizerId, const QString& url,
                                 qint64 sentSeq, qint64 sentValuesId);
     // A send ShotUploads made is over, after its last attempt: an empty error and
@@ -259,12 +230,10 @@ signals:
     void savedShotFinished(qint64 shotId, const QString& error, const QString& skipReason);
     void accountConnectFinished(AccountLink::Error error);
     void connectingChanged();
-    // A bag edit-push was rejected by server validation (HTTP 422 — e.g. the
-    // renamed bag collides with an existing roaster+name+roast_date, or the
-    // defrost date precedes the frozen date). Definitive: not retried; local
-    // values stay as edited. Carries the bag's display name (a 422 can fire
-    // from the retry drain long after the edit) and the server's message for
-    // a one-shot non-blocking toast (add-bag-detail-editing).
+    // Server validation refused a bag edit-push (HTTP 422, e.g. a rename colliding
+    // with an existing roaster+name+roast_date). Not retried; local values stay.
+    // bagName because a 422 can fire from the retry drain long after the edit
+    // (add-bag-detail-editing).
     void bagPushRejected(qint64 localBagId, const QString& bagName, const QString& message);
     // One queued shot needs nothing further — repaired, already correct, or gone
     // from visualizer.coffee. The caller clears its bean_repair_pending flag.
@@ -310,8 +279,6 @@ private:
     bool sameAccount(const QNetworkReply* reply) const;
     bool currentReply(const QNetworkReply* reply) const;
 
-    // Translate a user-visible string via the injected TranslationManager,
-    // falling back to the English source when none is set.
     QString tr_(const char* key, const char* fallback) const;
 
     static QJsonObject buildAppInfoJson();
@@ -320,10 +287,7 @@ private:
     void sendUpload(const QByteArray& jsonData);
 
 
-    // Take the next queued shot: GET it, compare against the app's values, and
-    // PATCH only on a real difference. Emits beanRepairFinished when the queue
-    // drains. Serial by construction — one request in flight at a time, spaced
-    // by kApiRequestIntervalMs.
+    // Serial: one request in flight at a time.
     void sendNextBeanRepair();
     void sendBeanRepairPatch(const BeanRepair& repair);
     // The names-free half of the repair, for a shot whose local bean fields are
@@ -336,13 +300,11 @@ private:
     static bool isBeanRepairFatalStatus(int status);
     void abandonBeanRepairPass(int status);
     void scheduleNextBeanRepair();
-    // Every bean-repair REQUEST is spaced through here — the GET and the PATCH
-    // alike. Pacing only the shot loop let a repaired shot fire two requests
-    // back to back at double the intended rate.
+    // Every bean-repair request, GET and PATCH alike, is spaced through here, so a
+    // repaired shot's two requests do not go back to back.
     void scheduleBeanRepairRequest(std::function<void()> send);
-    // Decide what a queued shot needs, given what the server holds. Pure, so the
-    // rule that governs every write this pass makes is unit-testable without a
-    // network (tst_coffeebags).
+    // Pure, so the rule behind every write this pass makes is unit-tested
+    // (tst_coffeebags).
 public:
     enum class BeanRepairAction { AlreadyCorrect, NeedsPatch };
     static BeanRepairAction decideBeanRepair(const QString& remoteBrand, const QString& remoteType,
@@ -408,9 +370,6 @@ public:
     static constexpr int kMaxListPages = 50;
 private:
     QVector<BeanRepair> m_beanRepairQueue;
-    // Split because one number labelled "corrected" was three different account
-    // states: names actually restored, a borrowed link cleared, and shots the
-    // pass declined to touch. A pass reporting 0 told a reader nothing.
     int m_beanRepairDone = 0;      // names restored and verified
     int m_beanRepairCleared = 0;   // borrowed canonical link dropped
     int m_beanRepairDeclined = 0;  // nothing written, by design
@@ -418,11 +377,9 @@ private:
     // response, a malformed entry, a failed PATCH. The only reason a pass ends
     // with work left, so `beanRepairFinished`'s `complete` flag is its negation.
     bool m_beanRepairFailed = false;
-    // A queue snapshot arrived while a pass was draining and was dropped. The
-    // shots are still flagged, so nothing is lost — but only a re-drain sees
-    // them before the next launch. Deliberately NOT "re-drain whenever a pass
-    // ends": that loops forever if a flag clear fails, since the same shots come
-    // straight back. This is set only by a real dropped snapshot.
+    // A queue snapshot arrived mid-pass and was dropped. The shots stay flagged,
+    // but only a re-drain sees them before the next launch. Not "re-drain whenever
+    // a pass ends": that loops forever if a flag clear fails.
     bool m_beanRepairMissedWork = false;
     bool m_beanRepairRunning = false;
 
@@ -444,7 +401,6 @@ private:
     void linkShotToVisualizerBag(qint64 dbShotId, qint64 localBagId, const QString& visualizerShotId,
                                  const QString& visualizerBagId,
                                  std::function<void(bool linked, bool refused)> done);
-    // Marks the shot's link change unsent, so its next update sends the link.
     void keepShotLinkUnsent(qint64 dbShotId);
     // A bag's first link: the Visualizer bag matching its current roaster, name
     // and roast date, found or created, with the shot linked there. The bag the
@@ -484,7 +440,7 @@ private:
     // roaster_id when `roasterId` differs from the bag's stored one (rename).
     // Persists the new visualizerRoasterId on a roaster change. 403 → not premium
     // (NoCoffeeManagement); 404 → remote bag deleted, id left stale and re-created
-    // on the next shot upload. The bag-edit counterpart to enrichRemoteBag.
+    // on the next shot upload.
     void patchRemoteBag(const QVariantMap& bag, const QString& roasterId);
     // `seen` replaces the bag's record of what Visualizer holds (a newly linked bag).
     // `linkedShotId` is the upload that set the link, already linked by its caller.
@@ -501,10 +457,8 @@ private:
                        const QString& roaster = {});
     void releaseBagPush(qint64 id);
 
-    // Single mutation point for m_cmState — every CM-probe transition flows
-    // through here so there is one place to log old->new. The CM probing is
-    // notoriously fiddly to debug; reads still use m_cmState
-    // directly. No-op when the state is unchanged.
+    // Single mutation point for m_cmState, so every CM-probe transition is logged
+    // old->new. No-op when the state is unchanged.
     void setCmState(CmState state);
 
     Settings* m_settings;
@@ -514,7 +468,6 @@ private:
     bool m_uploading = false;
     bool m_connecting = false;
     QString m_lastUploadStatus;
-    // Coffee Management sync state (see CmState above).
     CmState m_cmState = CmState::Unknown;
     QString m_localDbPath;
     ShotHistoryStorage* m_storage = nullptr;

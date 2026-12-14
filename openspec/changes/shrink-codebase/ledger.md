@@ -104,6 +104,37 @@ Net: `src/` +92/−340, `tests/` +43/−93. Qt Creator build clean, 202 of 202 t
 
 For 7.2: `openspec/specs/wifi-scale-discovery/spec.md:266` says the HDS firmware version is logged "via `logMessage`". The behaviour (logged once) holds; only the mechanism name is stale, and the spec cannot be edited by hand.
 
+### Trim (tasks 2.2 to 2.11)
+
+Done on branch `shrink-comments-src`, 2026-12-14. Two passes over every C++ file in `src/` except the `*logging.h` headers. The first cut history, review findings and repetition. The second, after the maintainer read the first, cut every comment that says what the code already shows. Kept: why, ordering, platform and Qt facts, contracts, every source and measurement. Whole-line comments in `src/` went from 48,113 to 27,229, and `src/` from 251,272 lines to 230,233 (+13,903/−34,942 across 413 files).
+
+| Area | Files | + / − |
+|---|---|---|
+| `src/ble` | 71 | 2,878 / 7,473 |
+| `src/core` | 100 | 1,969 / 5,116 |
+| `src/ai` | 23 | 1,529 / 3,876 |
+| `src/controllers` | 20 | 1,428 / 3,328 |
+| `src/history` | 35 | 1,244 / 2,843 |
+| `src/network` | 51 | 1,246 / 2,819 |
+| `src/mcp` | 31 | 997 / 2,806 |
+| `src/main.cpp` | 1 | 681 / 1,710 |
+| `src/profile`, `src/machine` | 32 | 1,315 / 3,282 |
+| the rest (`usb`, `screensaver`, `simulator`, `models`, `remote`, `weather`, `widget`, `rendering`) | 49 | 616 / 1,689 |
+
+Checks: the comment-stripped diff shows code changes only in the fixes below. No issue number, QTBUG or Gerrit link was dropped; the measurements dropped were each a restatement of a constant beside them. OpenSpec change names count as sources: 63 the trim had dropped were put back, and 5 went because no comment on that code survives. The 51 `file:line` citations into these files from docs, tests, QML and other sources were re-pointed and each checked against what its sentence describes. Many already pointed at the wrong line on `main`. Qt Creator build clean, 202 of 202 tests, text checks pass.
+
+More than 100 comments contradicted the code and were corrected or deleted. Typical: a threshold given as 0.85 where the constant is 0.70 (`shotanalysis.h`), counts of settings domains that were two short, a batch translator said to cycle providers when it uses only the selected one, a firmware pin said to clear only on a newer version, `powerOff()` named where Android's `disable()` runs.
+
+The surface-version changelog in `mcpserver.h` (1.4.0 to 1.32.0) was cut: git has it, and its one rule (the fingerprint cannot see response-shape changes) was kept. The "rationale in `maincontroller.h`" note above each `QML_ELEMENT` went, since the rule is in CLAUDE.md and `QML_GOTCHAS.md`.
+
+Code fixed in passing, each found by the trim:
+
+- `usbmanager.cpp`: the desktop probe timeout logged WARN on the premise that the port is DE1 hardware. A Half Decent Scale shares 0x55D3 and never answers `<+M>`, so it now logs DEBUG, as Android already did.
+- `binarycodec.cpp`: `encodeU16P8` clamped to 256.0 and `encodeS32P16` to ±65536.0, one past what each type holds, so the cast at the bound was undefined. The bounds are now the types' maxima, and `tst_binarycodec`'s clamping test asserts them (red with the old bounds).
+- `shothistorystorage.cpp`: `importDatabaseStatic` set `PRAGMA busy_timeout = 5000`, which Qt's driver already sets on every connection (`qsql_sqlite.cpp:751` and `:828`). Removed; behaviour unchanged.
+
+For 7.2: `openspec/specs/profile-knowledge-base/spec.md:202` and `:211` cite `shotsummarizer.cpp:1290` and `:1302` by line, which no longer point at the prompt text; the spec cannot be edited by hand.
+
 ## Dead code (task 1.3)
 
 Four inventories by Sonnet readers on 2026-12-10, kept whole in `survey/findings/dead-*.md`. Every C++ row was then re-checked here with `git grep -w` for the name (plus `set<Name>`, `<name>Changed` and `on<Name>` where they apply) over `src`, `qml`, `tests`, `tools`, `android`, `ios`, `resources`, `macos` and `scripts`, discounting comments and the declaring class's own files. Line counts are floors: members, includes and attached comments that would also go are mostly not counted.

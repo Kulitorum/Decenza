@@ -12,17 +12,8 @@
 class SerialTransport;
 
 /**
- * USB device discovery manager for DE1 espresso machines.
- *
- * On desktop: polls QSerialPortInfo, filters by vendor ID (QinHeng/WCH),
- * and probes new ports by sending a subscribe command.
- *
- * On Android: uses JNI to call the Android USB Host API (USBManager), which
- * is the only way to enumerate USB devices and do serial I/O on Android
- * (QSerialPortInfo reports VID=0, QSerialPort can't open /dev/ttyACM0).
- *
- * When a DE1 is confirmed, a SerialTransport is created and de1Discovered()
- * is emitted. When the port disappears (cable unplugged), de1Lost() is emitted.
+ * USB discovery for the DE1. On Android it goes through AndroidUsbHelper, since
+ * Qt's serial classes cannot reach USB devices there.
  */
 class USBManager : public QObject {
     Q_OBJECT
@@ -46,9 +37,8 @@ public:
     // hasDevice()-driven, so hotplug runs it rather than duplicating it.
     void onHotplugEvent();
 
-    // A permission dialog closed. Runs the pass, then reports if permission is
-    // STILL absent — that is the only signal a denial produces, and without it a
-    // denied device is indistinguishable in a log from one that was never seen.
+    // Reports if permission is STILL absent after the dialog closed: the only
+    // signal a denial produces.
     void onPermissionResult();
 
     Q_INVOKABLE void disconnectUsb();
@@ -64,23 +54,16 @@ private slots:
     void onPollTimerTick();
 
 private:
-    // A confirmed DE1 whose transport then failed to open. Deletes the
-    // half-built transport and re-arms discovery so the next poll re-probes the
-    // still-plugged-in machine.
+    // For a confirmed DE1 whose transport failed to open.
     //
-    // This must run BEFORE m_transport is assigned, and the callers are written
-    // that way on purpose. isDe1Connected() is `m_transport != nullptr`, and
-    // main.cpp reads it to decide whether the DE1 is being handled over USB —
-    // both on de1Discovered (skip the BLE connect) and in the reconnect ladder
-    // (skip the retry entirely). A non-null pointer to a transport that never
-    // opened therefore does not merely leak: it convinces the app that USB owns
-    // the machine, suppressing the BLE reconnect for the rest of the session.
-    // The DE1 ends up unreachable over both transports until a restart.
+    // Must run BEFORE m_transport is assigned. isDe1Connected() is
+    // `m_transport != nullptr`, and main.cpp reads it to skip the BLE connect on
+    // de1Discovered and the retry in the reconnect ladder — so a non-null pointer
+    // to a transport that never opened leaves the DE1 unreachable over both
+    // transports until a restart.
     //
-    // Safe to delete here precisely because de1Discovered() has not been emitted
-    // yet, so nothing downstream holds the pointer. That is NOT true once the
-    // transport is live — see the port-disappeared path, which clears the
-    // pointer without deleting because DE1Device owns it by then.
+    // Safe to delete only because de1Discovered() has not been emitted yet. Once
+    // the transport is live DE1Device owns it — see the port-disappeared path.
     void discardUnopenedTransport(SerialTransport* transport, const QString& portLabel);
 
     QTimer m_pollTimer;
@@ -89,10 +72,9 @@ private:
     QString m_connectedPortName;
     QString m_connectedSerialNumber;
     QByteArray m_probeBuffer;
-    bool m_hasLoggedInitialPorts = false;  // Prevent repeated first-poll logging
+    bool m_hasLoggedInitialPorts = false;
 
 #ifdef Q_OS_ANDROID
-    // Android: JNI-based device detection and probing
     void onPollTimerTickAndroid();
     void probeAndroid();
     void onAndroidProbeRead();
@@ -104,7 +86,6 @@ private:
     QTimer* m_androidProbeTimer = nullptr;
     QTimer* m_androidReadTimer = nullptr;
 #else
-    // Desktop: QSerialPort-based detection and probing
     void onPollTimerTickDesktop();
     void probePort(const QSerialPortInfo& portInfo);
     void onProbeReadyRead();
@@ -121,5 +102,5 @@ private:
     static constexpr int POLL_INTERVAL_MS = 2000;
     static constexpr int PROBE_TIMEOUT_MS = 2000;
     static constexpr uint16_t VENDOR_ID_WCH = 0x1A86;
-    static constexpr uint16_t PRODUCT_ID_DE1 = 0x55D3;  // CH9102 — DE1 only (not scale)
+    static constexpr uint16_t PRODUCT_ID_DE1 = 0x55D3;  // CH9102 — shared with the HDS (usbhotplug.h)
 };

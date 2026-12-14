@@ -7,7 +7,7 @@
 #include <atomic>
 #include <memory>
 
-// Canonical host media preparation; no network, settings or QObject ownership.
+// No network, settings or QObject ownership.
 namespace PersonalMediaPreparation {
 inline constexpr qint64 MaximumFileBytes = 500 * 1024 * 1024;
 bool resizeImage(const QString& inputPath, const QString& outputPath, int maxWidth, int maxHeight);
@@ -16,8 +16,8 @@ bool resizeVideo(const QString& inputPath, const QString& outputPath, int maxWid
 QDateTime extractImageDate(const QString& imagePath, const std::shared_ptr<std::atomic_bool>& cancelled = {});
 QDateTime extractVideoDate(const QString& videoPath, const std::shared_ptr<std::atomic_bool>& cancelled = {});
 
-// The formats prepare() accepts. Header-inline so the upload policy can share
-// them without linking the preparation code.
+// Header-inline so the upload policy can share these without linking the
+// preparation code.
 inline bool isImageSuffix(const QString& suffix)
 {
     return QStringList{QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("png"),

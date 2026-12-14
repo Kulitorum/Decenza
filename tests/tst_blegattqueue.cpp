@@ -279,7 +279,7 @@ private slots:
 
         // QTRY_COMPARE for the arrival, then a settle for the absence — the two
         // halves need opposite waits and a single fixed pump() cannot serve both.
-        // The retry is a real QTimer::singleShot (blegattqueue.cpp:267), NOT
+        // The retry is a real QTimer::singleShot (blegattqueue.cpp:209), NOT
         // something advanceQueueClock() can drive: m_testClockSkewMs feeds nowMs()
         // for the dispatch-wait log and nothing else. So this slot must wait real
         // time, and a fixed pump(80) against a 40 ms delay left 40 ms of slack that

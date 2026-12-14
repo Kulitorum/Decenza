@@ -49,12 +49,7 @@ QVariantMap ShotProjection::toVariantMap() const
     m["grinderModel"] = grinderModel;
     m["grinderBurrs"] = grinderBurrs;
     m["grinderSetting"] = grinderSetting;
-    // Motor RPM is the second half of the dial-in for variable-RPM grinders.
-    // Sparse-emit (only when set) so non-RPM shots surface no rpm field — keeps
-    // legacy/manual grinders clean and matches the sparse convention used for
-    // yieldMode/stoppedBy below. This is the linchpin that carries rpm into
-    // shots_get_detail / shots_compare, the QML history row, and the clone
-    // round-trip (fromVariantMap reads it back below).
+    // Sparse-emit so non-RPM shots surface no rpm field.
     if (rpm > 0)
         m["rpm"] = rpm;
     m["rpmCapable"] = rpmCapable;
@@ -70,26 +65,18 @@ QVariantMap ShotProjection::toVariantMap() const
     m["debugLog"] = debugLog;
     m["temperatureOverrideC"] = temperatureOverrideC;
     m["targetWeightG"] = targetWeightG;
-    // Yield anchor provenance (add-yield-ratio-anchor): sparse-emit — only
-    // shots pulled under a real anchor carry it; mode "none" simply omits.
     if (yieldMode == QStringLiteral("absolute") || yieldMode == QStringLiteral("ratio")) {
         m["yieldMode"] = yieldMode;
         m["yieldAnchorValue"] = yieldAnchorValue;
     }
-    // Sparse-emit, like the anchor above: shots recorded before the column
-    // existed carry no multiplier, and emitting 0 — or worse, 1.0 — would hand
-    // a consumer (an MCP client, an AI payload) a measurement nobody took.
-    // Absence means unknown.
+    // Sparse-emit: emitting 0 — or worse, 1.0 — for an unrecorded multiplier
+    // would hand an MCP client or AI payload a measurement nobody took.
     if (flowCalibration > 0)
         m["flowCalibration"] = flowCalibration;
     // #1161: sparse-emit, matching dialing_blocks / mcptools_shots and the
-    // documented MCP contract ("omitted" when the profile ran to
-    // completion / unknown). shots_get_detail serializes through here, so
-    // an unconditional emit would surface "profileEnd"/"" and contradict
-    // the system-prompt rule that absence signals completion. The
-    // profileEnd→"" collapse on a toVariantMap/fromVariantMap round-trip
-    // is harmless: consumers treat both as "not a weight/volume/manual
-    // cutoff" and fall back to yield-vs-target.
+    // system-prompt rule that absence signals completion / unknown. The
+    // profileEnd→"" collapse on a round-trip is harmless: consumers treat both
+    // as "not a weight/volume/manual cutoff".
     if (stoppedBy == QStringLiteral("manual")
         || stoppedBy == QStringLiteral("weight")
         || stoppedBy == QStringLiteral("volume"))
@@ -97,12 +84,8 @@ QVariantMap ShotProjection::toVariantMap() const
     m["profileJson"] = profileJson;
     m["profileKbId"] = profileKbId;
     m["profileKbDerivedFrom"] = profileKbDerivedFrom;
-    // Sparse-emit: "" means unlinked (the common case) — omit rather than
-    // surface an empty field to QML/MCP consumers.
     if (!beanBaseJson.isEmpty())
         m["beanBaseJson"] = beanBaseJson;
-    // Coffee bag snapshot — sparse-emit like the other optional fields:
-    // pre-bag shots and unfrozen beans simply omit them.
     if (hasBag())
         m["bagId"] = bagId;
     if (!frozenDate.isEmpty())
@@ -117,7 +100,6 @@ QVariantMap ShotProjection::toVariantMap() const
         m["tasteBalance"] = tasteBalance;
     if (!tasteBody.isEmpty())
         m["tasteBody"] = tasteBody;
-    // Recipe provenance (add-recipes) — sparse-emit like the bag snapshot.
     if (recipeId > 0)
         m["recipeId"] = recipeId;
     if (!steamJson.isEmpty())
@@ -130,31 +112,19 @@ QVariantMap ShotProjection::toVariantMap() const
     const auto waterResult = ShotWaterResult::fromMap(hotWaterResult).toMap();
     if (!waterResult.isEmpty())
         m["hotWaterResult"] = waterResult;
-    // Recipe DISPLAY fields (history-recipe-identity) — resolved live by the
-    // list queries that join `recipes`, not shot data. Sparse: absent on a
-    // recipe-less shot and on every projection that did not join.
     if (!recipeName.isEmpty())
         m["recipeName"] = recipeName;
     if (!recipeDrinkType.isEmpty())
         m["recipeDrinkType"] = recipeDrinkType;
     if (recipeArchived)
         m["recipeArchived"] = recipeArchived;
-    // Preformatted local date/time, built by the list queries. Declared as a
-    // member and a Q_PROPERTY since forever but never carried through either
-    // conversion, so every consumer round-tripping a shot through a QVariantMap
-    // — the web shot list among them — silently rendered an empty date.
+    // Preformatted local date/time, built by the list queries.
     if (!dateTime.isEmpty())
         m["dateTime"] = dateTime;
-    // Asymmetric in the other direction until now: fromVariantMap READ
-    // "timestamp" while toVariantMap never wrote it, so any round-trip through
-    // a map zeroed it — and the web card sorts on shot.timestamp.
+    // The web card sorts on shot.timestamp, and fromVariantMap reads it back.
     m["timestamp"] = timestamp;
-    // Equipment/basket identity — declared as members AND Q_PROPERTYs since
-    // add-equipment-packages but carried by NEITHER conversion, so any consumer
-    // round-tripping a shot through a map lost all six. Same defect class as
-    // dateTime; found by comparing the header's Q_PROPERTY list against both
-    // functions rather than by anyone noticing empty fields. Sparse-emitted like
-    // the rest of the optional identity block.
+    // Every Q_PROPERTY must appear in both conversions, or a map round-trip
+    // silently drops it (add-equipment-packages).
     if (!basketBrand.isEmpty())    m["basketBrand"] = basketBrand;
     if (!basketModel.isEmpty())    m["basketModel"] = basketModel;
     if (!puckPrep.isEmpty())       m["puckPrep"] = puckPrep;
@@ -206,11 +176,9 @@ ShotProjection ShotProjection::coerce(const QVariant& v)
     if (v.userType() == qMetaTypeId<ShotProjection>())
         return v.value<ShotProjection>();
     const QVariantMap m = v.toMap();
-    // An empty map means QML/C++ passed null/undefined or a non-map scalar — the
-    // result is a default (invalid, id=0) ShotProjection that callers reject via
-    // isValid(). Log it so a future arg-shape regression is debuggable instead of
-    // surfacing only as a generic "No shot data available". Matches the diagnostic
-    // in AIManager::coerceShot() (#1298).
+    // An empty map means null/undefined or a non-map scalar; the invalid result
+    // otherwise surfaces only as a generic "No shot data available". Matches
+    // the diagnostic in AIManager::coerceShot() (#1298).
     if (m.isEmpty())
         DIAG_WARN(STORAGE, "ShotProjection") << "coerce: empty/non-map arg (type"
                    << v.typeName() << ") — result will be invalid";
@@ -239,7 +207,7 @@ ShotProjection ShotProjection::fromVariantMap(const QVariantMap& m)
     p.grinderModel = m.value("grinderModel").toString();
     p.grinderBurrs = m.value("grinderBurrs").toString();
     p.grinderSetting = m.value("grinderSetting").toString();
-    p.rpm = m.value("rpm").toLongLong();  // absent (non-RPM shot) → 0
+    p.rpm = m.value("rpm").toLongLong();
     p.rpmCapable = m.value("rpmCapable").toBool();
     p.drinkTdsPct = m.value("drinkTdsPct").toDouble();
     p.drinkTdsTempC = m.value("drinkTdsTempC").toDouble();

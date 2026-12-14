@@ -39,8 +39,6 @@ void nativeOnUsbDeviceChanged(JNIEnv*, jclass, jint vendorId, jint productId, jb
                                  .arg(isAttach ? QStringLiteral("attached")
                                                : QStringLiteral("detached"),
                                       QString::number(vid, 16), QString::number(pid, 16));
-        // Both, when the id is ambiguous. A manager whose device did not answer its
-        // probe gives up on its own; the cost of asking is one handshake.
         if (usbPidMayBeDe1(pid)) {
             DE1_INFO_TAGGED("USB", what);
             if (s_de1Manager) s_de1Manager->onHotplugEvent();
@@ -60,8 +58,7 @@ void nativeOnUsbPermissionResult(JNIEnv*, jclass, jboolean isScale)
 {
     const bool scale = (isScale == JNI_TRUE);
     QMetaObject::invokeMethod(qApp, [scale]() {
-        // Logged apart from a cable attach: one physical plug-in otherwise produced
-        // two identical "attached" lines, and a reader could not tell which was which.
+        // Worded apart from a cable attach, so one plug-in's two lines read differently.
         const QString what = QStringLiteral("USB permission dialog closed");
         if (scale) {
             HOTPLUG_INFO(what);

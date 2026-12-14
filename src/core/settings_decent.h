@@ -5,8 +5,6 @@
 #include <QString>
 #include <QStringList>
 
-// Decent account (decentespresso.com) link and upload switch.
-//
 // The encrypted password is the token login_test returns, not the user's
 // password. It is deliberately not a Q_PROPERTY so QML cannot read it, and
 // SettingsSerializer never exports or imports it. Only DecentAccount writes the

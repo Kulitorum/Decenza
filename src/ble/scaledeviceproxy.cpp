@@ -16,14 +16,8 @@ void ScaleDeviceProxy::setTarget(ScaleDevice* target)
     m_target = target;
 
     if (m_target) {
-        // Re-emit, one for one. Every signal ScaleDevice declares is forwarded, including the ones
-        // no QML file listens to today: a Connections block added later must not find that half
-        // the scale's signals stop at the proxy.
-        //
-        // weightSampleReceived is deliberately distinct from weightChanged and must stay so —
-        // see the comment on its declaration in scaledevice.h. Collapsing the two here would
-        // reintroduce #1176/#1185 (a healthy scale reporting a constant weight reads as a dead
-        // feed) one layer up from where they were fixed.
+        // weightSampleReceived must stay distinct from weightChanged (#1176/#1185; see
+        // scaledevice.h).
         connect(m_target, &ScaleDevice::connectedChanged, this, &ScaleDeviceProxy::connectedChanged);
         connect(m_target, &ScaleDevice::weightChanged, this, &ScaleDeviceProxy::weightChanged);
         connect(m_target, &ScaleDevice::weightSampleReceived, this, &ScaleDeviceProxy::weightSampleReceived);
@@ -37,9 +31,7 @@ void ScaleDeviceProxy::setTarget(ScaleDevice* target)
         connect(m_target, &ScaleDevice::sleepCompleted, this, &ScaleDeviceProxy::sleepCompleted);
     }
 
-    // Announce everything, unconditionally. Comparing old and new values to emit selectively would
-    // be wrong here: two scales can report the same weight and still be different devices, and a
-    // binding that read the old scale's value must re-run against the new one either way.
+    // Unconditionally: two scales can report the same weight and still be different devices.
     emit targetChanged();
     emit connectedChanged();
     emit weightChanged(weight());
@@ -73,16 +65,11 @@ void ScaleDeviceProxy::addFlowSample(double flowRate, double deltaTime)
         m_target->addFlowSample(flowRate, deltaTime);
 }
 
-// `true` with no target is ScaleDevice's own base-class default, not a guess: a caller asking
-// "may I send resetTimer() alone?" when there is no scale to send it to is answered either way.
 bool ScaleDeviceProxy::hasIndependentTimerReset() const
 {
     return m_target ? m_target->hasIndependentTimerReset() : true;
 }
 
-// `false` with no target, which is also ScaleDevice's base-class default: there
-// is no scale, so there is no timer, and reporting one is exactly the lie this
-// flag exists to stop.
 bool ScaleDeviceProxy::supportsTimer() const
 {
     return m_target && m_target->supportsTimer();
@@ -94,8 +81,6 @@ void ScaleDeviceProxy::sleep()
         m_target->sleep();
         return;
     }
-    // ScaleDevice::sleep()'s base implementation emits sleepCompleted() immediately when there is
-    // no confirmation to wait for. Match that with no target at all, so a caller awaiting the
-    // completion signal is not left hanging on a scale that is not there.
+    // As ScaleDevice::sleep()'s base does, so a caller awaiting completion is not left hanging.
     emit sleepCompleted();
 }

@@ -1,11 +1,6 @@
 #include "core/machinecontrolpresets.h"
-// MCP tools for steam-pitcher and hot-water-vessel preset CRUD + selection.
-//
-// Units follow the MCP data conventions (see docs/CLAUDE_MD/MCP_SERVER.md):
-// temperatures in °C, flow in mL/s, durations in seconds, volumes in mL,
-// weights in grams. The underlying SettingsBrew store keeps steam flow in
-// hundredths of mL/s and water flow rate in tenths of mL/s; the conversions
-// live here so the MCP surface stays human-readable.
+// SettingsBrew keeps steam flow in hundredths of mL/s and water flow rate in
+// tenths; the conversions live here so the MCP surface uses mL/s.
 
 #include "mcptoolregistry.h"
 #include "../core/settings.h"
@@ -23,7 +18,6 @@
 
 namespace {
 
-// Stored-unit <-> mL/s conversions.
 constexpr double kSteamFlowScale = 100.0;  // steam preset "flow" is hundredths of mL/s
 constexpr double kWaterFlowScale = 10.0;   // water preset "flowRate" is tenths of mL/s
 
@@ -32,11 +26,9 @@ QJsonObject steamPitcherToJson(const QVariantMap& m, double globalTempC)
     QJsonObject o;
     const bool disabled = SettingsBrew::isHeaterOffPitcher(m);
     if (disabled) {
-        // The built-in "Heater off" entry: no duration/flow/temperature, because
-        // it does not steam. It carries no STORED name either — the app's views
-        // translate the label — so name it here rather than handing an MCP client
-        // a nameless row it cannot refer to or explain. English on purpose: this
-        // is a protocol surface, not UI text.
+        // The built-in "Heater off" entry carries no STORED name (the views
+        // translate the label), so name it here. English on purpose: this is a
+        // protocol surface, not UI text.
         o["name"] = SettingsBrew::heaterOffEnglishLabel();
         o["builtin"] = true;
         o["disabled"] = true;
@@ -68,16 +60,10 @@ bool indexInRange(int index, qsizetype count)
     return index >= 0 && index < static_cast<int>(count);
 }
 
-// A missing `index` is NOT index 0, and the difference is a deleted preset.
-//
-// Each of these verbs used to be its own tool carrying {"required": ["index"]}, and
-// that schema line was the only guard: the handlers read args.value("index").toInt(),
-// which returns 0 for an absent key, and 0 passes indexInRange(). Merging the family
-// moved `required` up to the tool, where it can only say "action" — JSON Schema
-// cannot express a per-verb requirement without allOf/if-then. So the check moves
-// into the handler, where it should have been anyway. Without it, {"action":"delete"}
-// deletes the first preset and answers success, and recipes snapshot pitchers BY NAME,
-// so the wrong delete quietly breaks every recipe that referenced it.
+// A missing `index` is NOT index 0: toInt() returns 0 for an absent key, so
+// {"action":"delete"} would delete the first preset, breaking every recipe that
+// snapshots it by name. The tool schema cannot
+// require a per-verb argument without allOf/if-then.
 bool missingIndex(const QJsonObject& args, const QString& action, QJsonObject& result)
 {
     if (args.contains("index")) return false;
@@ -100,16 +86,8 @@ bool rateOutOfRange(const QJsonObject& args, QJsonObject& result)
 
 void registerPresetsTools(McpToolRegistry* registry, Settings* settings, MainController* mainController)
 {
-    // Apply a steam pitcher's stored parameters to the active steam settings and
-    // push them to the machine — the non-UI equivalent of selecting the pitcher
-    // on the Steam page. Used by select and by add (which auto-selects).
-    // ONE function does this, and it is the same one the idle pill row, the
-    // Steam widget popup, the Steam page and recipe activation call. This lambda
-    // used to re-implement its tail — apply the values,
-    // dispatch on the result — and that copy drifted the moment the shared one
-    // learned to clear the transient veto when a real pitcher is picked. The
-    // symptom on a live machine: selecting "Heater off" over MCP and then
-    // selecting a real pitcher left the boiler cold with nothing to explain it.
+    // The same selectSteamPitcher() the idle pill row, Steam widget, Steam page
+    // and recipe activation call, never a copy of it.
     auto applySteamPitcher = [mainController](int index) {
         if (mainController)
             mainController->selectSteamPitcher(index);
@@ -126,13 +104,8 @@ void registerPresetsTools(McpToolRegistry* registry, Settings* settings, MainCon
     };
 
     // ---------------------------------------------------------------------
-    // Steam pitcher presets — one tool, five verbs
-    //
-    // The five `steam_pitcher_*` tools this replaces advertised a `confirmed`
-    // argument that nothing enforced: none of them was ever in McpServer's
-    // confirmation list, so the property was decoration. It is gone rather than
-    // honoured — these are small, re-creatable presets, and the confirmation net
-    // is worth more when it is not spent on routine edits.
+    // Steam pitcher presets. No confirmation: these are small, re-creatable
+    // presets.
     // ---------------------------------------------------------------------
 
     const QVector<McpToolAction> pitcherActions{
@@ -146,10 +119,8 @@ void registerPresetsTools(McpToolRegistry* registry, Settings* settings, MainCon
             for (const QVariant& v : list)
                 presets.append(steamPitcherToJson(v.toMap(), globalTemp));
             result["presets"] = presets;
-            // A POSITION in the array just returned, not the stored value. The
-            // built-in "Heater off" is stored as a positionless sentinel (-1),
-            // which addresses no row — a client highlighting presets[selectedIndex]
-            // showed nothing selected for a perfectly valid selection.
+            // A POSITION in the array just returned, not the stored value: the
+            // built-in "Heater off" is stored as a positionless sentinel (-1).
             result["selectedIndex"] = settings->brew()->selectedSteamPitcherDisplayIndex();
             result["heaterOffSelected"] = settings->brew()->isHeaterOffPitcher(
                 settings->brew()->selectedSteamPitcher());
@@ -169,10 +140,8 @@ void registerPresetsTools(McpToolRegistry* registry, Settings* settings, MainCon
                 result["error"] = "a steam pitcher named \"" + name + "\" already exists";
                 return result;
             }
-            // "Off" pitchers are no longer user-creatable: every install has one
-            // built-in "Heater off" entry. Say so rather than silently creating a
-            // normal pitcher, which would leave the caller believing it made a
-            // heater switch.
+            // Refused rather than silently creating a normal pitcher the caller
+            // would believe is a heater switch.
             if (args.value("disabled").toBool()) {
                 result["error"] = "heater-off pitchers cannot be created — every machine has a "
                                   "built-in \"Heater off\" entry in the pitcher list; select that instead";
@@ -187,8 +156,8 @@ void registerPresetsTools(McpToolRegistry* registry, Settings* settings, MainCon
             const double rate = args.contains("secPerGramMilk")
                 ? args.value("secPerGramMilk").toDouble()
                 : settings->brew()->steamRateForNewPitcher();
-            // Checked, not assumed: selecting count-1 after a refused add picked
-            // the PREVIOUS pitcher (or, with none, the built-in) and reported success.
+            // Checked: selecting count-1 after a refused add would pick the
+            // PREVIOUS pitcher and report success.
             if (settings->brew()->tryAddSteamPitcherPreset(name, duration, flow, temp, rate)
                 != SettingsBrew::PresetMutationResult::Applied) {
                 result["error"] = "the pitcher could not be added — the stored preset list could not be read";
@@ -207,10 +176,8 @@ void registerPresetsTools(McpToolRegistry* registry, Settings* settings, MainCon
             if (!settings) { result["error"] = "Settings unavailable"; return result; }
             if (missingIndex(args, QStringLiteral("update"), result)) return result;
             const int index = args.value("index").toInt();
-            // The built-in is refused BY NAME, before the range check, and the
-            // range is the real presets. Checking against the list size let the
-            // built-in's row through to advice nobody can follow — "delete and
-            // re-add it", when `delete` refuses it and `add` refuses disabled.
+            // The built-in is refused before the range check, which covers only
+            // the real presets.
             if (settings->brew()->isHeaterOffPitcher(index)) {
                 result["error"] = "the built-in \"Heater off\" entry cannot be edited — it carries no "
                                   "settings to change; select a real pitcher to steam with";
@@ -219,10 +186,8 @@ void registerPresetsTools(McpToolRegistry* registry, Settings* settings, MainCon
             if (!indexInRange(index, settings->brew()->steamPitcherCount())) {
                 result["error"] = "index out of range"; return result;
             }
-            // No second "is this disabled" check: nothing left in range can be.
-            // The built-in is refused above, the constructor migration removed
-            // every stored disabled preset, `add` refuses `disabled`, and the
-            // import loop drops them.
+            // Nothing in range can be disabled: the constructor migration removed
+            // stored ones, `add` refuses them, and import drops them.
             const QVariantMap existing = settings->brew()->getSteamPitcherPreset(index);
             const QString name = args.contains("name") ? args.value("name").toString() : existing.value("name").toString();
             const int duration = args.contains("durationSec") ? args.value("durationSec").toInt() : existing.value("duration").toInt();
@@ -248,8 +213,7 @@ void registerPresetsTools(McpToolRegistry* registry, Settings* settings, MainCon
                     return result;
                 }
             }
-            // If we edited the active pitcher, re-apply so the live steam settings
-            // (and the machine) reflect the change immediately.
+            // Re-apply so the live settings and the machine reflect the edit.
             if (index == settings->brew()->selectedSteamPitcher()) applySteamPitcher(index);
             result["success"] = true;
             return result;
@@ -275,32 +239,19 @@ void registerPresetsTools(McpToolRegistry* registry, Settings* settings, MainCon
             if (!settings) { result["error"] = "Settings unavailable"; return result; }
             if (missingIndex(args, QStringLiteral("select"), result)) return result;
             const int index = args.value("index").toInt();
-            // SELECT accepts the built-in "Heater off" entry; the mutating verbs
-            // above do not. `list` returns it one past the last real preset, so
-            // a client that reads a row and selects it by position must be able
-            // to select THAT row — the count-only check listed an entry it then
-            // refused, which is a surface that contradicts itself. The sentinel
-            // is accepted too, for callers that know it.
+            // SELECT accepts the built-in "Heater off" entry, at the position
+            // `list` shows it (one past the last real preset) or as the sentinel.
             const bool builtInHeaterOff = settings->brew()->isHeaterOffPitcher(index);
             if (!builtInHeaterOff && !indexInRange(index, settings->brew()->steamPitcherCount())) {
                 result["error"] = "index out of range"; return result;
             }
-            // Store the selection here as well as inside the shared select. The
-            // write is idempotent (setSelectedSteamCup early-returns when
-            // unchanged), and it keeps the tool's reported selectedIndex TRUE in
-            // a context with no controller — headless, or a test — rather than
-            // reporting a selection it merely delegated. What must not be
-            // duplicated is the RULE (which values, which vetoes); a single
-            // idempotent assignment is not that.
-            //
-            // The sentinel normalisation is NOT re-derived here: the setter owns
-            // it, and reading the stored value back is what carries it forward.
+            // Stored here as well as inside the shared select (idempotent), so
+            // selectedIndex stays true with no controller. The setter owns the
+            // sentinel normalisation; reading the stored value back carries it.
             settings->brew()->setSelectedSteamCup(index);
             applySteamPitcher(settings->brew()->selectedSteamPitcher());
             result["success"] = true;
-            // Report the same index space `list` does. Echoing the stored value
-            // answered a select of the built-in's row with -1, contradicting the
-            // request it had just satisfied.
+            // The same index space `list` reports.
             result["selectedIndex"] = settings->brew()->selectedSteamPitcherDisplayIndex();
             result["heaterOffSelected"] = builtInHeaterOff;
             return result;
@@ -376,9 +327,7 @@ void registerPresetsTools(McpToolRegistry* registry, Settings* settings, MainCon
             const QVariantList list = settings->brew()->waterVesselPresets();
             if (!indexInRange(index, list.size())) { result["error"] = "index out of range"; return result; }
             const QVariantMap existing = settings->brew()->getWaterVesselPreset(index);
-            // A blank name is rejected here for the same reason action=add
-            // rejects it: recipes snapshot the vessel BY NAME, so a nameless
-            // preset is one nothing can refer to afterwards.
+            // Recipes snapshot the vessel BY NAME, so a blank name is rejected.
             const QString name = args.contains("name") ? args.value("name").toString().trimmed()
                                                        : existing.value("name").toString();
             if (name.isEmpty()) { result["error"] = "name cannot be empty"; return result; }
@@ -397,8 +346,7 @@ void registerPresetsTools(McpToolRegistry* registry, Settings* settings, MainCon
                 return result;
             }
             settings->brew()->updateWaterVesselPreset(index, name, volume, mode, flowRate, temp);
-            // If we edited the active vessel, re-apply so the live hot water settings
-            // (and the machine) reflect the change immediately.
+            // Re-apply so the live settings and the machine reflect the edit.
             if (index == settings->brew()->selectedWaterVessel()) {
                 if (mainController) mainController->applySelectedWaterVessel();
                 else applyWaterVessel(index);

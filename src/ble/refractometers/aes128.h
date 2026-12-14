@@ -5,19 +5,10 @@
 #include <cstdint>
 
 /**
- * AES-128 primitives, thin wrapper over platform crypto: single-block ECB and CBC.
+ * No padding: callers handle framing.
  *
- * Implementation routes to OpenSSL EVP on Windows, Linux and Android (already
- * linked) and Apple CommonCrypto on macOS and iOS (in libSystem). No new build
- * dependency.
- *
- * Single blocks serve the DiFluid R1; CBC serves DiFluid's FF01 channel (RS, R2). Neither pads —
- * callers handle framing.
- *
- * Failure mode: if the underlying platform call fails (genuinely unreachable
- * for a fixed 16-byte ECB block, but guarded for defence in depth), `out` is
- * zeroed rather than left uninitialized. A failed decrypt then parses as a
- * trivially-zero reading instead of laundering as a plausible measurement.
+ * If the platform call fails, `out` is zeroed rather than left uninitialized, so a
+ * failed decrypt parses as a trivially-zero reading, not a plausible measurement.
  */
 namespace decenza::aes128 {
 

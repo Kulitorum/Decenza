@@ -27,7 +27,7 @@ private slots:
 };
 
 // Minimal helper to build the inline-scalar shape that the serializer
-// produces in src/history/shothistorystorage_serialize.cpp:204-209.
+// produces in src/history/shothistorystorage_serialize.cpp:256-261.
 static QJsonObject makeRawDetectorResults(bool truncated = false,
                                           bool skip = false,
                                           const QString& verdict = QStringLiteral("clean"))

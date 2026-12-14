@@ -121,9 +121,7 @@ void logLinuxBtDiagnosticsOnce()
 #if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
     static std::once_flag flag;
     std::call_once(flag, [] {
-        // QProcess::waitForFinished() blocks up to 2 s per subprocess; spawn
-        // a worker thread so the BLE error handler (main thread) returns
-        // immediately.
+        // QProcess::waitForFinished() blocks up to 2 s per subprocess.
         QThread* t = QThread::create([] { collectAndLogDiagnostics(); });
         QObject::connect(t, &QThread::finished, t, &QObject::deleteLater);
         t->start();

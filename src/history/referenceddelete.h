@@ -12,10 +12,8 @@ namespace ReferencedDelete {
 
 enum class Result { Deleted, Referenced, Failed };
 
-// Run a resource's own reference-count policy and its delete statements under
-// one IMMEDIATE transaction. The caller supplies the table-specific SQL and
-// deletion body so recipe provenance and equipment lineage retain their own
-// reference policies.
+// One IMMEDIATE transaction. The caller supplies the SQL and deletion body so
+// recipe provenance and equipment lineage retain their own reference policies.
 template<typename DeleteFn>
 Result run(QSqlDatabase& db, const QString& referenceCountSql, qint64 id,
            const char* transactionName, DeleteFn&& deleteFn,

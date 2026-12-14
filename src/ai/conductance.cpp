@@ -62,7 +62,6 @@ QVector<QPointF> derivative(const QVector<QPointF>& conductance)
             }
         }
         if (weightSum > 0.0) smoothed /= weightSum;
-        // Clamp to [-5, 19] per Visualizer convention.
         if (smoothed < -5.0) smoothed = -5.0;
         else if (smoothed > 19.0) smoothed = 19.0;
         out.append(QPointF(conductance[i].x(), smoothed));

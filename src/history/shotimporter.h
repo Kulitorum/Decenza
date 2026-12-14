@@ -9,20 +9,10 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 class ShotHistoryStorage;
 
-/**
- * Imports DE1 app shot history files (.shot format)
- *
- * Supports importing from:
- * - Single .shot files
- * - Directories containing .shot files
- * - ZIP archives containing .shot files
- */
+// Imports de1app .shot history files.
 class ShotImporter : public QObject {
     Q_OBJECT
 
-    // Compile-time QML registration, so qmllint, qmlcachegen and the language server can
-    // follow MainController's property through to this class. A runtime qmlRegister* call is
-    // invisible to all three. Full rationale in src/controllers/maincontroller.h.
     QML_ELEMENT
     QML_UNCREATABLE("ShotImporter is created in C++ and reached via MainController")
 
@@ -44,16 +34,13 @@ public:
     QString currentFile() const { return m_currentFile; }
     QString statusMessage() const { return m_statusMessage; }
 
-    // Import methods - all run asynchronously
-    // If overwriteExisting is true, duplicate shots will be replaced instead of skipped
+    // Asynchronous. overwriteExisting replaces duplicates instead of skipping them.
     Q_INVOKABLE void importFromZip(const QString& zipPath, bool overwriteExisting = false);
     Q_INVOKABLE void importFromDirectory(const QString& dirPath, bool overwriteExisting = false);
 
-    // Auto-detect DE1 app history folder
     Q_INVOKABLE QString detectDE1AppHistoryPath();
     Q_INVOKABLE void importFromDE1App(bool overwriteExisting = false);
 
-    // Cancel ongoing import
     Q_INVOKABLE void cancel();
 
 signals:

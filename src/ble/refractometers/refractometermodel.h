@@ -2,9 +2,8 @@
 
 #include <QString>
 
-// Which DiFluid refractometer an advertised (or saved) name belongs to. The one
-// classifier: the driver factory, BLE discovery, scale detection and the UI all ask
-// it, so a new model is one edit here.
+// The one name classifier: the driver factory, BLE discovery, scale detection and
+// the UI all ask it.
 enum class RefractometerModel { None, R1, R2, RS };
 
 inline RefractometerModel refractometerModelForName(const QString& name) {

@@ -42,8 +42,7 @@ const QString UpdateChecker::GITHUB_REPO = "Kulitorum/Decenza";
 // threads read it without capturing `this`.
 static QAtomicInt s_downloadGeneration{0};
 
-// Removes a download file on a worker thread, unless a newer download has opened
-// one since: it can reuse the same name.
+// Skipped if a newer download has opened a file since: it can reuse the same name.
 static void removeDownloadFileLater(const QString& path)
 {
     const int generation = s_downloadGeneration.loadAcquire();
@@ -57,13 +56,10 @@ static void removeDownloadFileLater(const QString& path)
 
 #ifdef Q_OS_ANDROID
 namespace {
-// Weak pointer to the active UpdateChecker so the JNI callback can route
-// async install status back to it. Only one UpdateChecker exists at a time.
+// Only one UpdateChecker exists at a time.
 QPointer<UpdateChecker> s_activeChecker;
 
-// JNI bridge invoked from ApkInstaller's worker thread / BroadcastReceiver.
-// Must hop to the Qt main thread because it touches QObject state + emits
-// signals that drive QML property updates.
+// Invoked from ApkInstaller's worker thread / BroadcastReceiver.
 void installerNativeOnInstallStatus(JNIEnv* env, jclass, jint status, jstring messageJ)
 {
     QString message;
@@ -102,7 +98,7 @@ void registerInstallerNativeMethods()
         return;
     }
     registered = true;
-    // Mark native as registered so ShotServer can query isNativeRegistered() via JNI.
+    // So ShotServer can query isNativeRegistered() via JNI.
     QJniObject::callStaticMethod<void>(
         "io/github/kulitorum/decenza_de1/ApkInstaller", "onNativeRegistered", "()V");
 }
@@ -120,8 +116,7 @@ bool jniCanDrawOverlays()
 {
     QJniObject ctx = QNativeInterface::QAndroidApplication::context();
     if (!ctx.isValid()) return false;
-    // Settings.canDrawOverlays(Context) returns true iff the user has granted
-    // SYSTEM_ALERT_WINDOW. Static method; safe to call repeatedly.
+    // True iff the user has granted SYSTEM_ALERT_WINDOW.
     return QJniObject::callStaticMethod<jboolean>(
         "android/provider/Settings",
         "canDrawOverlays",
@@ -143,20 +138,15 @@ QString jniReadAutoRelaunchExtraFromActivityIntent()
     return hasIt ? QStringLiteral("true") : QString{};
 }
 
-// Opens Android Settings → "Display over other apps" (Samsung One UI:
-// "Appear on top") deeplinked to the Decenza package. There's no API
-// to grant SYSTEM_ALERT_WINDOW from the app itself — the user must
-// toggle it in Android Settings. We just route them there.
+// No API grants SYSTEM_ALERT_WINDOW from the app itself; the user must toggle
+// it in Android Settings.
 //
-// Delegates to a static Java helper rather than building the Intent
-// on the C++ side because the prior C++ approach (Uri.fromParts via
-// QJniObject::callStaticObjectMethod with three jstring args) produced
-// a URI with empty SSP — "package:" with nothing after the colon —
-// that Settings refused to resolve (ActivityNotFoundException). Root
-// cause appears to be a marshalling issue in Qt 6.10's variadic JNI
-// path with multi-jstring args (symptom-confirmed; no minimal repro).
-// Single-arg JNI calls work reliably here, so we keep the C++ side
-// to one call and let Java build the URI.
+// Delegates to a static Java helper: building the Intent here (Uri.fromParts
+// via QJniObject::callStaticObjectMethod with three jstring args) produced
+// "package:" with an empty SSP, which Settings refused to resolve
+// (ActivityNotFoundException) — apparently Qt 6.10's variadic JNI path with
+// multi-jstring args (symptom-confirmed; no minimal repro). Single-arg JNI
+// calls work reliably, so Java builds the URI.
 void jniLaunchManageOverlayPermission()
 {
     QJniObject activity = QNativeInterface::QAndroidApplication::context();
@@ -192,28 +182,22 @@ UpdateChecker::UpdateChecker(QNetworkAccessManager* networkManager, Settings* se
     readAutoRelaunchDiagnostic();
     m_autoRelaunchPermissionGranted = jniCanDrawOverlays();
 #endif
-    // Check every hour
-    m_periodicTimer->setInterval(60 * 60 * 1000);  // 1 hour
+    m_periodicTimer->setInterval(60 * 60 * 1000);
     connect(m_periodicTimer, &QTimer::timeout, this, &UpdateChecker::onPeriodicCheck);
 
-    // Start periodic checks if enabled (not on iOS - App Store handles updates)
+    // Not on iOS: the App Store handles updates.
 #if !defined(Q_OS_IOS)
     if (m_settings->app()->autoCheckUpdates()) {
         m_periodicTimer->start();
-        // Check shortly after startup (30 seconds delay)
         QTimer::singleShot(30000, this, &UpdateChecker::onPeriodicCheck);
     }
 #endif
 
     connect(m_settings->app(), &SettingsApp::betaUpdatesEnabledChanged, this, [this]() {
-        // Re-check when beta preference changes
         checkForUpdates();
     });
 
 #if !defined(Q_OS_IOS)
-    // iOS has no periodic timer to start or stop (updates go through the App
-    // Store), so the connection itself is skipped rather than connecting a
-    // lambda whose body compiles away to nothing there.
     connect(m_settings->app(), &SettingsApp::autoCheckUpdatesChanged, this, [this]() {
         if (m_settings->app()->autoCheckUpdates()) {
             m_periodicTimer->start();
@@ -258,7 +242,6 @@ int UpdateChecker::currentVersionCode() const
 void UpdateChecker::checkForUpdates()
 {
 #if defined(Q_OS_IOS)
-    // iOS updates come from App Store only
     m_errorMessage = tr_("update.error.appStore", "Updates are handled by the App Store");
     emit errorMessageChanged();
     return;
@@ -310,8 +293,6 @@ void UpdateChecker::parseReleaseInfo(const QByteArray& data)
         return;
     }
 
-    // Find the best release: if beta enabled, take the first (newest) release;
-    // otherwise skip prereleases and take the first stable release.
     bool includeBeta = m_settings->app()->betaUpdatesEnabled();
     QJsonArray releases = doc.array();
     QJsonObject release;
@@ -343,29 +324,20 @@ void UpdateChecker::parseReleaseInfo(const QByteArray& data)
     bool wasBeta = m_latestIsBeta;
     m_latestIsBeta = release["prerelease"].toBool();
 
-    // Extract build number from release notes (look for "Build: XXXX" or "Build XXXX").
-    //
     // This number, not the display version, is what identifies a release in
     // practice. The display version rolls: v2.0.3 stayed put across builds 3533,
     // 3534 and 3535 in three days, so isNewerVersion() below reports "not newer"
-    // for every one of them and the build-number comparison is the ONLY thing
-    // that can see a new build. Treat it as the primary signal that it is.
+    // for every one of them and only the build-number comparison sees a new build.
     //
-    // Which is why 0 has to mean "this release states no build number" and not a
-    // guess. There is nowhere else to read one from: the tag and the asset
-    // filename both carry the display version (v2.0.3, Decenza_2.0.3.apk), which
-    // has no relation to versioncode.txt. A previous fallback took the tag's
-    // patch component and returned it as a build number, so a field log shows
-    // `latestBuild= 3` for v2.0.3 — and 3 > 3535 is false, so a device on the
-    // rolling version was told it was up to date for the whole window. A wrong
-    // number is worse than none here, because none is filtered by the `> 0` guard
-    // at the comparison and simply leaves the check blind until the next poll.
+    // So 0 means "this release states no build number", never a guess: the tag
+    // and asset filename carry only the display version (v2.0.3,
+    // Decenza_2.0.3.apk). Taking the tag's patch component gave `latestBuild= 3`
+    // for v2.0.3 in a field log, and 3 > 3535 is false, so the device was told it
+    // was up to date. 0 is filtered by the `> 0` guard at the comparison instead.
     //
-    // The window is bounded — only android-release.yml writes the line, so it
-    // spans the tag push to that job finishing — but it is not rare. A release
-    // gets many beta builds, each a force-pushed tag with its own build number,
-    // so an opted-in beta device passes through this window once per build. See
-    // CI_CD.md.
+    // Only android-release.yml writes the line, so the window spans the tag push
+    // to that job finishing, and an opted-in beta device passes through it once
+    // per build. See CI_CD.md.
     int newBuildNumber = 0;
     QRegularExpression buildRe(R"(Build[:\s]+(\d+))", QRegularExpression::CaseInsensitiveOption);
     QRegularExpressionMatch buildMatch = buildRe.match(body);
@@ -373,9 +345,7 @@ void UpdateChecker::parseReleaseInfo(const QByteArray& data)
         newBuildNumber = buildMatch.captured(1).toInt();
     }
 
-    // Reset prompt flag when a new release OR a new build of the same tag is
-    // discovered, so the user gets notified once per build (CI publishes
-    // multiple builds under the same vX.Y.Z tag).
+    // Once per build: CI publishes multiple builds under the same vX.Y.Z tag.
     if (m_releaseTag != tagName || m_latestBuildNumber != newBuildNumber) {
         m_updatePromptShown = false;
         forgetDownloadedApk(); // the previous version's APK
@@ -392,7 +362,6 @@ void UpdateChecker::parseReleaseInfo(const QByteArray& data)
         emit latestIsBetaChanged();
     }
 
-    // Find platform-appropriate asset
     QJsonArray assets = release["assets"].toArray();
     const QString previousDownloadUrl = m_downloadUrl;
     m_downloadUrl.clear();
@@ -468,17 +437,13 @@ void UpdateChecker::parseReleaseInfo(const QByteArray& data)
     // running version already current.
     if (!m_updateAvailable && !m_downloading && !m_installInFlight)
         forgetDownloadedApk();
-    // canDownloadUpdate is derived from m_downloadUrl on desktop; fire when it
-    // changes so QML re-evaluates the download-button visibility binding. On
-    // Android/iOS the return value is platform-constant (always true / always
-    // false), so the signal fires but QML bindings see no effective change.
+    // canDownloadUpdate derives from m_downloadUrl on desktop.
     if (m_downloadUrl != previousDownloadUrl) {
         emit canDownloadUpdateChanged();
     }
 
-    // When no update is available and the user is running a different version
-    // than the selected release (e.g., on a beta with beta updates disabled),
-    // find and show the current version's release notes instead.
+    // Running a version other than the selected release (e.g. a beta with beta
+    // updates disabled): show the running version's notes.
     if (!m_updateAvailable && m_latestVersion != currentVersion()) {
         QString currentTag = "v" + currentVersion();
         for (const QJsonValue& val : releases) {
@@ -495,7 +460,6 @@ void UpdateChecker::parseReleaseInfo(const QByteArray& data)
 
 bool UpdateChecker::isNewerVersion(const QString& latest, const QString& current) const
 {
-    // Compare versions like "1.1.1" vs "1.0.1054"
     QRegularExpression re(R"((\d+)\.(\d+)\.(\d+))");
     QRegularExpressionMatch latestMatch = re.match(latest);
     QRegularExpressionMatch currentMatch = re.match(current);
@@ -512,7 +476,6 @@ bool UpdateChecker::isNewerVersion(const QString& latest, const QString& current
     int currentMinor = currentMatch.captured(2).toInt();
     int currentBuild = currentMatch.captured(3).toInt();
 
-    // Compare major.minor.build
     if (latestMajor != currentMajor) return latestMajor > currentMajor;
     if (latestMinor != currentMinor) return latestMinor > currentMinor;
     return latestBuild > currentBuild;
@@ -557,11 +520,9 @@ void UpdateChecker::downloadAndInstall()
         return;
     }
 
-    // If a prior run of this version's APK download finished, skip straight to
-    // install. m_expectedDownloadSize > 0 is a sentinel indicating a completed
-    // download (not a size comparison — we no longer stat the file from the
-    // main thread). Handles the case where a prior attempt didn't reach the
-    // install step (e.g., Android's "Install Unknown Apps" permission redirect).
+    // m_expectedDownloadSize > 0 marks a completed download, not a size check.
+    // Covers a prior attempt that never reached install (e.g. Android's
+    // "Install Unknown Apps" permission redirect).
     if (!m_downloadedApkPath.isEmpty() && m_expectedDownloadSize > 0) {
         APP_INFO_STREAM("Update") << "APK already downloaded, installing directly:" << m_downloadedApkPath;
         m_errorMessage.clear();
@@ -594,7 +555,6 @@ void UpdateChecker::startDownload()
     // after dismiss we must not start a new download.
     if (!m_downloading) return;
 
-    // Prepare download path
     QString savePath;
 #ifdef Q_OS_ANDROID
     savePath = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
@@ -637,8 +597,7 @@ void UpdateChecker::startDownload()
     // packets blackholed) leaves the reply hanging forever, and on Android the
     // hang has been observed to coincide with activity destruction when a
     // network change races with the in-flight socket reader (issue #1089).
-    // A clean self-abort emits errorOccurred → finished, which we already
-    // handle. 90s is well above any normal inactivity gap on a healthy
+    // 90s is well above any normal inactivity gap on a healthy
     // connection. (Qt 6.10's setTransferTimeout resets on every received
     // chunk — true inactivity semantics, not a total-transfer cap.)
     request.setTransferTimeout(90000);
@@ -657,9 +616,8 @@ void UpdateChecker::startDownload()
             m_currentReply->abort();
         }
     });
-    // Log transport errors as soon as they happen so we can distinguish a
-    // stalled-then-self-aborted reply from a clean transport failure.
-    // finished() still fires after this — that's where teardown happens.
+    // Logged at once to tell a stalled-then-self-aborted reply from a clean
+    // transport failure; teardown is in finished().
     connect(m_currentReply, &QNetworkReply::errorOccurred, this,
             [this](QNetworkReply::NetworkError code) {
         if (m_currentReply) {
@@ -696,27 +654,16 @@ void UpdateChecker::onDownloadFinished()
         return;
     }
 
-    // Flush any remaining buffered data not delivered via readyRead — but ONLY
-    // on a reply that succeeded.
-    //
-    // `finished` fires for failures too, and on a failure Qt has already closed
+    // Only on success: `finished` fires for failures too, and on a failure Qt has already closed
     // the device, so reading it emits Qt's own unattributed
-    // "QIODevice::read (QNetworkReplyHttpImpl): device not open" — a WARN naming
-    // no subsystem of ours, two lines after "UpdateChecker: Download
-    // errorOccurred code= QNetworkReply::TimeoutError". A reader has to guess
-    // they are related.
+    // "QIODevice::read (QNetworkReplyHttpImpl): device not open" WARN.
     //
-    // Scope, because this is easy to overclaim: this accounts for the
-    // (QNetworkReplyHttpImpl) instance ONLY. The (QSslSocket) ones that look
-    // identical are a different cause entirely — Qt's HTTP/2 closure path,
-    // already explained at releaseInfoRequest() above — and in the user log that
-    // motivated this there were five of those to one of these. Guarding here
-    // removes one line in six, not the family.
+    // This accounts for the (QNetworkReplyHttpImpl) instance ONLY. The
+    // (QSslSocket) ones that look identical are Qt's HTTP/2 closure path —
+    // five of those to one of these in the user log that motivated this.
     //
-    // Nothing is lost by skipping it: a failed download's buffer is incomplete by
-    // definition, and the error branch further down already discards the file.
-    // This only ever ran because the error check sits AFTER this flush rather
-    // than before it.
+    // Nothing is lost by skipping it: a failed download's buffer is incomplete,
+    // and the error branch further down already discards the file.
     QByteArray remaining;
     if (m_currentReply->error() == QNetworkReply::NoError)
         remaining = m_currentReply->readAll();
@@ -753,9 +700,7 @@ void UpdateChecker::onDownloadFinished()
         syncOk = false;
     }
 #endif
-    // Capture the write position before close so we can validate download size
-    // without calling QFileInfo(path).size() (a stat() syscall on the main
-    // thread — CLAUDE.md prohibits disk I/O on the main thread).
+    // pos() before close, so the size checks need no stat() on the main thread.
     const qint64 actualSize = m_downloadFile->pos();
     m_downloadFile->close();
 
@@ -773,8 +718,6 @@ void UpdateChecker::onDownloadFinished()
         return;
     }
 
-    // Verify download is complete (not truncated by dropped connection).
-    // actualSize was captured from m_downloadFile->pos() before close() above.
     qint64 expectedSize = m_currentReply->header(QNetworkRequest::ContentLengthHeader).toLongLong();
     if (expectedSize > 0 && actualSize < expectedSize) {
         m_errorMessage = tr_("update.error.downloadIncomplete", "Download incomplete: got %1 of %2 bytes")
@@ -800,9 +743,6 @@ void UpdateChecker::onDownloadFinished()
     APP_INFO_STREAM("Update") << "Download complete:" << filePath
              << "(" << actualSize << "bytes)";
 
-    // Remember the downloaded APK and its expected size so we can retry install
-    // without re-downloading (e.g. if Android's "Install Unknown Apps" permission
-    // flow interrupts the first install attempt)
     m_downloadedApkPath = filePath;
     m_expectedDownloadSize = actualSize;
 
@@ -821,7 +761,6 @@ void UpdateChecker::onDownloadFinished()
         APP_WARN_STREAM("Update") << "flush/fsync reported failure; proceeding with install anyway";
     }
 
-    // Install the APK
     installApk(filePath);
 }
 
@@ -872,14 +811,10 @@ void UpdateChecker::dismissUpdate()
     m_updateAvailable = false;
     emit updateAvailableChanged();
 
-    // Cancel any in-flight download so it does not proceed to install. Without
-    // this, the QNetworkReply continues, onDownloadFinished() fires, and the
-    // system install dialog appears despite the user explicitly dismissing.
+    // Otherwise onDownloadFinished() would still install after the dismiss.
     // Disconnect finished() first so the slot does not run during abort().
-    // Note: m_currentReply may be null while a queued startDownload() invocation
-    // is pending (via QMetaObject::invokeMethod QueuedConnection) — we must still
-    // clear m_downloading so the startDownload() guard stops the queued callback
-    // from launching a new request after dismiss.
+    // m_currentReply may be null while a queued startDownload() is pending;
+    // clearing m_downloading is what stops it.
     if (m_downloading) {
         if (m_currentReply) {
             QString partialPath;
@@ -952,7 +887,6 @@ void UpdateChecker::onPeriodicCheck()
         }
     }
 
-    // Check for updates silently
     QNetworkReply* reply = m_network->get(releaseInfoRequest());
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         m_checking = false;
@@ -962,7 +896,6 @@ void UpdateChecker::onPeriodicCheck()
             QByteArray data = reply->readAll();
             parseReleaseInfo(data);
 
-            // If update found, emit signal for popup (once per new version)
             if (m_updateAvailable && !m_updatePromptShown) {
                 m_updatePromptShown = true;
                 emit updatePromptRequested();
@@ -1031,9 +964,7 @@ bool UpdateChecker::installApk(const QString& apkPath)
         return false;
     }
 
-    // Tear down our long-lived sockets (ShotServer listener, QNAM keepalive,
-    // RelayClient WebSocket) before the JNI dispatch — see the signal's
-    // declaration for the QSocketNotifier race we're avoiding (#865).
+    // See the signal's declaration for the QSocketNotifier race (#865).
     emit aboutToDispatchInstall();
     if (!guard) return false;
 
@@ -1095,7 +1026,6 @@ void UpdateChecker::onInstallStatus(int status, const QString& message)
     constexpr int INTERNAL_STATUS_NO_CONFIRM_INTENT = -102;
 
     if (!m_installInFlight) {
-        // Status from a ShotServer-triggered install or a stale session — not ours.
         APP_WARN_STREAM("Update") << "ignoring install status=" << status << "msg=" << message << "(no active install — originated from ShotServer or stale session)";
         return;
     }
@@ -1103,10 +1033,6 @@ void UpdateChecker::onInstallStatus(int status, const QString& message)
     APP_DBG_STREAM("Update") << "install status=" << status << "message=" << message;
     m_localApkUpload.reset(); // PackageInstaller's terminal status follows its file read.
 
-    // PackageInstaller codes: STATUS_SUCCESS=0, STATUS_FAILURE=1,
-    // STATUS_FAILURE_BLOCKED=2, STATUS_FAILURE_ABORTED=3, STATUS_FAILURE_INVALID=4,
-    // STATUS_FAILURE_CONFLICT=5, STATUS_FAILURE_STORAGE=6,
-    // STATUS_FAILURE_INCOMPATIBLE=7, STATUS_FAILURE_TIMEOUT=8.
     QString userMessage;
     switch (status) {
         case 0:  // STATUS_SUCCESS — app is typically being killed for the upgrade.
@@ -1173,11 +1099,11 @@ void UpdateChecker::onInstallStatus(int status, const QString& message)
 bool UpdateChecker::canDownloadUpdate() const
 {
 #if defined(Q_OS_ANDROID)
-    return true;  // Android can download and install APKs
+    return true;
 #elif defined(Q_OS_IOS)
     return false;  // iOS updates via App Store only
 #else
-    return !m_downloadUrl.isEmpty();  // macOS can download if asset exists
+    return !m_downloadUrl.isEmpty();
 #endif
 }
 
@@ -1316,7 +1242,6 @@ void UpdateChecker::readAutoRelaunchDiagnostic()
                            QStringLiteral("UpdateRelaunchReceiver fired on previous update: %1")
                                .arg(line));
 
-        // Delete so we don't re-report on next launch.
         flag.remove();
     } else {
         APP_INFO_STREAM("Update") << "UpdateRelaunchReceiver did NOT fire (no flag file)"

@@ -9,26 +9,17 @@
 #include <signal.h>
 #endif
 
-/**
- * @brief Installs signal handlers to catch crashes and log debug info before dying.
- *
- * Catches: SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL
- * Logs to: <app_data>/crash.log
- *
- * Call CrashHandler::install() early in main() before QApplication.
- */
+// Call CrashHandler::install() early in main(), before QApplication.
 class CrashHandler
 {
 public:
     /// The markers bracketing a crash report, wherever one is written.
     ///
-    /// One definition because there are six producers (crash.log's own pair, the
-    /// debug.log copy's pair, and main.cpp's two standalone re-log markers) and
-    /// ONE consumer — getDebugLogTail(), which strips these blocks out of the
-    /// tail it submits. Hand-copied, a writer could be respelled alone and the
-    /// stripper would silently stop matching: the crash-report duplication of
-    /// #1745 returns in full and no test notices, because a fixture spells the
-    /// marker itself rather than asking a writer for it.
+    /// One definition for six producers (crash.log's own pair, the debug.log
+    /// copy's pair, and main.cpp's two standalone re-log markers) and ONE
+    /// consumer — getDebugLogTail(), which strips these blocks out of the tail it
+    /// submits. A writer respelled alone would bring back #1745's crash-report
+    /// duplication, and no test would notice: fixtures spell the marker themselves.
     static constexpr const char* kReportStart = "=== CRASH REPORT ===";
     static constexpr const char* kReportEnd   = "=== END CRASH REPORT ===";
 
@@ -38,7 +29,6 @@ public:
     static constexpr const char* kBacktraceHeading  = "Backtrace (";
     static constexpr const char* kLogcatTailHeading = "System log tail (logcat):";
 
-    /// Install signal handlers. Call once at startup.
     static void install();
 
     /// Re-read the crash header's "Device:" line, which install() reads before
@@ -49,10 +39,9 @@ public:
     /// Main thread, on every navigation.
     static void setPageStack(const QString& pages);
 
-    /// Uninstall signal handlers. Call before app exit to prevent spurious crash reports.
+    /// Call before app exit to prevent spurious crash reports.
     static void uninstall();
 
-    /// Get the path to the crash log file
     static QString crashLogPath();
 
     /// What the previous run left in crash.log. Returned rather than logged:
@@ -61,7 +50,7 @@ public:
     enum class PreviousCrash { None, Pending, DiscardedOnExit, DiscardFailed };
     static PreviousCrash previousCrash();
 
-    /// Read the crash log without clearing it
+    /// Does not clear it.
     static QString readCrashLog();
 
     /// api.decenza.coffee keeps the first 5000 UTF-16 units of debug_log_tail when

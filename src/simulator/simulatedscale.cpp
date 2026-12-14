@@ -8,13 +8,9 @@
 #include <QDebug>
 #include <QDateTime>
 
-// Alias the shared scale helpers — never copy a body. Same reasoning as
-// de1simulator.cpp: the simulated scale IS the scale as far as the app is
-// concerned, so it belongs under [Scale] beside the real drivers, with
-// "Simulator" naming which one it is. These were three bare
-// `qDebug() << "SimulatedScale: ..."` lines that no [Scale] search returned, so a
-// sim session's scale view showed connects and tares from real hardware and
-// nothing from the scale it was actually using.
+// Alias the shared scale helpers — never copy a body. The simulated scale IS the
+// scale as far as the app is concerned, so it logs under [Scale] beside the real
+// drivers, with "Simulator" naming which one it is.
 #define SIMSCALE_INFO(msg) SCALE_INFO_TAGGED("Simulator", msg)
 #define SIMSCALE_LOG(msg)  SCALE_LOG_TAGGED("Simulator", msg)
 
@@ -34,12 +30,9 @@ void SimulatedScale::simulateConnection() {
 }
 
 void SimulatedScale::simulateDisconnection() {
-    // Only report a disconnect that actually disconnected something. This is called
-    // unconditionally when the simulated-scale setting is applied at startup, so
-    // with the feature OFF it announced "Simulated scale disconnected" at INFO for a
-    // scale that had never connected — seen in a real log directly beneath the real
-    // scale's CONNECTED line, where it reads as the app having just lost a scale.
-    // Same defect class as the DE1's unconditional DISCONNECTED.
+    // Called unconditionally when the simulated-scale setting is applied at
+    // startup, so report only a disconnect that disconnected something: beneath
+    // a real scale's CONNECTED line it would read as a lost scale.
     if (isConnected()) {
         SIMSCALE_INFO(QStringLiteral("Simulated scale disconnected"));
     }
@@ -57,22 +50,16 @@ void SimulatedScale::tare() {
 }
 
 void SimulatedScale::setSimulatedWeight(double weight) {
-    // Unlike a physical scale — which tares inside the device, so setWeight()
-    // always receives an already-correct number — this scale publishes
-    // (raw - m_tareOffset), and the RAW value belongs to DE1Simulator, which
-    // zeroes its yield accumulator at the start of every operation. If the app's
-    // tare captures an offset and the simulator then restarts from zero (the two
-    // are driven by independent events and either can land first), every later
-    // reading is negative for the whole operation. That is invisible in the flow
-    // rate — a derivative, so the constant offset cancels and the graph looks
-    // perfect — but the espresso readout and CupFillView both clamp
-    // MachineState.scaleWeight at zero, so the cup shows "0.0 g" and never
-    // fills while the shot is plainly extracting.
+    // Unlike a physical scale, which tares inside the device, this one publishes
+    // (raw - m_tareOffset), and the raw value belongs to DE1Simulator, which
+    // zeroes its yield at the start of every operation. If the app's tare lands
+    // before that reset (independent events, either order), every later reading
+    // is negative. Flow, a derivative, hides it, but the espresso readout and
+    // CupFillView clamp MachineState.scaleWeight at zero and never fill.
     //
-    // A raw value below the offset can only mean that reset happened, because
-    // this scale has no cup to lift off: the producer is monotonic within an
-    // operation and drops only when it restarts. So treat the drop as the new
-    // zero instead of publishing a negative weight.
+    // A raw value below the offset can only mean that reset happened: there is
+    // no cup to lift off, and the producer is monotonic within an operation. So
+    // treat the drop as the new zero.
     if (weight < m_tareOffset) {
         m_tareOffset = weight;
         m_lastWeight = 0.0;
@@ -82,7 +69,6 @@ void SimulatedScale::setSimulatedWeight(double weight) {
     m_currentWeight = weight;
     double displayWeight = weight - m_tareOffset;
 
-    // Calculate flow rate from weight change
     qint64 now = QDateTime::currentMSecsSinceEpoch();
 
     if (m_lastTime > 0 && now > m_lastTime) {

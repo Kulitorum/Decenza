@@ -6,28 +6,18 @@
 #include <QPointer>
 #include <QString>
 
-// A stable QML identity for the connected refractometer, if there is one.
+// Same reason as ScaleDeviceProxy (scaledeviceproxy.h): main() re-points it as a DiFluid driver
+// comes and goes, and a QML_SINGLETON is created once per type and cannot be re-pointed.
 //
-// Same shape and the same reason as ScaleDeviceProxy (see scaledeviceproxy.h): the name was a
-// context property because main() re-points it — at a DiFluid driver when one connects,
-// and back at nullptr when it goes away, five sites in all — and a QML_SINGLETON is created once
-// per type and cannot be re-pointed.
+// A refractometer is only connected while the post-shot review page has it open, so "no device"
+// is the normal state.
 //
-// The difference from the scale is that this one is genuinely absent most of the time. A
-// refractometer is only connected while the post-shot review page has it open, so "no device" is
-// the normal state rather than a teardown edge. Every getter therefore returns a defined value
-// for that case, and every method is a no-op — the disconnected reading is 0 TDS, not measuring,
-// no name.
-//
-// FOR QML: the proxy is never null. `Refractometer && Refractometer.measuring` still reads
-// correctly, but `typeof Refractometer !== "undefined"` and `Refractometer !== null` are now
-// always true and guard nothing. Test the state: `Refractometer.connected`.
+// FOR QML: the proxy is never null, so `typeof Refractometer !== "undefined"` and
+// `Refractometer !== null` guard nothing. Test the state: `Refractometer.connected`.
 class RefractometerProxy : public QObject {
     Q_OBJECT
 
-    // Mirrors RefractometerDevice's property set. `supportsAutoTest` is CONSTANT on the device
-    // and is NOT constant here — it is a fact about which device is attached, and an R1 and an R2
-    // answer differently.
+    // `supportsAutoTest` is CONSTANT on the device but follows the target here.
     Q_PROPERTY(bool connected READ connected NOTIFY connectedChanged)
     Q_PROPERTY(double tds READ tds NOTIFY tdsChanged)
     Q_PROPERTY(double temperature READ temperature NOTIFY temperatureChanged)
@@ -55,8 +45,7 @@ public:
     bool batteryCharging() const { return m_target && m_target->batteryCharging(); }
 
 public slots:
-    // The whole Q_INVOKABLE surface of RefractometerDevice, so migrating from a context property
-    // does not quietly remove anything QML could previously call.
+    // The whole Q_INVOKABLE surface of RefractometerDevice.
     void setAutoTest(bool enabled);
     void setDeviceTestCount(int count);
     void disconnectFromDevice();

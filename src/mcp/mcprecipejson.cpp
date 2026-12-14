@@ -29,10 +29,9 @@ QString isoFromEpoch(qint64 epochSecs)
 
 } // namespace
 
-// The recipe hot-water block is stored with the water vessel's NATIVE field
-// names (volume, flowRate) so it round-trips straight through the vessel preset
-// API. The MCP surface uses the conventions the water_vessel tool exposes (volumeMl, flowMlPerSec = flowRate / 10) so an LLM
-// can carry values between the two surfaces without a 10x flow error.
+// Stored with the water vessel's NATIVE field names so it round-trips through
+// the vessel preset API; the MCP surface uses water_vessel's names, so an LLM
+// can carry values between the two without a 10x flow error.
 QJsonObject hotWaterBlockToMcp(const QJsonObject& native)
 {
     QJsonObject o;
@@ -71,8 +70,7 @@ QJsonObject recipeToJson(const Recipe& r, Settings* settings, qint64 shotCount,
     o["id"] = r.id;
     o["name"] = r.name;
     o["profileTitle"] = r.profileTitle;
-    // Stored drink type; legacy rows (pre-migration-28) derive from the
-    // blocks (embedded profile JSON supplies beverage_type when present).
+    // Legacy rows (pre-migration-28) have no stored drink type.
     if (!r.drinkType.isEmpty()) {
         o["drinkType"] = r.drinkType;
     } else {
@@ -91,9 +89,8 @@ QJsonObject recipeToJson(const Recipe& r, Settings* settings, qint64 shotCount,
     if (r.equipmentId > 0)
         o["equipmentId"] = r.equipmentId;
     if (r.doseG > 0) o["doseG"] = r.doseG;
-    // Yield spec (add-yield-ratio-anchor): sparse, mutually exclusive keys.
-    // An absolute yield emits yieldG (grams), a ratio emits yieldRatio (the
-    // dose multiplier — 2.0 means 1:2); mode "none" emits neither.
+    // Yield spec (add-yield-ratio-anchor): sparse, mutually exclusive keys;
+    // yieldRatio is the dose multiplier (2.0 means 1:2).
     if (r.yieldMode == QLatin1String("absolute") && r.yieldValue > 0)
         o["yieldG"] = r.yieldValue;
     else if (r.yieldMode == QLatin1String("ratio") && r.yieldValue > 0)
@@ -102,8 +99,7 @@ QJsonObject recipeToJson(const Recipe& r, Settings* settings, qint64 shotCount,
     // (recipe-relative-temp-offset) — present only when the recipe pins one.
     if (qAbs(r.tempOffsetC) > 0.05) o["tempOffsetC"] = r.tempOffsetC;
 
-    // Grind: the recipe's own value (grind always lives on the recipe —
-    // fix-recipe-grind-integrity; the inherited/pinned mode is retired).
+    // Grind always lives on the recipe (fix-recipe-grind-integrity).
     QJsonObject grind;
     if (!r.grindPinned.isEmpty()) {
         grind["value"] = r.grindPinned;
@@ -111,8 +107,6 @@ QJsonObject recipeToJson(const Recipe& r, Settings* settings, qint64 shotCount,
             grind["rpm"] = r.rpmPinned;
     }
     if (!r.bag.isEmpty()) {
-        // The recipe's bean: its linked bag, read live, as a selection of the
-        // bag tool's own rendering.
         const QJsonObject full = McpBagJson::bagToJson(CoffeeBag::fromVariantMap(r.bag), nullptr);
         QJsonObject bagO;
         for (const char* key : {"bagId", "kind", "roasterName", "coffeeName", "beanBaseId",

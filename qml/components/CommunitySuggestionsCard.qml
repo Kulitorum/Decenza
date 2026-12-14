@@ -192,7 +192,7 @@ Rectangle {
         }
     }
 
-    // lastUsed is epoch SECONDS (shothistorystorage_queries.cpp:852). 0/absent → "".
+    // lastUsed is epoch SECONDS (shothistorystorage_queries.cpp:810). 0/absent → "".
     function whenText(epochSeconds) {
         if (!epochSeconds)
             return ""

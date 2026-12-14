@@ -108,15 +108,12 @@ void SmartChefScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& se
 void SmartChefScale::onCharacteristicChanged(const QBluetoothUuid& characteristicUuid,
                                              const QByteArray& value) {
     if (characteristicUuid == Scale::Generic::STATUS) {
-        // SmartChef format: weight in bytes 5-6 as unsigned short (tenths of gram)
-        // Sign determined by byte 3
         if (value.size() >= 7) {
             const uint8_t* d = reinterpret_cast<const uint8_t*>(value.constData());
 
             int16_t weightRaw = static_cast<int16_t>((d[5] << 8) | d[6]);
             double weight = weightRaw / 10.0;
 
-            // If byte 3 > 10, weight is negative
             if (d[3] > 10) {
                 weight = -weight;
             }
@@ -127,13 +124,10 @@ void SmartChefScale::onCharacteristicChanged(const QBluetoothUuid& characteristi
 }
 
 void SmartChefScale::sendKeepAlive() {
-    // No keep-alive needed — scale streams notifications continuously once subscribed.
-    // Re-writing the CCCD causes AuthorizationError disconnects; de1app writes CCCD only
-    // once at connect time and never again.
+    // The scale streams once subscribed. Rewriting the CCCD causes AuthorizationError
+    // disconnects; de1app writes it once at connect.
 }
 
 void SmartChefScale::tare() {
-    // SmartChef doesn't support software-based taring
-    // User must press the tare button on the scale
     SMARTCHEF_LOG("Tare not supported - press button on scale");
 }

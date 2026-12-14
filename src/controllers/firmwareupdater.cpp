@@ -13,10 +13,7 @@
 
 #include <memory>
 
-// Shared logging category with FirmwareAssetCache (defined there). Field
-// bug reports can grep "decenza.firmware" in the AsyncLogger output to
-// recover the full timeline of a failed update without sifting through
-// unrelated BLE/HTTP traffic.
+// Shared logging category with FirmwareAssetCache (defined there).
 Q_DECLARE_LOGGING_CATEGORY(firmwareLog)
 
 using namespace DE1::Firmware;
@@ -24,24 +21,12 @@ using namespace DE1::Firmware;
 namespace {
 
 // Fixed wait between the erase command and the first firmware chunk, on
-// every platform.
-//
-// This was 10 s on Android and 1 s everywhere else, sourced from de1app —
-// but de1app branches on `$::has_bluetooth`, not on platform
-// (de1_comms.tcl:940-950). Its 1 s arm is the no-BLE dry run, a few lines
-// below the block that fakes the connection handles because no machine is
-// attached; every real flash it performs waits 10 s regardless of OS. We
-// read that as "Android vs everything else", so iOS, macOS, Windows and
-// Linux inherited the no-machine timing, and the docs grew a rationale
-// ("an Android-specific BLE race") that nothing in de1app supports.
-//
-// 1 s is not merely unjustified, it is too short: a captured flash on a
-// DE1+/PCB 1.3 took 1.31 s to report erase-complete, so the chunk pump
-// would have started while the bootloader was still erasing.
+// every platform. de1app waits 10 s on every real flash; its 1 s arm is the
+// no-BLE dry run, chosen by `$::has_bluetooth`, not by platform
+// (de1_comms.tcl:940-950). 1 s is too short anyway: a captured flash on a
+// DE1+/PCB 1.3 took 1.31 s to report erase-complete.
 constexpr int DEFAULT_POST_ERASE_WAIT_MS = 10000;
 
-// Format an elapsed count as "[+MM:SS.ms]" — fits long uploads and is
-// trivially greppable with /\[\+\d+:/ to strip back to phase order.
 QString formatElapsed(qint64 ms) {
     if (ms < 0) return QStringLiteral("[+--:--.---]");
     const qint64 secs = ms / 1000;
@@ -103,24 +88,14 @@ FirmwareUpdater::FirmwareUpdater(DE1Device* device, FirmwareAssetCache* cache,
             });
         connect(m_device, &DE1Device::connectedChanged,
                 this, &FirmwareUpdater::onDeviceConnectionChanged);
-        // Re-pull installedVersion when the DE1 reports a new firmware
-        // build number (happens once on connect when MMR 0x800010 is parsed,
-        // and again after a successful flash + reboot). Without this, the
-        // Settings → Firmware tab would show "—" for the first 30 seconds
-        // after app start (until the scheduled check runs) even when the
-        // DE1 has long since reported its version.
         connect(m_device, &DE1Device::firmwareVersionChanged,
                 this, &FirmwareUpdater::onDeviceFirmwareVersionChanged);
         connect(m_device, &DE1Device::simulationModeChanged,
                 this, &FirmwareUpdater::isSimulatedChanged);
-        // The writeComplete subscription is deferred to beginErasePhase —
-        // at construction time m_device->transport() is still null (the
-        // BLE transport is attached later, when the user connects the DE1),
-        // so a connect here would silently no-op and we'd never receive
-        // ACK signals.
+        // The writeComplete subscription is deferred to beginErasePhase:
+        // m_device->transport() is still null here, so a connect would no-op.
     }
-    // Physical and simulated devices both own their current build number.
-    // Keep this default here so application wiring and tests use the same readback.
+    // Default here so application wiring and tests share one readback.
     setInstalledVersionProvider([this]() -> uint32_t {
         const int build = m_device ? m_device->firmwareBuildNumber() : 0;
         return build > 0 ? static_cast<uint32_t>(build) : 0;
@@ -136,27 +111,18 @@ void FirmwareUpdater::onDeviceFirmwareVersionChanged() {
         emit installedVersionChanged();
     }
 
-    // Post-reboot version arrival confirms AwaitingReboot/verify-reconnect
-    // outcome. onDeviceConnectionChanged runs at BLE connect, but on a real
-    // DE1 the MMR 0x800010 read that feeds this version number lands after
-    // the connect signal, so the connect-time check misses it. Catch the
-    // version arrival here so we don't time out the grace window while the
-    // DE1 is actually running the new firmware — or while it's running the
-    // old firmware and we should tell the user to power-cycle.
+    // Post-reboot version arrival decides AwaitingReboot/verify-reconnect. On a
+    // real DE1 the MMR 0x800010 read lands after the connect signal, so
+    // onDeviceConnectionChanged cannot decide it.
     //
-    // m_flashCompleted=true ensures we can retroactively succeed from the
-    // Failed state too: if the grace window expired while the DE1 was
-    // booting and the user eventually gets the new firmware, flip to
-    // Succeeded rather than forcing a re-flash.
+    // m_flashCompleted lets this succeed retroactively from Failed, when the
+    // grace window expired while the DE1 was still booting.
     const bool retroactiveFromFailed =
         m_state == State::Failed && m_flashCompleted;
     if ((m_verifyingAmbiguous || retroactiveFromFailed) && v > 0) {
-        // Exact match, not >=. For a downgrade (target < old), the
-        // `>= target` test passes on the *stale* pre-flash version and
-        // flips the state to Succeeded before the DE1 has actually
-        // rebooted — the installed UI then briefly shows the wrong number
-        // when the real MMR read arrives. Only the exact target version
-        // is proof the DE1 has booted into the new bank.
+        // Exact match, not >=: for a downgrade, `>= target` passes on the
+        // stale pre-flash version. Only the exact target proves the DE1
+        // booted into the new bank.
         if (v == m_availableVersion) {
             if (retroactiveFromFailed) {
                 DIAG_CWARN(DE1, "Firmware", firmwareLog)
@@ -166,12 +132,9 @@ void FirmwareUpdater::onDeviceFirmwareVersionChanged() {
                 m_errorMessage.clear();
                 m_retryAvailable = false;
             }
-            completeSuccess();  // clears flags + timers
+            completeSuccess();
         } else if (m_verifyingAmbiguous) {
-            // DE1 booted into something other than target firmware.
-            // Prompt power-cycle rather than waiting for the grace-timeout
-            // failure. Covers upgrades stuck on old (v < target) AND
-            // downgrades stuck on old (v > target).
+            // Booted into something other than the target: prompt a power-cycle.
             m_verifyDisconnectGrace.stop();
             if (m_state != State::AwaitingReboot) {
                 setProgress(1.0);
@@ -194,38 +157,22 @@ void FirmwareUpdater::onDeviceFirmwareVersionChanged() {
 void FirmwareUpdater::onDeviceConnectionChanged() {
     if (!m_device) return;
 
-    // Reconnect path. If we were in ambiguous-verify (disconnected during
-    // the verify or AwaitingReboot phase), confirm success only when the
-    // installed version exactly matches the target. On a real DE1 the
-    // `firmwareBuildNumber` at reconnect time is the *cached* pre-flash
-    // value — it only refreshes once the post-reconnect MMR 0x800010 read
-    // lands (hundreds of ms later). An earlier `>=` check here flipped
-    // downgrades to Succeeded off the stale cached value, so the UI
-    // briefly showed the wrong installed version. Let
-    // onDeviceFirmwareVersionChanged handle the actual decision once a
-    // fresh read arrives. We only short-circuit to success here if the
-    // cached value already happens to match the target (e.g. race-guard
-    // path, or a very fast MMR refresh).
+    // Reconnect path. At reconnect `firmwareBuildNumber` is still the cached
+    // pre-flash value until the MMR 0x800010 read lands (hundreds of ms later),
+    // so onDeviceFirmwareVersionChanged decides. Short-circuit only when the
+    // cached value already matches the target.
     if (m_device->isConnected()) {
         if (m_verifyingAmbiguous) {
             const uint32_t installed = m_installedVersionProvider
                 ? m_installedVersionProvider() : m_installedVersion;
             m_installedVersion = installed;
             if (installed == m_availableVersion && installed > 0) {
-                // Cached value already matches target — either a very
-                // fast MMR refresh or a race-guard-style no-op flash.
-                completeSuccess();  // clears m_verifyingAmbiguous + timers
+                completeSuccess();
             }
-            // Otherwise: defer to onDeviceFirmwareVersionChanged once a
-            // fresh MMR read arrives. Mismatch decision (stuck on old
-            // firmware → prompt power-cycle) lives there too, where v
-            // is guaranteed to be a fresh post-reconnect read.
         }
         return;
     }
 
-    // Disconnect path. Only acts on phases that are actively talking to the
-    // DE1. Idle / Ready / Succeeded / Failed ignore disconnects.
     switch (m_state) {
         case State::Erasing:
         case State::Uploading:
@@ -234,10 +181,6 @@ void FirmwareUpdater::onDeviceConnectionChanged() {
             break;
         case State::Verifying:
         case State::AwaitingReboot:
-            // Ambiguous — don't classify yet. Open the grace window to see
-            // whether the device comes back reporting the new version
-            // (user power-cycled) or stays away / comes back with the old
-            // version (genuine failure).
             m_verifyingAmbiguous = true;
             m_verifyTimeoutTimer.stop();
             m_verifyDisconnectGrace.start(m_verifyDisconnectGraceMs);
@@ -255,11 +198,8 @@ void FirmwareUpdater::onVerifyDisconnectGrace() {
 }
 
 FirmwareUpdater::~FirmwareUpdater() {
-    // If we're torn down mid-flash (e.g. app shutdown, test cleanup), the
-    // DE1Device likely outlives us — it's owned separately by main.cpp.
-    // Leaving m_firmwareFlashInProgress stuck on would silently drop every
-    // subsequent MMR write for the life of the process, with no obvious
-    // symptom at teardown time.
+    // Torn down mid-flash, the DE1Device (owned by main.cpp) outlives us; a
+    // stuck flash-in-progress flag would silently drop every later MMR write.
     if (m_device && m_device->firmwareFlashInProgress()) {
         m_device->setFirmwareFlashInProgress(false);
     }
@@ -269,9 +209,7 @@ FirmwareUpdater::~FirmwareUpdater() {
 
 void FirmwareUpdater::setInstalledVersionProvider(std::function<uint32_t()> fn) {
     m_installedVersionProvider = std::move(fn);
-    // Pull immediately in case DE1Device already reported its version
-    // before this provider was wired up (the firmwareVersionChanged signal
-    // fires once and is gone — there's no replay).
+    // Pull immediately: firmwareVersionChanged may already have fired.
     if (m_installedVersionProvider) {
         const uint32_t v = m_installedVersionProvider();
         if (v != m_installedVersion) {
@@ -317,8 +255,7 @@ int FirmwareUpdater::estimatedUploadSecondsRemaining() const {
     if (m_chunksAcked >= m_chunksTotal) return 0;
     const qint64 elapsedMs = m_updateTimer.elapsed() - m_uploadStartedMs;
     if (elapsedMs <= 0) return -1;
-    // Average acknowledged throughput for this attempt, including BLE waits.
-    // Queueing chunks is much faster than sending them and cannot supply a rate.
+    // Queueing chunks is much faster than sending them, so only ACKs give a rate.
     const qint64 remainingMs = elapsedMs * (m_chunksTotal - m_chunksAcked) / m_chunksAcked;
     return static_cast<int>((remainingMs + 999) / 1000);
 }
@@ -333,13 +270,9 @@ void FirmwareUpdater::setState(State newState) {
             return s;
         }();
 
-    // Defense in depth: the MMR-write guard on DE1Device is engaged by
-    // beginErasePhase() and cleared by completeSuccess()/failWith(). If
-    // anything else ever transitions out of an active-flash state (e.g.
-    // a future code path, test harness, or new caller), make sure the
-    // guard follows. Otherwise the guard stays engaged after the flash
-    // dies and every MMR write is silently dropped for the rest of the
-    // session.
+    // Defense in depth: the MMR-write guard is engaged by beginErasePhase()
+    // and cleared by completeSuccess()/failWith(). Any other exit from an
+    // active-flash state must clear it too, or every MMR write is dropped.
     const bool wasActiveFlash =
         m_state == State::Erasing || m_state == State::Uploading ||
         m_state == State::Verifying || m_state == State::AwaitingReboot;
@@ -372,17 +305,9 @@ void FirmwareUpdater::setProgress(double p) {
 void FirmwareUpdater::checkForUpdate() {
     if (!m_cache) return;
     if (m_state == State::Checking || m_state == State::Downloading) return;
-    // Refuse while a flash is actually running. The periodic check schedule
-    // (see MainController::MainController: 30 s after first launch, then
-    // once per week) can fire at any point — including mid-flash if the
-    // user started an update after the tablet had been idle long enough
-    // for the weekly cadence to elapse. Without this guard, the check
-    // would setState(Checking), blow away the in-flight Erasing/Uploading/
-    // Verifying/AwaitingReboot state machine, leave the DE1Device
-    // firmware-flash MMR guard stuck engaged, and silently stall the flash
-    // while the user thinks it's running. Skip the check — the user will
-    // see fresh installed/available numbers on the next tick after the
-    // flash completes.
+    // Refuse while a flash is running. The periodic check (MainController's
+    // constructor: 30 s after first launch, then weekly) can fire mid-flash,
+    // and setState(Checking) would abandon the flash with the MMR guard stuck.
     if (m_state == State::Erasing || m_state == State::Uploading ||
         m_state == State::Verifying || m_state == State::AwaitingReboot) {
         DIAG_CDEBUG(DE1, "Firmware", firmwareLog)
@@ -391,7 +316,7 @@ void FirmwareUpdater::checkForUpdate() {
             << stateText() << ")";
         return;
     }
-    if (!m_updateTimer.isValid()) m_updateTimer.start();  // reset for a fresh check
+    if (!m_updateTimer.isValid()) m_updateTimer.start();
     const uint32_t installed = m_installedVersionProvider
         ? m_installedVersionProvider() : m_installedVersion;
     m_installedVersion = installed;
@@ -405,11 +330,8 @@ void FirmwareUpdater::checkForUpdate() {
 void FirmwareUpdater::startUpdate() {
     if (!m_cache || !m_device) return;
 
-    // Refuse to re-enter while a flash is already running. Same reasoning as
-    // checkForUpdate() — a stray invocation (MCP, double-tapped UI button,
-    // remote control) would reset the flags, setState(Downloading), and
-    // bulldoze the in-flight state machine without cleanly tearing down
-    // the BLE chunk pump or clearing DE1Device's MMR-write guard.
+    // Refuse to re-enter while a flash is running (a stray MCP call or
+    // double tap), for the same reason as checkForUpdate().
     if (m_state == State::Erasing || m_state == State::Uploading ||
         m_state == State::Verifying || m_state == State::AwaitingReboot ||
         m_state == State::Downloading) {
@@ -420,9 +342,6 @@ void FirmwareUpdater::startUpdate() {
         return;
     }
 
-    // Reset carry-over state from any prior attempt (e.g. a previous
-    // verify-disconnect-grace failure) so residual flags don't corrupt the
-    // next cycle's ambiguous-verify/AwaitingReboot logic.
     m_verifyingAmbiguous = false;
     m_flashCompleted = false;
     m_verifyRequestAcked = false;
@@ -433,25 +352,18 @@ void FirmwareUpdater::startUpdate() {
         emit needsManualRebootChanged();
     }
 
-    // Precondition: delegate to the caller-supplied predicate. If unset,
-    // treat as "yes, allow" so unit tests can skip the check when they're
-    // focused on later phases.
     if (m_preconditionProvider && !m_preconditionProvider()) {
-        // Precondition failure — user can retry once the shot/steam
-        // finishes. Not the same as a permanently-bad firmware file.
+        // Retryable once the shot/steam finishes.
         m_errorMessage = QStringLiteral("Finish current operation first");
         m_retryAvailable = true;
         setState(State::Failed);
         return;
     }
 
-    // Reset the elapsed clock so the log prefix for this flash attempt
-    // starts at [+00:00.000] — gives reviewers a crisp "how long did
-    // each phase take" reading without mental math across sessions.
+    // This attempt's log prefix starts at [+00:00.000].
     m_updateTimer.restart();
     setProgress(0.0);
 
-    // Download (or short-circuit if already cached and valid).
     setState(State::Downloading);
     m_cache->downloadIfNeeded();
 }
@@ -474,9 +386,6 @@ void FirmwareUpdater::dismissLingeringFailure() {
 
 void FirmwareUpdater::dismissAvailability() {
     if (!m_updateAvailable) return;
-    // Pin the dismissed version so a subsequent check that returns the
-    // same remote version doesn't re-open the banner. A strictly newer
-    // version clears the pin in onCheckFinished.
     m_dismissedVersion = m_availableVersion;
     m_updateAvailable = false;
     emit availabilityChanged();
@@ -516,9 +425,7 @@ void FirmwareUpdater::onCheckFinished(FirmwareAssetCache::CheckResult result) {
     // than off updateAvailable.
     m_isReflash   = (result.kind == FirmwareAssetCache::CheckResult::Same);
     if (offersFlash) {
-        // The dismissed-version pin applies to both directions: once the
-        // user hides the banner for a given remote version, don't re-open
-        // it until the remote version changes (in either direction).
+        // The pin holds until the remote version changes, in either direction.
         if (result.remoteVersion != m_dismissedVersion) {
             m_dismissedVersion = 0;
             m_updateAvailable  = true;
@@ -547,16 +454,11 @@ void FirmwareUpdater::onDownloadFinished(QString path, Header header) {
     Q_UNUSED(header);
     if (m_state != State::Downloading) return;
 
-    // No version gate. de1app has none either — every version check in
-    // start_firmware_update (de1_comms.tcl:884-895) is commented out, so its
-    // update button flashes whatever is in bootfwupdate.dat regardless of
-    // what the machine reports. This used to short-circuit an equal version
-    // to Succeeded without writing anything, which made the one case that
-    // most needs a flash — a bank that verified but did not take, so the DE1
-    // still runs the old image while reporting the new build — unreachable
-    // from the UI. Re-flashing the same build is safe for the same reason a
-    // failed update is: the write lands in the inactive bank and the active
-    // one is untouched until verify passes. The UI warns instead of blocking.
+    // No version gate, as in de1app (every version check in
+    // start_firmware_update, de1_comms.tcl:884-895, is commented out). A re-flash
+    // of the same build is how a bank that verified but did not take is
+    // recovered, and it is safe: the write lands in the inactive bank. The UI
+    // warns instead of blocking.
     const uint32_t currentInstalled = m_installedVersionProvider
         ? m_installedVersionProvider() : m_installedVersion;
     m_installedVersion = currentInstalled;
@@ -603,10 +505,8 @@ void FirmwareUpdater::beginErasePhase() {
     m_eraseRequestAcked   = false;
 
     // Subscribe to write ACKs before the erase request goes out, so its own
-    // ACK is observed. Deferred until beginUploadPhase() originally, which
-    // was late enough that the erase phase had no way to tell a notification
-    // caused by this erase from one left over from a previous phase.
-    // Qt::UniqueConnection so retries don't stack handlers.
+    // ACK is observed (see m_eraseRequestAcked). Qt::UniqueConnection so
+    // retries don't stack handlers.
     if (auto* t = flashTransport()) {
         connect(t, &DE1Transport::writeComplete,
                 this, &FirmwareUpdater::onFirmwareWriteAcked,
@@ -616,18 +516,15 @@ void FirmwareUpdater::beginErasePhase() {
                 Qt::UniqueConnection);
     }
 
-    // Engage the MMR-write guard on the device *before* we subscribe or
-    // write anything. Firmware chunks share the WRITE_TO_MMR characteristic
-    // with regular MMR writes (distinguished only by the length byte), so a
-    // stray MMR write interleaved with chunks would corrupt the flash. The
-    // guard is cleared in completeSuccess() and failWith().
+    // Engage the MMR-write guard before writing anything: firmware chunks share
+    // WRITE_TO_MMR with regular MMR writes (told apart only by the length byte),
+    // so an interleaved MMR write would corrupt the flash.
     m_device->setFirmwareFlashInProgress(true);
     setProgress(0.0);
     m_waitingForSleepAck = true;
     setState(State::Erasing);
     // DE1app's firmware-mode reconnect and Decaid's firmware prelude both
-    // request Sleep before erasing. Use the normal serialized write path and
-    // its ACK/abandonment, keeping the flash guard engaged throughout.
+    // request Sleep before erasing.
     if (m_simulatedFlash) m_activeFlashTransport->clearQueue();
     m_device->requestFirmwareSleep();
     if (m_simulatedFlash)
@@ -652,16 +549,11 @@ void FirmwareUpdater::sendEraseRequest() {
     subscribeFlashNotifications();
     writeFlashMap(1);
 
-    // The DE1 tells us when the erase is done; prefer that over the clock.
-    // The erase-complete notification (fwToErase=0, fwToMap=1) starts the
-    // chunk pump as soon as it lands — reaprime/decaid does the same, and a
-    // captured DE1+/PCB 1.3 flash reported it at +1.31 s against a 10 s
-    // wait. The timer stays as the fallback rather than the sole source of
-    // truth, because the notification can genuinely fail to arrive: the
-    // A009 CCCD subscription is fragile enough that verify has to re-subscribe
-    // (see beginVerifyPhase), and de1app gates on nothing at all. So a
-    // dropped notification costs the old fixed delay instead of hanging in
-    // Erasing forever.
+    // The erase-complete notification (fwToErase=0, fwToMap=1) starts the chunk
+    // pump as soon as it lands, as decaid does; a captured DE1+/PCB 1.3 flash
+    // reported it at +1.31 s against a 10 s wait. The timer is the fallback:
+    // the A009 CCCD subscription is fragile enough that verify re-subscribes
+    // (see beginVerifyPhase).
     DIAG_CDEBUG(DE1, "Firmware", firmwareLog) << "erase command sent, waiting for "
                             "erase-complete notification or"
                          << m_postEraseWaitMs << "ms, whichever is first";
@@ -670,9 +562,7 @@ void FirmwareUpdater::sendEraseRequest() {
     } else {
         m_postEraseWaitTimer.start(m_postEraseWaitMs);
     }
-    // Belt-and-suspenders: if even the post-erase wait expires without us
-    // having moved on (shouldn't happen, but a safety net), the erase
-    // timeout still fires.
+    // Safety net if even the post-erase wait fails to move us on.
     m_eraseTimeoutTimer.start(m_eraseTimeoutMs);
 }
 
@@ -690,19 +580,13 @@ void FirmwareUpdater::beginUploadPhase() {
         failWith(QStringLiteral("Firmware file missing or unreadable"), true);
         return;
     }
-    m_chunksTotal  = (m_firmwareBytes.size() + 15) / 16;  // ceil to 16-byte blocks
+    m_chunksTotal  = (m_firmwareBytes.size() + 15) / 16;
     m_chunksQueued = 0;
     m_chunksAcked  = 0;
     m_uploadStartedMs = m_updateTimer.elapsed();
 
-    // Subscribe to the transport's per-write ACK now. Deferred to this
-    // point because m_device->transport() is not guaranteed to be set at
-    // FirmwareUpdater construction time — the transport is attached when
-    // the DE1 first connects, which may be after MainController wired us
-    // up. By the time we reach beginUploadPhase the transport is alive
-    // (we just completed the erase handshake through it). Use a
-    // Qt::UniqueConnection so repeated updates (retry, second firmware
-    // cycle) don't stack handlers.
+    // Normally already connected in beginErasePhase(); Qt::UniqueConnection
+    // keeps this from stacking handlers.
     if (auto* t = flashTransport()) {
         connect(t, &DE1Transport::writeComplete,
                 this, &FirmwareUpdater::onFirmwareWriteAcked,
@@ -729,11 +613,9 @@ void FirmwareUpdater::loadCachedPayload() {
     }
     m_firmwareBytes = f.readAll();
 
-    // Fingerprint what we are about to write to flash. The cache now rejects
-    // a spliced file before it gets here (the size ceiling and structural checks in
-    // validateFile), so this is no longer the only line of defence — but it is
-    // the only one that states, in a submitted log, exactly which bytes went
-    // to the machine. Compare against the selected Decaid manifest entry.
+    // Fingerprint what we are about to write, so a submitted log states exactly
+    // which bytes went to the machine. Compare against the selected Decaid
+    // manifest entry.
     const QByteArray digest =
         QCryptographicHash::hash(m_firmwareBytes, QCryptographicHash::Sha256).toHex();
     auto header = DE1::Firmware::parseHeader(m_firmwareBytes);
@@ -752,12 +634,8 @@ void FirmwareUpdater::onChunkPumpTick() {
         return;
     }
     if (m_chunksQueued >= m_chunksTotal) {
-        // All chunks are *queued* into BleTransport. Don't trigger verify
-        // here — wait until onFirmwareWriteAcked sees the last ACK arrive
-        // (m_chunksAcked == m_chunksTotal). The ACK-driven trigger means
-        // the user-visible progress bar keeps climbing smoothly to 100 % as
-        // each ACK clears the wire, instead of jumping to 100 % the moment
-        // we queue the last chunk and then freezing silently for minutes.
+        // All chunks are *queued*. Verify waits for the last ACK in
+        // onFirmwareWriteAcked, so progress tracks the wire.
         m_chunkPumpTimer.stop();
         DIAG_CDEBUG(DE1, "Firmware", firmwareLog) << "upload queued to BLE ("
                              << m_chunksTotal << "chunks), waiting for ACKs";
@@ -766,7 +644,7 @@ void FirmwareUpdater::onChunkPumpTick() {
     const qsizetype byteOffset = m_chunksQueued * 16;
     QByteArray payload = m_firmwareBytes.mid(byteOffset, 16);
     if (payload.size() < 16) {
-        payload.append(QByteArray(16 - payload.size(), char(0xFF)));  // pad tail
+        payload.append(QByteArray(16 - payload.size(), char(0xFF)));
     }
     if (m_simulatedFlash)
         flashTransport()->write(DE1::Characteristic::WRITE_TO_MMR,
@@ -806,20 +684,14 @@ void FirmwareUpdater::onFirmwareWriteAcked(const QBluetoothUuid& uuid,
     }
 
     if (m_state != State::Uploading) return;
-    // Filter: only count ACKs for 20-byte WriteToMMR packets carrying the
-    // firmware-chunk length byte (16). Skips any other traffic that might
-    // share the WRITE_TO_MMR characteristic during the upload window, and
-    // avoids double-counting the FWMapRequest writes on A009.
+    // Firmware chunks are 20-byte WRITE_TO_MMR packets with length byte 16.
     if (uuid != DE1::Characteristic::WRITE_TO_MMR) return;
     if (data.size() != 20) return;
     if (static_cast<uint8_t>(data[0]) != 16) return;
 
     m_chunksAcked++;
 
-    // Heartbeat log every 5 % of the upload so `[firmware]` in the log
-    // has a visible trail during what can be a 5–10 minute BLE-serialised
-    // upload on Android, instead of going silent between "upload queued"
-    // and "all ... ACKed".
+    // Heartbeat log every 5 % of what can be a 5–10 minute upload on Android.
     const qsizetype fivePercent = qMax<qsizetype>(m_chunksTotal / 20, 1);
     if (m_chunksAcked % fivePercent == 0) {
         // qRound (not int-truncation) so the 5% boundary prints "5%" rather
@@ -870,16 +742,11 @@ void FirmwareUpdater::beginVerifyPhase() {
     setState(State::Verifying);
     setProgress(1.0);
 
-    // Match de1app's exact ordering: re-enable A009 notifications RIGHT
-    // before sending the verify request (de1_comms.tcl:991). The heavy
-    // upload-write burst can invalidate the CCCD subscription on Android
-    // BLE, and the bootloader appears to re-arm its notification handlers
-    // after the write phase. Calling subscribe here is the single change
-    // that distinguishes "no verify response" from "success notification
-    // arrives within seconds". Note that de1app also leaves the original
-    // erase-phase subscription disabled (line 903 commented out) — but
-    // we keep ours active for diagnostic visibility into the erase-done
-    // notification, which has no protocol cost.
+    // Match de1app: re-enable A009 notifications RIGHT before the verify
+    // request (de1_comms.tcl:991). The upload burst can invalidate the CCCD
+    // subscription on Android BLE; without this re-subscribe no verify response
+    // arrives. (de1app leaves the erase-phase subscription disabled, line 903;
+    // ours stays on for the erase-done notification.)
     subscribeFlashNotifications();
     writeFlashMap(0, {0xFF, 0xFF, 0xFF});
 }
@@ -909,14 +776,10 @@ void FirmwareUpdater::onFwMapResponse(uint16_t windowIncrement, uint8_t fwToEras
             return;  // not the erase-complete shape
         }
         if (!m_eraseRequestAcked) {
-            // Our erase request has not been ACKed yet, so this notification
-            // cannot be its answer. A terminal VERIFY notification has the
-            // identical shape (windowIncrement 0, erase 0, map 1), and the
-            // retry path makes that reachable: a verify that timed out at 60 s
-            // leaves the DE1 still scanning, the user taps Retry, and the late
-            // verify response lands in the new Erasing window. Acting on it
-            // would stream the whole upload into a bank still being erased —
-            // the exact failure this phase exists to avoid.
+            // Not our erase's answer. A terminal VERIFY notification has the
+            // identical shape, and after a verify timed out at 60 s and the user
+            // taps Retry, its late response can land here; acting on it would
+            // stream the upload into a bank still being erased.
             DIAG_CDEBUG(DE1, "Firmware", firmwareLog)
                 << "ignoring A009 notification before the erase request "
                    "was ACKed (stale response from a previous phase): firstError="
@@ -924,11 +787,8 @@ void FirmwareUpdater::onFwMapResponse(uint16_t windowIncrement, uint8_t fwToEras
             return;
         }
         // Erase complete. Deliberately does NOT test firstError: the DE1
-        // echoes back whatever we put in that field on the erase request
-        // (we send 0,0,0 and get 0,0,0 — captured flash, DE1+/PCB 1.3), so
-        // comparing it to a constant tests our own outbound bytes, not the
-        // machine. decaid's _isEraseComplete does exactly that against
-        // 0xFF,0xFF,0xFF because 0xFF,0xFF,0xFF is what it happens to send.
+        // echoes back what the erase request sent (0,0,0 in, 0,0,0 out —
+        // captured flash, DE1+/PCB 1.3), so a constant would test our own bytes.
         DIAG_CDEBUG(DE1, "Firmware", firmwareLog)
             << formatElapsed(m_updateTimer.isValid() ? m_updateTimer.elapsed() : -1)
             << "erase-complete notification — starting chunk pump "
@@ -941,24 +801,14 @@ void FirmwareUpdater::onFwMapResponse(uint16_t windowIncrement, uint8_t fwToEras
 
     const bool lateVerify = m_state == State::Failed && m_verifyTimedOut && m_verifyRequestAcked;
     if (m_state == State::Verifying || lateVerify) {
-        // A notification is a verdict only when all four of these hold, which
-        // is reaprime/decaid's `_isTerminalVerificationResponse`
-        // (unified_de1.firmware.dart:142-147): WindowIncrement == 0,
-        // fwToErase == 0, fwToMap == 1, and FirstError != FF FF FF.
+        // A notification is a verdict only when all four hold, as in decaid's
+        // `_isTerminalVerificationResponse` (unified_de1.firmware.dart:142-147):
+        // WindowIncrement == 0, fwToErase == 0, fwToMap == 1, FirstError != FF FF FF.
         //
-        // The last condition is the one that is easy to drop and expensive to
-        // get wrong. FF FF FF is the bootloader's "no error found" value, and
-        // it is also what we ourselves write into the verify request
-        // (beginVerifyPhase) — the DE1 echoes that field back, as the erase
-        // phase above shows. So an in-progress verify notification carries
-        // FF FF FF with WindowIncrement == 0 and fwToMap == 1, passes any
-        // filter built on the first three conditions, compares unequal to
-        // FF FF FD, and reports "Verification failed at block 255.255.255"
-        // on a flash that was still verifying. Success is FF FF FD and a real
-        // failure carries a real address; FF FF FF is neither.
-        //
-        // Keep waiting; the verify timeout is the backstop if no verdict ever
-        // arrives.
+        // FF FF FF is what the verify request sends and the DE1 echoes back while
+        // still verifying; without the last test it reads as "Verification failed
+        // at block 255.255.255". Success is FF FF FD; a failure carries a real
+        // address. The verify timeout is the backstop.
         const QByteArray noErrorYet = QByteArray::fromHex("FFFFFF");
         if (windowIncrement != 0 || fwToErase != 0 || fwToMap != 1 ||
             firstError == noErrorYet) {
@@ -985,18 +835,9 @@ void FirmwareUpdater::onFwMapResponse(uint16_t windowIncrement, uint8_t fwToEras
                 m_device->setFirmwareFlashInProgress(true);
                 DIAG_INFO(DE1, "Firmware") << "Late verification succeeded; power-cycle the DE1 to load the firmware";
             }
-            // Don't claim success yet. The bootloader says the new bank
-            // verifies, but in practice the DE1 doesn't auto-reboot — on
-            // every captured flash (both upgrade and downgrade) the
-            // machine stays on the old firmware until the user power-
-            // cycles. Prompt immediately; we still wait for an actual
-            // disconnect + reconnect with the expected version before
-            // calling completeSuccess().
-            //
-            // m_flashCompleted persists through a spurious Failed if the
-            // grace window times out mid-boot — lets us retroactively
-            // succeed when the DE1 eventually does come back on the new
-            // firmware (vs. forcing the user to re-flash via Retry).
+            // Not success yet: the DE1 stays on the old firmware until the
+            // user power-cycles (every captured flash). Prompt now and wait for
+            // a reconnect on the expected version.
             m_verifyingAmbiguous = true;
             m_flashCompleted = true;
             m_needsManualReboot = true;

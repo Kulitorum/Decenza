@@ -362,7 +362,7 @@ private slots:
     // window measuring half the true interval — see processWeight().
     //
     // The stall gives a 1500 ms inter-arrival gap (1400 plus the trailing step), under
-    // kReconnectGapMs (2000, weightprocessor.cpp:245): calibration is NOT reset, so the
+    // kReconnectGapMs (2000, weightprocessor.cpp:184): calibration is NOT reset, so the
     // latch path is live. Above it the estimator starts over and the fixture proves
     // nothing.
     void stallCatchUpDoesNotLatchTheCadenceEstimateLow() {

@@ -12,9 +12,6 @@
 #include <QPair>
 #include <QVector>
 
-// Network/web/layout settings: shot server, web security, auto-favorites,
-// saved searches, shot history sort, layout configuration, Discuss-Shot URLs.
-// Split from Settings to keep settings.h's transitive-include footprint small.
 class SettingsNetwork : public QObject {
     Q_OBJECT
 
@@ -35,8 +32,8 @@ class SettingsNetwork : public QObject {
     Q_PROPERTY(bool shotServerEnabled READ shotServerEnabled WRITE setShotServerEnabled NOTIFY shotServerEnabledChanged FINAL)
     Q_PROPERTY(int shotServerPort READ shotServerPort WRITE setShotServerPort NOTIFY shotServerPortChanged FINAL)
     Q_PROPERTY(bool webSecurityEnabled READ webSecurityEnabled WRITE setWebSecurityEnabled NOTIFY webSecurityEnabledChanged FINAL)
-    // Remote Web Access: the web interface through the embedded Tailscale Funnel,
-    // authorized by its own capability token (separate from the MCP connector's).
+    // The web interface through the embedded Tailscale Funnel, with its own
+    // capability token (separate from the MCP connector's).
     Q_PROPERTY(bool remoteWebEnabled READ remoteWebEnabled WRITE setRemoteWebEnabled NOTIFY remoteWebEnabledChanged FINAL)
     Q_PROPERTY(QString remoteWebToken READ remoteWebToken NOTIFY remoteWebTokenChanged FINAL)
 
@@ -63,15 +60,13 @@ class SettingsNetwork : public QObject {
 
 public:
     explicit SettingsNetwork(QObject* parent = nullptr);
-    // Detached layout preview. Layout mutators update only this instance's
-    // cache, without persisting or publishing their intermediate results.
+    // Detached layout preview: layout mutators neither persist nor publish.
     explicit SettingsNetwork(const QJsonObject& layoutPreview, QObject* parent = nullptr);
 
     int discussAppNone() const { return 6; }
     int discussAppClaudeDesktop() const { return 7; }
-    // Whether the Discuss app reads the shot itself, so nothing is pasted: the
-    // Claude apps and ChatGPT through a live remote connector, Claude Desktop
-    // through the local server. Any other app gets the shot on the clipboard.
+    // The Claude apps and ChatGPT read it through a live remote connector, Claude
+    // Desktop through the local server; any other app gets it on the clipboard.
     static bool discussAppReadsShot(int app, bool localMcpServing, bool remoteConnectorLive);
 
     // Saved searches
@@ -137,9 +132,8 @@ public:
     Q_INVOKABLE QString discussShotUrl() const;
     Q_INVOKABLE void dismissDiscussOverlay();
 
-    // WiFi scale IP cache (mDNS resilience). Keyed by bare hostname
-    // (no "wifi:" prefix). Empty string means "no entry — go straight
-    // to hostname resolution".
+    // mDNS resilience. Keyed by bare hostname (no "wifi:" prefix); empty means
+    // no entry, so resolve the hostname.
     Q_INVOKABLE QString wifiScaleIp(const QString& hostname) const;
     Q_INVOKABLE void setWifiScaleIp(const QString& hostname, const QString& ip);
 
@@ -156,80 +150,53 @@ public:
     Q_INVOKABLE void setZoneYOffset(const QString& zoneName, int offset);
     Q_INVOKABLE double getZoneScale(const QString& zoneName) const;
     Q_INVOKABLE void setZoneScale(const QString& zoneName, double scale);
-    // Per-zone layout/appearance options (composable-brew-bar), stored in a
-    // zone-keyed map alongside offsets/scales. Keys: "distribution", "alignment",
-    // "style". Absent => defaultValue (preserves current behaviour).
+    // composable-brew-bar. Keys: "distribution", "alignment", "style".
     Q_INVOKABLE QString getZoneOption(const QString& zoneName, const QString& key, const QString& defaultValue) const;
     Q_INVOKABLE void setZoneOption(const QString& zoneName, const QString& key, const QString& value);
-    // Replace a zone's items in one step (used by "populate from preset").
+    // Used by "populate from preset".
     Q_INVOKABLE void setZoneItems(const QString& zoneName, const QVariantList& items);
-    // Atomically replace a zone's items and selected options for a built-in preset.
+    // Atomic.
     void applyZonePreset(const QString& zoneName, const QVariantList& items,
                          const QVariantMap& options);
-    // Reset a single zone to its default items + options (counterpart to clear).
     Q_INVOKABLE void resetZoneToDefault(const QString& zoneName);
-    // Ensure at least one placed widget can reach Settings (a "settings" item,
-    // or a "custom" item whose action is "navigate:settings"); if none is found
-    // across the standard zones, adds a settings widget to bottomRight. Shared
-    // by the in-app layout editor and the web layout editor so both mutation
-    // paths keep Settings reachable from the home screen. The scan used to
-    // live in QML (SettingsLayoutTab.ensureSettingsAccessible); that function
-    // now just delegates here so there is a single implementation.
+    // A "settings" item, or a "custom" one navigating to settings; otherwise adds
+    // a settings widget to bottomRight. Called by both layout editors.
     Q_INVOKABLE void ensureSettingsAccessible();
 
-    // Both setters return false when the write was refused (unstorable value)
-    // or no item with itemId exists (e.g. deleted from another device while an
-    // editor was open) — callers should surface that instead of assuming success.
+    // False when the value is unstorable or itemId no longer exists (e.g. deleted
+    // from another device while an editor was open); callers should surface it.
     Q_INVOKABLE bool setItemProperty(const QString& itemId, const QString& key, const QVariant& value);
-    // Array-valued properties set from QML must use this typed variant: the
-    // engine converts a JS array to QVariantList for a typed parameter, but
-    // hands the generic QVariant one a wrapped QJSValue, which would store as
-    // null (setItemProperty refuses that write instead of corrupting the value).
+    // Array values from QML must use this: the engine converts a JS array for a
+    // typed parameter, but hands a QVariant one a wrapped QJSValue, which would
+    // store as null (setItemProperty refuses it).
     Q_INVOKABLE bool setItemPropertyList(const QString& itemId, const QString& key, const QVariantList& value);
-    // Apply one editor's related properties in a single persisted layout
-    // revision. The shared LayoutService uses this for multi-field popups.
+    // One persisted layout revision, for LayoutService's multi-field popups.
     Q_INVOKABLE bool setItemProperties(const QString& itemId, const QVariantMap& properties);
     Q_INVOKABLE QVariantMap getItemProperties(const QString& itemId) const;
 
-    // Shared per-instance option and display defaults.
     Q_INVOKABLE static bool typeHasOptions(const QString& type);
     Q_INVOKABLE static QStringList optionKeysForType(const QString& type);
     Q_INVOKABLE static QString defaultDisplayModeForType(const QString& type);
     Q_INVOKABLE static QVariantMap sleepOptionDefaults();
 
-    // Shared palette, chip labels, categories and action catalog.
     Q_INVOKABLE static QVariantList widgetCatalog();
     Q_INVOKABLE static QVariantMap widgetChipNames();
     Q_INVOKABLE static QVariantList widgetCategoryNames();
     Q_INVOKABLE static QVariantList layoutActionCatalog();
-    // Label lookup for EVERY action id, including ones no longer offered in the
-    // picker — the analogue of widgetChipNames(). Without it a stored legacy
-    // action renders as its raw id.
+    // Includes ids no longer offered in the picker, or a stored legacy action
+    // renders as its raw id.
     Q_INVOKABLE static QVariantMap layoutActionLabels();
-    // For a widget type whose page is reachable ONLY by gesture, the navigate action
-    // its RESERVED gesture performs — empty for types that open their page on tap and
-    // may therefore override both gestures. Both editors derive the lock and the
-    // destination label from this rather than carrying a list.
-    // See: layout-widget-gesture-overrides.
+    // Empty for types that open their page on tap and may override both gestures.
+    // Both editors derive the lock and label from this (layout-widget-gesture-overrides).
     Q_INVOKABLE static QString gestureReservedActionForType(const QString& type);
     Q_INVOKABLE static bool typeSupportsGestureOverrides(const QString& type);
 
-    // Every (translation key, English fallback) pair declared by the C++ catalog
-    // tables in this file — action labels, widget palette/chip labels, category
-    // names.
-    //
-    // TranslationManager's completeness scan parses QML SOURCE only, and the
-    // registry is otherwise filled lazily by translate() actually running. So a
-    // key that lives in C++ is absent from the registry unless the user happens
-    // to open the screen that renders it — and a bulk AI translation or a
-    // community upload run before that publishes without it, silently, leaving
-    // those labels English in every locale. That was already true of the widget
-    // catalog before the action catalog joined it. The scan calls this so both
-    // are declared rather than discovered.
+    // TranslationManager's completeness scan parses QML SOURCE only, so without
+    // this a C++ catalog key is missing until its screen is opened, and a bulk
+    // translation run before that leaves it English in every locale.
     static QVector<QPair<QString, QString>> layoutCatalogTranslationStrings();
-    // Whether a placed item instance is "configured" — its type has options, or
-    // it carries any per-instance property beyond the bare type/id. Used to gate
-    // remove-confirmation so an accidental tap can't discard a set-up widget.
+    // Its type has options, or it carries a property beyond type/id. Gates
+    // remove-confirmation.
     Q_INVOKABLE bool itemIsConfigured(const QString& itemId) const;
 
 signals:

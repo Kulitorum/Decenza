@@ -312,7 +312,7 @@ LayoutWidgetItem {
             Text {
                 text: root.resolvedText
                 // RichText, because the editor saves per-range styling as CSS spans
-                // (`<span style="color:…; font-size:…px">`, documentformatter.cpp:400-411) and
+                // (`<span style="color:…; font-size:…px">`, documentformatter.cpp:449-462) and
                 // StyledText has no `<span>` handler and never reads a
                 // `style=` attribute. The only tag whose attributes reach the character format
                 // is `<font>` (qquickstyledtext.cpp:450-451); `<a>`, `<img>`, `<ol>` and `<ul>`

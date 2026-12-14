@@ -6,7 +6,6 @@
 #include <QVariantList>
 #include <QVariantMap>
 
-// Pure filtering/sorting rules for the native and paired profile catalogues.
 // Rows use ProfileManager::profileInfoToVariantMap()'s public shape.
 namespace ProfileCatalogLogic {
 

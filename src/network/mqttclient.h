@@ -77,7 +77,6 @@ public:
     static QString failureReason(int clientError, QAbstractSocket::SocketError socketError,
                                  const QList<QSslError>& sslErrors);
 
-    // A saved shot, as MainController reads it back from history.
     struct LastShot {
         qint64 startEpochSec = 0;
         double durationSec = 0.0;
@@ -200,7 +199,7 @@ private:
     QMqttClient* m_client = nullptr;
 #ifdef DECENZA_TESTING
     struct Published { QString topic; QString payload; bool retain; quint8 qos; };
-    // When set, publishRaw() records here instead of sending (tests only).
+    // When set, publishRaw() records here instead of sending.
     QList<Published>* m_publishRecorder = nullptr;
 #endif
     // The attempt in flight, not yet handed to m_client.

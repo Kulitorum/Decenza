@@ -12,7 +12,6 @@ AutoWakeManager::AutoWakeManager(SettingsAutoWake* settings, QObject* parent)
     m_checkTimer->setSingleShot(true);
     connect(m_checkTimer, &QTimer::timeout, this, &AutoWakeManager::onTimerFired);
 
-    // Reschedule when settings change
     connect(m_settings, &SettingsAutoWake::autoWakeScheduleChanged, this, [this]() {
         DIAG_DEBUG(AUTOSLEEP, "AutoWakeManager") << "Schedule changed, rescheduling";
         m_lastTriggeredDates.clear();
@@ -23,14 +22,12 @@ AutoWakeManager::AutoWakeManager(SettingsAutoWake* settings, QObject* parent)
 void AutoWakeManager::onTimerFired() {
     DIAG_DEBUG(AUTOSLEEP, "AutoWakeManager") << "Scheduled wake time reached";
 
-    // Mark today as triggered for this day of week
     QDate today = QDate::currentDate();
     int dayOfWeek = today.dayOfWeek() - 1;
     m_lastTriggeredDates[dayOfWeek] = today;
 
     emit wakeRequested();
 
-    // Schedule the next wake
     scheduleNextWake();
 }
 
@@ -42,7 +39,7 @@ void AutoWakeManager::scheduleNextWake() {
 
     static const char* dayNames[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
 
-    // Find the next wake time across all days (up to 8 days ahead to cover same day next week)
+    // 8 days, to cover the same day next week.
     qint64 minMsToWake = -1;
     int wakeDay = -1;
     QTime wakeTime;
@@ -58,9 +55,8 @@ void AutoWakeManager::scheduleNextWake() {
 
         int hour = daySchedule.value("hour", 7).toInt();
         int minute = daySchedule.value("minute", 0).toInt();
-        QDateTime wakeDateTime(checkDate, QTime(hour, minute, 1)); // 1 second into the minute
+        QDateTime wakeDateTime(checkDate, QTime(hour, minute, 1));
 
-        // Skip if this wake time has already passed or already triggered today
         if (wakeDateTime <= now) continue;
         if (m_lastTriggeredDates.value(dayOfWeek) == checkDate) continue;
 
@@ -71,7 +67,7 @@ void AutoWakeManager::scheduleNextWake() {
             wakeTime = QTime(hour, minute);
         }
 
-        // Found the nearest one, no need to check further days
+        // Days ascend, so the first hit is the nearest.
         break;
     }
 

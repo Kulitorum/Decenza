@@ -19,9 +19,7 @@ SteamHealthTracker::SteamHealthTracker(QObject* parent)
     m_lastSteamTemp = m_settings.value("steam/lastTrackedTemp", 0).toInt();
     m_pendingAutoReset = m_settings.value("steam/pendingAutoReset", false).toBool();
     m_establishingAfterReset = m_settings.value("steam/establishingAfterReset", false).toBool();
-    // Safety: if session count has already accumulated past the threshold
-    // (e.g. user downgraded/upgraded across the feature), clear the stale
-    // "establishing after reset" flag so we don't lie about the state.
+    // Stale after a downgrade/upgrade across the feature.
     if (m_establishingAfterReset && m_sessionCount >= MIN_SESSIONS_FOR_TREND) {
         m_establishingAfterReset = false;
         m_settings.setValue("steam/establishingAfterReset", false);
@@ -93,10 +91,8 @@ double SteamHealthTracker::normalizePressure(double avgPressure, int steamFlow) 
 }
 
 void SteamHealthTracker::onSample(double pressure, double temperature) {
-    // Tests and non-controller callers may feed the first sample before the
-    // host has explicitly begun a session. Establish it before latching either
-    // warning; recordWarning() also starts an implicit session, which resets
-    // these per-session latches.
+    // Tests and non-controller callers may sample before beginSession(). Begin it before
+    // latching: recordWarning()'s implicit session would reset these latches.
     if (m_warningSnapshot.sessionId.isEmpty())
         beginSession();
 
@@ -171,9 +167,7 @@ void SteamHealthTracker::onSessionComplete(SteamDataModel* model, int steamFlowS
     summary.steamTemperature = steamTempSetting;
     summary.durationSeconds = static_cast<int>(model->rawTime());
 
-    // Note: loadHistory/saveHistory do QSettings I/O on the main thread.
-    // At 150 sessions (~15KB JSON) this completes in <1ms — acceptable tradeoff
-    // vs. the complexity of threading the entire load→analyze→save pipeline.
+    // Main-thread QSettings I/O: at 150 sessions (~15KB JSON) it takes <1ms.
     auto history = loadHistory();
     history.prepend(summary);
     while (history.size() > MAX_HISTORY_SIZE) {
@@ -192,17 +186,14 @@ void SteamHealthTracker::onSessionComplete(SteamDataModel* model, int steamFlowS
              << "duration:" << summary.durationSeconds << "s"
              << "sessions:" << history.size();
 
-    // --- Trend detection (may auto-reset baseline on meaningful drop) ---
+    // --- Trend detection ---
 
     checkTrend(history, steamFlowSetting, steamTempSetting);
 
-    // Cache stats and persist last-used settings for startup
     m_lastSteamTemp = steamTempSetting;
     m_settings.setValue("steam/lastTrackedTemp", steamTempSetting);
     updateCachedStats(history, steamTempSetting);
 
-    // Once we're back to a full baseline window, drop the
-    // "establishing after reset" banner — trend detection is live again.
     if (m_establishingAfterReset && m_sessionCount >= MIN_SESSIONS_FOR_TREND) {
         m_establishingAfterReset = false;
         m_settings.setValue("steam/establishingAfterReset", false);
@@ -230,25 +221,9 @@ void SteamHealthTracker::clearHistory() {
 
 // --- Scale buildup trend detection ---
 //
-// All sessions are used regardless of flow/temperature settings. Pressures are
-// normalized to REFERENCE_FLOW using a linear model so sessions at different
-// flow settings are directly comparable. Raw values are stored; normalization
-// is applied at read time so recalibrating the model doesn't require
-// re-collecting data.
-//
-// Baselines:
-//   Pressure: lowest normalized avgPressure across all sessions.
-//   Temperature: lowest measured avgTemperature across all sessions.
-//
-// Warning fires when current value has moved 60% of the way from baseline
-// toward the warn threshold (baseline x 3.0 for pressure, capped at 8 bar / 180°C
-// for temperature). Re-warns at most every 5 sessions.
-//
-// Auto-reset: Pressure only. If the newest session's normalized pressure drops
-// >= 30% of the range (relative to the rolling average of recent sessions),
-// we assume a descale happened and trim old sessions. Temperature is excluded
-// from auto-reset because temperature changes are driven by the heater setpoint,
-// not limescale — changing the steam temperature setting would spuriously trigger.
+// Raw values are stored and normalized to REFERENCE_FLOW at read time, so recalibrating
+// the linear model needs no new data. Auto-reset is pressure only: temperature follows
+// the heater setpoint, so changing the steam temperature setting would trigger it.
 
 void SteamHealthTracker::checkTrend(QList<SteamSessionSummary>& history,
                                      int /*steamFlow*/, int steamTemp) {
@@ -259,38 +234,26 @@ void SteamHealthTracker::checkTrend(QList<SteamSessionSummary>& history,
         return;
     }
 
-    // Normalize all pressures to reference flow.
-    // Use the clean machine reference as a floor — if the tracker has never
-    // seen a clean machine, the baseline would be the scaled-up pressure and
-    // buildup would be invisible. The floor ensures progress is measured from
-    // a known-clean state even on first use with an already-scaled machine.
+    // Floored at the clean reference: a tracker that never saw a clean machine would
+    // otherwise take the scaled-up pressure as baseline and never see buildup.
     double measuredBaseline = normalizePressure(history.first().avgPressure, history.first().steamFlow);
     for (const auto& s : history) {
         measuredBaseline = qMin(measuredBaseline, normalizePressure(s.avgPressure, s.steamFlow));
     }
     double baselinePressure = qMin(measuredBaseline, CLEAN_NORMALIZED_PRESSURE);
 
-    // Temperature baseline: lowest measured temperature across all sessions.
-    // This tracks real multi-session trends (scale buildup causes overshoot)
-    // rather than comparing against the current setting (which changes when
-    // the user adjusts their steam temperature preference).
+    // Lowest measured, not the setting: the user changes the setting, and buildup shows
+    // as overshoot across sessions.
     double baselineTemp = history.first().avgTemperature;
     for (const auto& s : history) {
         baselineTemp = qMin(baselineTemp, s.avgTemperature);
     }
 
-    // Current: most recent session (normalized)
     double currentPressure = normalizePressure(history.first().avgPressure, history.first().steamFlow);
     double currentTemp = history.first().avgTemperature;
 
-    // --- Auto-reset on meaningful pressure drop (likely descale) ---
-    // Only pressure is used for auto-reset detection. Temperature changes are
-    // driven by the heater setpoint, not limescale — a user changing their steam
-    // temperature setting would spuriously trigger a reset.
-    //
-    // Two-step confirmation: a single low session only *arms* m_pendingAutoReset.
-    // The trim fires when the next session also drops (real descales produce
-    // persistent low readings; a one-shot dip is an outlier, not a descale).
+    // --- Auto-reset on a pressure drop (likely descale) ---
+    // A real descale stays low, so one low session only arms m_pendingAutoReset.
     bool dropDetected = false;
     qsizetype recentCount = qMin(qsizetype(5), n - 1);
     if (recentCount > 0) {
@@ -301,7 +264,7 @@ void SteamHealthTracker::checkTrend(QList<SteamSessionSummary>& history,
         double recentAvgPressure = recentPressureSum / recentCount;
 
         double pressureWarnLevel = qMin(baselinePressure * PRESSURE_WARN_MULTIPLIER, PRESSURE_HARD_LIMIT);
-        // Use baseline range so auto-reset fires even when recentAvg exceeds warn level
+        // Baseline range, so auto-reset fires even when recentAvg exceeds the warn level.
         double pressureRange = pressureWarnLevel - baselinePressure;
         if (pressureRange > 0) {
             double drop = recentAvgPressure - currentPressure;
@@ -313,10 +276,7 @@ void SteamHealthTracker::checkTrend(QList<SteamSessionSummary>& history,
 
     if (dropDetected) {
         if (m_pendingAutoReset) {
-            // Confirmed: two consecutive low sessions. Trim history to just
-            // those two — they describe the new (cleaner) machine state.
-            // Everything older is from before the descale/clean and would
-            // pollute the new baseline's rolling recent-average.
+            // Older sessions predate the descale and would pollute the new recent-average.
             DIAG_DEBUG(STEAM, "SteamHealthTracker") << "SteamHealth [auto-reset]"
                      << "confirmed drop — trimming to" << AUTO_RESET_KEEP_SESSIONS << "sessions"
                      << "normalizedP:" << currentPressure << "bar"
@@ -335,16 +295,13 @@ void SteamHealthTracker::checkTrend(QList<SteamSessionSummary>& history,
             return;
         }
 
-        // First low session: arm pending flag and wait for confirmation.
         DIAG_DEBUG(STEAM, "SteamHealthTracker") << "SteamHealth [auto-reset-armed]"
                  << "low session detected — waiting for next session to confirm"
                  << "normalizedP:" << currentPressure << "bar";
         m_pendingAutoReset = true;
         m_settings.setValue("steam/pendingAutoReset", true);
     } else if (m_pendingAutoReset) {
-        // Previous session was low but this one isn't — the drop didn't
-        // persist, so disarm. The armed session stays in history and
-        // contributes to the baseline like any other session.
+        // The armed session stays in history like any other.
         DIAG_DEBUG(STEAM, "SteamHealthTracker") << "SteamHealth [auto-reset-disarmed]"
                  << "low session not confirmed — pressure recovered";
         m_pendingAutoReset = false;
@@ -378,12 +335,9 @@ void SteamHealthTracker::checkTrend(QList<SteamSessionSummary>& history,
              << "lastWarned:" << m_lastWarnedSession
              << "sessionCount:" << m_sessionCount;
 
-    // --- Warning cooldown check ---
     if (m_sessionCount - m_lastWarnedSession < WARN_COOLDOWN_SESSIONS) {
         return;
     }
-
-    // --- Emit warnings at 60% progress ---
 
     if (progressP >= TREND_PROGRESS_THRESHOLD) {
         DIAG_WARN(STEAM, "SteamHealthTracker") << "SteamHealth [warn] normalized pressure at" << currentPressure
@@ -432,20 +386,16 @@ void SteamHealthTracker::updateCachedStats(const QList<SteamSessionSummary>& his
         return;
     }
 
-    // Current = most recent session (normalized to reference flow)
     m_currentPressure = normalizePressure(history.first().avgPressure, history.first().steamFlow);
     m_currentTemperature = history.first().avgTemperature;
 
-    // Pressure baseline = min of lowest normalized pressure and clean reference.
-    // The clean reference floor ensures buildup is visible even if the tracker
-    // has only seen scaled-up sessions.
+    // Pressure baseline, floored at the clean reference as in checkTrend().
     m_baselinePressure = m_currentPressure;
     for (const auto& s : history) {
         m_baselinePressure = qMin(m_baselinePressure, normalizePressure(s.avgPressure, s.steamFlow));
     }
     m_baselinePressure = qMin(m_baselinePressure, CLEAN_NORMALIZED_PRESSURE);
 
-    // Temperature baseline = lowest measured temperature across all sessions
     m_baselineTemperature = m_currentTemperature;
     for (const auto& s : history) {
         m_baselineTemperature = qMin(m_baselineTemperature, s.avgTemperature);

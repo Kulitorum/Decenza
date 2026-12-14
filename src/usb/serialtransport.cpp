@@ -10,16 +10,11 @@
 #include <QDebug>
 #include <QMetaEnum>
 
-// Alias the shared DE1 helpers — never copy a body. Tag "Serial" so the DE1's
-// serial link is distinguishable from the USB discovery that found it, while
+// Tag "Serial" so the DE1's serial link is distinguishable from the USB discovery that found it, while
 // one [DE1] search still returns both.
 #define SERIAL_LOG(msg)  DE1_LOG_TAGGED("Serial", msg)
 #define SERIAL_INFO(msg) DE1_INFO_TAGGED("Serial", msg)
 #define SERIAL_WARN(msg) DE1_WARN_TAGGED("Serial", msg)
-
-// ===========================================================================
-// Constructor / Destructor
-// ===========================================================================
 
 SerialTransport::SerialTransport(const QString& portName, QObject* parent)
     : DE1Transport(parent)
@@ -27,8 +22,6 @@ SerialTransport::SerialTransport(const QString& portName, QObject* parent)
 {
     m_clock.start();
 #ifdef Q_OS_ANDROID
-    // On Android, the connection is already open via AndroidUsbHelper (opened by USBManager probe).
-    // The read timer will be started in open().
     connect(&m_readTimer, &QTimer::timeout, this, &SerialTransport::onAndroidReadTimer);
 #else
     m_port = new QSerialPort(this);
@@ -38,7 +31,7 @@ SerialTransport::SerialTransport(const QString& portName, QObject* parent)
     m_port->setParity(QSerialPort::NoParity);
     m_port->setFlowControl(QSerialPort::NoFlowControl);
 
-    // Connect signals once here (not in open()) to prevent stacking on reconnect
+    // Once here, not in open(), so reconnects do not stack connections.
     connect(m_port, &QSerialPort::readyRead, this, &SerialTransport::onReadyRead);
     connect(m_port, &QSerialPort::errorOccurred, this, &SerialTransport::onErrorOccurred);
 #endif
@@ -62,14 +55,10 @@ SerialTransport::~SerialTransport()
 
 void SerialTransport::write(const QBluetoothUuid& uuid, const QByteArray& data)
 {
-    // Log-only, like every other diagnostic in this file. errorOccurred on a
-    // DE1Transport raises a MODAL (BLEManager::onDe1Error → main.qml's
-    // bleErrorDialog), and neither of these is a thing a user can act on: a
-    // write against a closed port is a dropped command the reconnect path
-    // handles, and an unmapped UUID is a programming error in our own
-    // characteristic table. The second was the worse offender — it put a raw
-    // "{0000a002-0000-1000-8000-00805f9b34fb}" in a dialog box, which is the
-    // same unreportable-diagnostic failure as #1586's "Service error: 5". (#1658)
+    // Log-only: errorOccurred on a DE1Transport raises a MODAL (BLEManager::onDe1Error
+    // → main.qml's bleErrorDialog), and neither failure is user-actionable: a write
+    // to a closed port is handled by the reconnect path, and an unmapped UUID is our
+    // own table's bug — the unreportable-diagnostic failure of #1586. (#1658)
     if (!m_connected) {
         SERIAL_WARN(QStringLiteral("Serial port not open — dropping write to %1")
                         .arg(uuid.toString()));
@@ -82,9 +71,7 @@ void SerialTransport::write(const QBluetoothUuid& uuid, const QByteArray& data)
         return;
     }
 
-    // The stall check. Deliberately placed before the write rather than after, so
-    // the elapsed time reported is the gap the machine has actually left us in
-    // rather than one including this command's own round trip.
+    // Before the write, so the reported gap excludes this command's own round trip.
     if (m_stall.shouldWarn(m_clock.elapsed())) {
         SERIAL_WARN(QStringLiteral(
                         "Port %1 is open and accepting writes but the DE1 has sent "
@@ -96,11 +83,9 @@ void SerialTransport::write(const QBluetoothUuid& uuid, const QByteArray& data)
                         .arg(m_stall.staleForMs(m_clock.elapsed()) / 1000));
     }
 
-    // Protocol: <LETTER>hexdata\n
     QString command = QStringLiteral("<%1>%2\n").arg(QChar(letter), bytesToHexString(data));
     writeRaw(command.toLatin1());
 
-    // Serial writes are synchronous — signal immediately that the queue is drained
     emit queueDrained();
 
     SERIAL_LOG(QStringLiteral("TX <%1> %2 bytes: %3")
@@ -108,16 +93,14 @@ void SerialTransport::write(const QBluetoothUuid& uuid, const QByteArray& data)
                    .arg(data.size())
                    .arg(bytesToHexString(data)));
 
-    // Serial writes are effectively synchronous (buffered by OS/USB), so signal
-    // completion immediately. DE1Device relies on this to track pending writes.
+    // Serial writes are effectively synchronous (buffered by OS/USB). DE1Device
+    // relies on this signal to track pending writes.
     emit writeComplete(uuid, data);
 }
 
 void SerialTransport::read(const QBluetoothUuid& uuid)
 {
-    // The serial protocol has no dedicated "read" command separate from
-    // subscribe. Data for a characteristic arrives via notification after
-    // subscribing. Ensure we are subscribed so the caller gets a response.
+    // The serial protocol has no read command; data arrives only as notifications.
     if (!m_subscribed.contains(uuidToLetter(uuid))) {
         subscribe(uuid);
     }
@@ -131,16 +114,14 @@ void SerialTransport::subscribe(const QBluetoothUuid& uuid)
 
     char letter = uuidToLetter(uuid);
     if (letter == '\0') {
-        // Programming error in our characteristic table, not a user condition.
         SERIAL_WARN(QStringLiteral("Unknown UUID for serial subscribe: %1").arg(uuid.toString()));
         return;
     }
 
     if (m_subscribed.contains(letter)) {
-        return;  // Already subscribed
+        return;
     }
 
-    // Protocol: <+LETTER>\n
     QString command = QStringLiteral("<+%1>\n").arg(QChar(letter));
     writeRaw(command.toLatin1());
     m_subscribed.insert(letter);
@@ -150,7 +131,6 @@ void SerialTransport::subscribe(const QBluetoothUuid& uuid)
 
 void SerialTransport::subscribeAll()
 {
-    // Subscribe to the same set of characteristics as BleTransport
     subscribe(DE1::Characteristic::STATE_INFO);       // N (0xA00E)
     subscribe(DE1::Characteristic::SHOT_SAMPLE);      // M (0xA00D)
     subscribe(DE1::Characteristic::WATER_LEVELS);     // Q (0xA011)
@@ -174,9 +154,6 @@ void SerialTransport::disconnect()
     bool wasConnected = m_connected;
     m_connected = false;
     m_subscribed.clear();
-    // Disarmed, not just left running: a closed port has no stream to be stale,
-    // and leaving it armed would make the next write after a reconnect measure
-    // the gap across the outage.
     m_stall.disarm();
     m_buffer.clear();
 
@@ -190,10 +167,6 @@ bool SerialTransport::isConnected() const
 {
     return m_connected;
 }
-
-// ===========================================================================
-// Serial-specific API
-// ===========================================================================
 
 QString SerialTransport::portName() const
 {
@@ -217,8 +190,7 @@ void SerialTransport::open()
     }
 
 #ifdef Q_OS_ANDROID
-    // On Android, AndroidUsbHelper is already open (USBManager probe opened it).
-    // Just verify the connection is live.
+    // USBManager's probe already opened it.
     if (!AndroidUsbHelper::isOpen()) {
         SERIAL_WARN(QStringLiteral("Android USB connection not open — connect aborted"));
         return;
@@ -228,7 +200,7 @@ void SerialTransport::open()
     m_buffer.clear();
     m_subscribed.clear();
 
-    // Start polling for incoming data (20ms = 50Hz — responsive for ~5Hz shot data)
+    // 50 Hz polling against ~5 Hz shot data.
     m_readTimer.start(20);
 
     SERIAL_INFO(QStringLiteral("Android USB connection active"));
@@ -236,18 +208,10 @@ void SerialTransport::open()
     m_port->setPortName(m_portName);
 
     if (!m_port->open(QIODevice::ReadWrite)) {
-        // Log-only, and this is the one case in this file where that deserves
-        // an argument rather than an assertion. USBManager has just probed this
-        // exact port and confirmed a DE1 on it, so an open failure here is a
-        // narrow race (something grabbed the port in between) — EXCEPT for
-        // PermissionError, which on Linux is the recurring "user is not in the
-        // dialout group" case and IS actionable. Rather than reinstate a modal
-        // carrying an untranslated raw QSerialPort string, the advisory goes in
-        // the log naming the exact remedy: the debug log is what the issue
-        // template collects and what users' own assistants read. USBManager also
-        // discards the unopened transport and re-arms discovery, and the status
-        // bar's machineStatus widget shows the DE1 as Disconnected meanwhile, so
-        // the failure is neither invisible nor terminal. (#1658)
+        // Log-only: USBManager has just probed this port, so an open failure is a
+        // narrow race — except PermissionError, the recurring Linux dialout-group
+        // case, so the log names that remedy. USBManager discards the transport and
+        // re-arms discovery. (#1658)
         SERIAL_WARN(QStringLiteral("Failed to open serial port %1: %2")
                         .arg(m_portName, m_port->errorString()));
         if (m_port->error() == QSerialPort::PermissionError) {
@@ -272,21 +236,15 @@ void SerialTransport::open()
     SERIAL_INFO(QStringLiteral("Port opened: %1 (115200 8N1)").arg(m_portName));
 #endif
 
-    // Arm stall detection from the moment the port is live, so a machine that
-    // NEVER starts notifying is caught, not just one that stops. That is the case
-    // with no other symptom at all: the subscribes below are written, the writes
-    // succeed, and nothing ever comes back.
     m_stall.arm(m_clock.elapsed());
 
-    // Subscribe to all standard DE1 notifications
     subscribeAll();
 
     emit connected();
 
-    // Request current machine state (Idle = 0x02)
+    // 0x02 = Idle
     write(DE1::Characteristic::REQUESTED_STATE, QByteArray::fromHex("02"));
 
-    // Request firmware version — the response will arrive as a notification
     char versionLetter = uuidToLetter(DE1::Characteristic::VERSION);
     if (versionLetter != '\0') {
         QString cmd = QStringLiteral("<%1>\n").arg(QChar(versionLetter));
@@ -295,19 +253,13 @@ void SerialTransport::open()
     }
 }
 
-// ===========================================================================
-// Private slots — platform-specific data handling
-// ===========================================================================
-
 #ifdef Q_OS_ANDROID
 
 void SerialTransport::onAndroidReadTimer()
 {
-    // Check if connection was lost
     if (!AndroidUsbHelper::isOpen()) {
-        // The cable came out. disconnect() drops the DE1 to offline, which the
-        // status bar's machineStatus widget already says in words — a modal
-        // repeating it adds nothing to an action the user just took. (#1658)
+        // Log-only: the cable came out, and the machineStatus widget already shows
+        // the DE1 offline. (#1658)
         SERIAL_WARN(QStringLiteral("Android USB connection lost"));
         disconnect();
         return;
@@ -335,11 +287,7 @@ void SerialTransport::onErrorOccurred(QSerialPort::SerialPortError error)
     }
 
     QString errorStr = m_port->errorString();
-    // valueToKey, not a bare int: QSerialPort::SerialPortError is a Q_ENUM, so the
-    // `qDebug() << error` this replaced printed the ENUMERATOR NAME via QDebug's
-    // generic Q_ENUM operator. Streaming it through arg() prints "2", which needs a
-    // Qt header to decode — in a subsystem diagnosed from user-submitted logs. This
-    // is the line that classifies a serial failure, so it keeps the name.
+    // Enumerator name, not a bare int: diagnosed from user-submitted logs.
     const char* errorName =
         QMetaEnum::fromType<QSerialPort::SerialPortError>().valueToKey(error);
     SERIAL_WARN(QStringLiteral("Port error: %1 (%2) %3")
@@ -347,11 +295,8 @@ void SerialTransport::onErrorOccurred(QSerialPort::SerialPortError error)
                     .arg(static_cast<int>(error))
                     .arg(errorStr));
 
-    // Resource errors (device unplugged, etc.) are fatal. Both arms are
-    // log-only: the fatal one drops the DE1 to offline, which the connection
-    // indicator shows, and the non-fatal one is a transient the link rides out.
-    // Neither produced a message a user could act on — both put a raw
-    // QSerialPort::errorString() behind a log prefix into a modal. (#1658)
+    // Log-only: a fatal error drops the DE1 offline, which the connection indicator
+    // shows; anything else is a transient the link rides out. (#1658)
     if (error == QSerialPort::ResourceError
         || error == QSerialPort::DeviceNotFoundError
         || error == QSerialPort::PermissionError) {
@@ -361,10 +306,6 @@ void SerialTransport::onErrorOccurred(QSerialPort::SerialPortError error)
 }
 
 #endif // Q_OS_ANDROID
-
-// ===========================================================================
-// Private helpers
-// ===========================================================================
 
 void SerialTransport::writeRaw(const QByteArray& data)
 {
@@ -382,7 +323,6 @@ void SerialTransport::writeRaw(const QByteArray& data)
 
 void SerialTransport::processBuffer()
 {
-    // Process complete lines (terminated by \n)
     while (true) {
         qsizetype idx = m_buffer.indexOf('\n');
         if (idx == -1) {
@@ -397,7 +337,7 @@ void SerialTransport::processBuffer()
         }
     }
 
-    // Safety: prevent unbounded buffer growth from garbage data
+    // Garbage data must not grow the buffer without bound.
     if (m_buffer.size() > 4096) {
         SERIAL_WARN(QStringLiteral("Buffer overflow, discarding %1 bytes").arg(m_buffer.size()));
         m_buffer.clear();
@@ -406,15 +346,13 @@ void SerialTransport::processBuffer()
 
 void SerialTransport::processLine(const QString& line)
 {
-    // Any complete inbound line proves the stream is alive, including the two
-    // unrecognised kinds below — a DE1 answering with something we cannot parse is
-    // a different fault from a DE1 not answering, and only the second is a stall.
+    // Before the parse: an unparseable answer is a different fault from no answer,
+    // and only the second is a stall.
     if (m_stall.noteInbound(m_clock.elapsed())) {
         SERIAL_INFO(QStringLiteral("Inbound traffic resumed"));
     }
 
-    // Response format: [LETTER]hexdata
-    // Minimum valid line: [X] (3 chars, possibly with empty hex data)
+    // [X] alone is valid: the hex data may be empty.
     if (line.length() < 3 || line[0] != QLatin1Char('[') || line[2] != QLatin1Char(']')) {
         SERIAL_LOG(QStringLiteral("RX unknown: %1").arg(line));
         return;
@@ -427,37 +365,20 @@ void SerialTransport::processLine(const QString& line)
         return;
     }
 
-    QString hexData = line.mid(3);  // Everything after [X]
+    QString hexData = line.mid(3);
     QByteArray data = hexStringToBytes(hexData);
 
-    // No per-frame RX line. It used to log one "RX [M] 19 bytes" for every
-    // notification. subscribeAll() subscribes to seven characteristics, of which
-    // the periodically-notifying ones (ShotSample alone runs ~5 Hz — see
-    // docs/CLAUDE_MD/BLE_PROTOCOL.md) put this on the order of 20 lines a second,
-    // roughly 600 per shot.
-    //
-    // It went only to the connections-page DE1 window — which is not a bounded
-    // ring but an uncapped `de1LogText.text += message` with no Clear button
-    // (SettingsConnectionsTab.qml), so those 600 lines a shot accumulated in a
-    // QML string for the process lifetime. That is a reason to delete it, not a
-    // reason it was free.
-    //
-    // Routing it to the log the way the rest of this file now is would have made
-    // the DE1's telemetry the single largest thing in a submitted log while
-    // answering no question: that a frame arrived is what the parsed values and
-    // the shot record already prove, and BleTransport::onCharacteristicChanged
-    // logs no equivalent. The two anomaly cases above ARE logged — those are the
-    // ones a reader is looking for.
+    // No per-frame RX line: the periodically-notifying characteristics (ShotSample
+    // alone runs ~5 Hz — docs/CLAUDE_MD/BLE_PROTOCOL.md) put it at ~20 lines a second,
+    // ~600 per shot, and the parsed values already prove a frame arrived.
     emit dataReceived(uuid, data);
 }
 
 char SerialTransport::uuidToLetter(const QBluetoothUuid& uuid)
 {
-    // DE1 UUIDs are 0000XXXX-0000-1000-8000-00805F9B34FB
-    // Extract the 16-bit short UUID (XXXX) from the string representation.
+    // DE1 UUIDs are 0000XXXX-0000-1000-8000-00805F9B34FB, with or without braces.
     QString uuidStr = uuid.toString();
 
-    // Handle both "{0000xxxx-...}" and "0000xxxx-..." formats
     int hexStart = uuidStr.startsWith(QLatin1Char('{')) ? 5 : 4;
 
     bool ok;

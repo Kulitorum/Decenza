@@ -55,7 +55,6 @@ inline QString valuesAlias(const QString& shotAlias)
     return shotAlias + QStringLiteral("_bv");
 }
 
-// The SQL expression for one bean field of the shot aliased `shotAlias`.
 inline QString col(Field f, const QString& shotAlias = QStringLiteral("s"))
 {
     return valuesAlias(shotAlias) + QLatin1Char('.') + QLatin1String(column(f).values);
@@ -71,7 +70,6 @@ inline QString joins(const QString& shotAlias = QStringLiteral("s"))
         .arg(valuesAlias(shotAlias), shotAlias);
 }
 
-// `fields`, each under its column name, comma-separated, for a SELECT list.
 inline QString selectList(const QList<Field>& fields, const QString& shotAlias = QStringLiteral("s"))
 {
     QStringList parts;
@@ -80,13 +78,11 @@ inline QString selectList(const QList<Field>& fields, const QString& shotAlias =
     return parts.join(QStringLiteral(", "));
 }
 
-// One text field read by selectList(), by its alias.
 inline QString value(const QSqlQuery& query, Field f)
 {
     return query.value(QLatin1String(column(f).column)).toString();
 }
 
-// Text fields read by selectList(), copied into `shot` under their map keys.
 // bagId is left to the caller: its NULL reading (-1) is the caller's convention.
 inline void readInto(const QSqlQuery& query, const QList<Field>& fields, QVariantMap& shot)
 {
@@ -113,13 +109,11 @@ inline QString sameTextSql(const QString& lhs, const QString& rhs)
     return QStringLiteral("LOWER(TRIM(COALESCE(%1,''))) = LOWER(TRIM(COALESCE(%2,'')))").arg(lhs, rhs);
 }
 
-// One bean text field equals `param` (a placeholder or an expression).
 inline QString fieldMatchSql(Field f, const QString& param, const QString& shotAlias = QStringLiteral("s"))
 {
     return sameTextSql(col(f, shotAlias), param);
 }
 
-// The shot's bean equals the bean bound at the two placeholders.
 inline QString identityMatchSql(const QString& roasterParam, const QString& coffeeParam,
                                 const QString& shotAlias = QStringLiteral("s"))
 {
@@ -158,7 +152,7 @@ inline bool sameBean(const QString& roasterA, const QString& coffeeA,
     return identityKey(roasterA, coffeeA) == identityKey(roasterB, coffeeB);
 }
 
-// "Roaster Coffee", as BagName.fullName builds it in QML.
+// Matches BagName.fullName in QML.
 inline QString beanLabel(const QString& roaster, const QString& coffee)
 {
     return (roaster.trimmed() + QLatin1Char(' ') + coffee.trimmed()).trimmed();

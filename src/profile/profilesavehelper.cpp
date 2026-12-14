@@ -36,29 +36,25 @@ QVariantMap ProfileSaveHelper::checkProfileStatus(const QString& profileTitle, c
 
     ProfileStorage* storage = m_controller->profileStorage();
 
-    // Check external/downloaded storage first
     if (storage && storage->isConfigured() && storage->profileExists(filename)) {
         result["exists"] = true;
         result["source"] = "D";  // Downloaded
     }
 
-    // Check local downloaded folder
     QString downloadedPath = ProfileSaveHelper::downloadedProfilesPath() + "/" + filename + ".json";
     if (QFile::exists(downloadedPath)) {
         result["exists"] = true;
         result["source"] = "D";
     }
 
-    // Check built-in profiles
     QString builtinPath = ":/profiles/" + filename + ".json";
     if (QFile::exists(builtinPath)) {
         result["exists"] = true;
         if (result["source"].toString().isEmpty()) {
-            result["source"] = "B";  // Built-in (only if not already found as Downloaded)
+            result["source"] = "B";  // Built-in
         }
     }
 
-    // If exists and we have incoming profile, compare frames
     if (result["exists"].toBool() && incomingProfile && incomingProfile->isValid()) {
         Profile localProfile = loadLocalProfile(filename);
         if (localProfile.isValid()) {
@@ -74,7 +70,6 @@ Profile ProfileSaveHelper::loadLocalProfile(const QString& filename) const
 {
     ProfileStorage* storage = m_controller ? m_controller->profileStorage() : nullptr;
 
-    // Try profile storage first
     if (storage && storage->isConfigured() && storage->profileExists(filename)) {
         QString content = storage->readProfile(filename);
         if (!content.isEmpty()) {
@@ -82,19 +77,17 @@ Profile ProfileSaveHelper::loadLocalProfile(const QString& filename) const
         }
     }
 
-    // Try local downloaded folder
     QString localPath = ProfileSaveHelper::downloadedProfilesPath() + "/" + filename + ".json";
     if (QFile::exists(localPath)) {
         return Profile::loadFromFile(localPath);
     }
 
-    // Try built-in profiles
     QString builtinPath = ":/profiles/" + filename + ".json";
     if (QFile::exists(builtinPath)) {
         return Profile::loadFromFile(builtinPath);
     }
 
-    return Profile();  // Empty/invalid profile
+    return Profile();
 }
 
 ProfileSaveHelper::SaveResult ProfileSaveHelper::saveProfile(const Profile& profile, const QString& filename)
@@ -114,7 +107,6 @@ ProfileSaveHelper::SaveResult ProfileSaveHelper::saveProfile(const Profile& prof
 
     QString fullPath = dlPath + "/" + filename + ".json";
 
-    // Check for duplicates in downloaded folder
     if (QFile::exists(fullPath)) {
         m_pending = PendingResolution{profile, filename};
         DIAG_DEBUG(PROFILES, "ProfileSaveHelper") << "Duplicate found for" << profile.title();
@@ -122,7 +114,6 @@ ProfileSaveHelper::SaveResult ProfileSaveHelper::saveProfile(const Profile& prof
         return SaveResult::PendingResolution;
     }
 
-    // Also check built-in profiles
     QString builtinPath = ":/profiles/" + filename + ".json";
     if (QFile::exists(builtinPath)) {
         m_pending = PendingResolution{profile, filename};
@@ -196,14 +187,12 @@ void ProfileSaveHelper::saveAsNew()
     QString baseFilename = titleToFilename(baseTitle);
     QString duplicatePath = dlPath + "/" + baseFilename + ".json";
 
-    // Check if there's a duplicate to differentiate from
     if (QFile::exists(duplicatePath) || QFile::exists(":/profiles/" + baseFilename + ".json")) {
         Profile existingProfile = loadLocalProfile(baseFilename);
 
         QString newTitle;
         QString newFilename;
 
-        // Strategy 1: Different author
         if (existingProfile.isValid() &&
             !m_pending->profile.author().isEmpty() &&
             !existingProfile.author().isEmpty() &&
@@ -211,13 +200,11 @@ void ProfileSaveHelper::saveAsNew()
             newTitle = baseTitle + " (by " + m_pending->profile.author() + ")";
             newFilename = titleToFilename(newTitle);
         }
-        // Strategy 2: Different step count
         else if (existingProfile.isValid() &&
                  m_pending->profile.steps().size() != existingProfile.steps().size()) {
             newTitle = baseTitle + " (" + QString::number(m_pending->profile.steps().size()) + " steps)";
             newFilename = titleToFilename(newTitle);
         }
-        // Fallback: Numbered suffix
         else {
             int counter = 2;
             const int MAX_ATTEMPTS = 999;
@@ -236,7 +223,6 @@ void ProfileSaveHelper::saveAsNew()
                      QFile::exists(":/profiles/" + newFilename + ".json"));
         }
 
-        // Check if the descriptive name is already taken, fall back to numbered suffix
         if (!newTitle.isEmpty() &&
             (QFile::exists(dlPath + "/" + newFilename + ".json") ||
              QFile::exists(":/profiles/" + newFilename + ".json"))) {
@@ -261,7 +247,6 @@ void ProfileSaveHelper::saveAsNew()
         baseFilename = newFilename;
     }
 
-    // At this point baseFilename is unique
     QString newTitle = m_pending->profile.title();
     QString fullPath = dlPath + "/" + baseFilename + ".json";
 
@@ -297,7 +282,7 @@ void ProfileSaveHelper::saveWithNewName(const QString& newName)
 
     QString filename = titleToFilename(newName);
 
-    // Auto-deduplicate if name already taken, using " (N)" suffix to match saveAsNew()
+    // Same " (N)" suffix as saveAsNew()
     if (QFile::exists(dlPath + "/" + filename + ".json") ||
         QFile::exists(":/profiles/" + filename + ".json")) {
         int counter = 2;
@@ -317,7 +302,6 @@ void ProfileSaveHelper::saveWithNewName(const QString& newName)
             }
         } while (QFile::exists(dlPath + "/" + newFilename + ".json") ||
                  QFile::exists(":/profiles/" + newFilename + ".json"));
-        // Keep title and filename in sync
         m_pending->profile.setTitle(dedupedTitle);
         filename = newFilename;
     }
@@ -347,7 +331,6 @@ QString ProfileSaveHelper::downloadedProfilesPath()
     QString path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     path += "/profiles/downloaded";
 
-    // Ensure directory exists — return empty string on failure so callers can detect it
     QDir dir(path);
     if (!dir.exists()) {
         if (!dir.mkpath(".")) {

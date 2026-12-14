@@ -13,12 +13,6 @@
 #include <cmath>
 #include <optional>
 
-// Bean Search Phase 2 — see communityaggregator.h for the seam and output contract.
-//
-// Statistics/parity constants. These are NOT user choices (the one knob that is —
-// the ranking enjoyment floor — rides in Params::minEnjoyment, a Settings prop);
-// they are the algorithm's defining parameters, so they live here as named
-// constexpr with their rationale rather than as magic numbers at the call site.
 namespace {
 
 // --- Cleaning bounds. Parity with Visualizer's trending_profiles_job
@@ -36,9 +30,7 @@ constexpr double kEnjoymentMax = 100.0; // >this → corrupt row, dropped; ≤0 
 //     mean enjoyment: score = mean − z·sd/√n (sample sd, Bessel). This ranks by
 //     "a recipe many people reliably liked", not by a high point estimate: a lone
 //     stranger's 100 has no confidence and must not outrank ten people's 80. A
-//     1-shot family has no sd, so n≥2 is required to rank at all (a 1-shot family
-//     is structurally unrankable rather than numerically patched); it lands in the
-//     shots-only fallback. Reference: Evan Miller, "Ranking Items With Star
+//     1-shot family has no sd, so n≥2 is required; it lands in the shots-only fallback. Reference: Evan Miller, "Ranking Items With Star
 //     Ratings". z=1.64 ≈ one-sided 95% lower bound (standard, not tuned to a test).
 constexpr double kConfidenceZ = 1.64;
 constexpr int kMinRatedToRank = 2;
@@ -63,9 +55,7 @@ const QRegularExpression& versionSuffixRe()
     return re;
 }
 
-// Leading-number parse of a free-text / numeric field. A value may already BE a
-// number (JSON number → QVariant double); only strings need parsing, and EU users
-// write "18,5" — normalise comma→dot rather than trust a locale-sensitive convert.
+// EU users write "18,5": normalise comma→dot rather than trust a locale-sensitive convert.
 std::optional<double> cleanNumber(const QVariant& v)
 {
     if (!v.isValid() || v.isNull())
@@ -79,7 +69,7 @@ std::optional<double> cleanNumber(const QVariant& v)
     case QMetaType::LongLong:
     case QMetaType::ULongLong: {
         const double d = v.toDouble();
-        return std::isfinite(d) ? std::optional<double>(d) : std::nullopt; // NaN/Inf never a valid measurement
+        return std::isfinite(d) ? std::optional<double>(d) : std::nullopt;
     }
     default:
         break;
@@ -100,7 +90,7 @@ std::optional<double> cleanNumber(const QVariant& v)
     return ok ? std::optional<double>(d) : std::nullopt;
 }
 
-// start_time is pinned to epoch SECONDS on the Phase-3 wire. Reject-with-drop
+// start_time is pinned to epoch SECONDS on the wire. Reject-with-drop
 // (→ nullopt, treated as out-of-window) on anything else rather than guessing a
 // timezone in the pure core.
 std::optional<qint64> parseEpochSeconds(const QVariant& v)
@@ -127,7 +117,7 @@ std::optional<qint64> parseEpochSeconds(const QVariant& v)
 
 QString familyKey(const QString& rawTitle)
 {
-    QString s = rawTitle.simplified().toLower(); // trim + collapse internal whitespace, then case-fold
+    QString s = rawTitle.simplified().toLower();
     s.remove(versionSuffixRe());
     return s.trimmed();
 }
@@ -228,7 +218,7 @@ QVariantMap summarize(const QVariantList& shotsIn, const Params& params)
         const auto yield = cleanNumber(row.value(QStringLiteral("drink_weight")));
         const auto timeSec = cleanNumber(row.value(QStringLiteral("duration")));
         if (!dose || !yield || *dose <= 0.0 || *yield <= 0.0)
-            continue; // zero or negative weights are not a shot
+            continue;
         const double ratio = *yield / *dose;
         if (ratio < kRatioMin || ratio > kRatioMax)
             continue;
@@ -314,7 +304,7 @@ QVariantMap summarize(const QVariantList& shotsIn, const Params& params)
             continue; // untitled shots stay in the fallback list, never a nameless suggestion
 
         // The ranking population (rated and above the floor) also chooses the
-        // family's representative shot for Phase-5 Apply (temperature + profile
+        // family's representative shot for Apply (temperature + profile
         // import): highest enjoyment, tie → latest, final tie → smallest id.
         QVector<double> rankRatings;
         const CleanShot* top = nullptr;
@@ -354,7 +344,7 @@ QVariantMap summarize(const QVariantList& shotsIn, const Params& params)
             if (c.grinderMatched) {
                 ++matchedCount;
                 if (c.grindLinear)
-                    grinds.push_back(*c.grindLinear); // parseable settings only feed the grind median
+                    grinds.push_back(*c.grindLinear);
             }
         }
 
@@ -395,7 +385,6 @@ QVariantMap summarize(const QVariantList& shotsIn, const Params& params)
         profiles.push_back(p);
     }
 
-    // Best-first: rankScore desc, then ratedCount desc, then title asc (deterministic).
     std::sort(profiles.begin(), profiles.end(), [](const QVariant& a, const QVariant& b) {
         const QVariantMap ma = a.toMap(), mb = b.toMap();
         const double sa = ma.value(QStringLiteral("rankScore")).toDouble();

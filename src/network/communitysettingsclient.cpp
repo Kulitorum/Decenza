@@ -27,9 +27,8 @@ CommunitySettingsClient::CommunitySettingsClient(QNetworkAccessManager* networkM
     // 404 latch are both per-server and must not carry over.
     connect(m_settings->visualizer(), &SettingsVisualizer::communityApiBaseUrlChanged,
             this, &CommunitySettingsClient::resetForNewServer);
-    // A grinder change makes cached summaries (ranked/grind-matched against the OLD
-    // grinder) stale — drop them so the next search re-aggregates. The 404 latch is
-    // per-server, not per-grinder, so it is NOT reset here.
+    // A grinder change makes cached summaries (grind-matched against the OLD grinder)
+    // stale. The 404 latch is per-server, so it is NOT reset here.
     const auto dropCache = [this]() { m_cache.clear(); };
     connect(m_settings->dye(), &SettingsDye::dyeEquipmentNameChanged, this, dropCache);
     connect(m_settings->dye(), &SettingsDye::dyeGrinderModelChanged, this, dropCache);
@@ -37,9 +36,8 @@ CommunitySettingsClient::CommunitySettingsClient(QNetworkAccessManager* networkM
     // The enjoyment floor changes the ranking, so cached summaries are stale too.
     connect(m_settings->visualizer(), &SettingsVisualizer::communityMinEnjoymentChanged, this, dropCache);
     // A credential change switches accounts: cached authed summaries/profiles must not
-    // survive it (sendLeg attaches auth only at request time, so a cache hit would skip
-    // the check). Keyed on the two credential signals — not visualizerActiveChanged,
-    // which also fires on the enabled toggle and would needlessly dump caches then.
+    // survive it (auth is attached only at request time, so a cache hit skips it).
+    // Not visualizerActiveChanged, which also fires on the enabled toggle.
     connect(m_settings->visualizer(), &SettingsVisualizer::visualizerUsernameChanged,
             this, &CommunitySettingsClient::resetForNewCredentials);
     connect(m_settings->visualizer(), &SettingsVisualizer::visualizerPasswordChanged,
@@ -58,13 +56,9 @@ void CommunitySettingsClient::resetForNewServer()
 
 void CommunitySettingsClient::resetForNewCredentials()
 {
-    // A Visualizer username/password change means the cached authed summaries and
-    // shot profiles belong to the PREVIOUS account — drop both and abort anything in
-    // flight so an old-account reply cannot repopulate them. The 404 latch is
-    // per-server, not per-account, so m_apiAvailable is deliberately left untouched
-    // (unlike resetForNewServer). Whoever was waiting is told: a search as
-    // "superseded" (the card re-issues it under the new account), a profile fetch as
-    // "network".
+    // Abort anything in flight so an old-account reply cannot repopulate the caches.
+    // The 404 latch is per-server, so m_apiAvailable is left untouched. A waiting
+    // search hears "superseded" (the card re-issues it), a profile fetch "network".
     const QString abortedKey = (m_active.beanReply || m_active.canonReply) ? m_active.key : QString();
     abortActive();
     QString abortedShotId;
@@ -109,10 +103,9 @@ QUrl CommunitySettingsClient::endpointUrl(const QString& roaster, const QString&
         q.addQueryItem(QStringLiteral("bean_brand"), roaster);
         q.addQueryItem(QStringLiteral("bean_type"), coffee);
     }
-    // Deliberately NO min_enjoyment: the server would then drop below-floor and
-    // unrated shots entirely, but CommunityAggregator applies communityMinEnjoyment
-    // to RANKING only — below-floor/unrated shots still feed the display medians and
-    // the shots-only fallback. The floor lives client-side (summarize + deep link).
+    // NO min_enjoyment: the server would drop below-floor and unrated shots, but
+    // CommunityAggregator applies the floor to RANKING only — those shots still feed
+    // the display medians and the shots-only fallback.
     q.addQueryItem(QStringLiteral("items"), QStringLiteral("100"));
     url.setQuery(q);
     return url;
@@ -151,12 +144,10 @@ void CommunitySettingsClient::search(const QString& roaster, const QString& coff
         return;
     }
 
-    // Same key already in flight → coalesce onto it rather than tearing it down. The
-    // key fully determines the request (roaster + coffee + canonicalId), and the live
-    // legs will emit resultsReady(key)/searchFailed(key) to every key-matched listener,
-    // including a consumer that just connected and called search(). Without this, the
-    // MCP/ShotServer bridges (which install their listener then call search) would
-    // consume the supersede below as a spurious error/409 for a request we then re-run.
+    // Same key already in flight → coalesce onto it: the key fully determines the
+    // request, and the live legs answer every key-matched listener. Otherwise the
+    // MCP/ShotServer bridges (listener first, then search) would read the supersede
+    // below as a spurious error/409 for a request we then re-run.
     if ((m_active.beanReply || m_active.canonReply) && m_active.key == key)
         return;
 
@@ -201,7 +192,7 @@ void CommunitySettingsClient::onLegFinished(QNetworkReply* reply, bool isBean)
     slot = nullptr;                 // detach THIS leg (so a sibling abort's reentrant finish no-ops)
     reply->deleteLater();
 
-    // 404 on either leg: the endpoint isn't deployed here. Latch and fall back.
+    // 404 on either leg: the endpoint isn't deployed here.
     if (status == 404) {
         finishUnsupported();
         return;
@@ -247,12 +238,11 @@ void CommunitySettingsClient::onLegFinished(QNetworkReply* reply, bool isBean)
 void CommunitySettingsClient::tryComplete()
 {
     if (m_active.bean != Leg::Ok)
-        return;                                       // bean leg not yet ok
+        return;
     if (m_active.hasCanonLeg && m_active.canon == Leg::Pending)
         return;                                       // still waiting on enrichment
 
-    // Merge by shot id (the aggregator re-ranks, so order is irrelevant); keep all
-    // bean rows, add canonical rows the bean leg didn't already carry.
+    // The aggregator re-ranks, so merge order is irrelevant.
     QVariantList merged = m_active.beanRows;
     QSet<QString> seen;
     for (const QVariant& r : m_active.beanRows) {
@@ -267,10 +257,8 @@ void CommunitySettingsClient::tryComplete()
     }
 
     CommunityAggregator::Params params;
-    // dyeEffectiveGrinder (not dyeGrinderModel): equipment-package users often
-    // carry only a package display name, not a structured grinder model, so the
-    // bare model string is empty for them and grinder-matching/grind/Apply were
-    // all silently dead.
+    // dyeEffectiveGrinder, not dyeGrinderModel: equipment-package users often carry
+    // only a package display name, so the bare model string is empty for them.
     params.myGrinder = m_settings->dye()->dyeEffectiveGrinder();
     params.nowEpochSec = QDateTime::currentSecsSinceEpoch();   // injected here to keep the aggregator pure
     params.minEnjoyment = m_settings->visualizer()->communityMinEnjoyment();
@@ -313,7 +301,7 @@ void CommunitySettingsClient::abortActive()
 void CommunitySettingsClient::deferredResults(const QString& key, const QVariantMap& summary)
 {
     // Emit on a later event-loop turn so a consumer that connects after invoking
-    // search() still receives the terminal signal (same rationale as a cache re-emit).
+    // search() still receives the terminal signal.
     QTimer::singleShot(0, this, [this, key, summary]() { emit resultsReady(key, summary); });
 }
 
@@ -331,7 +319,7 @@ void CommunitySettingsClient::fetchShotProfile(const QString& shotId)
         QTimer::singleShot(0, this, [this, shotId, cached]() { emit shotProfileReady(shotId, cached); });
         return;
     }
-    // Latest-wins: a newer profile fetch displaces the prior one.
+    // Latest-wins.
     if (m_profileReply) {
         QNetworkReply* r = m_profileReply;
         const QString oldId = m_profileShotId;

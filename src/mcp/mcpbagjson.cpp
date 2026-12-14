@@ -19,8 +19,7 @@ QJsonObject bagToJson(const CoffeeBag& bag, Settings* settings)
     // as coffee), never editable via action=update.
     obj["kind"] = bag.isTea() ? QStringLiteral("tea") : QStringLiteral("coffee");
     if (bag.isTea()) {
-        // Structured brewing data from the blob, per the data conventions
-        // (units in names). Absent keys = the vendor stated nothing.
+        // Absent keys = the vendor stated nothing.
         const TeaBrewingData tea = CoffeeBag::teaBrewingFromBlob(bag.beanBaseData);
         if (!tea.teaType.isEmpty()) obj["teaType"] = tea.teaType;
         if (tea.brewTempC > 0) obj["brewTemperatureC"] = tea.brewTempC;

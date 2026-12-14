@@ -418,9 +418,6 @@ void VisualizerShotSync::refreshBags()
 {
     if (m_running || !enabled() || !m_shots || !m_shots->isReady())
         return;
-    // A screen opened again and again re-reads the bags at most this often:
-    // each pass costs a request per bag in use, against the rate budget that
-    // shot uploads share.
     if (m_lastBagPass.isValid() && m_lastBagPass.elapsed() < kBagRefreshMinIntervalMs)
         return;
     m_running = true;
@@ -536,7 +533,6 @@ void VisualizerShotSync::applyBagArchiveState()
             continue;
         }
         const QString archivedAt = *remote;
-        // Unchanged since last seen: nothing to write, so no write transaction.
         const bool unchanged = bag.seenArchivedAt && *bag.seenArchivedAt == archivedAt;
         if (!unchanged && m_uploader->bagPushGeneration(bag.bagId) == m_bagGenerationAtList.value(bag.bagId)) {
             m_bags->requestApplyVisualizerPull(bag.bagId, bag.visualizerBagId, [archivedAt](const QVariantMap& current) {

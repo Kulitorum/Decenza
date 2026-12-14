@@ -188,6 +188,10 @@ private slots:
         // Values above 255 clamp to 255
         QCOMPARE(BinaryCodec::encodeU8P0(256.0), uint8_t(255));
         QCOMPARE(BinaryCodec::encodeU8P0(300.0), uint8_t(255));
+        // The wider encodings clamp to their type's maximum, not one past it.
+        QCOMPARE(BinaryCodec::encodeU16P8(300.0), uint16_t(65535));
+        QCOMPARE(BinaryCodec::encodeS32P16(1e6), int32_t(2147483647));
+        QCOMPARE(BinaryCodec::encodeS32P16(-1e6), int32_t(-2147483647 - 1));
     }
 
     // ===== U16P8: 8 fractional bits, range 0-255.996 (de1app encode_U16P8) =====

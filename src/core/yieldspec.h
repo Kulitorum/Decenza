@@ -36,20 +36,17 @@ inline bool isSet(const QString& mode) {
 }
 
 // The single ratio bound, enforced in C++ at every write boundary (design.md
-// Open Question 5 — previously three inconsistent bounds, none in C++).
-// 1:100 covers filter (~1:16) and tea as well as espresso (#1941).
+// Open Question 5). 1:100 covers filter (~1:16) and tea as well as espresso (#1941).
 inline constexpr double kMinRatio = 0.5;
 inline constexpr double kMaxRatio = 100.0;
 inline double clampRatio(double r) {
     return qBound(kMinRatio, r, kMaxRatio);
 }
 
-// The absolute (grams) bound. It lives HERE, beside clampRatio, because the
-// two are the same rule wearing different units: a stored value outside what
-// the session will resolve to means the stored design and the brewed shot
-// disagree, permanently and silently. Bounding one mode and not the other
-// just moves the bug — a bag stored at 900 g brews at 500 g and still reads
-// 900 everywhere the dye cache is shown.
+// The absolute (grams) bound, the same rule as clampRatio in other units: a
+// stored value outside what the session resolves to makes the stored design
+// and the brewed shot disagree silently — a bag stored at 900 g brews at 500 g
+// and still reads 900 everywhere the dye cache is shown.
 inline double clampAbsolute(double g) {
     return qBound(1.0, g, 500.0);
 }

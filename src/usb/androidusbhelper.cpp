@@ -9,7 +9,6 @@
 namespace {
 const char* JAVA_CLASS = "io/github/kulitorum/decenza_de1/AndroidUsbSerial";
 
-// Get Android application context via Qt's JNI bridge
 QJniObject getContext()
 {
     return QJniObject::callStaticObjectMethod(

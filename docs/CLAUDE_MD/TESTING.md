@@ -46,7 +46,7 @@ When seeding raw pre-construction settings state in a test, construct an `AppSet
 
 - `tst_settling` — feeds samples at real `qWait` intervals and asserts plateau detection over time windows.
 - `tst_decentscalewifi`.
-- `tst_coffeebags::settingsDyeKeepFieldsStillResolvesTheDoseRung` — observed failing twice in five full runs (July 2026), always this one function, always passing in isolation and on retry. It fails via `failOnWarning`, not an assertion: the `bagReady` handler in `settings_dye.cpp:56` warns "active bag N not found - clearing selection" when the signal arrives with an empty map, which under load can happen because the async bag read races the test's raw-connection seed. **This is a real race in the test setup, not just slowness** — the mechanism is written down here so whoever fixes it does not have to rediscover it. Until then the retry covers it.
+- `tst_coffeebags::settingsDyeKeepFieldsStillResolvesTheDoseRung` — observed failing twice in five full runs (July 2026), always this one function, always passing in isolation and on retry. It fails via `failOnWarning`, not an assertion: the `bagReady` handler in `settings_dye.cpp:113` warns "active bag N not found - clearing selection" when the signal arrives with an empty map, which under load can happen because the async bag read races the test's raw-connection seed. **This is a real race in the test setup, not just slowness** — the mechanism is written down here so whoever fixes it does not have to rediscover it. Until then the retry covers it.
 
 ### Running under UBSan
 

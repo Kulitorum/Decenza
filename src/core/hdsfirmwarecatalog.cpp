@@ -11,26 +11,18 @@ namespace {
 
 // True for exactly "-preview.<digits>" or "-rc.<digits>" — the two suffixes
 // pull_ota_version.h's pullOtaVersionIsRelease() recognizes as a release build
-// short of stable (an arbitrary suffix like "-dev" does not count, matching
-// it exactly). Used to mirror pullOtaBuildSelectableReleases()
-// (pull_ota.h:500-511): when the INSTALLED version is itself a preview/rc
-// build, the firmware's own selectable-release list also includes an
-// equal-numbered stable release, specifically so a preview tester can move
-// onto the shipped stable once it exists. newestEligibleRelease() below
-// grants that same one exception; an ordinary stable-to-stable comparison is
-// unaffected and still requires a strictly newer release.
+// short of stable ("-dev" does not count). Mirrors
+// pullOtaBuildSelectableReleases() (pull_ota.h:500-511): when the INSTALLED
+// version is a preview/rc build, the firmware also offers an equal-numbered
+// stable release, so a preview tester can move onto the shipped stable.
 //
-// That firmware-side allowance is itself a mid-cycle addition (openscale
-// commit d5860bf, 2026-09-09), so Decenza cannot tell from the version string
-// alone whether a GIVEN preview build's firmware is new enough — a deliberate,
-// accepted risk. What "the firmware rejects it" can mean varies, and only PART
-// of it is now visible: a build that recognizes the request but predates
-// d5860bf answers with an async, display-only refusal (pull_ota.h's
-// pullOtaFail — never crosses BLE/WiFi/USB, so HdsFirmwareUpdateController
-// cannot see it, confirmed against real hardware: PR Kulitorum/Decenza#1952). A build that
-// predates wifi_update() entirely (openscale commit bf425cf — earlier still)
-// answers with a synchronous "unknown_command" instead, which DOES cross the
-// wire and IS now surfaced via ScaleDevice::firmwareUpdateRejected /
+// That allowance arrived mid-cycle (openscale commit d5860bf, 2026-09-09), so
+// the version string cannot say whether a given preview's firmware has it — an
+// accepted risk. A build that predates d5860bf refuses asynchronously on its
+// display only (pull_ota.h's pullOtaFail, which never crosses BLE/WiFi/USB;
+// confirmed on hardware, PR Kulitorum/Decenza#1952). A build that predates
+// wifi_update() entirely (openscale commit bf425cf) answers a synchronous
+// "unknown_command", surfaced via ScaleDevice::firmwareUpdateRejected /
 // HdsFirmwareUpdateController::updateError.
 bool isPreviewOrRcVersion(const QString& version)
 {
@@ -126,8 +118,6 @@ std::optional<HdsFirmwareRelease> HdsFirmwareCatalog::newestEligibleRelease(
     if (!HdsFirmwareCatalog::parseVersion(installedVersion))
         return std::nullopt;
 
-    // See isPreviewOrRcVersion()'s doc comment: a preview/rc install may take
-    // an equal-numbered stable release too, never a strictly older one.
     const bool allowEqual = isPreviewOrRcVersion(installedVersion);
 
     std::optional<HdsFirmwareRelease> newest;
@@ -176,7 +166,6 @@ int HdsFirmwareCatalog::compareVersions(const QString& left, const QString& righ
     if (!leftParts || !rightParts)
         return 0;
 
-    // Fixed-width components, so a plain lexicographic compare is the whole rule.
     if (*leftParts < *rightParts)
         return -1;
     if (*leftParts > *rightParts)

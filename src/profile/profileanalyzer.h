@@ -4,38 +4,28 @@
 #include "profileparams.h"
 #include <QList>
 
-/**
- * ProfileAnalyzer attempts to extract ProfileParams from existing frame-based profiles.
- *
- * This enables the D-Flow/A-Flow editor to work with imported D-Flow-style profiles
- * that were created with the D-Flow plugin but only have the generated frames.
- */
+// Lets the D-Flow/A-Flow editors open imported profiles that carry only the
+// plugin's generated frames.
 class ProfileAnalyzer {
 public:
     /**
-     * Extract ProfileParams from a frame-based profile.
-     *
      * For a D-Flow or A-Flow profile this dispatches to the matching transcription
      * of the plugin's own `prep` below. Everything else falls back to the pattern
      * detection further down, which exists for arbitrary profiles being converted
-     * into params mode and has no plugin to be faithful to.
-     *
-     * @param profile The profile to analyze
-     * @return ProfileParams extracted from the frames (defaults if not convertible)
+     * into params mode and has no plugin to be faithful to. Returns defaults if
+     * not convertible.
      */
     static ProfileParams extractProfileParams(const Profile& profile, bool* derived = nullptr);
 
     /**
-     * Do this profile's frames fit the layout its editor indexes?
-     *
      * D-Flow needs 3; A-Flow needs 6 (legacy) or 9. Both plugins index frame
      * roles POSITIONALLY with no validation, so a profile that does not fit
      * cannot have its parameters read — `prep` would be reading whatever
      * happens to sit at those indices.
      *
-     * Callers use this to refuse to REGENERATE such a profile. Rebuilding its
-     * frames from parameters that were never derived from it replaces real
-     * frames with fabricated ones, which is finding REC-1 in a different guise.
+     * Callers use this to refuse to REGENERATE such a profile: rebuilding its
+     * frames from parameters never derived from it replaces real frames with
+     * fabricated ones (finding REC-1).
      */
     static bool framesFitEditorLayout(const Profile& profile);
 

@@ -4,12 +4,9 @@
 #include <QVariantList>
 #include <QVariantMap>
 
-// Bean Search — Phase 2. Pure, networkless summariser over community shots for
-// one bean. The Phase-4 network client (CommunitySettingsClient) hands this the
-// rows it parsed from GET /api/shots?community=1&full=1 and renders the returned summary;
-// keeping all ranking/statistics here (Qt-core only, no Q_OBJECT, no QNetwork)
-// is what makes the algorithm unit-testable in isolation. Temperature is NOT a
-// shot column — Phase 4 reads it from the top shot's profile, never here.
+// Networkless summariser over the rows CommunitySettingsClient parsed from
+// GET /api/shots?community=1&full=1. Temperature is NOT a shot column: the
+// client reads it from the top shot's profile.
 namespace CommunityAggregator {
 
 struct Params {
@@ -18,11 +15,10 @@ struct Params {
     int     minEnjoyment = 0;  // ranking floor, 0..100; filters RANKING input, NOT the fallback shot list
 };
 
-// shots: QVariantList of QVariantMap rows keyed by the Phase-3 endpoint attributes
+// shots: QVariantList of QVariantMap rows keyed by the endpoint's attributes
 //   (bean_weight, drink_weight, duration, espresso_enjoyment, grinder_model,
 //    grinder_setting, profile_title, user_id, start_time[epoch sec][, id]).
-// Each numeric field may arrive as a JSON number (QVariant double) OR as free
-// text ("18.5g", "18,5") — the cleaner handles both.
+// Each numeric field may arrive as a JSON number OR as free text ("18.5g", "18,5").
 //
 // Returns a summary QVariantMap. EVERY key below is always present, even on empty
 // input, so QML bindings never hit an undefined key:

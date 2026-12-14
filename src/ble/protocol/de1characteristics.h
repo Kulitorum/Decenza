@@ -12,48 +12,46 @@
 
 namespace DE1 {
 
-// Primary Service UUID
 const QBluetoothUuid SERVICE_UUID(QString("0000A000-0000-1000-8000-00805F9B34FB"));
 
-// Characteristic UUIDs
 namespace Characteristic {
-    // Version - Read: Get firmware and BLE API version
+    // Read: firmware and BLE API version
     const QBluetoothUuid VERSION(QString("0000A001-0000-1000-8000-00805F9B34FB"));
 
-    // RequestedState - Write: Command machine state changes
+    // Write
     const QBluetoothUuid REQUESTED_STATE(QString("0000A002-0000-1000-8000-00805F9B34FB"));
 
-    // ReadFromMMR - Read/Notify: Read memory-mapped registers
+    // Read/Notify
     const QBluetoothUuid READ_FROM_MMR(QString("0000A005-0000-1000-8000-00805F9B34FB"));
 
-    // WriteToMMR - Write: Write memory-mapped registers
+    // Write
     const QBluetoothUuid WRITE_TO_MMR(QString("0000A006-0000-1000-8000-00805F9B34FB"));
 
-    // FWMapRequest - Write/Notify: Firmware update
+    // Write/Notify: firmware update
     const QBluetoothUuid FW_MAP_REQUEST(QString("0000A009-0000-1000-8000-00805F9B34FB"));
 
-    // Temperatures - Read/Notify: Temperature readings
+    // Read/Notify
     const QBluetoothUuid TEMPERATURES(QString("0000A00A-0000-1000-8000-00805F9B34FB"));
 
-    // ShotSettings - Read/Write: Steam, hot water, and flush settings
+    // Read/Write: steam, hot water and flush settings
     const QBluetoothUuid SHOT_SETTINGS(QString("0000A00B-0000-1000-8000-00805F9B34FB"));
 
-    // ShotSample - Notify: Real-time shot data (~5Hz during extraction)
+    // Notify: ~5Hz during extraction
     const QBluetoothUuid SHOT_SAMPLE(QString("0000A00D-0000-1000-8000-00805F9B34FB"));
 
-    // StateInfo - Read/Notify: Machine state change notifications
+    // Read/Notify
     const QBluetoothUuid STATE_INFO(QString("0000A00E-0000-1000-8000-00805F9B34FB"));
 
-    // HeaderWrite - Write: Upload espresso profile header
+    // Write: espresso profile header
     const QBluetoothUuid HEADER_WRITE(QString("0000A00F-0000-1000-8000-00805F9B34FB"));
 
-    // FrameWrite - Write: Upload espresso profile frames
+    // Write: espresso profile frames
     const QBluetoothUuid FRAME_WRITE(QString("0000A010-0000-1000-8000-00805F9B34FB"));
 
-    // WaterLevels - Read/Notify: Water tank level
+    // Read/Notify
     const QBluetoothUuid WATER_LEVELS(QString("0000A011-0000-1000-8000-00805F9B34FB"));
 
-    // Calibration - Read/Write: Calibration data
+    // Read/Write
     const QBluetoothUuid CALIBRATION(QString("0000A012-0000-1000-8000-00805F9B34FB"));
 }
 
@@ -75,9 +73,8 @@ namespace Characteristic {
 // Source: de1app's `calibrate_spec` (de1plus/binary.tcl:414) and
 // de1_send_calibration / de1_read_calibration (de1plus/de1_comms.tcl:1632, :1665).
 // There is no DE1 firmware source in this tree, so the arithmetic the machine
-// applies to the pair is NOT confirmed here — only that both values are sent and
-// that the machine stores a signed offset it reports back. Do not write a comment
-// asserting the formula without opening the firmware.
+// applies to the pair is NOT confirmed — only that both values are sent and that
+// the machine stores a signed offset it reports back.
 namespace Calibration {
     enum class Target : uint8_t {
         Flow        = 0,
@@ -105,12 +102,8 @@ namespace Calibration {
     // (de1app's calibration_ble_received, de1plus/bluetooth.tcl:3344).
     constexpr uint32_t REPLY_VALUE_KEY = 0x00000000;
 
-    // Wire size of the packed record.
     constexpr int RECORD_BYTES = 14;
 
-    // One record, parsed. `writeKey` is kept because it is the only thing that
-    // distinguishes a reply carrying a real value from an echo — see
-    // REPLY_VALUE_KEY above.
     struct Record {
         uint32_t writeKey = 0;
         Command  command  = Command::ReadCurrent;
@@ -120,19 +113,17 @@ namespace Calibration {
     };
 
     // Pack/parse live here rather than inside DE1Device so the wire format can be
-    // tested directly (tests/tst_binarycodec.cpp) without friend access. They are
-    // pure functions over the record; nothing about the transport belongs in them.
+    // tested directly (tests/tst_binarycodec.cpp) without friend access.
     inline QByteArray packRecord(const Record& r) {
         const int32_t reported = BinaryCodec::encodeS32P16(r.reported);
         const int32_t measured = BinaryCodec::encodeS32P16(r.measured);
 
         QByteArray out;
         out.reserve(RECORD_BYTES);
-        // Big-endian throughout. de1app gets this from the capital `Int` in
-        // calibrate_spec rather than from an endian argument — make_packed_calibration
-        // (binary.tcl:245) passes none, and fields::endianness is never set. The
-        // `bigeendian` literal (the typo is de1app's) appears only on the unpack
-        // side, parse_binary_calibration (binary.tcl:1325).
+        // Big-endian throughout: de1app gets this from the capital `Int` in
+        // calibrate_spec, not an endian argument (make_packed_calibration,
+        // binary.tcl:245, passes none). The `bigeendian` literal (de1app's typo) is
+        // only on the unpack side, parse_binary_calibration (binary.tcl:1325).
         out.append(BinaryCodec::encodeU32P0(r.writeKey));
         out.append(static_cast<char>(r.command));
         out.append(static_cast<char>(r.target));
@@ -168,14 +159,12 @@ namespace Calibration {
         return r;
     }
 
-    // A reply carries a stored value only when its key says so. Everything else
-    // on this characteristic is an echo of a request.
     inline bool replyCarriesValue(const Record& r) {
         return r.writeKey == REPLY_VALUE_KEY;
     }
 }
 
-// Machine States (written to REQUESTED_STATE characteristic)
+// Written to REQUESTED_STATE.
 enum class State : uint8_t {
     Sleep           = 0x00,
     GoingToSleep    = 0x01,
@@ -201,7 +190,7 @@ enum class State : uint8_t {
     SchedIdle       = 0x15
 };
 
-// Machine Substates (received in STATE_INFO notifications)
+// Received in STATE_INFO notifications.
 enum class SubState : uint8_t {
     Ready           = 0,
     Heating         = 1,
@@ -264,25 +253,19 @@ namespace MMR {
     constexpr uint32_t USB_CHARGER          = 0x803854;  // USB charger on/off (1=on, 0=off)
     constexpr uint32_t REFILL_KIT           = 0x80385C;
 
-// A register's NAME, SCALE and UNIT, in one table.
-//
-// The log used to print the raw pair — "write: 0x803818 = 990" — which is two
-// decodings away from meaning anything: the address has to be looked up in this
-// header, and then the number divided by whatever scale that register happens to
-// use. Both facts live here, so both belong in the line. These logs are read by
-// users' AI assistants, which act on them, and by us months later against a
-// firmware we no longer remember the units of.
+// A register's NAME, SCALE and UNIT, in one table, so a log line carries the
+// quantity rather than a raw address and number. These logs are read by users'
+// AI assistants, which act on them.
 //
 // `divisor` 1 means the raw value already IS the quantity; 0 means we do not
 // know the scale and must not invent one. Every non-zero divisor below is
 // evidenced by the code that WRITES the register (the UI slider's displayText,
-// or the caller's own ×10), not by inference from the value's magnitude —
-// STEAM_FLOW reads like tenths and is hundredths (SteamPage.qml flowToDisplay
-// divides by 100), which is exactly the guess this table exists to prevent.
+// or the caller's own ×10), not by the value's magnitude — STEAM_FLOW reads
+// like tenths and is hundredths (SteamPage.qml flowToDisplay divides by 100).
 struct RegisterInfo {
     uint32_t address;
     const char* name;
-    int divisor;        // 0 = scale unknown, print raw only
+    int divisor;
     const char* unit;
 };
 
@@ -327,13 +310,8 @@ inline QString describeAddress(uint32_t address) {
 
 // "SteamFlow 0x803828 = 80 (0.80 mL/s)" — the raw value always shown, because
 // that is what went on the wire; the human quantity in parentheses when we know
-// the scale. The single formatter for every MMR log line that carries a value —
-// write, write skipped, retry-write, keepalive, write urgent and the
-// firmware-flash DROP warning — so a register that gains a unit gains it in all
-// of them at once. That is ten line kinds across eight call sites, not ten
-// sites: write/retry-write/keepalive are three tags emitted by one site. The
-// value-less paths (read timeout, read failed, write abandoned, the disconnect
-// keepalive flush) call describeAddress() instead.
+// the scale. The single formatter for every MMR log line that carries a value,
+// so a register that gains a unit gains it in all of them at once.
 inline QString describeRegister(uint32_t address, uint32_t value) {
     const RegisterInfo* info = registerInfo(address);
     const QString hex = QStringLiteral("0x%1").arg(address, 6, 16, QLatin1Char('0'));
@@ -360,8 +338,7 @@ inline QString describeRegister(uint32_t address, uint32_t value) {
         const QString number = QString::number(
             static_cast<double>(value) / info->divisor, 'f', decimals);
         const QString unit = QString::fromUtf8(info->unit);
-        // The calibration multiplier's "unit" is a leading multiplication sign,
-    // not a trailing name.
+        // The calibration multiplier's "unit" is a leading multiplication sign.
         derived = (address == FLOW_CALIBRATION) ? unit + number
                                                 : QStringLiteral("%1 %2").arg(number, unit);
     }
@@ -435,7 +412,6 @@ inline QString subStateToString(SubState subState) {
 // Scale UUIDs
 namespace Scale {
 
-// Decent Scale
 namespace Decent {
     const QBluetoothUuid SERVICE(QString("0000FFF0-0000-1000-8000-00805F9B34FB"));
     const QBluetoothUuid READ(QString("0000FFF4-0000-1000-8000-00805F9B34FB"));
@@ -456,7 +432,6 @@ namespace Acaia {
     const QBluetoothUuid CMD(QString("49535343-8841-43F4-A8D4-ECBE34729BB3"));
 }
 
-// Felicita
 namespace Felicita {
     const QBluetoothUuid SERVICE(QString("0000FFE0-0000-1000-8000-00805F9B34FB"));
     const QBluetoothUuid CHARACTERISTIC(QString("0000FFE1-0000-1000-8000-00805F9B34FB"));
@@ -470,7 +445,6 @@ namespace Skale {
     const QBluetoothUuid BUTTON(QString("0000EF82-0000-1000-8000-00805F9B34FB"));
 }
 
-// Bookoo
 namespace Bookoo {
     const QBluetoothUuid SERVICE(QString("00000FFE-0000-1000-8000-00805F9B34FB"));
     const QBluetoothUuid STATUS(QString("0000FF11-0000-1000-8000-00805F9B34FB"));
@@ -488,37 +462,31 @@ namespace Generic {
 //
 // The Ti speaks the same DF-DF command protocol but advertises a *different*
 // 16-bit service: the original Microbalance uses 0x00EE, the Ti 0x00DD
-// (protocolMicrobalance.md, updated Dec 2024). Matching only 0x00EE meant a Ti
-// reached service discovery, matched nothing, warned, and never became a
-// connected scale. Both are accepted; DifluidScale remembers which one the
-// connected device actually exposed.
+// (protocolMicrobalance.md, updated Dec 2024). Both are accepted; DifluidScale
+// remembers which one the connected device exposed.
 //
-// On the characteristic, the cited document is self-inconsistent: it lists AA01
-// for both models, then directs FF01 as the communication channel for the
-// original Microbalance and AA01 for the Ti. AA01 is what Beanconqueror uses for
-// both (difluidMicrobalance.ts, difluidMicrobalanceTi.ts) and what has shipped
-// here, so AA01 it is — but that is a working-practice claim, not a spec one.
+// On the characteristic the document is self-inconsistent (AA01 for both, then
+// FF01 for the original). AA01 is what Beanconqueror uses for both
+// (difluidMicrobalance.ts, difluidMicrobalanceTi.ts) and what has shipped here —
+// a working-practice claim, not a spec one.
 namespace DiFluid {
     const QBluetoothUuid SERVICE(QString("000000EE-0000-1000-8000-00805F9B34FB"));
     const QBluetoothUuid SERVICE_TI(QString("000000DD-0000-1000-8000-00805F9B34FB"));
     const QBluetoothUuid CHARACTERISTIC(QString("0000AA01-0000-1000-8000-00805F9B34FB"));
 }
 
-// Hiroia Jimmy
 namespace HiroiaJimmy {
     const QBluetoothUuid SERVICE(QString("06C31822-8682-4744-9211-FEBC93E3BECE"));
     const QBluetoothUuid CMD(QString("06C31823-8682-4744-9211-FEBC93E3BECE"));
     const QBluetoothUuid STATUS(QString("06C31824-8682-4744-9211-FEBC93E3BECE"));
 }
 
-// Atomheart Eclair
 namespace AtomheartEclair {
     const QBluetoothUuid SERVICE(QString("B905EAEA-6C7E-4F73-B43D-2CDFCAB29570"));
     const QBluetoothUuid STATUS(QString("B905EAEB-6C7E-4F73-B43D-2CDFCAB29570"));
     const QBluetoothUuid CMD(QString("B905EAEC-6C7E-4F73-B43D-2CDFCAB29570"));
 }
 
-// Varia Aku
 namespace VariaAku {
     const QBluetoothUuid SERVICE(QString("0000FFF0-0000-1000-8000-00805F9B34FB"));
     const QBluetoothUuid STATUS(QString("0000FFF1-0000-1000-8000-00805F9B34FB"));
@@ -542,7 +510,6 @@ namespace DiFluidR2 {
 
 // DiFluid R1 — protocol reverse-engineered from the official DiFluid app v1.2.6.
 // 16-bit service 0x1EFF (advertised as 0xE01E in the scan record).
-// All 16-bit UUIDs expand to the Bluetooth base form.
 namespace DiFluidR1 {
     const QBluetoothUuid SERVICE(QString("00001EFF-0000-1000-8000-00805F9B34FB"));
     const QBluetoothUuid DATA   (QString("00001E01-0000-1000-8000-00805F9B34FB")); // notify: 16-byte AES-ECB ciphertext

@@ -23,39 +23,28 @@ class QTimer;
  *  - probe(): direct A-record lookup of specific hostnames. Covers older
  *    firmware, which advertises no service at all.
  *
- * Nothing runs until a caller asks. That caller is USUALLY a user-initiated
- * scan, but not always: BLEManager also owns a separate instance for the
- * reconnect ladder, which browses when a saved WiFi scale's direct connect has
- * already failed. So a browse can be open without the user having asked for one
- * — bounded by that instance's own shorter deadline, gated on a saved WiFi
- * primary, and invisible to the Scan button because isScanning() references
- * only the scan's instance. See BLEManager::ensureReconnectDiscovery().
+ * Nothing runs until a caller asks: a user-initiated scan, or BLEManager's
+ * separate instance for the reconnect ladder, which browses when a saved WiFi
+ * scale's direct connect has failed. That browse has its own shorter deadline
+ * and is invisible to the Scan button, since isScanning() references only the
+ * scan's instance. See BLEManager::ensureReconnectDiscovery().
  *
  * A browse stops when its deadline elapses, when a new browse on the SAME
  * instance supersedes it, or at teardown. Instances do not cancel each other,
- * which is the whole reason the reconnect path has its own.
- *
- * Results arrive incrementally via resultFound() as each scale resolves, rather
- * than in one batch at the end — a live scale typically answers in well under a
- * second while the browse keeps running to its deadline.
+ * which is why the reconnect path has its own.
  *
  * By default the A-record path uses QHostInfo (the OS resolver speaks mDNS);
  * on Android it uses MdnsResolver on a worker thread, since Android's
- * getaddrinfo does not resolve ".local". That default is now a runtime choice
- * rather than an #ifdef — MdnsResolver::setHostnameResolver() can put a desktop
- * build on Android's exact path, which is how a failing lookup gets attributed
- * to the backend or to the device without deploying to one.
+ * getaddrinfo does not resolve ".local". MdnsResolver::setHostnameResolver() can
+ * put a desktop build on Android's path, to attribute a failing lookup to the
+ * backend or to the device without deploying to one.
  *
- * The browse always goes through MdnsResolver::browseService() on every
- * platform; which backend that picks (system Bonjour vs the mjansson raw-socket
- * implementation) is decided inside. QHostInfo cannot browse on ANY platform —
- * it resolves a name you already know. See mdnsresolver.h.
+ * The browse always goes through MdnsResolver::browseService(), which picks the
+ * backend (system Bonjour or mjansson raw sockets). QHostInfo cannot browse on
+ * any platform. See mdnsresolver.h.
  *
- * On Android a SECOND browse runs beside it through NsdManager, feeding the same
- * resultFound stream. Not a fallback: both start together, because the case it
- * exists for is one where the mjansson browse returns cleanly and empty, which is
- * indistinguishable from an empty LAN and so cannot be used as a trigger. See
- * startNsdBrowse() and WifiScaleNsdHelper.java.
+ * On Android a second browse runs beside it through NsdManager, feeding the same
+ * resultFound stream. See startNsdBrowse() and WifiScaleNsdHelper.java.
  */
 class WifiScaleDiscovery : public QObject {
     Q_OBJECT
@@ -66,33 +55,22 @@ public:
 
     static constexpr int kDefaultTimeoutMs = 2000;
 
-    // How long to wait for an HDS A-record answer, for EVERY path that asks —
-    // this class's own probe() and DecentScaleWifi's Android reconnect resolve
-    // alike. It lives here, above both, because it is a property of the
-    // responder rather than of either caller.
+    // How long to wait for an HDS A-record answer, for every path that asks:
+    // this class's probe() and DecentScaleWifi's Android reconnect resolve. It is
+    // a property of the responder, not of either caller.
     //
     // The HDS responder regularly takes 2-4 s to reply, likely the ESP32 waking
-    // from WiFi power-save, so MdnsResolver's 2000 ms default is too short for
-    // it. That is not a style preference: the reconnect path silently took the
-    // 2000 ms default while discovery passed 5000, the two disagreed about a
-    // documented property of the same device, and a tablet log showed 82
-    // consecutive reconnect misses over 7.5 h — every one ending at ~2003 ms
-    // having received nothing — against a scale that was awake and on mains
-    // power throughout. A user-initiated scan 3 minutes after one of those
-    // misses resolved the same hostname in 362 ms.
+    // from WiFi power-save, so MdnsResolver's 2000 ms default is too short. A
+    // tablet log on that default showed 82 consecutive reconnect misses over
+    // 7.5 h, each ending at ~2003 ms with nothing received, against a scale awake
+    // on mains power; a scan 3 minutes after one miss resolved the same name in
+    // 362 ms. macOS via QHostInfo shows the same band: a hostname fallback took
+    // 3.68 s (log: "Resolving hdstest.local via QHostInfo..." at t=8.822 ->
+    // resolved at t=12.504).
     //
-    // Corroborated independently on macOS, which resolves through QHostInfo
-    // rather than this mDNS path: a hostname fallback there took 3.68 s to
-    // answer (log: "Resolving hdstest.local via QHostInfo..." at t=8.822 ->
-    // resolved at t=12.504). Different OS, different resolver, same 2-4 s
-    // band — so the latency is a property of the responder, not of any one
-    // resolver implementation, and a 2 s deadline is too short for it
-    // everywhere, not just on Android.
-    //
-    // Raising this is NOT free, and the binding constraint is on the reconnect
-    // side: see the worst-case chain derived at DecentScaleWifi's call site,
-    // which already consumes the whole of BLEManager's 20 s scale-connection
-    // timer. Read that before changing this number.
+    // Raising this is not free: see the worst-case chain at DecentScaleWifi's
+    // call site, which already consumes the whole of BLEManager's 20 s
+    // scale-connection timer.
     static constexpr int kHdsResolveTimeoutMs = 5000;
 
     // The DNS-SD service openscale advertises (v3.0.9+).
@@ -100,13 +78,12 @@ public:
 
     // Hostnames tried by the A-record fallback when no specific name is known.
     //
-    // "hds" is the firmware default. "hds-2"/"hds-3" are a HEURISTIC ABOUT USER
-    // HABIT, not protocol: nothing generates them. Neither openscale nor esp-idf
-    // renames on collision — esp-idf only detects collisions — so a second scale
-    // never becomes "hds-2.local" by itself. They are here because "hds-2" is a
-    // legal name (mdnsNameNormalize allows a-z 0-9 '-') and the obvious thing a
-    // person types for their second scale. Do not extend this list believing it
-    // mirrors firmware behaviour; it does not.
+    // "hds" is the firmware default. "hds-2"/"hds-3" are a heuristic about user
+    // habit, not protocol: neither openscale nor esp-idf renames on collision
+    // (esp-idf only detects collisions), so a second scale never becomes
+    // "hds-2.local" by itself. "hds-2" is a legal name (mdnsNameNormalize allows
+    // a-z 0-9 '-') and the obvious thing to type for a second scale. Do not
+    // extend this list believing it mirrors firmware behaviour.
     static QStringList defaultFallbackHostnames();
 
     /**
@@ -116,7 +93,6 @@ public:
      */
     Q_INVOKABLE void probe(const QStringList& hostnames, int timeoutMs = kDefaultTimeoutMs);
 
-    /** Convenience single-name overload. */
     Q_INVOKABLE void probe(const QString& hostname, int timeoutMs = kDefaultTimeoutMs);
 
     /**
@@ -130,7 +106,7 @@ public:
      */
     Q_INVOKABLE void browse(int timeoutMs = 15000);
 
-    /** Stop an in-flight browse. Safe to call when none is running. */
+    /** Safe to call when no browse is running. */
     Q_INVOKABLE void stopBrowse();
 
     /**
@@ -141,9 +117,8 @@ public:
      * DNS-SD instance label may contain spaces and parentheses ("Half Decent
      * Scale (hdstest)") but not a tab.
      *
-     * Split out of the browse loop, and compiled on every platform, so the parser
-     * can be tested off-device: the loop that uses it is inside `#ifdef
-     * Q_OS_ANDROID` and would otherwise only ever be exercised on a tablet.
+     * Compiled on every platform so it can be tested off-device; its only caller
+     * is inside `#ifdef Q_OS_ANDROID`.
      */
     struct NsdLine {
         bool startFailure = false;  // the "!fail" sentinel
@@ -157,10 +132,7 @@ public:
     };
     static NsdLine parseNsdLine(const QString& line);
 
-    /** True iff an A-record probe is currently in flight. */
     bool isProbing() const { return m_outstanding > 0; }
-
-    /** True iff a browse is currently in flight. */
     bool isBrowsing() const { return m_browseInFlight; }
 
 signals:
@@ -173,9 +145,8 @@ signals:
 
     /**
      * An A-record probe finished. `ran` distinguishes "probed and found
-     * nothing" from "never probed" (e.g. cancelled before starting), which
-     * callers need in order to log the difference rather than conflating a
-     * silent network with a skipped step.
+     * nothing" from "never probed" (e.g. cancelled before starting), so callers
+     * can log a silent network differently from a skipped step.
      */
     void probeFinished(bool ran);
 
@@ -192,27 +163,23 @@ private:
     LogCollapse m_browseLog{LogCollapse::kChangesOnly};
     void logLookupMiss(const QString& hostname, const QString& text, const QString& detail);
     void logLookupResolved(const QString& hostname, const QString& address);
-    // Android's NsdManager browse, started alongside the mjansson one in browse().
-    // A no-op everywhere else: on those platforms the system resolver already owns
-    // port 5353, so there is no second, independent path to add. Full reasoning —
-    // and the measurements that motivate it — are at the definition.
+    // Android's NsdManager browse, started alongside the mjansson one in browse();
+    // a no-op elsewhere, where the system resolver already owns port 5353. See
+    // the definition.
     //
     // Shares m_browseCancel with the mjansson worker, so stopBrowse() ends both.
-    // The Java side is told to stop by the worker rather than by stopBrowse()
-    // directly, which keeps JNI off the main thread; the cost is up to one poll
-    // slice of extra discovery, not an unbounded wait.
+    // The worker, not stopBrowse(), tells the Java side to stop, keeping JNI off
+    // the main thread at the cost of up to one poll slice of extra discovery.
     void startNsdBrowse(int timeoutMs, int generation);
 
     void cancelInFlight();
     void finishOneLookup();
 
-    // A browse can have TWO independent workers in flight (mjansson, and on
-    // Android NsdManager beside it), finishing in either order. browseFinished()
-    // is terminal for callers, so it may only be emitted once both are done —
-    // otherwise the slower path emits resultFound() after the browse was declared
-    // over. Ending the browse on the FIRST completion instead would be worse than
-    // the ordering bug it looks like: the late results would be dropped, and the
-    // NSD path exists precisely because it finds scales the other one cannot.
+    // A browse can have two workers in flight (mjansson, and on Android
+    // NsdManager), finishing in either order. browseFinished() is terminal, so it
+    // is emitted only once both are done. Ending on the first completion would
+    // drop the late path's results, and NSD exists to find scales the other
+    // path cannot.
     void finishOneBrowsePath(int generation, bool ran);
 
     int m_outstanding = 0;      // A-record lookups still pending
@@ -220,10 +187,9 @@ private:
     QList<int> m_lookupIds;     // QHostInfo lookup ids (system-resolver path)
     QTimer* m_timeoutTimer = nullptr;
 
-    // Same role as m_browseCancel below, for the direct A-record workers.
-    // Without it, cancelInFlight() bumped the generation so the RESULT was
-    // discarded, but three pool threads still blocked for the full timeout —
-    // and app quit waits on the pool.
+    // Same role as m_browseCancel below, for the direct A-record workers: without
+    // it a cancelled probe's pool threads block for the full timeout, and app
+    // quit waits on the pool.
     std::shared_ptr<std::atomic<bool>> m_probeCancel;
 
     bool m_browseInFlight = false;
@@ -233,16 +199,13 @@ private:
     int m_browsePathsOutstanding = 0;
     // OR of what each path reported, so "ran" stays true when either path ran.
     bool m_browseAnyRan = false;
-    // Polled by the blocking worker so stopBrowse() can actually stop it.
-    // Without this the worker holds a QThreadPool thread for its full deadline,
-    // and ~QCoreApplication's unconditional waitForDone() (verified:
-    // qtbase/src/corelib/kernel/qcoreapplication.cpp:954) turns that into a
-    // multi-second hang on quit with the UI already gone.
+    // Polled by the blocking worker so stopBrowse() can stop it. Otherwise it
+    // holds a QThreadPool thread for its full deadline, and ~QCoreApplication's
+    // unconditional waitForDone() (qtbase/src/corelib/kernel/qcoreapplication.cpp:954)
+    // makes that a multi-second hang on quit with the UI already gone.
     std::shared_ptr<std::atomic<bool>> m_browseCancel;
 
-    // Monotonically increasing generation, bumped by cancelInFlight(), so a
-    // late worker result from a cancelled or timed-out probe is dropped. The
-    // blocking mDNS worker cannot be interrupted mid-query, so it always
-    // finishes on its own and its result must be discarded by this check.
+    // Bumped by cancelInFlight() so a late result from a cancelled or timed-out
+    // probe is dropped; the blocking mDNS worker cannot be interrupted mid-query.
     int m_probeGeneration = 0;
 };

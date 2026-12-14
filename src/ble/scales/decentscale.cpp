@@ -11,11 +11,9 @@
 #define DECENT_WARN(msg) SCALE_WARN("DecentScale", msg)
 
 namespace {
-// Written at two sites — the poll that emits it and the disconnect that closes
-// its run — and LogCollapse decides "repeat" by comparing text, so the two must
-// stay byte-identical or the collapse silently stops collapsing. It doubles as
-// the collapse KEY, which is safe here only because this file has exactly one
-// collapsed line; a second one gets its own key rather than sharing this.
+// Used by the poll and the disconnect flush, which LogCollapse matches by text.
+// Doubles as the collapse KEY — safe only while this is the file's one
+// collapsed line.
 inline QString batteryPollText() {
     return QStringLiteral("Polling battery (display-on refresh)");
 }
@@ -61,11 +59,9 @@ void DecentScale::connectToDevice(const QBluetoothDeviceInfo& device) {
         return;
     }
 
-    // A fresh connect invalidates any previous session's supervision. Without
-    // this, a connect issued over a live connection clears
-    // m_characteristicsReady while the watchdog keeps running: its guard then
-    // stops it mid-session and command writes drop silently while weight
-    // still flows.
+    // A connect over a live connection would otherwise leave the watchdog
+    // running against cleared m_characteristicsReady, silently dropping
+    // command writes while weight still flows.
     stopWatchdog();
     stopHeartbeat();
 
@@ -84,12 +80,8 @@ void DecentScale::onTransportDisconnected() {
     DECENT_LOG(DECENZA_BLE_MSG_TRANSPORT_DISCONNECTED);  // ScaleDevice reports the drop
     stopWatchdog();
     stopHeartbeat();
-    // The discovered characteristics don't outlive the link. Clearing
-    // m_characteristicsReady blocks writes to a dead transport and keeps
-    // wake() (DE1 wake path) from restarting the heartbeat/watchdog on a
-    // disconnected scale (#1519); m_serviceFound is cleared alongside so the
-    // next discovery starts clean. Both are set again by the next connect's
-    // discovery callbacks.
+    // Blocks writes to a dead transport and keeps wake() (DE1 wake path) from
+    // restarting the heartbeat/watchdog on a disconnected scale (#1519).
     m_serviceFound = false;
     m_characteristicsReady = false;
     if (m_checksumDisabled) {
@@ -97,9 +89,6 @@ void DecentScale::onTransportDisconnected() {
     }
     m_consecutiveChecksumFailures = 0;
     m_checksumDisabled = false;
-    // Re-log the firmware version on the next connect — the LED-response
-    // packet only arrives periodically, but capturing it fresh per connect
-    // is what makes the line useful for triage.
     if (!m_firmwareVersion.isEmpty()) {
         m_firmwareVersion.clear();
         emit firmwareVersionChanged();
@@ -107,9 +96,6 @@ void DecentScale::onTransportDisconnected() {
     m_lastBatteryByte = -1;
     m_ticksSinceBatteryPoll = 0;
     m_lcdOn = true;
-    // Run end for the battery-poll collapse. Reported rather than dropped: the
-    // count IS the connection's polling history, and discarding it is the same
-    // misattribution as never flushing, only quieter (logcollapse.h).
     {
         const LogCollapse::Collapsed collapsed =
             m_pollLog.flush(batteryPollText(), QDateTime::currentMSecsSinceEpoch());
@@ -125,20 +111,12 @@ void DecentScale::onTransportDisconnected() {
 
 void DecentScale::onTransportError(const QString& message) {
     DECENT_WARN(QString("Transport error: %1").arg(message));
-    // error() covers both fatal link deaths and transient per-operation
-    // failures (e.g. a single characteristic-write error on a live link).
-    // Only tear down when the transport reports the link is actually gone —
-    // a blanket setConnected(false) here parks the app on "disconnected"
-    // over a live, streaming link (the scan-based reconnect ladder can't
-    // recover that: a connected peripheral doesn't advertise). Don't treat
-    // isConnected() as the dead-link detector: both transports' connected
-    // flags lag the async disconnect callback, so at error() time this
-    // check almost always still reads "connected". The watchdog is the real
-    // detector — it supervises the weight feed and forces a propagated
-    // disconnect if data actually stopped. Errors before the watchdog is
-    // armed (setup phase) are bounded by BLEManager's 20s connection
-    // timeout, which tears down a stuck link so retry scans can see the
-    // scale again (#1519).
+    // error() also covers transient per-operation failures on a live link.
+    // Tearing down on every one parks the app on "disconnected" over a
+    // streaming link that the scan-based ladder can't recover (a connected
+    // peripheral doesn't advertise). isConnected() lags the async disconnect,
+    // so it is not the dead-link detector — the watchdog is. Setup-phase
+    // errors are bounded by BLEManager's 20s connection timeout (#1519).
     if (!m_transport || !m_transport->isConnected()) {
         onTransportDisconnected();
     }
@@ -154,9 +132,8 @@ void DecentScale::onServicesDiscoveryFinished() {
     if (!m_serviceFound) {
         DECENT_WARN("Decent Scale service not found");
         m_transport->disconnectFromDevice();
-        // The Qt transport's disconnectFromDevice() never emits
-        // disconnected(), so run the disconnect handling directly — see the
-        // watchdog-exhaustion comment in onWatchdogFired() (#1519).
+        // The Qt transport never emits disconnected() here — see
+        // onWatchdogFired() (#1519).
         onTransportDisconnected();
         return;
     }
@@ -173,107 +150,56 @@ void DecentScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& servi
     DECENT_LOG("Characteristics discovered");
     m_characteristicsReady = true;
 
-    // BEFORE setConnected(), which emits connectedChanged() SYNCHRONOUSLY
-    // (scaledevice.cpp) and so hands control to observers while this function is
-    // still mid-way through the connect sequence. One of them re-enters us:
-    // main.cpp's connectedChanged handler calls wake() when scaleLcdRestorePending
-    // is set (the DE1 slept, the link dropped, the scale came back). With the flag
-    // still false at that instant, wake()'s guards both pass and it arms the
-    // watchdog HERE — about 300 ms before the notify-enable is even submitted, and
-    // on a contended radio well over a second before it reaches the dispatcher.
-    // kWatchdogFirstTimeoutMs is 1000 ms, so it expires against a question that
-    // was never asked, logs "no initial weight data", and re-enables — the very
-    // duplicate CCCD write PR Kulitorum/Decenza#1885 deleted the 400 ms repeat to avoid. Ten of those
-    // force-disconnect a healthy scale.
-    //
-    // This is the same defect the guard in wake() was written for (arming a
-    // "did weight arrive" clock against something that is not an enable); it just
-    // reaches it by a path the flag was not yet set to cover. Nothing between here
-    // and the wake sequence below reads the flag, so setting it early is free.
+    // BEFORE setConnected(), whose connectedChanged() is SYNCHRONOUS
+    // (scaledevice.cpp): main.cpp's handler re-enters wake() when
+    // scaleLcdRestorePending is set. With the flag still false, wake() would
+    // arm the watchdog ~300 ms before the notify-enable is even submitted; at
+    // 1000 ms it expires, re-enables — the duplicate CCCD write #1885 removed
+    // the 400 ms repeat to avoid — and ten of those force-disconnect a healthy
+    // scale.
     m_watchdogArmPending = true;
 
     setConnected(true);
 
-    // Start periodic heartbeat to keep connection alive
     startHeartbeat();
 
-    // Follow de1app sequence (temporal order):
-    // 1. Heartbeat immediately
-    // 2. LCD at 200ms
-    // 3. Enable notifications at 300ms
-    // 4. LCD at 500ms (in case first was dropped)
-    // 5. Heartbeat at 2000ms
-    //
-    // de1app also enables notifications a second time at 400ms "for
-    // reliability". We do not, because under the shared GATT queue that second
-    // enable is not a cheap duplicate — it is a second queued CCCD write behind
-    // a first that has usually not been dispatched yet. Measured on this tablet
-    // with the DE1 connecting concurrently: the two enables dispatched 1161 ms
-    // and 1097 ms after being queued, and they are what produced the session's
-    // only Bluetooth warning — BleGattQueue's "N Bluetooth operation(s) were
-    // delayed because another device was using the radio; the worst (scale
-    // enable notifications) waited 1161 ms".
-    //
-    // Nothing is lost. The failure the blanket retry guards against — an enable
-    // that reached the scale and was ignored — is exactly what the watchdog
-    // detects (no weight data within kWatchdogFirstTimeoutMs of the enable
-    // ISSUING, see onNotificationsIssued) and it re-enables on each retry. That
-    // is the evidence-driven version of the same recovery: it fires when weight
-    // data actually failed to arrive, rather than every connect regardless.
+    // de1app's wake sequence; the second LCD command covers a dropped first.
+    // de1app also re-enables notifications at 400ms "for reliability". Not
+    // here: under the shared GATT queue it is a second CCCD write behind an
+    // undispatched first. Measured on a tablet with the DE1 connecting
+    // concurrently, the two enables dispatched 1161 ms and 1097 ms after
+    // queuing — the session's only Bluetooth warning. An enable the scale
+    // ignored is caught by the watchdog, which re-enables on each retry.
 
     DECENT_LOG("Starting de1app-style wake sequence");
 
-    // Heartbeat immediately
     sendHeartbeat();
 
-    // LCD enable at 200ms
     // Both LCD steps are skipped while displayHeldOff() (a connect under the
-    // screensaver). Nothing else is lost: the heartbeat started above, and the watchdog
-    // is armed by onNotificationsIssued().
+    // screensaver).
     QTimer::singleShot(200, this, [this]() {
         if (!m_transport || !m_characteristicsReady || displayHeldOff()) return;
         DECENT_LOG("Sending wake/LCD command (200ms)");
         wake();
     });
 
-    // Enable BLE notifications at 300ms
     QTimer::singleShot(300, this, [this]() {
         if (!m_transport || !m_characteristicsReady) return;
         enableWeightNotifications("300ms");
         armWatchdogIfEnableNeverIssues();
     });
 
-    // LCD enable again at 500ms (in case first was dropped)
     QTimer::singleShot(500, this, [this]() {
         if (!m_transport || !m_characteristicsReady || displayHeldOff()) return;
         DECENT_LOG("Sending wake/LCD command again (500ms)");
         wake();
     });
 
-    // NOT armed here. Armed when the notify-enable it is timing actually reaches
-    // the radio — see onNotificationsIssued().
-    //
-    // The budget below is "did weight data start flowing after we enabled
-    // notifications", and it used to be measured from this point on the
-    // assumption that the enables submitted just above go out immediately. Under
-    // the shared GATT queue that assumption broke: with the DE1 connecting at
-    // the same time the enable is queued behind the machine's connect burst.
-    // Measured on a tablet — enableNotifications called at 7.221 s, dispatched
-    // at 8.483 s — so the watchdog expired 50 ms BEFORE the scale had been asked
-    // anything, reported "no initial weight data" and burned a retry.
-    //
-    // The interval was never wrong; the moment it started from was. So this
-    // arms nothing and the issue callback does — a timer that begins when its
-    // subject begins, which is the timers-as-guards rule rather than a tuning
-    // change. Restarting an already-running timer on issue would have been the
-    // smaller edit and would have left the same bug reachable: an enable that is
-    // still queued when the watchdog was never armed at all (a wake sequence cut
-    // short) has nothing to restart.
-    //
-    // Set at the top of this function rather than here — see the comment beside
-    // it for the re-entrant observer that reaches wake() before this point.
+    // The watchdog is NOT armed here but in onNotificationsIssued(): with the
+    // DE1 connecting, the enable queues behind its connect burst (measured:
+    // called at 7.221 s, dispatched at 8.483 s), so a watchdog armed here
+    // expired 50 ms BEFORE the scale was asked anything.
 
-    // Heartbeat at 2000ms
     QTimer::singleShot(2000, this, [this]() {
         if (!m_transport || !m_characteristicsReady) return;
         DECENT_LOG("Sending heartbeat (2000ms)");
@@ -281,34 +207,19 @@ void DecentScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& servi
     });
 }
 
-// The watchdog is armed BY the enable reaching the radio (onNotificationsIssued),
-// so an enable that fails BEFORE dispatch arms nothing: m_watchdogArmPending stays
-// set, wake()'s own arm is gated on that same flag being clear (and startWatchdog()
-// declines a second arm besides), and the watchdog never fires — no re-enable, no retry ladder, no disconnect, with the app still
-// believing a scale is connected that will never report a weight. That is the
-// #1519 symptom.
+// An enable that fails BEFORE dispatch arms nothing: m_watchdogArmPending stays
+// set, wake() is gated on it, and the watchdog never fires — the app believes a
+// scale is connected that will never report a weight (#1519). Four paths in
+// QtScaleBleTransport::enableNotifications fail without notificationsIssued
+// (link not ready — live during the DE1's connect burst — service missing,
+// characteristic invalid, no CCCD; CoreBluetooth likewise), plus an operation
+// the queue never dispatches.
 //
-// Four paths in QtScaleBleTransport::enableNotifications reach failGattOperation()
-// without emitting notificationsIssued (link not ready, service missing,
-// characteristic invalid, no CCCD; CoreBluetooth has the same shape), and the
-// first is live during the DE1's concurrent connect burst. A fifth case is an
-// operation the queue never dispatches at all.
-//
-// The 400 ms duplicate enable used to cover this by accident — a second,
-// independent chance to arm. Removing it removed that, so the arm needs a path
-// that does not depend on the enable succeeding.
-//
-// TIMED FROM THE SUBMISSION, and deliberately generous. An earlier version hung
-// this off the wake sequence's existing 2000 ms step, which left only ~540 ms of
-// margin: the enable is submitted at 300 ms, and this file's own measurement 100
-// lines up records 1161 ms of queue wait with the DE1 connecting concurrently, so
-// dispatch at ~1461 ms. Tripping early is not harmless — it WARNs that an enable
-// still sitting in the queue "never reached the radio", and its retry submits a
-// second CCCD write behind the first, which is the exact thing removing the
-// duplicate was meant to stop. So the budget is the transport's own operation
-// clock (ScaleBleTransport::OPERATION_TIMEOUT_MS, 5 s) plus a margin: past this
-// point the queue has either abandoned the operation or is wedged, and both want
-// the watchdog running.
+// TIMED FROM SUBMISSION, and generous: submitted at 300 ms with up to 1161 ms
+// of queue wait means dispatch at ~1461 ms, and tripping early WARNs falsely
+// and queues a second CCCD write. Past the transport's own operation clock
+// (OPERATION_TIMEOUT_MS, 5 s) plus margin, the queue has abandoned the
+// operation or is wedged.
 void DecentScale::armWatchdogIfEnableNeverIssues() {
     QTimer::singleShot(kEnableIssueBudgetMs, this, [this]() {
         if (!m_transport || !m_characteristicsReady) return;
@@ -324,13 +235,9 @@ void DecentScale::armWatchdogIfEnableNeverIssues() {
 void DecentScale::onCharacteristicChanged(const QBluetoothUuid& characteristicUuid,
                                           const QByteArray& value) {
     if (characteristicUuid == Scale::Decent::READ) {
-        // Only a frame the parser DECODED counts as the feed being alive. The
-        // tickle used to run first and unconditionally, so a scale sending
-        // nothing this driver can read -- one left in ADS debug mode, or framing
-        // in a way we do not decode -- kept the watchdog satisfied forever: the
-        // app reported connected and healthy while the weight sat frozen and
-        // stop-at-weight never fired. The watchdog exists to catch exactly that
-        // and was being fed by the frames that caused it.
+        // Only a DECODED frame feeds the watchdog: a scale sending frames we
+        // can't read (e.g. ADS debug mode) must not look alive while the weight
+        // is frozen and stop-at-weight never fires.
         if (parseWeightData(value))
             tickleWatchdog();
     }
@@ -343,8 +250,6 @@ void DecentScale::logFrameShapeOnce(const QString& shape, const QByteArray& data
         DECENT_LOG(line);
 }
 
-// Returns true when the frame was decoded, which is what the caller treats as
-// the weight feed being alive.
 bool DecentScale::parseWeightData(const QByteArray& data) {
     if (data.size() < 2) {
         logFrameShapeOnce(QString("Undersized frame, %1 bytes").arg(data.size()), data);
@@ -355,14 +260,9 @@ bool DecentScale::parseWeightData(const QByteArray& data) {
 
     uint8_t command = d[1];
 
-    // Dispatch on LENGTH before checksum, so a frame this driver cannot decode
-    // never reaches the v1 auto-disable counter below.
-    //
-    // A notification carries exactly one frame, so the length is known and the
-    // exact form of the question is the right one -- notifiedFrameLength() asks
-    // only whether enough bytes have arrived, which suits the USB stream framer.
-    // Without this a 12-byte frame of any type would be read as a 7-byte packet
-    // and spend the auto-disable budget.
+    // Dispatch on LENGTH before checksum, so an undecodable frame never spends
+    // the v1 auto-disable budget. One notification is exactly one frame, hence
+    // the exact form (notifiedFrameLength() suits the USB stream framer).
     const qsizetype frameLen = DecentScaleProtocol::notifiedFrameLengthExact(command, data.size());
     if (frameLen == 0) {
         logFrameShapeOnce(QString("Undecodable frame, type 0x%1, %2 bytes")
@@ -372,16 +272,13 @@ bool DecentScale::parseWeightData(const QByteArray& data) {
         return false;
     }
     if (command == DecentScaleProtocol::TypeAdsDebug) {
-        // Not decoded — nothing in the app consumes ADS internals. Recorded so a
-        // submitted log shows the scale was left in ADS debug mode, which is
-        // settable over either transport and persists until cleared or reboot,
-        // so Decenza can meet a scale already in it.
+        // Not decoded; logged because ADS debug mode persists until cleared or
+        // reboot, so Decenza can meet a scale already in it.
         logFrameShapeOnce(QStringLiteral("ADS debug frame (type 0x25)"), data);
         return false;
     }
 
-    // Validate XOR checksum on all packet types except LED response (0x0A),
-    // which uses all 7 bytes for data and has no room for a checksum.
+    // LED response (0x0A) uses all 7 bytes for data, leaving no room for a checksum.
     // See: https://github.com/Kulitorum/Decenza/issues/560
     // Original Decent Scale (v1) does not compute checksums correctly — auto-disable
     // after consecutive failures. See: https://github.com/Kulitorum/Decenza/issues/630
@@ -404,7 +301,6 @@ bool DecentScale::parseWeightData(const QByteArray& data) {
     }
 
     if (command == DecentScaleProtocol::TypeWeight || command == DecentScaleProtocol::TypeWeightAlt) {
-        // Weight data
         int16_t weightRaw = (static_cast<int16_t>(d[2]) << 8) | d[3];
         double weight = weightRaw / 10.0;  // Weight in grams
         setWeight(weight);
@@ -420,11 +316,8 @@ bool DecentScale::parseWeightData(const QByteArray& data) {
             setCharging(true);
             setBatteryLevel(100);  // Keep "100" reporting so existing UI bindings don't regress
         }
-        // Log the raw packet plus the byte we're parsing as battery, so a
-        // "battery reading looks wrong" report can be diagnosed without
-        // inferring from the UI. First LED-response per connect logs once;
-        // subsequent packets warn-log only on change. Same shape as the
-        // firmware-version log below.
+        // Raw packet logged on first sight and on change, so a "battery looks
+        // wrong" report can be diagnosed.
         const int battInt = static_cast<int>(battByte);
         if (m_lastBatteryByte != battInt) {
             const QString packet = QStringLiteral("%1 %2 %3 %4 %5 %6 %7")
@@ -441,9 +334,7 @@ bool DecentScale::parseWeightData(const QByteArray& data) {
                            .arg(battInt)
                            .arg(packet));
             } else {
-                // DEBUG: a battery byte ticking 62 -> 61 is the battery
-                // discharging, which is what batteries do. It was at WARN, so
-                // routine drain read as a fault in every submitted log.
+                // DEBUG: 62 -> 61 is routine discharge, not a fault.
                 DECENT_LOG(QString("Battery byte changed: 0x%1 -> 0x%2 (%3 -> %4) — LED response raw: %5")
                             .arg(m_lastBatteryByte, 2, 16, QLatin1Char('0'))
                             .arg(battByte, 2, 16, QLatin1Char('0'))
@@ -455,11 +346,10 @@ bool DecentScale::parseWeightData(const QByteArray& data) {
         }
         // Firmware version: bytes [5-6], encoded per openscale (HDS)
         // include/decent_protocol.h buildLedResponsePacket — byte [5] is
-        // BCD-packed major (00..99),
-        // byte [6] is (minor << 4) | patch. A patch above 15 corrupts the
-        // minor nibble (3.1.17 reads as 3.1.1); HdsFirmwareUpdateController
-        // resolves that against the catalog. Source `FW: 3.0.9` → 0x03 0x09.
-        // Logged once per connect, with the raw bytes for triage.
+        // BCD-packed major (00..99), byte [6] is (minor << 4) | patch. A patch
+        // above 15 corrupts the minor nibble (3.1.17 reads as 3.1.1);
+        // HdsFirmwareUpdateController resolves that against the catalog.
+        // Source `FW: 3.0.9` → 0x03 0x09.
         const QString version = DecentScaleProtocol::decodeHdsFirmwareVersion(d[5], d[6]);
         if (m_firmwareVersion != version) {
             DECENT_LOG(QString("Firmware version: %1 (raw 0x%2 0x%3)")
@@ -470,14 +360,10 @@ bool DecentScale::parseWeightData(const QByteArray& data) {
             emit firmwareVersionChanged();
         }
     } else if (command == 0xAA) {
-        // Button pressed
         int button = d[2];
         emit buttonPressed(button);
     } else {
-        // A 7-byte frame of a type this driver has no branch for. Its checksum
-        // was valid, so the scale is framing correctly and we simply do not read
-        // this one -- distinct from the undecodable shapes above, and not
-        // evidence that the weight feed is alive.
+        // A validly checksummed frame we don't read: not evidence the feed is alive.
         logFrameShapeOnce(QString("Unhandled frame type 0x%1")
                               .arg(command, 2, 16, QChar('0')),
                           data);
@@ -487,28 +373,21 @@ bool DecentScale::parseWeightData(const QByteArray& data) {
 }
 
 void DecentScale::sendKeepAlive() {
-    // Base class 30s timer still fires, but this override intentionally does nothing.
-    // The 1s heartbeat handles keep-alive, and the watchdog handles stale data detection.
+    // The 1s heartbeat is the keep-alive; the watchdog detects stale data.
 }
 
 void DecentScale::onNotificationsIssued(const QBluetoothUuid& characteristicUuid) {
-    // The weight stream only: an enable for anything else says nothing about
-    // when weight data should start.
     if (characteristicUuid != Scale::Decent::READ) return;
 
     if (m_watchdogArmPending) {
-        // First enable of this wake sequence reaching the radio. startWatchdog()
-        // resets the retry counter, which is right exactly once per sequence.
+        // startWatchdog() resets the retry counter: right once per sequence.
         m_watchdogArmPending = false;
         startWatchdog();
         return;
     }
 
-    // A later enable — today only one the watchdog itself issued on retry (the
-    // wake sequence's own 400 ms repeat is gone; see the sequence comment).
-    // Restart the countdown so it measures from this attempt, but do NOT go
-    // through startWatchdog(): resetting the retry counter here would let the
-    // watchdog retry forever.
+    // A later enable (the watchdog's own retry): restart the countdown, but not
+    // via startWatchdog(), whose counter reset would let it retry forever.
     if (m_watchdogTimer && m_watchdogTimer->isActive()) {
         m_watchdogTimer->start(m_watchdogUpdatesSeen ? kWatchdogTickleTimeoutMs
                                                      : kWatchdogFirstTimeoutMs);
@@ -522,25 +401,11 @@ void DecentScale::enableWeightNotifications(const QString& reason) {
 }
 
 void DecentScale::startWatchdog() {
-    // Already running: leave it entirely alone. This resets m_watchdogRetries and
-    // m_watchdogUpdatesSeen, so a second arm silently restores the whole retry
-    // budget and forgets that weight data had been seen — the next lapse is then
-    // timed as a first sight (kWatchdogFirstTimeoutMs) rather than as a stall.
-    // Build 3574's log shows two arms 198 ms apart: the enable issued at 5.040 s
-    // and cleared the pending flag, then the 500 ms wake() armed again at
-    // 5.238 s. Before PR Kulitorum/Decenza#1885 quietened the connect burst the enable landed after
-    // both wakes, so this was unreachable.
-    //
-    // The guard lives HERE rather than at the caller because startWatchdog() has
-    // three callers — wake(), onNotificationsIssued() and
-    // armWatchdogIfEnableNeverIssues() — and only one of them was guarded. That
-    // left the others correct by an invariant nothing asserts. startHeartbeat()
-    // below took the same decision for the same reason.
-    //
-    // Note this is NOT onNotificationsIssued()'s "later enable" rule, which
-    // restarts the countdown while preserving the counters. This restarts
-    // nothing: a wake()'s LCD write carries no information about when weight data
-    // should arrive, so the window already in flight is the correct one to keep.
+    // Already running: leave it alone. A second arm would restore the whole
+    // retry budget and forget weight had been seen. Build 3574's log shows two
+    // arms 198 ms apart: the enable issued at 5.040 s, then the 500 ms wake()
+    // armed again at 5.238 s (reachable since #1885). Guarded here, not per
+    // caller, because there are three callers.
     if (m_watchdogTimer && m_watchdogTimer->isActive()) return;
 
     if (!m_watchdogTimer) {
@@ -550,7 +415,6 @@ void DecentScale::startWatchdog() {
     }
     m_watchdogUpdatesSeen = false;
     m_watchdogRetries = 0;
-    // Initial timeout: verify weight data starts flowing within 1s
     m_watchdogTimer->start(kWatchdogFirstTimeoutMs);
     DECENT_LOG(QString("Watchdog started (initial %1ms timeout)").arg(kWatchdogFirstTimeoutMs));
 }
@@ -561,21 +425,16 @@ void DecentScale::stopWatchdog() {
     }
     m_watchdogUpdatesSeen = false;
     m_watchdogRetries = 0;
-    // A wake sequence torn down before its enable reached the radio must not
-    // leave this pending: a later sequence's enable would otherwise arm a
-    // watchdog belonging to a connection that is already gone.
+    // Else a later sequence's enable would arm for a connection that is gone.
     m_watchdogArmPending = false;
 }
 
 void DecentScale::tickleWatchdog() {
-    // startWatchdog() is the only legitimate arm point. A stray notification
-    // arriving after stopWatchdog() (post-disconnect, or sleep()) must not
-    // resurrect supervision — a tickle-restarted watchdog on a sleeping scale
-    // exhausts its retries against the silent feed and force-disconnects it.
+    // A stray notification after stopWatchdog() must not resurrect supervision:
+    // on a sleeping scale it would exhaust its retries and force-disconnect.
     if (!m_watchdogTimer || !m_watchdogTimer->isActive()) return;
     m_watchdogUpdatesSeen = true;
     m_watchdogRetries = 0;
-    // Reset to subsequent timeout: 2s until next expected update
     m_watchdogTimer->start(kWatchdogTickleTimeoutMs);
 }
 
@@ -589,11 +448,9 @@ void DecentScale::onWatchdogFired() {
     m_watchdogRetries++;
 
     if (!m_watchdogUpdatesSeen) {
-        // Never received any weight data since connection
         DECENT_WARN(QString("Watchdog: no initial weight data (retry %1/%2)")
                     .arg(m_watchdogRetries).arg(kWatchdogMaxRetries));
     } else {
-        // Was receiving data but it stopped
         DECENT_WARN(QString("Watchdog: weight data stale for >%1ms (retry %2/%3)")
                     .arg(kWatchdogTickleTimeoutMs).arg(m_watchdogRetries).arg(kWatchdogMaxRetries));
     }
@@ -603,25 +460,16 @@ void DecentScale::onWatchdogFired() {
         stopWatchdog();
         stopHeartbeat();
         m_transport->disconnectFromDevice();
-        // The Qt transport's disconnectFromDevice() tears the link down
-        // without emitting disconnected() — it severs the controller's
-        // signals first (see QtScaleBleTransport::disconnectFromDevice; its
-        // connection-priority backoff path compensates likewise, by emitting
-        // disconnected() itself after teardown). Run the disconnect handling
-        // directly: it drives setConnected(false) → connectedChanged, which
-        // the auto-reconnect ladder in main.cpp is gated on. Without this the
-        // app keeps believing the scale is connected — no reconnect is ever
-        // scheduled and the Connections scan filters the scale out as already
-        // known (#1519). The CoreBluetooth transport, by contrast, DOES
-        // deliver a late queued disconnected() after its cancel, so on
-        // iOS/macOS onTransportDisconnected() runs a second time — it must
-        // stay idempotent (setConnected change-guards; the timer stops and
-        // flag clears are no-ops on repeat).
+        // The Qt transport's disconnectFromDevice() never emits disconnected()
+        // (it severs the controller's signals first), so run the handling
+        // directly: main.cpp's reconnect ladder is gated on connectedChanged,
+        // and without it the scale stays "connected" forever (#1519).
+        // CoreBluetooth DOES deliver a late disconnected(), so this must stay
+        // idempotent.
         onTransportDisconnected();
         return;
     }
 
-    // Re-enable notifications and restart watchdog
     enableWeightNotifications(QString("watchdog retry %1").arg(m_watchdogRetries));
     if (m_watchdogTimer) {
         m_watchdogTimer->start(m_watchdogUpdatesSeen ? kWatchdogTickleTimeoutMs : kWatchdogFirstTimeoutMs);
@@ -630,8 +478,7 @@ void DecentScale::onWatchdogFired() {
 
 void DecentScale::sendCommand(const QByteArray& command) {
     if (!m_transport || !m_characteristicsReady) {
-        // Not silent: a dropped tare/timer command is invisible in the UI, so
-        // leave a trace for triage.
+        // A dropped tare/timer command is invisible in the UI.
         DECENT_LOG(QString("Command 0x%1 dropped - not connected")
                    .arg(command.isEmpty() ? 0 : static_cast<uint8_t>(command[0]),
                         2, 16, QChar('0')));
@@ -679,12 +526,9 @@ void DecentScale::startFirmwareUpdate(const QString& targetVersion) {
         return;
     }
     DECENT_INFO(DecentScaleProtocol::firmwareUpdateStartingMessage(targetVersion));
-    // sendCommand pads to the fixed 7-byte packet, which stays correct here for
-    // two independent reasons: the Bluetooth path has no framer at all — one
-    // characteristic write goes to one handler, which reads data[2..4] for a
-    // targeted 0x1B and stops (openscale include/ble.h) — and that handler's
-    // length check is a minimum, not an equality
-    // (openscale include/decent_protocol.h, decentRequireLength is `>=`).
+    // Padding to 7 bytes is fine: one write reaches one handler, which reads
+    // data[2..4] for a targeted 0x1B (openscale include/ble.h), and its length
+    // check is a minimum (include/decent_protocol.h, decentRequireLength `>=`).
     sendCommand(command);
 }
 
@@ -699,41 +543,26 @@ void DecentScale::sleep() {
     connect(m_transport, &ScaleBleTransport::characteristicWritten,
             this, [this]() { emit sleepCompleted(); },
             Qt::SingleShotConnection);
-    // Command 0A 02 00 disables LCD and puts scale to sleep
     sendCommand(QByteArray::fromHex("0A0200"));
 }
 
 void DecentScale::wake() {
-    // Command 0A 01 01 00 01 enables LCD (grams mode)
-    // Must match official de1app: 03 0A 01 01 00 01 [xor]
+    // LCD on, grams mode. Must match de1app: 03 0A 01 01 00 01 [xor]
     sendCommand(QByteArray::fromHex("0A01010001"));
     m_lcdOn = true;
 
-    // Restart heartbeat and watchdog if they were stopped by sleep().
     if (m_characteristicsReady) {
         startHeartbeat();
-        // But NOT while an enable is still on its way to the radio.
-        //
-        // wake() has two callers with opposite needs. After sleep() the scale's
-        // notifications were never disabled, so nothing is pending and arming
-        // here is right. During the CONNECT wake sequence, wake() is called at
-        // 200 ms and 500 ms while the notify-enables sit in the shared queue —
-        // and arming there starts a "did weight data arrive" clock against an
-        // LCD command, before the scale has been asked for weight at all.
-        //
-        // Measured on a tablet: armed at 6.412 by the 500 ms wake, expired at
-        // 7.412, and the enable did not reach the radio until 7.690. The
-        // warning fired 278 ms before the question was asked.
-        //
-        // A watchdog already running is declined by startWatchdog() itself, not
-        // by a second condition here — see the guard at the top of it.
+        // Not while an enable is still on its way: in the CONNECT sequence
+        // (200 ms and 500 ms) that clock would time an LCD command. Measured on
+        // a tablet: armed at 6.412 by the 500 ms wake, expired at 7.412, the
+        // enable reached the radio at 7.690 — 278 ms too early.
         if (!m_watchdogArmPending) startWatchdog();
     }
 }
 
 void DecentScale::disableLcd() {
-    // Command 0A 00 00 turns off LCD but keeps scale powered
-    // This is different from sleep() which powers off the scale completely
+    // Unlike sleep(), keeps the scale powered.
     if (m_lcdOn)
         DECENT_LOG("LCD-off command requested (scale stays powered)");
     sendCommand(QByteArray::fromHex("0A0000"));
@@ -741,42 +570,28 @@ void DecentScale::disableLcd() {
 }
 
 void DecentScale::sendHeartbeat() {
-    // Heartbeat command from de1app: 0A 03 FF FF
-    // Tells scale we're still connected
+    // From de1app.
     sendCommand(QByteArray::fromHex("0A03FFFF"));
 }
 
 void DecentScale::startHeartbeat() {
-    // Already ticking: leave it alone. The connect wake sequence calls this
-    // once directly and then again from each wake() at 200 ms and 500 ms, which
-    // restarted a running timer three times in half a second and logged
-    // "Starting heartbeat timer" for each — a line that was not true twice, and
-    // that reset the battery-poll tick count along with it. The sleep() → wake()
-    // path, where the timer really is stopped, still starts it here.
+    // The connect sequence also calls this from each wake() (200 ms, 500 ms);
+    // restarting would falsely log and reset the battery-poll count.
     if (m_heartbeatTimer && m_heartbeatTimer->isActive()) return;
 
     if (!m_heartbeatTimer) {
         m_heartbeatTimer = new QTimer(this);
-        m_heartbeatTimer->setInterval(1000);  // Every 1 second like de1app
+        m_heartbeatTimer->setInterval(1000);  // de1app's rate
         connect(m_heartbeatTimer, &QTimer::timeout, this, [this]() {
-            // No pause flag: a heartbeat write that raced DE1 characteristic
-            // discovery used to fail with CharacteristicWriteError and drop the
-            // scale on weaker radios (#1176), and BLEManager forwarded a
-            // discovery-active bool through five files to suppress it. Both
-            // sides of that race are queued operations now, so the write waits
-            // its turn instead of being withheld.
+            // No pause during DE1 discovery (#1176): both sides are queued
+            // operations, so the write waits its turn.
             if (!m_characteristicsReady) return;
             sendHeartbeat();
-            // Periodic battery refresh: re-send the display-on command every
-            // kBatteryPollHeartbeatTicks (~4 min). The scale replies with an
-            // LED-response packet whose d[4] byte is parsed in parseWeightData
-            // as battery — heartbeat alone never produces this reply.
+            // Heartbeat alone never produces the LED-response battery reply.
             if (++m_ticksSinceBatteryPoll >= kBatteryPollHeartbeatTicks) {
                 m_ticksSinceBatteryPoll = 0;
                 if (m_lcdOn) {
-                    // Collapsed: identical every ~4 min for the connection's
-                    // life — see m_pollLog. The COMMAND is unconditional; only
-                    // the line about it is suppressed.
+                    // Only the line is collapsed (m_pollLog), never the command.
                     const QString pollText = batteryPollText();
                     LogCollapse::Collapsed collapsed;
                     if (m_pollLog.shouldLog(pollText, pollText,
@@ -785,7 +600,6 @@ void DecentScale::startHeartbeat() {
                     }
                     sendCommand(QByteArray::fromHex("0A01010001"));
                 }
-                // else: skip poll while LCD is off — see m_lcdOn.
             }
         });
     }

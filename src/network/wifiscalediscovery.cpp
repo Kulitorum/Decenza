@@ -24,7 +24,6 @@
 
 QStringList WifiScaleDiscovery::defaultFallbackHostnames()
 {
-    // See the header for why "-2"/"-3" are here and why they are NOT protocol.
     return {QStringLiteral("hds.local"),
             QStringLiteral("hds-2.local"),
             QStringLiteral("hds-3.local")};
@@ -37,15 +36,9 @@ WifiScaleDiscovery::WifiScaleDiscovery(QObject* parent)
     m_timeoutTimer->setSingleShot(true);
     connect(m_timeoutTimer, &QTimer::timeout, this, [this]() {
         if (m_outstanding <= 0) return;
-        // Logs at source through the shared helper: one call writes stderr at
-        // the right severity AND emits for the connections view, so the tier this
-        // class chooses survives. Forwarding a bare string through BLEManager
-        // could not carry it, and the outcomes below are required to be
-        // diagnosable from a user-shared log (see the wifi-scale-discovery spec).
-        // INFO, not WARN, for the same reason as the per-name failure below:
-        // a probe timing out with lookups outstanding is the ordinary outcome on
-        // a network with no HDS scale on it, and WARN would cry wolf on every
-        // scan. The spec only requires it be recorded distinguishably.
+        // INFO, not WARN: timing out with lookups outstanding is the ordinary
+        // outcome on a network with no HDS scale. The wifi-scale-discovery spec
+        // only requires it be recorded distinguishably.
         SCALE_INFO_TAGGED("WifiScaleDiscovery",
             QString("mDNS probe timed out with %1 lookup(s) outstanding")
                 .arg(m_outstanding));
@@ -73,8 +66,6 @@ void WifiScaleDiscovery::probe(const QStringList& hostnames, int timeoutMs) {
     cancelInFlight();
 
     if (hostnames.isEmpty()) {
-        // Nothing to do — report "did not run" so the caller can distinguish
-        // this from a probe that ran and found nothing.
         emit probeFinished(false);
         return;
     }
@@ -92,22 +83,15 @@ void WifiScaleDiscovery::probe(const QStringList& hostnames, int timeoutMs) {
             .arg(hostnames.join(QStringLiteral(", ")))
             .arg(timeoutMs));
 
-    // Which of the two lookup paths runs. This used to be `#ifdef Q_OS_ANDROID`,
-    // and the default is unchanged — mjansson on Android, the system resolver
-    // everywhere else. What the runtime check buys is that a desktop build can be
-    // pointed at Android's exact A-record path (devices_wifi resolver=mjansson),
-    // which is the only way to tell a backend fault from a device fault without
-    // deploying to a device. The browse half already worked this way; this is the
-    // resolve half catching up. See MdnsResolver::HostnameResolver.
+    // A runtime choice, not an #ifdef, so a desktop build can take Android's
+    // A-record path (devices_wifi resolver=mjansson). See MdnsResolver::HostnameResolver.
     const bool direct = MdnsResolver::useDirectHostnameResolver();
 
     for (const QString& hostname : hostnames) {
         if (direct) {
             // Android's stock resolver does not resolve ".local" names, so go
-            // direct. resolveHostname() blocks, hence the worker thread. It takes
-            // its own MulticastLock for the duration; it used to rely on
-            // ShotServer holding one app-wide, which was never true — that
-            // setting defaults to off.
+            // direct. resolveHostname() blocks, hence the worker thread, and
+            // takes its own MulticastLock for the duration.
             QPointer<WifiScaleDiscovery> self(this);
             auto cancel = m_probeCancel;
             auto runnable = QRunnable::create([self, hostname, timeoutMs, generation, cancel]() {
@@ -199,18 +183,13 @@ void WifiScaleDiscovery::browse(int timeoutMs) {
     m_browseAnyRan = false;
     const int generation = ++m_browseGeneration;
     const QString serviceType = QString::fromLatin1(kServiceType);
-    // Shared with the worker so stopBrowse() can end it early. shared_ptr, not a
-    // member pointer, so a worker outliving this object never dereferences freed
-    // memory.
     auto cancel = std::make_shared<std::atomic<bool>>(false);
     m_browseCancel = cancel;
 
     QPointer<WifiScaleDiscovery> self(this);
     auto runnable = QRunnable::create([self, serviceType, timeoutMs, generation, cancel]() {
-        // Runs on a worker thread — browseService() blocks until its deadline.
-        // The onResolved callback also fires on this thread, so each result is
-        // marshalled to the object's thread individually. That is what makes
-        // rows appear as scales answer instead of all at once at the end.
+        // onResolved fires on this worker thread; marshalling each result
+        // individually is what makes rows appear as scales answer.
         MdnsResolver::BrowseStats stats;
         MdnsResolver::browseService(serviceType, timeoutMs,
             [self, generation](const MdnsResolver::ServiceInstance& si) {
@@ -252,11 +231,6 @@ void WifiScaleDiscovery::browse(int timeoutMs) {
                 if (stats.error.isEmpty()) { SCALE_INFO_TAGGED("WifiScaleDiscovery", text); }
                 else { SCALE_WARN_TAGGED("WifiScaleDiscovery", text); }
             }
-            // `ran` is false when the browse could not actually run. Reporting
-            // true here regardless — as an earlier version did — made the flag
-            // structurally incapable of being false and defeated its purpose.
-            // Emitted by finishOneBrowsePath() once the NSD path has also
-            // finished, so browseFinished() stays terminal.
             self->finishOneBrowsePath(generation, stats.error.isEmpty());
         }, Qt::QueuedConnection);
     });
@@ -278,11 +252,9 @@ WifiScaleDiscovery::NsdLine WifiScaleDiscovery::parseNsdLine(const QString& line
         return out;
     }
     if (f.size() < 5) {
-        // Every well-formed line has 5 fields, including below API 36 where `host`
-        // is legitimately EMPTY but still present. So this is a wire-format bug
-        // between the two halves of this feature, not an expected state — and
-        // returning silently makes it indistinguishable from "nothing arrived this
-        // slice", which is the one thing the caller must never confuse it with.
+        // Every well-formed line has 5 fields, `host` present even when empty,
+        // so this is a wire-format bug between the C++ and Java halves. Warn so
+        // it is never mistaken for "nothing arrived this slice".
         SCALE_WARN_TAGGED("WifiScaleDiscovery",
             QString("NSD line malformed (%1 field(s), expected 5) — dropped").arg(f.size()));
         return out;
@@ -305,37 +277,28 @@ WifiScaleDiscovery::NsdLine WifiScaleDiscovery::parseNsdLine(const QString& line
 
 #ifdef Q_OS_ANDROID
 void WifiScaleDiscovery::startNsdBrowse(int timeoutMs, int generation) {
-    // Android's own DNS-SD daemon, running BESIDE the mjansson browse above and
-    // reporting into the same resultFound stream. Not a fallback chained after it:
-    // both start together, because the case this exists for is one where the
-    // mjansson browse returns cleanly and empty, which is indistinguishable from
-    // an empty LAN and so cannot be used as a trigger.
+    // Android's own DNS-SD daemon, running beside the mjansson browse and feeding
+    // the same resultFound stream. Not a fallback: both start together, because
+    // the case this exists for is a mjansson browse that returns cleanly and
+    // empty, indistinguishable from an empty LAN and so unusable as a trigger.
     //
-    // The two fail for unrelated reasons, which is the whole value of running
-    // both, and the reasons are opposite. A unicast reply is acked and retried by
-    // the AP, so it survives a lossy WLAN better — but the scale can only send it
+    // The two fail for opposite reasons. A unicast reply is acked and retried by
+    // the AP, so it survives a lossy WLAN better, but the scale can only send it
     // once it holds this device's MAC, which measurably it does not until we have
-    // sent it IP traffic. A multicast reply needs no MAC and so reaches a scale
-    // this device has never addressed, but is fire-and-forget and, on Android,
-    // needs a held MulticastLock.
+    // sent it IP traffic. A multicast reply needs no MAC but is fire-and-forget
+    // and, on Android, needs a held MulticastLock. So the deterministic failure
+    // (a tablet getting nothing for hours while a Mac resolves the same name) is a
+    // per-peer unicast failure, which NsdManager's multicast path can recover
+    // from. See docs/WIFI_SCALE_MDNS.md for the controls that established this.
     //
-    // So the deterministic failure (a tablet getting nothing for hours while a Mac
-    // resolves the same name) is a per-peer, unicast-path failure, and NsdManager's
-    // multicast path is the one that can recover from it. See
-    // docs/WIFI_SCALE_MDNS.md for the controls that established this and for the
-    // two accounts refuted along the way.
-    //
-    // Deduplication is the caller's, by HOSTNAME — see
-    // WifiScaleResultUtil::upsertByHostname. The same scale answering both paths
-    // is the expected case, not an error, which is why the Java side goes to some
-    // trouble to report the SRV target rather than any other name for the host.
+    // Deduplication is the caller's, by hostname (WifiScaleResultUtil::upsertByHostname).
+    // The same scale answering both paths is expected, which is why the Java side
+    // reports the SRV target rather than any other name for the host.
     auto cancel = m_browseCancel;
     if (!cancel) return;  // browse() always sets it; nothing to run without one
 
     // Per-browse handle. The Java side keys everything by this, so the scan's
-    // instance and the reconnect ladder's instance never stop each other — an
-    // invariant this class's header states and an earlier draft of the helper
-    // broke by holding one static listener.
+    // instance and the reconnect ladder's instance never stop each other.
     static std::atomic<qint64> s_nextNsdToken{1};
     const qint64 token = s_nextNsdToken.fetch_add(1, std::memory_order_relaxed);
 
@@ -343,23 +306,12 @@ void WifiScaleDiscovery::startNsdBrowse(int timeoutMs, int generation) {
     // worker's completion decrements this, and browseFinished() waits for zero.
     ++m_browsePathsOutstanding;
 
-    // Deadline starts HERE, on the object's thread, not when the worker happens
-    // to be scheduled — so this browse ends timeoutMs after browse() was called
-    // whatever the pool does with it. One scan queues five blocking tasks, so the
-    // delay is real.
-    //
-    // Be precise about what this does NOT buy, because an earlier version of this
-    // comment claimed it: it does not make the "Scanning…" indicator clear any
-    // sooner. browseFinished() waits for BOTH paths (finishOneBrowsePath), and the
-    // mjansson path still measures its own deadline from inside its worker, so the
-    // indicator is gated by that one regardless.
-    //
-    // What it does buy is a bounded total, and what it costs is NSD discovery time
-    // when the pool is busy — this window shrinks by the scheduling delay. That
-    // trade is deliberate: an unbounded window on the path that reports last is
-    // worse than a slightly shorter one. If the pool delay ever grows past
-    // timeoutMs the loop below simply never runs, which the cancel check above
-    // already handles.
+    // Deadline starts here, on the object's thread, not when the worker is
+    // scheduled: one scan queues five blocking tasks, so the delay is real. This
+    // bounds the total at the cost of NSD discovery time when the pool is busy.
+    // It does not clear the "Scanning…" indicator sooner: browseFinished() also
+    // waits for the mjansson path, which measures its deadline from inside its
+    // worker. If the pool delay exceeds timeoutMs the loop below never runs.
     QElapsedTimer queuedAt;
     queuedAt.start();
 
@@ -368,9 +320,8 @@ void WifiScaleDiscovery::startNsdBrowse(int timeoutMs, int generation) {
         const char* const kHelper = "io/github/kulitorum/decenza_de1/WifiScaleNsdHelper";
 
         // Every exit from here must retire this path, or browseFinished() never
-        // arrives and callers waiting on it hang. The guard makes that structural
-        // rather than something each early return has to remember. nsdRan stays
-        // false unless discoverServices() actually started.
+        // arrives and callers waiting on it hang. nsdRan stays false unless
+        // discoverServices() actually started.
         bool nsdRan = false;
         const auto retirePath = qScopeGuard([self, generation, &nsdRan]() {
             const bool ran = nsdRan;
@@ -379,29 +330,21 @@ void WifiScaleDiscovery::startNsdBrowse(int timeoutMs, int generation) {
             }, Qt::QueuedConnection);
         });
 
-        // Honour the cancel token BEFORE registering anything with NsdManager.
+        // Honour the cancel token before registering anything with NsdManager.
         // One Android scan queues five blocking tasks on the global pool (this
         // browse, the mjansson browse, and one per fallback hostname), so on a
-        // 4-core tablet at least one starts late — and without this check a
-        // runnable still queued when stopBrowse() or ~WifiScaleDiscovery fired
-        // would register a DiscoveryListener, fall straight out of the loop
-        // below, and tear it down again, doing JNI work for an object that is
-        // already gone.
+        // 4-core tablet at least one starts late, and a runnable still queued
+        // when stopBrowse() or ~WifiScaleDiscovery fired would otherwise do JNI
+        // work for an object that is already gone.
         if (cancel->load(std::memory_order_relaxed))
             return;
 
-        // This path needs the lock MORE than the mjansson one does, and until now
-        // it took none — it silently rode whichever Holder the mjansson worker
-        // happened to be holding. On Android that is backwards: mjansson queries
-        // from an ephemeral port and is answered by UNICAST, which needs no lock,
-        // while NsdManager's answers come back MULTICAST to the group, which the
-        // Wi-Fi driver filters without one.
-        //
-        // So the failure was: mjansson's socket open fails, its Holder is
-        // destroyed, the count hits zero, the filter comes back on, and this
-        // browse spends its remaining window deaf — in exactly the case where it
-        // is the only path that could still find a scale. Reference counted, so
-        // overlapping with mjansson's Holder is free.
+        // This path needs the lock more than mjansson does: mjansson queries from
+        // an ephemeral port and is answered by unicast, which needs no lock, while
+        // NsdManager's answers come back multicast to the group, which the Wi-Fi
+        // driver filters without one. Riding mjansson's Holder would leave this
+        // browse deaf once that socket fails, exactly when it is the only path
+        // that could still find a scale. Reference counted, so overlapping is free.
         MulticastLock::Holder multicastLock;
 
         QJniObject ctx = QNativeInterface::QAndroidApplication::context();
@@ -424,13 +367,10 @@ void WifiScaleDiscovery::startNsdBrowse(int timeoutMs, int generation) {
         }
         nsdRan = true;
 
-        // Poll in slices rather than blocking for the whole window. Two reasons:
-        // results reach the device list as each scale answers instead of all at
-        // once at the deadline, and the cancel token is honoured within one slice.
-        // A worker that ran the full window would pin a QThreadPool thread, and
-        // ~QCoreApplication calls waitForDone() unconditionally
-        // (qtbase/src/corelib/kernel/qcoreapplication.cpp:954) — that is a
-        // multi-second hang on quit with the UI already gone.
+        // Poll in slices so results reach the device list as each scale answers,
+        // and the cancel token is honoured within one slice: a worker pinning a
+        // pool thread for the full window hangs quit, since ~QCoreApplication
+        // calls waitForDone() unconditionally (qtbase/src/corelib/kernel/qcoreapplication.cpp:954).
         constexpr int kPollSliceMs = 400;
         const int sdk = QNativeInterface::QAndroidApplication::sdkVersion();
         const QElapsedTimer& clock = queuedAt;  // see queuedAt: measured from browse(), not from here
@@ -447,18 +387,11 @@ void WifiScaleDiscovery::startNsdBrowse(int timeoutMs, int generation) {
 
             const NsdLine parsed = WifiScaleDiscovery::parseNsdLine(lineObj.toString());
             if (parsed.startFailure) {
-                // discoverServices() only ACCEPTED the request; the real start
+                // discoverServices() only accepted the request; the real start
                 // failure arrives here, asynchronously. Retract nsdRan so this
-                // path retires as "did not run".
-                //
-                // Note what that does and does not achieve, since an earlier
-                // version of this comment overstated it. finishOneBrowsePath ORs
-                // the two paths into m_browseAnyRan, and the mjansson path reports
-                // ran=true whenever it opened a socket — so browseFinished(true)
-                // still goes out unless BOTH failed. This retraction only changes
-                // the signal in that both-failed case. Reporting a per-path `ran`
-                // to devices_wifi, rather than the OR, is what would make an NSD
-                // start failure visible on its own; that is not done here.
+                // path retires as "did not run". finishOneBrowsePath ORs the two
+                // paths, so this changes browseFinished() only when mjansson also
+                // failed; an NSD-only start failure shows only in this log line.
                 nsdRan = false;
                 SCALE_WARN_TAGGED("WifiScaleDiscovery",
                     QString("NSD browse failed to start (NsdManager error %1)")
@@ -506,11 +439,10 @@ void WifiScaleDiscovery::startNsdBrowse(int timeoutMs, int generation) {
             }, Qt::QueuedConnection);
         }
 
-        // Read the Java-side counters BEFORE stopping: everything NsdManager saw
-        // that never reached pollBrowse() is invisible to `resolved`/`unnamed`, so
-        // without these an empty LAN and a browse that found scales and discarded
-        // every one produce the same line. The mjansson path reports the same
-        // distinction as instancesSeen; the spec requires it of both.
+        // Read the Java-side counters before stopping: what NsdManager saw but
+        // never passed to pollBrowse() is invisible to `resolved`/`unnamed`, so
+        // without them an empty LAN and a browse that discarded every scale read
+        // the same. The spec requires this of both paths (mjansson: instancesSeen).
         int nsdSeen = -1, nsdResolveFailed = -1, nsdNoAddress = -1;
         const QJniObject countersObj = QJniObject::callStaticObjectMethod(
             kHelper, "browseCounters", "(J)Ljava/lang/String;",
@@ -554,9 +486,6 @@ void WifiScaleDiscovery::startNsdBrowse(int timeoutMs, int generation) {
 }
 #else
 void WifiScaleDiscovery::startNsdBrowse(int, int) {
-    // Non-Android: the system resolver already speaks mDNS through a daemon that
-    // owns 5353, so there is no second path to add — QHostInfo and Bonjour are
-    // that path. See mdnsresolver.h.
 }
 #endif
 
@@ -568,7 +497,7 @@ void WifiScaleDiscovery::finishOneBrowsePath(int generation, bool ran) {
 
     m_browseAnyRan = m_browseAnyRan || ran;
     if (--m_browsePathsOutstanding > 0)
-        return;  // the other path is still running; browseFinished() is terminal
+        return;
 
     m_browseInFlight = false;
     emit browseFinished(m_browseAnyRan);
@@ -577,8 +506,6 @@ void WifiScaleDiscovery::finishOneBrowsePath(int generation, bool ran) {
 void WifiScaleDiscovery::stopBrowse() {
     if (!m_browseInFlight)
         return;
-    // Signal the worker to stop rather than letting it run out its deadline —
-    // it holds a pool thread, and app shutdown waits on the pool.
     if (m_browseCancel)
         m_browseCancel->store(true, std::memory_order_relaxed);
     m_browseCancel.reset();

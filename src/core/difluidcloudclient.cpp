@@ -14,8 +14,7 @@
 
 namespace {
 
-// No event marks a server that never answers; this bounds the wait, as every other
-// network client here does.
+// No event marks a server that never answers.
 constexpr int TRANSFER_TIMEOUT_MS = 20000;
 
 QString shape(const QJsonValue& v) {

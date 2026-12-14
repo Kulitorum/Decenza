@@ -99,16 +99,11 @@ void logOpenSslFailure(const char* operation)
 #endif
 }
 
-// Query shot list from DB. Returns true on success, false on query failure.
 static bool queryShotList(QSqlDatabase& db, QVariantList& result) {
     QSqlQuery query(db);
-    // Recipe identity is joined in, matching the in-app history list
-    // (history-recipe-identity): live from `recipes` by id, never snapshotted
-    // onto the shot, so renaming a recipe relabels its whole history. LEFT so a
-    // recipe-less shot is still listed. Every column is qualified because the
-    // two tables collide on ten names — deliberately not enumerated here: an
-    // enumerated copy of that list went stale, omitted `profile_json`, and that
-    // omission is what silently emptied the MCP shots_list query.
+    // Recipe identity is joined live from `recipes` (history-recipe-identity), so renaming a
+    // recipe relabels its history; LEFT keeps recipe-less shots. Every column is qualified:
+    // the two tables collide on ten names, deliberately not enumerated (a list goes stale).
     const QString shotsAlias = QStringLiteral("shots");
     if (!query.prepare(QString(R"(
         SELECT shots.id, shots.uuid, shots.timestamp, shots.profile_name, shots.duration_seconds,
@@ -138,7 +133,7 @@ static bool queryShotList(QSqlDatabase& db, QVariantList& result) {
         row["enjoyment0to100"] = query.value(9).toDouble();
         row["hasVisualizerUpload"] = !query.value(10).toString().isEmpty();
         row["grinderSetting"] = query.value(11).toString();
-        row["rpm"] = query.value(17).toLongLong();  // RPM half of the dial-in
+        row["rpm"] = query.value(17).toLongLong();
         row["temperatureOverrideC"] = query.value(12).toDouble();
         row["targetWeightG"] = query.value(13).toDouble();
         row["beverageType"] = query.value(14).toString();
@@ -164,9 +159,8 @@ ShotServer::ShotServer(ShotHistoryStorage* storage, DE1Device* device, QObject* 
     , m_device(device)
 {
     m_sessionBackgroundImageRevision = QUuid::createUuid().toString(QUuid::Id128).toLower();
-    // Timer to cleanup stale connections
     m_cleanupTimer = new QTimer(this);
-    m_cleanupTimer->setInterval(30000);  // Check every 30 seconds
+    m_cleanupTimer->setInterval(30000);  // stale-connection sweep
     connect(m_cleanupTimer, &QTimer::timeout, this, &ShotServer::onCleanupTimerTick);
 }
 
@@ -179,7 +173,6 @@ ShotServer::~ShotServer()
         if (thread)
             thread->wait();
     }
-    // Cleanup any pending requests
     for (auto it = m_pendingRequests.begin(); it != m_pendingRequests.end(); ++it) {
         cleanupPendingRequest(it.key());
     }
@@ -207,15 +200,9 @@ void ShotServer::setMainController(MainController* mainController)
     m_mainController = mainController;
 }
 
-// Retire one socket: clear it out of every container that can hold it, then
-// close and delete it. See the header for why this cannot be left to
-// onDisconnected() firing — close() does not always emit disconnected(), and the
-// states where it does not are precisely the ones the dead-client checks look
-// for.
-//
-// Idempotent: every removal is a no-op on an absent key, close() on a closed
-// socket does nothing, and Qt collapses repeated deleteLater() into one event.
-// So a call that DOES synchronously re-enter through onDisconnected() is safe.
+// See the header for why this cannot be left to onDisconnected(). Idempotent (removals of an
+// absent key, close() on a closed socket, and repeated deleteLater() are all no-ops), so a
+// synchronous re-entry through onDisconnected() is safe.
 void ShotServer::retireSocket(QTcpSocket* socket)
 {
     if (!socket)
@@ -226,9 +213,8 @@ void ShotServer::retireSocket(QTcpSocket* socket)
     m_uploadProgressLog.remove(socket);
     m_screensaverTransfers.remove(socket);
 
-    // The timer is a child of `socket` and dies with it; stopping it here keeps
-    // its lambda from firing in the window before deleteLater() runs. Taking it
-    // out of the map is what stops stop() from dereferencing a freed pointer.
+    // The timer dies with its parent `socket`; stopping it keeps its lambda from firing before
+    // deleteLater() runs, and taking it out of the map keeps stop() off a freed pointer.
     if (QTimer* t = m_keepAliveTimers.take(socket))
         t->stop();
 
@@ -246,10 +232,8 @@ qsizetype ShotServer::lanClientCount() const
     return m_clients.size() - m_remoteWebClients.size();
 }
 
-// Report the recovery, once, with what the silence cost. A limit that was hit
-// and cleared is a different story from one still being hit, and without this
-// the log shows only the "limit reached" line — indistinguishable from a server
-// still refusing everyone.
+// Log the recovery once, with the refusal count; otherwise "limit reached" alone reads as a
+// server still refusing everyone.
 void ShotServer::noteConnectionLimitRecovery()
 {
     if (m_atConnectionLimit && lanClientCount() < MAX_CONNECTIONS) {
@@ -309,9 +293,8 @@ bool ShotServer::start()
     sslConfig.setPeerVerifyMode(QSslSocket::VerifyNone);
     sslServer->setSslConfiguration(sslConfig);
     m_server = sslServer;
-    // Use pendingConnectionAvailable (not newConnection) for QSslServer:
-    // newConnection fires on TCP accept (before SSL handshake), when hasPendingConnections() is still false.
-    // pendingConnectionAvailable fires after handshake completes and socket is added to the pending queue.
+    // QSslServer: newConnection fires at TCP accept, before the handshake, while
+    // hasPendingConnections() is still false; pendingConnectionAvailable fires after it.
     connect(m_server, &QTcpServer::pendingConnectionAvailable, this, &ShotServer::onNewConnection);
     connect(m_server, &QTcpServer::acceptError, this, [this](QAbstractSocket::SocketError err) {
         DIAG_WARN(NETWORK, "ShotServer") << "accept error:" << err
@@ -336,7 +319,6 @@ bool ShotServer::start()
         return false;
     }
 
-    // Load persisted sessions
     loadSessions(m_sessions, kAuthSessionsKey);
     loadSessions(m_remoteWebSessions, kRemoteWebSessionsKey);
 
@@ -358,7 +340,6 @@ bool ShotServer::start()
     connect(m_remoteSessionServer, &RemoteSessionServer::connectionClosed,
             this, &ShotServer::handleRemoteSessionConnectionClosed);
 
-    // Start UDP discovery socket
     m_discoverySocket = new QUdpSocket(this);
     if (m_discoverySocket->bind(QHostAddress::Any, DISCOVERY_PORT, QUdpSocket::ShareAddress | QUdpSocket::ReuseAddressHint)) {
         connect(m_discoverySocket, &QUdpSocket::readyRead, this, &ShotServer::onDiscoveryDatagram);
@@ -368,7 +349,7 @@ bool ShotServer::start()
         DIAG_WARN(NETWORK, "ShotServer") << "Failed to bind discovery socket on port" << DISCOVERY_PORT << m_discoverySocket->errorString();
         delete m_discoverySocket;
         m_discoverySocket = nullptr;
-        // Continue anyway - discovery is optional
+        // Discovery is optional.
     }
 
     m_cleanupTimer->start();
@@ -380,10 +361,7 @@ bool ShotServer::start()
 
 void ShotServer::stop()
 {
-    // The request log's run ends with the server. Its keys are request lines,
-    // which nothing here enumerates, and a tally left behind would be printed by
-    // whatever request first repeats after the NEXT start — a count from the
-    // previous run dated to the new one.
+    // A tally left behind would be printed after the next start, dated to the wrong run.
     for (const auto& [line, collapsed] :
          m_requestLog.flushAll(QDateTime::currentMSecsSinceEpoch())) {
         DIAG_DEBUG(NETWORK, "ShotServer").noquote() << line + LogCollapse::suffix(collapsed);
@@ -398,20 +376,13 @@ void ShotServer::stop()
 
     if (m_server) {
         m_cleanupTimer->stop();
-        // Stop all keep-alive timers BEFORE closing any sockets. This ensures
-        // every timer pointer is still valid (sockets haven't been destroyed yet).
-        // Closing sockets afterwards may trigger onDisconnected() → deleteLater(),
-        // which could destroy timers; clearing the map first avoids dangling pointers.
+        // Stop keep-alive timers BEFORE closing sockets, while every timer pointer is valid:
+        // closing may trigger onDisconnected() → deleteLater(), destroying them.
         for (QTimer* t : std::as_const(m_keepAliveTimers))
             t->stop();
-        // m_clients holds every accepted socket, so it is the superset of the SSE
-        // sets and m_pendingRequests — one pass retires the lot. Iterate a COPY:
-        // retireSocket() mutates m_clients, and close() inside it can re-enter
-        // through onDisconnected().
-        //
-        // This is what closes in-flight upload sockets, which matters beyond
-        // tidiness: an APK or media upload socket that survives stop() still has
-        // its QSocketNotifier around when Android takes over for the
+        // m_clients is the superset, so one pass retires every socket. Iterate a COPY:
+        // retireSocket() mutates it and close() can re-enter through onDisconnected(). An
+        // upload socket surviving stop() keeps its QSocketNotifier through the Android
         // PackageInstaller handover (#865).
         if (m_remoteSessionServer)
             m_remoteSessionServer->closeAll();
@@ -450,24 +421,14 @@ void ShotServer::onNewConnection()
     while (m_server->hasPendingConnections()) {
         QTcpSocket* socket = m_server->nextPendingConnection();
 
-        // Fail closed above the ceiling. Dropping the newest arrival keeps the
-        // clients already being served, which is the opposite of what running
-        // out of descriptors does — that takes down BLE, the database and
-        // everything else in the process along with the web server.
+        // Fail closed: dropping the newest arrival keeps served clients, where running out of
+        // descriptors would take down BLE and the database too.
         if (lanClientCount() >= MAX_CONNECTIONS) {
-            // Answer, don't just hang up. A bare close reaches the browser as
-            // ERR_EMPTY_RESPONSE, which is byte-identical to the app being dead,
-            // the wrong port, or a bad certificate — and whoever hits this is far
-            // more likely to be the owner on their phone than anything hostile.
+            // Answer rather than hang up: a bare close is ERR_EMPTY_RESPONSE, identical to the
+            // app being dead, and this is most likely the owner on their phone.
             //
-            // Written straight to the socket rather than through sendResponse():
-            // that arms a keep-alive timer keyed on the socket, and this socket
-            // is deliberately never wired to onDisconnected, so the entry would
-            // outlive it. flush() normally pushes a body this small straight into
-            // the kernel buffer, leaving close() nothing to drain — a peer that
-            // never reads and has a full receive window instead gets a truncated
-            // 503, which is an acceptable answer to give a client that is not
-            // listening.
+            // Not sendResponse(): that arms a keep-alive timer, and this socket is never wired
+            // to onDisconnected. A peer that never reads may get a truncated 503; acceptable.
             const QByteArray body =
                 "Decenza is already serving its maximum number of connections. "
                 "Close other tabs or devices and try again in a moment.\n";
@@ -481,12 +442,8 @@ void ShotServer::onNewConnection()
             socket->close();
             socket->deleteLater();
 
-            // Log the TRANSITION, not the event. One warning per refusal is one
-            // warning per SYN on a path an attacker controls, and the debug log
-            // is a bounded ring buffer that crash reports carry — flooding it
-            // would evict the fd-pressure evidence this same change adds, which
-            // is the diagnostic losing to the denial of service in the one
-            // buffer they share.
+            // Log the transition, not each refusal: one per SYN on an attacker-controlled path
+            // would flood the bounded ring buffer crash reports carry.
             ++m_refusedConnections;
             if (!m_atConnectionLimit) {
                 m_atConnectionLimit = true;
@@ -500,19 +457,9 @@ void ShotServer::onNewConnection()
 
         connect(socket, &QTcpSocket::readyRead, this, &ShotServer::onReadyRead);
         connect(socket, &QTcpSocket::disconnected, this, &ShotServer::onDisconnected);
-        // Start the idle clock HERE, not at the first readyRead. A peer that
-        // connects and then sends nothing was previously tracked nowhere: no
-        // m_pendingRequests entry (created on first read), no keep-alive timer
-        // (created when a response is sent), not in either SSE set — so
-        // onCleanupTimerTick's stale sweep could not see it and the descriptor
-        // was held until the peer closed, which a vanished peer never does. On a
-        // LAN where this server advertises itself over mDNS that is a steady
-        // trickle (scanners, browser pre-connects, discovery agents), and the fd
-        // count only goes up. Registering at accept puts such a socket under
-        // SILENT_TIMEOUT_MS — 30 s, not the 5-minute CONNECTION_TIMEOUT_MS, which
-        // is reserved for sockets with a request actually in flight (see the
-        // two-deadline check in onCleanupTimerTick). onReadyRead reuses this
-        // same entry.
+        // Start the idle clock at accept, not first read, so the stale sweep sees a peer that
+        // never sends (scanners, pre-connects; a steady trickle on an mDNS-advertised LAN) and
+        // closes it after SILENT_TIMEOUT_MS. onReadyRead reuses this entry.
         m_pendingRequests[socket].lastActivity.start();
         emit clientConnected(socket->peerAddress().toString());
     }
@@ -523,25 +470,18 @@ void ShotServer::onReadyRead()
     QTcpSocket* socket = qobject_cast<QTcpSocket*>(sender());
     if (!socket) return;
 
-    // After sleep/wake or network changes, readyRead can fire for sockets that
-    // are closing or already disconnected. Processing such a socket would create
-    // a new keep-alive timer (via sendResponse → resetKeepAliveTimer) whose map
-    // entry becomes dangling once deleteLater destroys the socket and its child timer.
+    // After sleep/wake or network changes readyRead can fire on a closing socket; serving it
+    // would create a keep-alive timer whose map entry dangles once the socket is deleted.
     if (socket->state() != QAbstractSocket::ConnectedState) return;
 
-    // SSE clients keep connections open — ignore further data from them.
-    // MCP SSE sockets live in McpServer's set, not ours, so route the check
-    // through the accessor.
+    // SSE clients (in McpServer's set) keep the connection open.
     if (m_mcpServer && m_mcpServer->isSseClient(socket)) return;
 
-    // Stop keep-alive idle timer while processing incoming request data
     if (QTimer* t = m_keepAliveTimers.value(socket))
         t->stop();
 
-    // The WebSocket handshake must still be in QTcpSocket's read buffer when
-    // QWebSocketServer::handleConnection() takes ownership. This narrow route
-    // peeks at the exact endpoint and leaves partial or complete upgrade bytes
-    // untouched for Qt's parser.
+    // The WebSocket handshake must still be in the read buffer when
+    // QWebSocketServer::handleConnection() takes ownership, so these only peek.
     if (m_remoteWebClients.contains(socket) && holdRemoteWebRequest(socket))
         return;
     if (tryUpgradeSessionWebSocket(socket))
@@ -551,14 +491,11 @@ void ShotServer::onReadyRead()
         PendingRequest& pending = m_pendingRequests[socket];
         pending.lastActivity.start();
 
-        // Read available data
         QByteArray chunk = socket->readAll();
 
-        // If we haven't found headers yet, accumulate header data
         if (pending.headerEnd < 0) {
             pending.headerData.append(chunk);
 
-            // Check header size limit
             if (pending.headerData.size() > MAX_HEADER_SIZE) {
                 DIAG_WARN(NETWORK, "ShotServer") << "Headers too large, rejecting";
                 sendResponse(socket, 413, "text/plain", "Headers too large");
@@ -570,16 +507,13 @@ void ShotServer::onReadyRead()
 
             pending.headerEnd = static_cast<int>(pending.headerData.indexOf("\r\n\r\n"));
             if (pending.headerEnd < 0) {
-                // Headers not complete yet
                 return;
             }
 
-            // Parse headers
             QString headers = QString::fromUtf8(pending.headerData.left(pending.headerEnd));
             QStringList lines = headers.split("\r\n");
             QString requestLine = lines.isEmpty() ? "" : lines.first();
 
-            // Parse Content-Length
             for (const QString& line : std::as_const(lines)) {
                 if (line.startsWith("Content-Length:", Qt::CaseInsensitive)) {
                     pending.contentLength = line.mid(15).trimmed().toLongLong();
@@ -620,7 +554,6 @@ void ShotServer::onReadyRead()
                 }
             }
 
-            // For large request bodies, stream to a temporary file instead of memory
             if (pending.contentLength > MAX_SMALL_BODY_SIZE) {
                 QString tempDir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
                 pending.tempFilePath = tempDir + "/upload_stream_" + QString::number(QDateTime::currentMSecsSinceEpoch()) + ".tmp";
@@ -636,33 +569,27 @@ void ShotServer::onReadyRead()
                 DIAG_DEBUG(NETWORK, "ShotServer") << "Streaming large upload to" << pending.tempFilePath;
             }
 
-            // Handle any body data that came with headers
             int bodyStart = pending.headerEnd + 4;
             if (bodyStart < pending.headerData.size()) {
                 QByteArray bodyPart = pending.headerData.mid(bodyStart);
                 if (pending.tempFile) {
-                    // Write body to temp file and truncate headerData to just headers
                     pending.tempFile->write(bodyPart);
                     pending.headerData.truncate(pending.headerEnd);
                 }
-                // For small requests without temp file, keep everything in headerData
+                // Small requests keep the body in headerData.
                 pending.bodyReceived = bodyPart.size();
             }
 
-            chunk.clear();  // Already processed
+            chunk.clear();
         } else {
-            // Headers already received, this is body data
             if (pending.tempFile) {
-                // Stream to temp file
                 pending.tempFile->write(chunk);
             } else {
-                // Append to header buffer (for small requests)
                 pending.headerData.append(chunk);
             }
             pending.bodyReceived += chunk.size();
         }
 
-        // Log progress for large uploads
         if (pending.contentLength > 5 * 1024 * 1024) {
             qint64& last = m_uploadProgressLog[socket];
             if (pending.bodyReceived - last > 5 * 1024 * 1024) {
@@ -671,40 +598,29 @@ void ShotServer::onReadyRead()
             }
         }
 
-        // Check if we have all the body data
         if (pending.bodyReceived < pending.contentLength) {
-            return;  // Still waiting for more data
+            return;
         }
 
-        // Clean up upload progress tracking for this socket
         m_uploadProgressLog.remove(socket);
 
-        // Request complete
         if (pending.tempFile) {
-            // Use the QFile's write position instead of QFileInfo::size() — pos()
-            // is a pure in-memory read, avoiding a main-thread stat/fstat syscall
-            // (CLAUDE.md "Never run disk I/O on the main thread").
+            // pos(), not QFileInfo::size(): in memory, no main-thread stat.
             const qint64 tempFileSize = pending.tempFile->pos();
             pending.tempFile->close();
             DIAG_DEBUG(NETWORK, "ShotServer") << "Upload complete, temp file:" << pending.tempFilePath
                      << "size:" << tempFileSize << "bytes";
         }
 
-        // Handle the request
         if (pending.tempFilePath.isEmpty()) {
-            // Small request — headerData contains the full
-            // request (headers + \r\n\r\n + body), nothing on disk.
+            // Small request: headerData holds headers + \r\n\r\n + body.
             QByteArray request = pending.headerData;
             cleanupPendingRequest(socket);
             m_pendingRequests.remove(socket);
             handleRequest(socket, request);
         } else {
-            // Large non-media request that was streamed to a temp file.
-            // Reconstruct on a background thread to keep main-thread disk I/O
-            // off the event loop (CLAUDE.md: "Never run disk I/O on the main
-            // thread"). We take ownership of the temp file removal here so we
-            // clear pending.tempFilePath before cleanupPendingRequest to stop
-            // it from queueing its own remove.
+            // Streamed to a temp file: reassemble on a thread (unbounded read). The thread
+            // removes the file, so clear tempFilePath before cleanupPendingRequest queues its own.
             QByteArray headerData = pending.headerData;
             QString tempPath = pending.tempFilePath;
             pending.tempFilePath.clear();
@@ -799,13 +715,10 @@ void ShotServer::onCleanupTimerTick()
         qintptr fd = m_server->socketDescriptor();
         bool listening = m_server->isListening();
         if (fd == -1 && listening) {
-            // The bug we're hunting — always log this when it happens, no
-            // de-dup, so consecutive ticks paint a clear timeline.
+            // The listen-socket invalidation bug: logged every tick, no de-dup, for a timeline.
             DIAG_WARN(NETWORK, "ShotServer") << "socketDescriptor() == -1 while isListening() == true — listen socket may have been invalidated by OS";
         } else if (fd != m_lastHealthFd || listening != m_lastHealthListening) {
-            // Only log when state changes (incl. the first tick after startup).
-            // Steady-state was burning ~120 lines/hr without surfacing any new
-            // signal; a flip in either field is the actual breadcrumb.
+            // Only on a change (incl. the first tick); steady state was ~120 lines/hr.
             DIAG_DEBUG(NETWORK, "ShotServer") << "health check — isListening:" << listening << "socketDescriptor:" << fd;
         }
         m_lastHealthFd = fd;
@@ -816,12 +729,8 @@ void ShotServer::onCleanupTimerTick()
     for (auto it = m_pendingRequests.begin(); it != m_pendingRequests.end(); ++it) {
         if (!it.value().lastActivity.isValid())
             continue;
-        // Two deadlines, because "connected and said nothing" and "halfway
-        // through a 400 MB upload" are not the same client. Giving a socket that
-        // has never sent a byte the full five minutes means 64 of them wedge the
-        // server for five minutes, and the wedge is what every real user then
-        // meets as a 503. A client with a request in flight keeps the long
-        // deadline it needs.
+        // Two deadlines: with five minutes for silent sockets, 64 of them would wedge the server
+        // into 503s for five minutes. A request in flight (a 400 MB upload) keeps the long one.
         const bool sentNothing = it.value().headerData.isEmpty() && it.value().headerEnd < 0;
         const int deadline = sentNothing ? SILENT_TIMEOUT_MS : CONNECTION_TIMEOUT_MS;
         if (it.value().lastActivity.elapsed() > deadline)
@@ -840,14 +749,9 @@ void ShotServer::onCleanupTimerTick()
         retireSocket(socket);
     }
 
-    // MCP SSE clients live in McpServer's set; have it run its own probe so
-    // silently-dropped MCP connections are detected on the same 30 s cadence.
-    // McpServer only close()s — ShotServer remains the sole destroyer via
-    // onDisconnected → deleteLater. That contract relies on onNewConnection
-    // wiring `disconnected → onDisconnected` for every accepted socket; if
-    // that connect is ever removed, McpServer::probeSseKeepalives() will leak
-    // the socket because close() will fire disconnected with no slot to
-    // schedule deleteLater().
+    // Same 30 s cadence for MCP SSE clients. McpServer only close()s; ShotServer destroys via
+    // the `disconnected → onDisconnected` wiring in onNewConnection, without which
+    // probeSseKeepalives() would leak the socket.
     if (m_mcpServer)
         m_mcpServer->probeSseKeepalives();
 }
@@ -862,11 +766,9 @@ void ShotServer::onDiscoveryDatagram()
 
         m_discoverySocket->readDatagram(datagram.data(), datagram.size(), &senderAddress, &senderPort);
 
-        // Check if this is a discovery request
         if (datagram.trimmed() == "DECENZA_DISCOVER") {
             DIAG_DEBUG(NETWORK, "ShotServer") << "Discovery request from" << senderAddress.toString() << ":" << senderPort;
 
-            // Build response with device info
             QString deviceName = QSysInfo::machineHostName();
             if (deviceName.isEmpty() || deviceName == "localhost") {
                 QString productName = QSysInfo::prettyProductName();
@@ -921,18 +823,10 @@ void ShotServer::handleRequest(QTcpSocket* socket, const QByteArray& request)
         return;
     }
 
-    // Two tiers, because "too noisy" covers two different things.
-    //
-    // Tier 1, never logged: endpoints a page polls on a fixed interval purely to refresh a readout.
-    // Nothing about the Nth identical status GET is diagnostic. /api/power/status joined this list
-    // after a 48-hour capture where a 5 s poll from an open page produced 431 log lines — the
-    // single largest entry under this tag — while the hand-maintained list above it happened not to
-    // mention it. A blocklist only suppresses what somebody remembered to add.
-    //
-    // Tier 2, collapsed: everything else. Real navigation and MCP calls stay visible and prompt (a
-    // path not seen in the last minute logs immediately), while a burst of the same request folds
-    // into one line with a count. That is the general rule, so the next endpoint someone polls
-    // costs one line a minute instead of thousands, with no list to update.
+    // Never logged: endpoints a page polls only to refresh a readout (a 5 s /api/power/status
+    // poll was 431 lines in a 48-hour capture, the largest entry under this tag). Everything
+    // else goes through m_requestLog, so the next polled endpoint costs nothing with no list
+    // to update.
     const bool neverLog = path.startsWith("/api/debug")
                           || path == "/api/settings/mqtt/status"
                           || path == "/api/telemetry"
@@ -949,15 +843,13 @@ void ShotServer::handleRequest(QTcpSocket* socket, const QByteArray& request)
         return;
     }
 
-    // Handle auth API routes (only while sign-in is on)
     if (isSecurityEnabled() && isSignInRoute(routePath)) {
-        // Extract body for POST requests
         QByteArray body;
         qsizetype bodyStart = request.indexOf("\r\n\r\n");
         if (bodyStart != -1) {
             body = request.mid(bodyStart + 4);
         }
-        // Store full request on socket for auth handlers that need cookie access
+        // Auth handlers read cookies from it.
         socket->setProperty("fullRequest", request);
         handleAuthRoute(socket, method, path, body);
         return;
@@ -970,7 +862,7 @@ void ShotServer::handleRequest(QTcpSocket* socket, const QByteArray& request)
                          "Content-Disposition: attachment; filename=decenza-server.pem\r\nCache-Control: no-store\r\n");
             return;
         }
-        // Install scripts (platform-specific, auto-configure everything)
+        // Install scripts
         if (routePath == "/mcp/install.sh") {
             QString serverUrl = url();
             QString mcpUrl = serverUrl + "/mcp";
@@ -1254,7 +1146,7 @@ Write-Host "Done! Restart Claude Desktop to apply."
             return;
         }
 
-        // Setup guide page (available even when MCP is disabled)
+        // Available even when MCP is disabled.
         if (routePath == "/mcp/setup") {
             QString html = QString::fromUtf8(R"HTML(<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
@@ -1443,7 +1335,6 @@ btn.textContent='Copied!';setTimeout(function(){btn.textContent='Copy'},2000);
             sendResponse(socket, 404, "text/plain", "Not Found");
             return;
         }
-        // Extract headers from the raw request
         qsizetype headerEnd = request.indexOf("\r\n\r\n");
         QByteArray headers = (headerEnd > 0) ? request.left(headerEnd) : QByteArray();
         QByteArray body;
@@ -1453,7 +1344,6 @@ btn.textContent='Copied!';setTimeout(function(){btn.textContent='Copy'},2000);
         return;
     }
 
-    // Route requests
     if (const QString iconPath = ShotServerWebRoute::iconResource(routePath); !iconPath.isEmpty()) {
         if (method != "GET") {
             sendResponse(socket, 405, "text/plain", "Use GET", "Allow: GET\r\n");
@@ -1538,7 +1428,6 @@ btn.textContent='Copied!';setTimeout(function(){btn.textContent='Copy'},2000);
         thread->start();
     }
     else if (path == "/api/power" || path == "/api/power/status") {
-        // Return current power state
         QJsonObject result;
         if (m_device) {
             bool isAwake = m_device->isConnected() &&
@@ -1593,7 +1482,6 @@ btn.textContent='Copied!';setTimeout(function(){btn.textContent='Copy'},2000);
         handleScreensaverMedia(socket, method, path, request);
     }
     else if (path == "/api/command" && method == "POST") {
-        // Parse JSON body from request
         qsizetype bodyStart = request.indexOf("\r\n\r\n");
         if (bodyStart >= 0) {
             QByteArray body = request.mid(bodyStart + 4);
@@ -1646,7 +1534,6 @@ btn.textContent='Copied!';setTimeout(function(){btn.textContent='Copy'},2000);
         handleBackupProfilesList(socket);
     }
     else if (path.startsWith("/api/backup/profile/")) {
-        // /api/backup/profile/{category}/{filename} - download individual profile
         // Category can be compound (e.g., "external/user"), so split on LAST slash
         QString remainder = path.mid(20);  // After "/api/backup/profile/"
         qsizetype slashIdx = remainder.lastIndexOf('/');
@@ -1659,7 +1546,6 @@ btn.textContent='Copied!';setTimeout(function(){btn.textContent='Copy'},2000);
         }
     }
     else if (path == "/api/backup/shots") {
-        // Create a safe backup copy on background thread, then send it
         QPointer<QTcpSocket> socketGuard(socket);
         QString dbPath = m_storage->databasePath();
         auto destroyed = m_destroyed;
@@ -1700,14 +1586,12 @@ btn.textContent='Copied!';setTimeout(function(){btn.textContent='Copy'},2000);
         handleBackupMediaList(socket);
     }
     else if (path.startsWith("/api/backup/media/")) {
-        // /api/backup/media/{filename} - download individual media file
         QString filename = QUrl::fromPercentEncoding(path.mid(18).toUtf8());
         handleBackupMediaFile(socket, filename);
     }
     else if (path == "/api/backup/ai-conversations") {
         handleBackupAIConversations(socket);
     }
-    // Full backup download/restore
     else if (path == "/api/backup/full") {
         handleBackupFull(socket);
     }
@@ -1722,11 +1606,8 @@ btn.textContent='Copied!';setTimeout(function(){btn.textContent='Copy'},2000);
 void ShotServer::sendResponse(QTcpSocket* rawSocket, int statusCode, const QString& contentType,
                                const QByteArray& body, const QByteArray& extraHeaders)
 {
-    // Raw socket pointers reach this function via posted QMetaCallEvents and
-    // multiple synchronous frames. If the peer drops the TCP connection while a
-    // queued event is in flight, onDisconnected → deleteLater can destroy the
-    // socket before/while we write. Wrap once in QPointer so a mid-call
-    // destruction reads as null rather than a UAF on the underlying QIODevice.
+    // Raw pointers arrive via posted events; a peer drop can destroy the socket mid-call
+    // (onDisconnected → deleteLater), which the QPointer turns into null rather than a UAF.
     QPointer<QTcpSocket> socket(rawSocket);
     if (!socket || socket->state() != QAbstractSocket::ConnectedState) {
         return;
@@ -1771,16 +1652,12 @@ void ShotServer::sendResponse(QTcpSocket* rawSocket, int statusCode, const QStri
     if (!socket) return;
     socket->flush();
     if (!socket) return;
-    // Arm the idle-close timer for HTTP keep-alive: drop the connection if no
-    // further request arrives within KEEPALIVE_TIMEOUT_S seconds.
     resetKeepAliveTimer(socket);
 }
 
 void ShotServer::resetKeepAliveTimer(QTcpSocket* socket)
 {
-    // Don't create timers for sockets that are already disconnecting/closed —
-    // the timer (parented to the socket) would be destroyed by deleteLater()
-    // while the pointer remains in m_keepAliveTimers, causing a dangling access.
+    // A timer on a closing socket dies with it while its pointer stays in m_keepAliveTimers.
     if (socket->state() != QAbstractSocket::ConnectedState) return;
 
     QTimer* timer = m_keepAliveTimers.value(socket);
@@ -1810,10 +1687,8 @@ void ShotServer::sendHtml(QTcpSocket* socket, const QString& html)
 
 void ShotServer::sendFile(QTcpSocket* rawSocket, const QString& path, const QString& contentType)
 {
-    // waitForBytesWritten() below spins a local event loop, so unlike
-    // sendResponse the socket really can be destroyed mid-function via a
-    // deleteLater queued from onDisconnected. Hold a QPointer and re-check it
-    // after every operation that yields to the event loop.
+    // waitForBytesWritten() spins a local event loop that can run the socket's deleteLater, so
+    // re-check the QPointer after every call that yields.
     QPointer<QTcpSocket> socket(rawSocket);
     if (!socket || socket->state() != QAbstractSocket::ConnectedState) return;
 
@@ -1827,7 +1702,6 @@ void ShotServer::sendFile(QTcpSocket* rawSocket, const QString& path, const QStr
     QString filename = QFileInfo(path).fileName();
     filename.replace(QRegularExpression("[^a-zA-Z0-9_.-]"), "_");
 
-    // Send headers
     QByteArray headers = QString(
         "HTTP/1.1 200 OK\r\n"
         "Content-Type: %1\r\n"
@@ -1844,7 +1718,7 @@ void ShotServer::sendFile(QTcpSocket* rawSocket, const QString& path, const QStr
         return;
     }
 
-    // Stream file in 64KB chunks to avoid OOM on large databases
+    // 64KB chunks avoid OOM on large databases.
     const qint64 chunkSize = 64 * 1024;
     bool success = true;
     while (!file.atEnd()) {
@@ -1917,7 +1791,6 @@ bool ShotServer::setupTls()
         return !m_sslCert.isNull() && !m_sslKey.isNull();
     };
 
-    // Check if cert/key already exist
     if (QFile::exists(certPath) && QFile::exists(keyPath)) {
         if (loadCertificate()) {
             if (m_sslCert.expiryDate() <= QDateTime::currentDateTime()) {
@@ -1934,13 +1807,11 @@ bool ShotServer::setupTls()
         }
     }
 
-    // Generate new self-signed certificate
     if (!generateSelfSignedCert(certPath, keyPath)) {
         DIAG_WARN(NETWORK, "ShotServer") << "Failed to generate self-signed certificate";
         return false;
     }
 
-    // Load the newly generated cert/key
     if (!loadCertificate()) {
         DIAG_WARN(NETWORK, "ShotServer") << "Generated certificate or key is invalid";
         return false;
@@ -1952,14 +1823,11 @@ bool ShotServer::setupTls()
 
 #ifdef Q_OS_DARWIN
 // ---------------------------------------------------------------------------
-// Apple: Self-signed certificate generation using Apple Security.framework
-// Uses SecKeyCreateRandomKey for RSA-2048 and manual DER/ASN.1 encoding
-// for X509v3 with Subject Alternative Names. No OpenSSL dependency.
+// Apple: Security.framework key, hand-encoded DER. No OpenSSL dependency.
 // ---------------------------------------------------------------------------
 
 // ASN.1 DER encoding helpers
-// qsizetype, not int: callers pass QByteArray::size(). Only Apple builds compile this,
-// and only iOS reported the narrowing.
+// qsizetype, not int: callers pass QByteArray::size() (iOS reported the narrowing).
 static QByteArray derLength(qsizetype len)
 {
     QByteArray out;
@@ -1992,7 +1860,7 @@ static QByteArray derOctetString(const QByteArray& content) { return derTag(0x04
 static QByteArray derInteger(const QByteArray& val)
 {
     QByteArray v = val;
-    // Ensure positive by prepending 0x00 if high bit is set
+    // Ensure positive
     if (!v.isEmpty() && (static_cast<unsigned char>(v[0]) & 0x80))
         v.prepend(static_cast<char>(0x00));
     return derTag(0x02, v);
@@ -2018,11 +1886,9 @@ static QByteArray derTime(const QDateTime& dt)
     // RFC 5280 §4.1.2.5: UTCTime for years through 2049, GeneralizedTime for 2050+
     QDateTime utc = dt.toUTC();
     if (utc.date().year() >= 2050) {
-        // GeneralizedTime format: YYYYMMDDHHMMSSZ
         QByteArray s = utc.toString("yyyyMMddHHmmss").toLatin1() + "Z";
         return derTag(0x18, s);
     }
-    // UTCTime format: YYMMDDHHMMSSZ
     QByteArray s = utc.toString("yyMMddHHmmss").toLatin1() + "Z";
     return derTag(0x17, s);
 }
@@ -2032,7 +1898,6 @@ static QByteArray derExplicitTag(int tagNum, const QByteArray& content)
     return derTag(static_cast<unsigned char>(0xA0 | tagNum), content);
 }
 
-// OID constants
 // Not OID_*: macOS's Security/oidsbase.h defines OID_RSA as a macro.
 static const char kOidSha256Rsa[]      = "\x2a\x86\x48\x86\xf7\x0d\x01\x01\x0b"; // 1.2.840.113549.1.1.11
 static const char kOidRsa[]            = "\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01"; // 1.2.840.113549.1.1.1
@@ -2066,8 +1931,7 @@ static QByteArray buildSanExtension(const QStringList& sanEntries)
     return derSequence(derOid(kOidSubjectAltName, 3) + derOctetString(derSequence(generalNames)));
 }
 
-// Describes and releases a CFError the Security calls above returned. Null when the call
-// failed without one.
+// Takes ownership of `error`, which may be null.
 static QString takeCfErrorText(CFErrorRef error)
 {
     if (!error) return QStringLiteral("(no error detail)");
@@ -2080,7 +1944,6 @@ static QString takeCfErrorText(CFErrorRef error)
 
 bool ShotServer::generateSelfSignedCert(const QString& certPath, const QString& keyPath)
 {
-    // Generate RSA-2048 key pair using Security.framework
     const int keyBits = 2048;
     CFNumberRef keySize = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &keyBits);
     const void* attrKeys[] = { kSecAttrKeyType, kSecAttrKeySizeInBits };
@@ -2106,7 +1969,7 @@ bool ShotServer::generateSelfSignedCert(const QString& certPath, const QString& 
         return false;
     }
 
-    // Export public key (PKCS#1 DER format)
+    // PKCS#1 DER
     CFDataRef pubKeyData = SecKeyCopyExternalRepresentation(publicKey, &error);
     CFRelease(publicKey);
     if (!pubKeyData) {
@@ -2118,7 +1981,7 @@ bool ShotServer::generateSelfSignedCert(const QString& certPath, const QString& 
                           static_cast<int>(CFDataGetLength(pubKeyData)));
     CFRelease(pubKeyData);
 
-    // Export private key (PKCS#1 DER format)
+    // PKCS#1 DER
     CFDataRef privKeyData = SecKeyCopyExternalRepresentation(privateKey, &error);
     if (!privKeyData) {
         CFRelease(privateKey);
@@ -2129,24 +1992,19 @@ bool ShotServer::generateSelfSignedCert(const QString& certPath, const QString& 
                            static_cast<int>(CFDataGetLength(privKeyData)));
     CFRelease(privKeyData);
 
-    // Build SubjectPublicKeyInfo: SEQUENCE { AlgorithmIdentifier, BIT STRING { pubkey } }
+    // SubjectPublicKeyInfo
     QByteArray spki = derSequence(
         derSequence(derOid(kOidRsa, 9) + derTag(0x05, QByteArray())) +
         derBitString(pubKeyDer)
     );
 
-    // Build issuer/subject: RDNSequence with CN=Decenza
     QByteArray rdnSeq = derSequence(
         derSet(derSequence(derOid(kOidCommonName, 3) + derUtf8String("Decenza")))
     );
 
-    // Serial number (16 random bytes).
-    //
-    // The buffer is deliberately Qt::Uninitialized, so on a failed draw the serial would be
-    // whatever heap bytes were already there — plausibly all-zero, and so identical across
-    // devices and across regenerations, when RFC 5280 §4.1.2.2 wants it unique per issuer.
-    // Failing cert generation is the better outcome: setupTls() and start() both propagate it,
-    // and the server declines to start rather than serving an identity that is quietly garbage.
+    // Serial number (16 random bytes). On a failed draw the uninitialized buffer could repeat
+    // across devices, when RFC 5280 §4.1.2.2 wants it unique per issuer, so fail instead: the
+    // server then declines to start.
     QByteArray serialBytes(16, Qt::Uninitialized);
     if (SecRandomCopyBytes(kSecRandomDefault, serialBytes.size(),
                            reinterpret_cast<uint8_t*>(serialBytes.data())) != errSecSuccess) {
@@ -2157,17 +2015,13 @@ bool ShotServer::generateSelfSignedCert(const QString& certPath, const QString& 
     // Ensure positive
     serialBytes[0] = serialBytes[0] & 0x7F;
 
-    // Validity: now to 10 years
     QDateTime notBefore = QDateTime::currentDateTimeUtc();
     QDateTime notAfter = notBefore.addYears(10);
 
-    // Subject Alternative Names
     const QStringList sanEntries = ShotServerTls::certificateNames(ShotServerTls::localAddresses());
 
-    // Extensions: SAN only
     QByteArray extensions = derSequence(buildSanExtension(sanEntries));
 
-    // Build TBSCertificate
     QByteArray tbs = derSequence(
         derExplicitTag(0, derInteger(QByteArray(1, 0x02))) +  // version v3
         derInteger(serialBytes) +
@@ -2179,7 +2033,6 @@ bool ShotServer::generateSelfSignedCert(const QString& certPath, const QString& 
         derExplicitTag(3, extensions)
     );
 
-    // Sign TBSCertificate with private key
     CFDataRef tbsData = CFDataCreate(kCFAllocatorDefault,
                                       reinterpret_cast<const UInt8*>(tbs.constData()),
                                       tbs.size());
@@ -2198,10 +2051,9 @@ bool ShotServer::generateSelfSignedCert(const QString& certPath, const QString& 
                          static_cast<int>(CFDataGetLength(signature)));
     CFRelease(signature);
 
-    // Build final Certificate DER
     QByteArray certDer = derSequence(tbs + sha256RsaAlgorithm() + derBitString(sigBytes));
 
-    // Write certificate as PEM (RFC 7468 requires 64-char line wrapping)
+    // RFC 7468 PEM wraps at 64 chars.
     auto base64Wrapped = [](const QByteArray& der) {
         QByteArray b64 = der.toBase64(QByteArray::Base64Encoding);
         QByteArray wrapped;
@@ -2215,16 +2067,12 @@ bool ShotServer::generateSelfSignedCert(const QString& certPath, const QString& 
                           base64Wrapped(certDer) +
                           "-----END CERTIFICATE-----\n";
 
-    // Write private key as PEM (PKCS#1 RSA format)
     QByteArray keyPem = "-----BEGIN RSA PRIVATE KEY-----\n" +
                          base64Wrapped(privKeyDer) +
                          "-----END RSA PRIVATE KEY-----\n";
 
-    // open() was checked but write() was not, and the function then returned true
-    // unconditionally — so a full disk or a hit quota produced a truncated cert or key on disk
-    // and reported success. setupTls() would then load the fragment and fail somewhere further
-    // away, with nothing pointing back at the write. Check the byte count and the device's error
-    // state (close() flushes, so a deferred write error surfaces there, not at write()).
+    // Check the byte count and the error after close(): close() flushes, so a full disk
+    // surfaces there, not at write().
     QFile certFile(certPath);
     if (!certFile.open(QIODevice::WriteOnly)) return false;
     const bool certWritten = certFile.write(certPem) == certPem.size();
@@ -2245,9 +2093,8 @@ bool ShotServer::generateSelfSignedCert(const QString& certPath, const QString& 
         return false;
     }
 
-    // Warn rather than fail: the key is usable, just less protected than intended, and refusing
-    // to serve over a permissions quirk would be a worse outcome than saying so. On iOS the app
-    // sandbox already isolates this file; the warning matters on a shared Mac account.
+    // Warn rather than fail: the key still works. On iOS the sandbox isolates it anyway; this
+    // matters on a shared Mac account.
     if (!QFile::setPermissions(keyPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner)) {
         DIAG_WARN(NETWORK, "ShotServer") << "could not restrict permissions on the private key" << keyPath
                    << "- it may be readable by other users of this machine";
@@ -2262,7 +2109,6 @@ bool ShotServer::generateSelfSignedCert(const QString& certPath, const QString& 
 
 bool ShotServer::generateSelfSignedCert(const QString& certPath, const QString& keyPath)
 {
-    // Generate EC P-256 key pair using OpenSSL EVP API
     const auto succeeded = [](bool ok, const char* operation) {
         if (!ok)
             logOpenSslFailure(operation);
@@ -2284,23 +2130,15 @@ bool ShotServer::generateSelfSignedCert(const QString& certPath, const QString& 
         if (!succeeded(EVP_PKEY_CTX_set_ec_paramgen_curve_nid(pctx, NID_X9_62_prime256v1) > 0, "select EC curve")) break;
         if (!succeeded(EVP_PKEY_keygen(pctx, &pkey) > 0, "generate EC key pair")) break;
 
-        // Create X509 certificate
         x509 = X509_new();
         if (!succeeded(x509 != nullptr, "allocate X509 certificate")) break;
 
-        // Set version to v3
+        // 2 = v3
         X509_set_version(x509, 2);
 
-        // Set serial number (random).
-        //
-        // Same rule as the iOS branch above, and the same reason: serial_bytes is a bare stack
-        // array, so a failed draw leaves stack residue as the certificate's identity when
-        // RFC 5280 §4.1.2.2 wants it unique per issuer. RAND_bytes returns 1 for success —
-        // 0 or -1 mean it could not produce the bytes, not that it produced weak ones.
-        //
-        // -Werror=unused-result did NOT catch this one: OpenSSL does not mark RAND_bytes
-        // warn_unused_result the way Apple marks SecRandomCopyBytes. The flag found the iOS
-        // instance and was silent on the branch that five of the six platforms actually build.
+        // Random serial; fail on a failed draw, as on Apple (RFC 5280 §4.1.2.2). RAND_bytes
+        // returns 1 for success; 0 or -1 mean no bytes. OpenSSL does not mark it
+        // warn_unused_result, so -Werror=unused-result cannot catch a dropped check here.
         ASN1_INTEGER* serialNumber = X509_get_serialNumber(x509);
         unsigned char serial_bytes[16];
         if (!succeeded(RAND_bytes(serial_bytes, sizeof(serial_bytes)) == 1, "generate certificate serial")) break;
@@ -2308,23 +2146,19 @@ bool ShotServer::generateSelfSignedCert(const QString& certPath, const QString& 
         BN_to_ASN1_INTEGER(bn, serialNumber);
         BN_free(bn);
 
-        // Set validity: now to 10 years from now
         X509_gmtime_adj(X509_get_notBefore(x509), 0);
         X509_gmtime_adj(X509_get_notAfter(x509), 10L * 365 * 24 * 60 * 60);
 
-        // Set subject and issuer (self-signed)
-        // Cast away const: newer OpenSSL (3.4+) returns const X509_NAME*, but
-        // X509_NAME_add_entry_by_txt still needs a mutable pointer.
+        // Subject = issuer (self-signed). OpenSSL 3.4+ returns const X509_NAME*, but
+        // X509_NAME_add_entry_by_txt needs a mutable pointer.
         X509_NAME* name = const_cast<X509_NAME*>(X509_get_subject_name(x509));
         X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC,
                                     reinterpret_cast<const unsigned char*>("Decenza"), -1, -1, 0);
         X509_set_issuer_name(x509, name);
 
-        // Set public key
         X509_set_pubkey(x509, pkey);
 
-        // Add Subject Alternative Names (required by modern browsers)
-        // Include all local IP addresses so the cert works regardless of which interface is used
+        // SANs (required by modern browsers): every local address, whichever interface is used.
         const QStringList sanEntries = ShotServerTls::certificateNames(ShotServerTls::localAddresses());
         QByteArray sanStr = sanEntries.join(",").toUtf8();
 
@@ -2336,7 +2170,6 @@ bool ShotServer::generateSelfSignedCert(const QString& certPath, const QString& 
             X509_EXTENSION_free(sanExt);
         }
 
-        // Sign with our private key
         if (!succeeded(X509_sign(x509, pkey, EVP_sha256()) > 0, "sign X509 certificate")) break;
 
         QString writeError;
@@ -2355,9 +2188,7 @@ bool ShotServer::generateSelfSignedCert(const QString& certPath, const QString& 
             break;
         }
 
-        // Restrict private key file permissions (owner-only). Warn rather than break, for the
-        // reason given on the iOS branch: the key works, it is just less protected, and this
-        // matters most on a shared desktop account.
+        // Owner-only key permissions; warn rather than break, as on Apple.
         if (!QFile::setPermissions(keyPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner)) {
             DIAG_WARN(NETWORK, "ShotServer") << "could not restrict permissions on the private key" << keyPath
                        << "- it may be readable by other users of this machine";
@@ -2374,13 +2205,9 @@ bool ShotServer::generateSelfSignedCert(const QString& certPath, const QString& 
 }
 #endif // Q_OS_DARWIN
 
-// Session management, extractCookie, checkSession, createSession, hasStoredTotpSecret,
-// loadSessions, saveSessions are all in shotserver_auth.cpp
-
 QString ShotServer::getLocalIpAddress() const
 {
-    // First, try to determine the primary IP by checking which local address
-    // would be used for an outbound connection (most reliable method)
+    // Most reliable: the local address an outbound connection would use.
     QUdpSocket testSocket;
     testSocket.connectToHost(QHostAddress("8.8.8.8"), 53);
     if (testSocket.waitForConnected(100)) {
@@ -2393,19 +2220,16 @@ QString ShotServer::getLocalIpAddress() const
     }
     testSocket.close();
 
-    // Fallback: iterate through interfaces
     QString fallbackAddress;
 
     const auto interfaces = QNetworkInterface::allInterfaces();
     for (const QNetworkInterface& iface : interfaces) {
-        // Skip down, loopback, or virtual interfaces
         if (!(iface.flags() & QNetworkInterface::IsUp) ||
             !(iface.flags() & QNetworkInterface::IsRunning) ||
             (iface.flags() & QNetworkInterface::IsLoopBack)) {
             continue;
         }
 
-        // Skip known virtual interface names (WSL, Docker, Hyper-V, VirtualBox, VMware)
         QString name = iface.name().toLower() + iface.humanReadableName().toLower();
         if (name.contains("wsl") || name.contains("docker") || name.contains("vethernet") ||
             name.contains("virtualbox") || name.contains("vmware") || name.contains("vmnet") ||
@@ -2451,7 +2275,6 @@ void ShotServer::handlePocketPair(QTcpSocket* socket, const QByteArray& body)
         m_settings->app()->setPocketPairingToken(pairingToken);
     }
 
-    // Enable relay client if available
     if (m_relayClient) {
         m_relayClient->setEnabled(true);
     }

@@ -49,9 +49,7 @@ public:
     ShotUploads(SettingsUpload* settings, ShotHistoryStorage* storage,
                 QList<ShotUploadDestination*> destinations, QObject* parent = nullptr);
 
-    // Uploads, or updates, the shot on every active destination now.
     Q_INVOKABLE void uploadNow(qint64 shotId);
-    // A shot just finished and saved.
     void shotSaved(qint64 shotId);
 
     // Names of the destinations switched on and connected.

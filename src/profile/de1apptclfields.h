@@ -8,14 +8,8 @@
 #include <optional>
 #include <utility>
 
-// de1app's profile-level scalar vocabulary, plus the type-dependent rule that
-// decides which of two spellings is authoritative.
-//
-// This exists so that Profile::loadFromTclString() and the drift gate in
+// Exists so that Profile::loadFromTclString() and the drift gate in
 // tools/profile_sync resolve the SAME .tcl key for the same canonical field.
-// The two disagreeing is not hypothetical: a comparison written against the
-// wrong spelling once inflated the built-in drift list from 4 rows to 60 and
-// sent a whole day of analysis down the wrong path.
 //
 // The rule and its de1app citations live in docs/CLAUDE_MD/PROFILE_EDITORS.md,
 // "Reading a de1app .tcl: which spelling wins depends on settings_profile_type".
@@ -55,23 +49,17 @@ struct ScalarField {
           decimals(decimalPlaces), presetIndex(presetIdx), whenAbsent(absentValue) {}
 };
 
-// Every profile-level scalar the import preserves and the gate compares.
 const QVector<ScalarField>& scalarFields();
 
-// Every top-level `key value` assignment in a .tcl, in file order, at brace
-// depth 0 — so prose inside profile_notes or a frame inside advanced_shot is
-// never mistaken for a profile key. THE definition of "an assignment": both
-// extractValue() and assignedTclKeys() are thin wrappers over it, because when
-// they had separate definitions they disagreed and the machine got the note
-// instead of the profile.
+// In file order, at brace depth 0 — so prose inside profile_notes or a frame
+// inside advanced_shot is never mistaken for a profile key. THE definition of
+// "an assignment": extractValue() and assignedTclKeys() wrap it, so they
+// cannot disagree.
 QList<QPair<QString, QString>> topLevelAssignments(const QString& content);
 
-// The value of one top-level Tcl key, or empty if the file does not assign it.
-// Handles `name {braced}` (including multi-line), `name "quoted"` and
-// `name bare`. Matching whole keys at depth 0 also removes the need for the old
-// \b guard that stopped preinfusion_time matching the tail of
-// flow_profile_preinfusion_time — those are two different de1app editor
-// settings, not aliases, and are now simply different keys.
+// Empty if unassigned. Handles `name {braced}` (including multi-line),
+// `name "quoted"` and `name bare`. Whole keys only: preinfusion_time and
+// flow_profile_preinfusion_time are two different de1app editor settings.
 QString extractValue(const QString& content, const QString& varName);
 
 enum class ReadStatus {
@@ -87,14 +75,6 @@ struct ScalarRead {
     QString    tclKey;   // the key actually consulted, after the type rule
 };
 
-// Read a canonical numeric field from a `.tcl`: the file's own value if it
-// carries the authoritative spelling, else de1app's documented absent-key
-// value, else `fallback`.
-//
-// Reading a scalar means resolving a key AND deciding what absence means, and
-// both answers live in the table above — so the reader gets them from here
-// rather than restating them.
-//
 // `status` distinguishes ABSENT from MALFORMED, and callers must act on the
 // difference. Absent is ordinary: de1app falls back and so do we. Malformed is
 // not, and collapsing the two substitutes a number that changes the shot with
@@ -109,23 +89,16 @@ ScalarRead readScalar(const QString& content, const QString& canonical,
 // uncompared key reads as a decision rather than an oversight.
 const QStringList& nonScalarTclKeys();
 
-// Every top-level key assigned in `content`, at brace depth 0 — so keys inside
-// `advanced_shot {...}` or a multi-line `profile_notes {...}` are not counted.
 QStringList assignedTclKeys(const QString& content);
 
 // Keys `content` assigns that are neither compared nor listed as non-scalar.
-// A non-empty result means the field map has a hole; reporting it is the whole
-// point, since an incomplete map silently narrows the comparison instead of
+// An incomplete map would otherwise silently narrow the comparison instead of
 // failing.
 QStringList uncoveredTclKeys(const QString& content);
 
-// Keys the built-in holds that a .tcl-derived rewrite would not reproduce.
-//
-// A shipped built-in is supposed to BE its de1app source — the standing promise
-// is that the same profile makes the same coffee in every app — so a re-sync
-// deliberately does not preserve anything extra. This reports what a rewrite
-// would drop so the claim is checked rather than assumed; it must come back
-// empty, and a non-empty result is a stop, not something to merge around.
+// A shipped built-in is supposed to BE its de1app source — the same profile
+// makes the same coffee in every app — so a re-sync deliberately preserves
+// nothing extra. A non-empty result is a stop, not something to merge around.
 QStringList keysLostByRewrite(const QJsonObject& existing, const QJsonObject& fromTcl);
 
 struct ScalarDiff {
@@ -135,8 +108,7 @@ struct ScalarDiff {
     QString jsonValue;
 };
 
-// Compare a raw de1app .tcl against a Decenza profile JSON object, field by
-// field, applying the type-dependent rule. Deliberately reads the .tcl directly
+// Deliberately reads the .tcl directly
 // rather than through Profile::loadFromTclString(): routing both sides through
 // the reader would make the gate structurally unable to see a reader bug, which
 // is the class of bug it exists to catch.

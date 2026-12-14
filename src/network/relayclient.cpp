@@ -15,12 +15,11 @@
 
 static constexpr int kReconnectBaseMs = 5000;
 static constexpr int kReconnectMaxMs = 60000;
-static constexpr int kPingIntervalMs = 5 * 60 * 1000;  // 5 minutes
-static constexpr int kStatusPushIntervalMs = 5000;      // 5 seconds
-// Tear down screen capture if the phone goes silent for this long. Explicit
-// touches and relay commands count as activity. The phone will eventually send
-// a "keepalive" relay_command at ~10s cadence once DecenzaPocket implements it;
-// until then, idle viewing without touches is cut off at 30 s.
+static constexpr int kPingIntervalMs = 5 * 60 * 1000;
+static constexpr int kStatusPushIntervalMs = 5000;
+// Tear down screen capture if the phone goes silent for this long; touches and
+// relay commands count as activity. Until DecenzaPocket sends its ~10 s
+// "keepalive" relay_command, idle viewing without touches is cut off.
 static constexpr int kRemoteActivityTimeoutMs = 30000;
 static const QString kRelayUrl = QStringLiteral("wss://ws.decenza.coffee");
 
@@ -48,7 +47,6 @@ RelayClient::RelayClient(DE1Device* device, MachineState* machineState,
     connect(&m_remoteActivityTimer, &QTimer::timeout,
             this, &RelayClient::onRemoteActivityTimeout);
 
-    // Trigger immediate status push on state changes
     if (m_device) {
         connect(m_device, &DE1Device::stateChanged, this, &RelayClient::onStateChanged);
     }
@@ -87,11 +85,9 @@ void RelayClient::setEnabled(bool enabled)
         m_reconnectAttempts = 0;
         // Ends the offline run, so after re-enabling the first failure prints again.
         m_reconnectLog.flush(QStringLiteral("reconnect"), QDateTime::currentMSecsSinceEpoch());
-        // Destroy capture service synchronously BEFORE closing the socket.
-        // m_socket.close() is async — onDisconnected() fires later, but by then
-        // the capture timer may have already fired grabWindow() during a nested
-        // event loop (e.g. the BLE drain wait in aboutToQuit), deadlocking the
-        // render thread on Android.
+        // Destroy capture BEFORE closing the socket: close() is async, and the
+        // capture timer can fire grabWindow() in a nested event loop (the BLE
+        // drain wait in aboutToQuit) first, deadlocking Android's render thread.
         m_captureService.reset();
         if (m_socket.state() != QAbstractSocket::UnconnectedState) {
             m_socket.close();
@@ -101,10 +97,8 @@ void RelayClient::setEnabled(bool enabled)
 
 void RelayClient::shutdown()
 {
-    // Unconditional teardown for app exit — works even if setEnabled(false) is a
-    // no-op (already disabled). Destroys capture service synchronously and aborts
-    // the socket immediately (no close handshake) so no async work remains that
-    // could fire during BLE drain wait or stack unwinding.
+    // App-exit teardown, even when already disabled. abort() skips the close
+    // handshake so nothing async fires during the BLE drain wait or unwinding.
     m_captureService.reset();
     m_reconnectTimer.stop();
     m_pingTimer.stop();
@@ -143,7 +137,6 @@ void RelayClient::onConnected()
     m_reconnectAttempts = 0;
     m_controllerCount = -1;
 
-    // Send register message
     QJsonObject msg;
     msg["action"] = QStringLiteral("register");
     msg["device_id"] = m_settings ? m_settings->app()->deviceId() : QString();
@@ -151,13 +144,9 @@ void RelayClient::onConnected()
     msg["pairing_token"] = m_settings ? m_settings->app()->pocketPairingToken() : QString();
     m_socket.sendTextMessage(QString::fromUtf8(QJsonDocument(msg).toJson(QJsonDocument::Compact)));
 
-    // Start ping timer
     m_pingTimer.start(kPingIntervalMs);
-
-    // Start status push timer
     m_statusPushTimer.start(kStatusPushIntervalMs);
 
-    // Push initial status
     m_lastStatusJson.clear();
     pushStatus();
 
@@ -216,8 +205,8 @@ void RelayClient::onTextMessageReceived(const QString& message)
     } else if (type == "registered") {
         DIAG_DEBUG(NETWORK, "RelayClient") << "Successfully registered with relay";
     } else if (type == "binary_relay") {
-        // Decode base64 data and handle as binary. noteRemoteActivity() runs
-        // inside onBinaryMessageReceived only for type 0x02 when capture is active.
+        // noteRemoteActivity() runs inside onBinaryMessageReceived only for
+        // type 0x02 when capture is active.
         QByteArray binaryData = QByteArray::fromBase64(obj["data"].toString().toLatin1());
         onBinaryMessageReceived(binaryData);
     } else if (type != QLatin1String("pong")) {  // pong answers onPingTimer: nothing to report
@@ -248,7 +237,6 @@ void RelayClient::onControllerCount(int count)
 
 void RelayClient::onStateChanged()
 {
-    // Trigger an immediate status push on state change
     if (isConnected()) {
         pushStatus();
     }
@@ -277,8 +265,7 @@ void RelayClient::handleCommand(const QString& commandId, const QString& command
     } else if (command == "sleep") {
         if (m_device) m_device->goToSleep();
     } else if (command == "status") {
-        // Controller just connected and needs current state — clear dedup
-        // cache so the next pushStatus() actually sends.
+        // A controller just connected: clear the dedup cache so it gets the current state.
         m_lastStatusJson.clear();
         pushStatus();
     } else if (command == "start_remote") {
@@ -299,14 +286,13 @@ void RelayClient::handleCommand(const QString& commandId, const QString& command
         m_captureService.reset();
         m_remoteActivityTimer.stop();
     } else if (command == "keepalive") {
-        // No-op. The activity bump already happened in onTextMessageReceived.
-        // Skip the command_response below to keep the channel quiet.
+        // The activity bump already happened in onTextMessageReceived; no
+        // command_response, to keep the channel quiet.
         return;
     } else {
         DIAG_DEBUG(NETWORK, "RelayClient") << "Unknown command:" << command;
     }
 
-    // Send response
     QJsonObject msg;
     msg["action"] = QStringLiteral("command_response");
     msg["command_id"] = commandId;
@@ -328,7 +314,6 @@ void RelayClient::pushStatus()
         return;
     QString statusJson = QString::fromUtf8(QJsonDocument(status).toJson(QJsonDocument::Compact));
 
-    // Deduplicate: only send if changed
     if (statusJson == m_lastStatusJson)
         return;
 
@@ -337,7 +322,6 @@ void RelayClient::pushStatus()
 
     QJsonObject msg;
     msg["action"] = QStringLiteral("status_push");
-    // Flatten status fields into the message
     for (auto it = status.begin(); it != status.end(); ++it) {
         msg[it.key()] = it.value();
     }
@@ -381,7 +365,6 @@ void RelayClient::onBinaryMessageReceived(const QByteArray& data)
 void RelayClient::noteRemoteActivity()
 {
     if (m_captureService) {
-        // Restarts the single-shot timer if already running.
         m_remoteActivityTimer.start(kRemoteActivityTimeoutMs);
     }
 }

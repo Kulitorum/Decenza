@@ -72,7 +72,7 @@ private:
     double m_lastLoggedGrowthMB = -1.0;
 
     // Per-class QObject tracking
-    QHash<QString, int> m_classCounts;          // Current snapshot
+    QHash<QString, int> m_classCounts;
     QHash<QString, int> m_prevClassCounts;       // On-demand comparison before engine baseline
     QHash<QString, int> m_baselineClassCounts;   // First snapshot after engine set (for growth-since-startup)
     bool m_baselineCaptured = false;
@@ -87,6 +87,6 @@ private:
 #ifndef QT_NO_DEBUG
     // Scan visible QML Text items for emoji codepoints that trigger CopyEmojiImage crash on macOS
     void scanForEmojiText();
-    QSet<QString> m_reportedEmojiTexts;  // Avoid duplicate warnings
+    QSet<QString> m_reportedEmojiTexts;
 #endif
 };

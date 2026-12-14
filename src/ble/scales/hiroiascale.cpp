@@ -108,18 +108,14 @@ void HiroiaScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& servi
 void HiroiaScale::onCharacteristicChanged(const QBluetoothUuid& characteristicUuid,
                                           const QByteArray& value) {
     if (characteristicUuid == Scale::HiroiaJimmy::STATUS) {
-        // Hiroia format: 4 bytes header, then 4 bytes weight (unsigned, tenths of gram)
         if (value.size() >= 7) {
-            // Append a zero byte to make it 8 bytes for easy parsing
             QByteArray padded = value;
             padded.append(static_cast<char>(0));
 
             const uint8_t* d = reinterpret_cast<const uint8_t*>(padded.constData());
 
-            // Weight is in bytes 4-7 as unsigned 32-bit little-endian
             uint32_t weightRaw = d[4] | (d[5] << 8) | (d[6] << 16) | (d[7] << 24);
 
-            // Handle negative values (if >= 8388608, it's negative)
             double weight;
             if (weightRaw >= 8388608) {
                 weight = static_cast<double>(0xFFFFFF - weightRaw) * -1.0;
@@ -127,15 +123,14 @@ void HiroiaScale::onCharacteristicChanged(const QBluetoothUuid& characteristicUu
                 weight = static_cast<double>(weightRaw);
             }
 
-            weight /= 10.0;  // Convert to grams
+            weight /= 10.0;
             setWeight(weight);
         }
     }
 }
 
 void HiroiaScale::sendKeepAlive() {
-    // No keep-alive needed — notifications stay active without periodic CCCD re-writes.
-    // Re-writing the CCCD risks AuthorizationError disconnects.
+    // Rewriting the CCCD risks AuthorizationError disconnects.
 }
 
 void HiroiaScale::tare() {

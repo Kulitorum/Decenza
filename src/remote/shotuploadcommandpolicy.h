@@ -4,8 +4,8 @@
 #include <QStringList>
 #include <QVariantMap>
 
-// Small source-independent validation seam for ShotUploadService. This only
-// accepts commands; all effects still go through the existing host controllers.
+// Source-independent command validation for ShotUploadService; all effects go
+// through the host controllers.
 namespace ShotUploadCommandPolicy {
 
 struct Command {

@@ -5,9 +5,7 @@
 #include "../machine/sawprediction.h"
 #include "../ble/scales/scaletypeids.h"  // ScaleTypeIds::normalizeScaleTypeId (dependency-free)
 
-// Aliases, not copies — see sawlogging.h. "Learning" as the source: every
-// line here is about the per-(profile, scale) learning store rather than about
-// an individual shot's stop.
+// Aliases, not copies — see sawlogging.h.
 #define SAWC_LOG(msg)  SAW_LOG_STDERR("Learning", msg)
 #define SAWC_WARN(msg) SAW_WARN_STDERR("Learning", msg)
 
@@ -20,13 +18,9 @@
 
 namespace {
 
-// Minimum committed batch-medians before a (profile, scale) pair graduates from
-// the global fallbacks (globalBootstrap / globalPool / scaleDefault) to its own
-// per-pair model. Each median represents 3 SAW shots that survived the IQR
-// dispersion gate, so 1 median = 3 shots minimum. Unlike flow calibration,
-// SAW sends only a stop command and creates no feedback loop, so the model
-// update does not alter conditions for the next shot — a single confirmed
-// batch is sufficient signal. See docs/CLAUDE_MD/SAW_LEARNING.md.
+// One median is 3 shots. Unlike flow calibration, SAW sends only a stop command and
+// creates no feedback loop, so a single confirmed batch is sufficient signal. See
+// docs/CLAUDE_MD/SAW_LEARNING.md.
 constexpr qsizetype kSawMinMediansForGraduation = 1;
 
 constexpr qsizetype kBatchSize = 3;
@@ -38,9 +32,8 @@ constexpr double kBatchMaxDeviation = 1.5;    // seconds — single lag from bat
 // walk further than this to find three entries with flow > 0.5.
 constexpr qsizetype kSawReadWindow = 3;
 
-// The basket segment used when the active equipment package has no basket component.
-// Unreachable by sawBasketKey() normalization: "(" and ")" are not alphanumeric, so they can
-// never reach its output. (NOT because the output is [a-z0-9-] — it is not; see sawBasketKey.)
+// No basket in the active package. Unreachable by sawBasketKey() because "(" and ")" are
+// not alphanumeric (NOT because its output is [a-z0-9-]; it is not).
 const QLatin1String kNoBasketKey("(none)");
 
 QJsonObject parseFlowCalBatch(const QSettings& settings) {
@@ -69,24 +62,18 @@ void SettingsCalibration::setServingScaleTypeProvider(std::function<QString()> p
 }
 
 QString SettingsCalibration::currentScaleType() const {
-    // Prefer the scale actually serving the shot path. Keying on the SAVED type
-    // instead is how BLE-served shots came to be written into the "decent-wifi"
-    // pool: the WiFi scale stays the saved primary while every weight sample
-    // arrives over BLE. Four consecutive BLE shots logged scale="decent-wifi"
-    // on-device before this was resolved centrally.
+    // Keying on the SAVED type writes BLE-served shots into the "decent-wifi" pool: the
+    // WiFi scale stays the saved primary while every sample arrives over BLE (four
+    // consecutive BLE shots logged scale="decent-wifi" on-device).
     const QString serving = m_servingScaleType ? m_servingScaleType() : QString();
     if (!serving.isEmpty() && ScaleTypeIds::isCanonicalScaleTypeId(serving))
         return serving;
 
-    // A non-canonical id here is EXPECTED for the virtual scale ("flow") and for test
-    // doubles. For a real scale driver whose id was never added to ScaleTypeIds::kAll it
-    // is a silent correctness bug: nothing downstream rejects it — the isFlowScale()
-    // guard in onSettlingComplete() only catches the virtual scale — so a genuine scale
-    // trains the SAVED primary's pool with its own transport latency, undetectably.
-    // Logged once per distinct id: this runs on every SAW read, and the compile-time
-    // guard is the test over the enum (everyScaleTypeIsInTheCanonicalVocabulary); this
-    // is only so a field log can show it. qDebug not qWarning because serving a
-    // non-canonical type is legitimate in tests running under failOnWarning().
+    // Non-canonical is EXPECTED for "flow" and test doubles. For a real driver missing
+    // from ScaleTypeIds::kAll it silently trains the saved primary's pool with its own
+    // latency; the real guard is everyScaleTypeIsInTheCanonicalVocabulary, this is for
+    // field logs. qDebug, not qWarning: tests serving a non-canonical type run under
+    // failOnWarning().
     if (!serving.isEmpty() && serving != QLatin1String("flow")
         && serving != m_warnedNonCanonicalScale) {
         m_warnedNonCanonicalScale = serving;
@@ -94,24 +81,17 @@ QString SettingsCalibration::currentScaleType() const {
                  << serving << "- SAW will key on the saved primary instead."
                  << "If this is a real scale, add it to ScaleTypeIds::kAll.";
     }
-    // Normalize defensively — scaleType is stored as a canonical id, but this keeps
-    // SAW keying correct even if a legacy display name slips through pre-migration.
+    // Defensive: a legacy display name can slip through pre-migration.
     return ScaleTypeIds::normalizeScaleTypeId(m_owner ? m_owner->scaleType() : QStringLiteral("decent"));
 }
 
 QString SettingsCalibration::resolveScaleKey(const QString& explicitKey) const {
     if (explicitKey.isEmpty())
         return currentScaleType();
-    // Load-bearing, and specifically for sawModelSource(): it compares the key RAW
-    // against the stored "scale" field of each global-pool entry, so an un-normalized
-    // legacy display name there returns "scaleDefault" where the truth is "globalPool"
-    // — a wrong model tier shown in the Calibration tab and reported to the AI advisor.
-    //
-    // The key-derived paths (sawPairKey, globalSawBootstrapLag, sensorLag,
-    // sawLearningEntries) each normalize again, so for those it is belt-and-braces.
-    // Do NOT reason from that subset that the line can go: this comment previously
-    // claimed exactly that, having enumerated the normalizing consumers and missed the
-    // one comparing consumer.
+    // Load-bearing for sawModelSource(), which compares the key RAW against each
+    // global-pool entry's "scale": an un-normalized legacy name there reports
+    // "scaleDefault" where the truth is "globalPool". The key-derived paths normalize
+    // again, which does not make this line removable.
     return ScaleTypeIds::normalizeScaleTypeId(explicitKey);
 }
 
@@ -123,11 +103,7 @@ void SettingsCalibration::invalidateCache() {
     m_perProfileSawHistoryCacheValid = false;
     m_perProfileSawBatchCacheValid = false;
 
-    // Called after Settings::factoryReset() wipes the underlying QSettings
-    // store — every cached value is now stale and the next read will return
-    // the type's default. Fire all NOTIFY signals so any open QML binding
-    // (e.g. SettingsCalibrationTab live during a reset) re-reads the new
-    // baseline instead of showing the pre-reset value until the next change.
+    // An open SettingsCalibrationTab would otherwise show pre-reset values.
     emit flowCalibrationMultiplierChanged();
     emit autoFlowCalibrationChanged();
     emit perProfileFlowCalibrationChanged();
@@ -141,7 +117,7 @@ double SettingsCalibration::flowCalibrationMultiplier() const {
 }
 
 void SettingsCalibration::setFlowCalibrationMultiplier(double multiplier) {
-    // Upper bound bumped 2.0 → 3.0 to match DE1 firmware v1337 (de1app parity).
+    // Upper bound 3.0 matches DE1 firmware v1337 (de1app parity).
     multiplier = qBound(0.35, multiplier, 3.0);
     if (qAbs(flowCalibrationMultiplier() - multiplier) > 0.001) {
         m_settings.setValue("calibration/flowMultiplier", multiplier);
@@ -173,11 +149,8 @@ bool SettingsCalibration::setProfileFlowCalibration(const QString& profileFilena
         DIAG_WARN(CALIBRATION, "SettingsCalibration") << "setProfileFlowCalibration called with empty profile filename";
         return false;
     }
-    // Sanity bounds — persistence accepts [0.5, 2.7] to match the highest value the
-    // runtime auto-cal algorithm can produce (kCalibrationMax on v1337+ firmware).
-    // MainController::computeAutoFlowCalibration applies a tighter firmware-version-
-    // dependent ceiling (1.8 on older firmware, 2.7 on v1337+). Persistence just
-    // prevents obviously-corrupt values.
+    // Only rejects obviously-corrupt values; MainController::computeAutoFlowCalibration
+    // applies the firmware-dependent ceiling (1.8 on older firmware, 2.7 on v1337+).
     if (multiplier < kProfileFlowCalMin || multiplier > kProfileFlowCalMax) {
         DIAG_WARN(CALIBRATION, "SettingsCalibration") << "rejecting per-profile flow calibration"
                    << multiplier << "for" << profileFilename
@@ -187,12 +160,8 @@ bool SettingsCalibration::setProfileFlowCalibration(const QString& profileFilena
     QJsonObject map = allProfileFlowCalibrations();
     map[profileFilename] = multiplier;
     savePerProfileFlowCalMap(map);
-    // Any pending batch ideals were computed against the OLD C, so they no longer
-    // describe an error relative to the value now stored — same reasoning as
-    // clearProfileFlowCalibration(). Done here rather than at each writer because
-    // every writer needs it: the auto-cal path clears them just before calling this
-    // (so this is a no-op there), while a manual write from the MCP tool or a
-    // settings import would otherwise fold stale ideals into the next batch median.
+    // Pending ideals were computed against the OLD C. Here rather than at the callers so
+    // an MCP write or settings import cannot fold stale ideals into the next median.
     clearFlowCalPendingIdeals(profileFilename);
     return true;
 }
@@ -205,7 +174,7 @@ void SettingsCalibration::clearProfileFlowCalibration(const QString& profileFile
     QJsonObject map = allProfileFlowCalibrations();
     map.remove(profileFilename);
     savePerProfileFlowCalMap(map);
-    // Clear any pending batch ideals — they were computed at the old C value
+    // Pending ideals were computed at the old C.
     clearFlowCalPendingIdeals(profileFilename);
 }
 
@@ -237,7 +206,6 @@ QJsonObject SettingsCalibration::allProfileFlowCalibrations() const {
         DIAG_WARN(CALIBRATION, "SettingsCalibration") << "corrupt perProfileFlow JSON:" << parseError.errorString()
                    << "- raw data:" << m_settings.value("calibration/perProfileFlow").toByteArray().left(200)
                    << "- per-profile flow calibrations lost";
-        // Clear the corrupt data so it doesn't persist and cause repeated warnings
         m_settings.setValue("calibration/perProfileFlow", "{}");
         map = QJsonObject();
     }
@@ -282,25 +250,17 @@ void SettingsCalibration::clearFlowCalPendingIdeals(const QString& profileFilena
 }
 
 namespace {
-// Same shape as flowCalBatch beside it: one settings key holding a
-// profile -> {count, reason} map, parsed on read. Kept separate from the batch
-// so clearing a batch (which every formula migration does) does not erase the
-// evidence that a profile is being rejected — those are independent facts.
+// Kept separate from flowCalBatch so clearing a batch (every formula migration does)
+// does not erase the evidence that a profile is being rejected.
 QJsonObject parseFlowCalRejections(const QSettings& s) {
     QJsonParseError err{};
     const QJsonObject parsed = QJsonDocument::fromJson(
         s.value("calibration/flowCalRejections", "{}").toString().toUtf8(), &err).object();
     if (err.error != QJsonParseError::NoError) {
-        // Say so. Silently returning {} would make every profile's count read 0,
-        // and the next noteFlowCalRejection() would then rewrite the key from
-        // that empty map — discarding every other profile's run with no trace.
-        // allProfileFlowCalibrations() logs and resets for the same reason.
+        // RESET, not just return {}: the next noteFlowCalRejection() would otherwise
+        // rewrite it from the empty map, discarding every other profile's run silently.
         DIAG_WARN(CALIBRATION, "SettingsCalibration") << "corrupt flowCalRejections JSON:"
                    << err.errorString() << "- rejection counts reset";
-        // RESET, not just log. Returning {} and leaving the key means the next
-        // noteFlowCalRejection() rewrites it from the empty map, discarding every
-        // other profile's run silently — the exact loss described above. Both
-        // siblings (parseFlowCalBatch, allProfileFlowCalibrations) reset here.
         const_cast<QSettings&>(s).setValue("calibration/flowCalRejections", "{}");
         return QJsonObject();
     }
@@ -340,13 +300,12 @@ void SettingsCalibration::clearFlowCalRejections(const QString& profileFilename)
 
 // SAW (Stop-at-Weight) learning
 
-// Returns average lag for display in QML settings (calculated from stored drip/flow)
 double SettingsCalibration::sawLearnedLag() const {
     ensureSawCacheLoaded();
 
     const QJsonArray& arr = m_sawHistoryCache;
     if (arr.isEmpty()) {
-        return 1.5;  // Default
+        return 1.5;
     }
 
     QString currentScale = currentScaleType();
@@ -384,14 +343,13 @@ void SettingsCalibration::ensureSawCacheLoaded() const {
         m_sawHistoryCache = doc.array();
     }
     m_sawHistoryCacheDirty = false;
-    m_sawConvergedCache = -1;  // Invalidate convergence cache too
+    m_sawConvergedCache = -1;
 }
 
 bool SettingsCalibration::isSawConverged(QString scaleType) const {
     scaleType = ScaleTypeIds::normalizeScaleTypeId(scaleType);
     ensureSawCacheLoaded();
 
-    // Return cached result if available and for the same scale
     if (m_sawConvergedCache >= 0 && m_sawConvergedScaleType == scaleType) {
         return m_sawConvergedCache == 1;
     }
@@ -403,7 +361,6 @@ bool SettingsCalibration::isSawConverged(QString scaleType) const {
         return false;
     }
 
-    // Collect |overshoot| from last 5 entries for this scale that have overshoot data
     QVector<double> overshoots;
     for (qsizetype i = arr.size() - 1; i >= 0 && overshoots.size() < 5; --i) {
         QJsonObject obj = arr[i].toObject();
@@ -412,7 +369,6 @@ bool SettingsCalibration::isSawConverged(QString scaleType) const {
         }
     }
 
-    // Converged = at least 3 entries with avg |overshoot| < 1.5g
     if (overshoots.size() < 3) {
         m_sawConvergedCache = 0;
         m_sawConvergedScaleType = scaleType;
@@ -423,9 +379,8 @@ bool SettingsCalibration::isSawConverged(QString scaleType) const {
     for (double v : overshoots) sum += v;
     bool converged = (sum / overshoots.size()) < 1.5;
 
-    // Divergence detector: if last 3 signed overshoots are all >1g in the same
-    // direction, the prediction is systematically off (bean/grind change) — force
-    // adaptation mode without requiring manual reset.
+    // Three same-direction misses over 1g mean the prediction is systematically off
+    // (bean/grind change).
     if (converged && overshoots.size() >= 3) {
         QVector<double> signedOvershoots;
         for (qsizetype i = arr.size() - 1; i >= 0 && signedOvershoots.size() < 3; --i) {
@@ -476,11 +431,8 @@ QList<QPair<double, double>> SettingsCalibration::sawLearningEntries(QString sca
 
 double SettingsCalibration::sensorLag(const QString& scaleType)
 {
-    // Per-scale sensor lag, keyed by canonical type-id (from de1app device_scale.tcl).
-    // Used as the first-shot SAW default before adaptive learning has data. The +0.1s
-    // added at call sites is the DE1 machine-side stop-command lag (separate from BLE
-    // round-trip), keeping this value scale-specific only. Normalize first so a legacy
-    // display name (e.g. "Decent Scale") still resolves.
+    // Values from de1app device_scale.tcl. The +0.1s call sites add is the DE1's own
+    // stop-command lag, so this stays scale-specific.
     const QString id = ScaleTypeIds::normalizeScaleTypeId(scaleType);
     if (id == "bookoo")           return 0.50;
     if (id == "acaia")            return 0.69;
@@ -492,19 +444,9 @@ double SettingsCalibration::sensorLag(const QString& scaleType)
     if (id == "skale")            return 0.38;
     if (id == "decent-wifi")      return 0.38;  // WiFi transport of the Half Decent Scale
     if (id == "decent-usb")       return 0.38;  // USB transport of the Half Decent Scale
-    // Two different situations reach here and they are not equally interesting.
-    //
-    // A CANONICAL id with no entry above is simply a supported scale whose BLE latency
-    // nobody has measured yet — six of the sixteen are in that position (difluid,
-    // eureka_precisa, smartchef, solo_barista, timemore, varia_aku). The de1app default
-    // is the correct answer for them and adaptive learning replaces it within a few
-    // shots. Warning here fired on EVERY SAW read for those users, naming their
-    // perfectly-supported scale as "unknown" — a log full of alarming lines describing
-    // normal operation, which is how genuinely alarming lines get ignored.
-    //
-    // A non-canonical string is the one worth flagging: it means a type-id reached SAW
-    // that ScaleTypeIds does not know, so it is also missing from kAll and keys its own
-    // orphan pool.
+    // A canonical id here is a supported scale nobody has measured yet (six of the
+    // sixteen), so warning would fire on every SAW read. Only a non-canonical id, which
+    // keys its own orphan pool, is worth a warning.
     if (ScaleTypeIds::isCanonicalScaleTypeId(id)) {
         SAWC_LOG(QStringLiteral("No measured sensor lag for %1 — using the 0.38 s default "
                                 "until learning has data").arg(id));
@@ -513,27 +455,23 @@ double SettingsCalibration::sensorLag(const QString& scaleType)
                                  "If this is a real scale, add it to ScaleTypeIds::kAll.")
                       .arg(scaleType));
     }
-    return 0.38;  // de1app default for unknown/unlisted scales
+    return 0.38;  // de1app default
 }
 
 void SettingsCalibration::addSawLearningPoint(double drip, double flowRate, QString scaleType,
                                               double overshoot, const QString& profileFilename,
                                               const QString& basketKey) {
-    // Key SAW learning on the canonical type-id (rename-stable). Covers both the
-    // per-pair path (addSawPerPairEntry) and the legacy global-pool path below.
     scaleType = ScaleTypeIds::normalizeScaleTypeId(scaleType);
 
-    // Validate physical constraints (scale glitches can produce negative values)
+    // Scale glitches can produce negative values.
     if (drip < 0 || flowRate < 0) {
         SAWC_WARN(QStringLiteral("Invalid learning point rejected: drip=%1 g flow=%2 g/s")
                       .arg(drip, 0, 'f', 2).arg(flowRate, 0, 'f', 2));
         return;
     }
 
-    // Reject physically implausible entries: implied lag > 4s is beyond any real BLE
-    // scale (BLE round-trip + machine stop + final drip ≈ 3.5s worst case).
-    // The flowRate > 0.5 guard prevents division-by-near-zero making the ratio meaningless
-    // at very low flow (e.g. 0.1 g/s would flag a 0.39g drip as "too high").
+    // Implied lag > 4s is beyond any real BLE scale (≈ 3.5s worst case). Below 0.5 g/s
+    // the ratio is meaningless (0.1 g/s would flag a 0.39g drip).
     if (flowRate > 0.5 && drip / flowRate > 4.0) {
         SAWC_WARN(QStringLiteral("Implied lag too high (%1 s), skipping learning: "
                                  "drip=%2 g flow=%3 g/s")
@@ -542,13 +480,12 @@ void SettingsCalibration::addSawLearningPoint(double drip, double flowRate, QStr
         return;
     }
 
-    // Outlier rejection: when converged, skip learning points that deviate too far.
-    // Skipped when overshoot < -6g (auto-reset candidate): the model may be systematically
-    // wrong and must accept the new baseline rather than defending the stale converged model.
+    // Not for an auto-reset candidate (overshoot < -6g): the model may be systematically
+    // wrong and must accept the new baseline rather than defend the stale one.
     bool isAutoResetCandidate = (overshoot < -6.0);
     if (!isAutoResetCandidate && isSawConverged(scaleType)) {
         double expectedDrip = getExpectedDripFor(profileFilename, scaleType, flowRate, basketKey);
-        double threshold = qMax(3.0, expectedDrip);  // Reject if deviation exceeds expected drip (or 3g floor)
+        double threshold = qMax(3.0, expectedDrip);
         if (qAbs(drip - expectedDrip) > threshold) {
             SAWC_WARN(QStringLiteral("Outlier rejected: drip=%1 g expected=%2 g threshold=%3 g "
                                      "(converged, deviation too high)")
@@ -558,18 +495,12 @@ void SettingsCalibration::addSawLearningPoint(double drip, double flowRate, QStr
         }
     }
 
-    // When called with a profile filename, route through the per-(profile, scale) batch
-    // accumulator. The pending batch holds 3 shots before committing the median to the
-    // per-pair history AND the global pool — this reduces churn from individual shots
-    // and provides outlier rejection via the median + per-element deviation check. See
-    // AUTO_FLOW_CALIBRATION for the same pattern applied to flow cal.
     if (!profileFilename.isEmpty()) {
         addSawPerPairEntry(drip, flowRate, scaleType, overshoot, profileFilename, basketKey);
         return;
     }
 
-    // Legacy path (profile unknown): append directly to the global pool. Preserves
-    // existing behaviour for callers that have not been updated to pass a profile.
+    // Legacy path (profile unknown): straight into the global pool.
     QByteArray data = m_settings.value("saw/learningHistory").toByteArray();
     QJsonArray arr;
     if (!data.isEmpty()) {
@@ -583,28 +514,21 @@ void SettingsCalibration::addSawLearningPoint(double drip, double flowRate, QStr
         }
     }
 
-    // Auto-reset: if this shot stopped 6g+ early (current) AND the most recent
-    // prior entry for this scale type also stopped 6g+ early, the learning is
-    // stuck producing too-aggressive thresholds. Clear history and start fresh
-    // so the new entry becomes the sole baseline. Entries from other scale types
-    // are skipped when searching backwards — "consecutive" means consecutive for
-    // this scale type only.
-    // NOTE: execution always falls through to the append+save below — do NOT add
-    // an early return here, or the reset will wipe history without saving anything.
+    // Two consecutive 6g+ early stops on this scale mean learning is stuck; the new
+    // entry becomes the sole baseline. Do NOT return early here, or the reset wipes
+    // history without saving anything.
     if (isAutoResetCandidate) {
         bool prevAlsoEarly = false;
         for (qsizetype i = arr.size() - 1; i >= 0; --i) {
             QJsonObject obj = arr[i].toObject();
             if (obj["scale"].toString() == scaleType) {
                 prevAlsoEarly = (obj["overshoot"].toDouble() < -6.0);
-                break;  // Only check the most recent entry for this scale type
+                break;
             }
         }
         if (prevAlsoEarly) {
             SAWC_WARN(QStringLiteral("2nd consecutive early stop for %1 — resetting learning "
                                      "(both shots overshoot <-6g)").arg(scaleType));
-            // Remove all entries for this scale type, preserving other scales.
-            // The new entry will be appended below and becomes the fresh baseline.
             QJsonArray filtered;
             for (int i = 0; i < arr.size(); ++i) {
                 if (arr[i].toObject()["scale"].toString() != scaleType)
@@ -614,16 +538,15 @@ void SettingsCalibration::addSawLearningPoint(double drip, double flowRate, QStr
         }
     }
 
-    // Create new entry with drip, flow, and overshoot
     QJsonObject entry;
-    entry["drip"] = drip;          // grams that came after stop command
-    entry["flow"] = flowRate;      // flow rate when stop was triggered
+    entry["drip"] = drip;          // grams after the stop command
+    entry["flow"] = flowRate;      // at the stop
     entry["scale"] = scaleType;
-    entry["overshoot"] = overshoot; // grams over/under target (for convergence detection)
+    entry["overshoot"] = overshoot; // grams over/under target
     entry["ts"] = QDateTime::currentSecsSinceEpoch();
     arr.append(entry);
 
-    // Trim to max 50 entries (converged mode uses up to 20, keep extra history)
+    // Converged mode reads up to 20.
     while (arr.size() > 50) {
         arr.removeFirst();
     }
@@ -644,9 +567,8 @@ QJsonObject SettingsCalibration::sawLearningExport() const {
     if (!pb.isEmpty()) o["perProfileBatch"] = QJsonDocument::fromJson(pb).object();
     if (m_settings.contains("saw/globalBootstrapLag"))
         o["globalBootstrapLag"] = m_settings.value("saw/globalBootstrapLag").toDouble();
-    // Carry any quarantined corrupt blob. Without this a device transfer taken after a
-    // corruption migrates the emptied store and leaves the only copy of the salvageable bytes
-    // behind on the old device.
+    // Carry the quarantined blob, or a transfer after a corruption leaves the only copy of
+    // the salvageable bytes on the old device.
     for (const auto& key : {QStringLiteral("saw/perProfileHistory.corrupt"),
                             QStringLiteral("saw/perProfileHistory.corruptAt"),
                             QStringLiteral("saw/perProfileBatch.corrupt"),
@@ -673,7 +595,6 @@ void SettingsCalibration::sawLearningImport(const QJsonObject& o) {
         m_settings.setValue("saw/perProfileBatch", QJsonDocument(o["perProfileBatch"].toObject()).toJson());
     if (o.contains("globalBootstrapLag"))
         m_settings.setValue("saw/globalBootstrapLag", o["globalBootstrapLag"].toDouble());
-    // Invalidate the read caches so the imported data takes effect immediately.
     m_sawHistoryCacheDirty = true;
     m_sawConvergedCache = -1;
     m_perProfileSawHistoryCacheValid = false;
@@ -686,8 +607,7 @@ void SettingsCalibration::resetSawLearning() {
     m_settings.remove("saw/perProfileHistory");
     m_settings.remove("saw/perProfileBatch");
     m_settings.remove("saw/globalBootstrapLag");
-    // Clear the corruption latch and the quarantined blobs too: this call is the user saying
-    // "start over", and it keeps the "wipes EVERY saw/* key" promise on this function true.
+    // The corruption latch too: this is the user saying "start over".
     for (const auto& qkey : {QStringLiteral("saw/perProfileHistory.corrupt"),
                              QStringLiteral("saw/perProfileHistory.corruptAt"),
                              QStringLiteral("saw/perProfileBatch.corrupt"),
@@ -701,16 +621,13 @@ void SettingsCalibration::resetSawLearning() {
     SAWC_LOG(QStringLiteral("Reset all learning"));
     emit sawLearnedLagChanged();
 
-    // Cross-domain: hot-water SAW offset reset is performed by SettingsBrew
-    // via the connect() wired up in Settings::Settings().
     emit sawLearningResetRequested();
 }
 
 bool SettingsCalibration::hasSawLearningForProfile(const QString& profileFilename,
                                                    const QString& scaleType) const {
     if (profileFilename.isEmpty()) return false;
-    // Same exact-or-"::" prefix rule as resetSawLearningForProfile — the reason is spelled out
-    // there (the collision is in the SCALE segment), and is deliberately not repeated here.
+    // Same exact-or-"::" prefix rule as resetSawLearningForProfile, for the reason there.
     const QString legacyKey = sawLegacyPairKey(profileFilename, resolveScaleKey(scaleType));
     const QString perBasketPrefix = legacyKey + QStringLiteral("::");
     const auto anyIn = [&](const QJsonObject& map) {
@@ -729,15 +646,10 @@ void SettingsCalibration::resetSawLearningForProfile(const QString& profileFilen
         SAWC_WARN(QStringLiteral("resetSawLearningForProfile called with empty profile"));
         return;
     }
-    // Clears EVERY basket bucket for this (profile, scale), plus the pre-basket-keying
-    // two-segment bucket. The legacy key is the prefix of every per-basket key for the
-    // same pair, so one prefix test covers both shapes — and it must be an exact-or-"::"
-    // test, not a bare startsWith. The collision is in the SCALE segment, not the profile
-    // one: "p::decent" IS a prefix of "p::decent-wifi::<basket>", so a bare test resetting
-    // the BLE scale would wipe the WiFi and USB scales' learning — the very split the
-    // transport measurement says must stay separate. (A profile-name prefix cannot collide;
-    // "d_flow::decent" is not a prefix of "d_flow_q::decent", and this comment used to claim
-    // it was.)
+    // The legacy key prefixes every per-basket key for the pair, so one test covers both
+    // shapes. It must be exact-or-"::", not a bare startsWith: "p::decent" IS a prefix of
+    // "p::decent-wifi::<basket>", so resetting the BLE scale would wipe the WiFi and USB
+    // scales' learning.
     const QString legacyKey = sawLegacyPairKey(profileFilename, scaleType);
     const QString perBasketPrefix = legacyKey + QStringLiteral("::");
     const auto matches = [&](const QString& k) {
@@ -764,19 +676,14 @@ void SettingsCalibration::resetSawLearningForProfile(const QString& profileFilen
 // ---- per-(profile, scale) helpers ----
 
 QString SettingsCalibration::sawLegacyPairKey(const QString& profileFilename, const QString& scaleType) {
-    // Key on the canonical type-id so per-(profile, scale) reads/writes stay in sync
-    // regardless of whether the caller passed an id or a legacy display name. This is
-    // the single choke point for perProfileSawHistory / the pending batch /
-    // resetSawLearningForProfile / addSawPerPairEntry.
+    // The single normalization choke point for every per-pair key.
     return profileFilename + QStringLiteral("::") + ScaleTypeIds::normalizeScaleTypeId(scaleType);
 }
 
 QString SettingsCalibration::sawPairKey(const QString& profileFilename, const QString& scaleType,
                                         const QString& basketKey) {
-    // Three segments. Two-segment keys are what every pre-basket build wrote; nothing reads
-    // them on the prediction path and nothing writes them now. They are NOT a fallback tier
-    // and they do not age out; 2.0.3 copied them forward once and left them in place so a
-    // rollback is lossless.
+    // Two-segment keys are what every pre-basket build wrote. They are NOT a fallback tier;
+    // 2.0.3 copied them forward once and left them in place so a rollback is lossless.
     return sawLegacyPairKey(profileFilename, scaleType) + QStringLiteral("::")
            + (basketKey.isEmpty() ? QString(kNoBasketKey) : basketKey);
 }
@@ -789,11 +696,8 @@ QString SettingsCalibration::sawBasketKey(const QString& brand, const QString& m
     bool pendingDash = false;
     for (const QChar c : combined) {
         if (c.isLetterOrNumber()) {
-            // NOT restricted to [a-z0-9-]: isLetterOrNumber() accepts any Unicode letter or
-            // digit and toLower() case-maps Greek and Cyrillic, so a non-Latin basket name
-            // passes through in its own script. kNoBasketKey stays unreachable anyway, for a
-            // different reason than this comment used to give: "(" and ")" are not
-            // alphanumeric, so they can never reach the output.
+            // NOT restricted to [a-z0-9-]: a non-Latin basket name passes through in its
+            // own script.
             if (pendingDash && !out.isEmpty()) out.append(QLatin1Char('-'));
             pendingDash = false;
             out.append(c.toLower());
@@ -805,8 +709,7 @@ QString SettingsCalibration::sawBasketKey(const QString& brand, const QString& m
 }
 
 QString SettingsCalibration::currentBasketKey() const {
-    // SettingsDye already resolves the active package's basket and caches it, so this is
-    // a member read rather than a query — safe on the shot path.
+    // SettingsDye caches the basket, so this is safe on the shot path.
     if (!m_owner || !m_owner->dye()) return QString(kNoBasketKey);
     return sawBasketKey(m_owner->dye()->dyeBasketBrand(), m_owner->dye()->dyeBasketModel());
 }
@@ -816,25 +719,14 @@ QString SettingsCalibration::resolveBasketKey(const QString& explicitKey) const 
 }
 
 QJsonObject SettingsCalibration::loadSawMap(const QString& settingsKey) const {
-    // One implementation for both SAW maps. They were near-identical copies, and the
-    // quarantine below is exactly the kind of policy that would have been added to one and
-    // not the other.
     QJsonParseError parseError;
     const QByteArray raw = m_settings.value(settingsKey, "{}").toByteArray();
     QJsonObject map = QJsonDocument::fromJson(raw, &parseError).object();
     if (parseError.error == QJsonParseError::NoError) return map;
 
-    // QUARANTINE before overwriting. This used to reset the key to "{}" and log "history lost",
-    // which made the loss sound unavoidable while destroying the only copy of the bytes — and
-    // truncation from a partly-flushed write is precisely the case where they are partly
-    // salvageable.
-    //
-    // NEWEST capture wins. Keeping the first was the original instinct and it is wrong: the only
-    // case it defends is re-reading the same blob after a failed "{}" write, where overwriting is
-    // a no-op — while the case it loses is real. Truncation in month one, six months of rebuilt
-    // learning, truncation again: keep-first would retain the stale two-bucket blob and overwrite
-    // the valuable one with "{}", which is the destruction this exists to prevent. (The "a later
-    // failure re-reads our {}" reasoning was false anyway: "{}" is valid JSON.)
+    // Resetting to "{}" destroys the only copy, and a truncated write is partly salvageable.
+    // NEWEST capture wins: keep-first would retain a stale blob over months of rebuilt
+    // learning. ("{}" is valid JSON, so a later read never re-quarantines it.)
     const QString quarantineKey = settingsKey + QStringLiteral(".corrupt");
     m_settings.setValue(quarantineKey, raw);
     m_settings.setValue(quarantineKey + QStringLiteral("At"),
@@ -909,14 +801,8 @@ QString SettingsCalibration::sawModelSource(const QString& profileFilename, QStr
     return QStringLiteral("scaleDefault");
 }
 
-// The committed medians for (profile, scale, basket) once the triple has graduated, else
-// empty — which is the caller's signal to fall through to the bootstrap. Oldest-first;
-// every reader walks it backwards. One helper so the graduation test cannot drift between
-// the four readers below.
-//
-// There is deliberately NO basket-blind fallback tier here. Pre-basket history was copied
-// once (2.0.3) into the combinations actually pulled, so this stays a single lookup rather
-// than carrying a frozen bucket and a warmup blend forever.
+// Oldest-first. Deliberately NO basket-blind fallback tier: pre-basket history was copied
+// once (2.0.3) into the combinations actually pulled.
 QJsonArray SettingsCalibration::graduatedPairHistory(const QString& profileFilename,
                                                      const QString& scaleType,
                                                      const QString& basketKey) const {
@@ -972,9 +858,6 @@ double SettingsCalibration::getExpectedDripFor(const QString& profileFilename,
     const QString scale = resolveScaleKey(scaleType);
     const QJsonArray pairHistory = graduatedPairHistory(profileFilename, scale, basketKey);
     if (!pairHistory.isEmpty()) {
-        // Flow-similarity kernel with recencyMin fixed at 3.0 — per-pair history only kicks in after
-        // graduation (≥ kSawMinMediansForGraduation committed medians).
-        // Reads at most 3 recent entries, matching the per-pair read window.
         struct Entry { double drip; double flow; };
         QVector<Entry> entries;
         for (qsizetype i = pairHistory.size() - 1; i >= 0 && entries.size() < kSawReadWindow; --i) {
@@ -1009,12 +892,11 @@ double SettingsCalibration::getExpectedDripFor(const QString& profileFilename,
 void SettingsCalibration::addSawPerPairEntry(double drip, double flowRate, const QString& scaleType,
                                              double overshoot, const QString& profileFilename,
                                              const QString& basketKey) {
-    // resolveBasketKey, not a bare basketKey: an empty key here would key on the literal
-    // empty segment and silently open a bucket no reader ever looks in.
+    // An empty key would open a bucket no reader ever looks in.
     const QString basket = resolveBasketKey(basketKey);
     const QString key = sawPairKey(profileFilename, scaleType, basket);
 
-    // 1. Append entry to pending batch
+    // 1. Pending batch
     QJsonObject batchMap = loadPerProfileSawBatchMap();
     QJsonArray batch = batchMap.value(key).toArray();
     QJsonObject entry;
@@ -1037,9 +919,7 @@ void SettingsCalibration::addSawPerPairEntry(double drip, double flowRate, const
         return;
     }
 
-    // 2. Batch full — collect the batch's overshoots, and each usable shot's lag beside
-    //    the pair it came from. One place derives a lag and one place decides a flow is
-    //    usable, so the filter and the ratio cannot drift apart.
+    // 2. Batch full. Each usable shot's lag sits beside the pair it came from.
     struct BatchLag { double lag; double drip; double flow; };
     QVector<double> overs;
     QVector<BatchLag> lagOf;
@@ -1061,13 +941,9 @@ void SettingsCalibration::addSawPerPairEntry(double drip, double flowRate, const
     };
     const double medianOver = medianOf(overs);
 
-    // A batch with no usable lag has nothing to commit. Dropping it is the same handling
-    // every other implausible batch gets in step 3 — the alternative, committing
-    // medianOf(drips) over medianOf(flows), is exactly the composite this block exists to
-    // stop storing, and it would arrive with no warning and a printed lag of 0.000 s.
     // Unreachable from the app (ShotTimingController returns before emitting below
     // 0.5 g/s, shottimingcontroller.cpp), but sawLearningImport() writes a pending batch
-    // wholesale with no validation, so a transferred device can present one.
+    // with no validation.
     if (lagOf.isEmpty()) {
         SAWC_WARN(QStringLiteral("batch rejected — no shot had a usable flow for %1 — "
                                  "dropping batch").arg(key));
@@ -1076,29 +952,19 @@ void SettingsCalibration::addSawPerPairEntry(double drip, double flowRate, const
         return;
     }
 
-    // The committed pair is ONE batch shot's own (drip, flow), and the lag is that shot's
-    // lag — not medianOf(drips) over medianOf(flows). With a small batch those two medians
-    // usually come from different shots, so their quotient is a lag no shot had. That
-    // matters twice: the gate below compares every shot against this lag, and step 5
-    // commits the pair, which four readers then divide or smooth —
-    // sawLearningEntriesFor (main.cpp hands the pairs to the WeightProcessor snapshot that
-    // decides when to fire the stop, so this is the one a wrong pair mis-stops a shot on),
-    // getExpectedDripFor, sawLearnedLagFor, and recomputeGlobalSawBootstrap.
+    // The committed pair is ONE shot's own (drip, flow), not medianOf(drips) over
+    // medianOf(flows): with a small batch those come from different shots, so their
+    // quotient is a lag no shot had, and sawLearningEntriesFor hands the pair to the
+    // WeightProcessor that fires the stop.
     //
     // Measured on a 250-shot corpus via tools/saw_parity: −1.0% MAE overall, −2.3%
-    // mid-flow, +2.4% WORSE at high flow (n=14) — inside the noise of which shots land in
-    // which batch. It is here because a committed pair must describe a shot that happened,
-    // not because it predicts better. Do not cite it as a performance result.
+    // mid-flow, +2.4% WORSE at high flow (n=14) — noise. It is here for correctness, not
+    // prediction; do not cite it as a performance result.
     //
-    // medianOver is deliberately NOT selected this way. It stays the median of the three
-    // overshoots because it gates the auto-reset in step 4 and, through the step-6 pool
-    // mirror, isSawConverged(); it is never paired with a drip or a flow to form a lag.
+    // medianOver stays a true median: it is never paired with a drip or flow to form a lag.
     //
-    // Closest-lag rather than exact equality: medianOf() averages the middle two when the
-    // count is even, and no shot owns that value. lagOf is shorter than the batch whenever
-    // a shot's flow was unusable, so an even count is reachable without kBatchSize
-    // changing. medianLag is then re-read off the chosen shot, so the gate and the commit
-    // log always describe the same real shot.
+    // Closest-lag rather than exact equality: an unusable flow can make the count even,
+    // and no shot owns the averaged middle value.
     double commitDrip = 0.0;
     double commitFlow = 0.0;
     {
@@ -1118,9 +984,7 @@ void SettingsCalibration::addSawPerPairEntry(double drip, double flowRate, const
     }
     const double medianLag = commitDrip / commitFlow;
 
-    // 3. Outlier check: reject batch if any lag deviates too far from the median.
-    //    IQR gating is not used here because kBatchSize=3 produces too few values
-    //    for a meaningful IQR estimate; per-element deviation is sufficient.
+    // 3. Outlier check. Not IQR: three values are too few for a meaningful IQR.
     QString rejectReason;
     for (const auto& l : std::as_const(lagOf)) {
         const double dev = qAbs(l.lag - medianLag);
@@ -1138,12 +1002,8 @@ void SettingsCalibration::addSawPerPairEntry(double drip, double flowRate, const
         return;
     }
 
-    // 4. Auto-reset: 2nd consecutive batch with median overshoot < -6g → wipe pair history,
-    //    let the new median be the sole baseline. The legacy single-shot path triggers on
-    //    2 consecutive bad shots; here, since each median represents 3 shots, the
-    //    auto-reset trigger is effectively 6 consecutive bad shots — intentional
-    //    debouncing for the batched update model. (Distinct from the graduation
-    //    threshold defined at the top of this section.)
+    // 4. Auto-reset on the 2nd consecutive batch below -6g: effectively 6 bad shots,
+    //    intentional debouncing for the batched model.
     QJsonObject historyMap = loadPerProfileSawHistoryMap();
     QJsonArray pairHistory = historyMap.value(key).toArray();
     if (medianOver < -6.0 && !pairHistory.isEmpty()) {
@@ -1155,7 +1015,7 @@ void SettingsCalibration::addSawPerPairEntry(double drip, double flowRate, const
         }
     }
 
-    // 5. Commit median to per-pair history.
+    // 5. Commit.
     QJsonObject medianEntry;
     medianEntry["drip"] = commitDrip;
     medianEntry["flow"] = commitFlow;
@@ -1170,8 +1030,7 @@ void SettingsCalibration::addSawPerPairEntry(double drip, double flowRate, const
     historyMap[key] = pairHistory;
     savePerProfileSawHistoryMap(historyMap);
 
-    // 6. Mirror the median into the global pool so isSawConverged + the legacy
-    //    bootstrap path keep working. Trim to 50 (existing cap).
+    // 6. Mirror into the global pool so isSawConverged and the legacy path keep working.
     QByteArray data = m_settings.value("saw/learningHistory").toByteArray();
     QJsonArray pool;
     if (!data.isEmpty()) {
@@ -1185,7 +1044,6 @@ void SettingsCalibration::addSawPerPairEntry(double drip, double flowRate, const
     m_sawHistoryCacheDirty = true;
     m_sawConvergedCache = -1;
 
-    // 7. Clear pending batch.
     batchMap.remove(key);
     savePerProfileSawBatchMap(batchMap);
 
@@ -1194,68 +1052,43 @@ void SettingsCalibration::addSawPerPairEntry(double drip, double flowRate, const
                  .arg(medianLag, 0, 'f', 3).arg(commitDrip, 0, 'f', 2)
                  .arg(commitFlow, 0, 'f', 2).arg(key).arg(pairHistory.size()));
 
-    // 8. Recompute global bootstrap lag for this scale type so other (profile, scale)
-    //    pairs with no per-pair history can use it as their first-shot default.
     recomputeGlobalSawBootstrap(scaleType);
 
     emit sawLearnedLagChanged();
 }
 
 void SettingsCalibration::recomputeGlobalSawBootstrap(const QString& scaleType) {
-    // Bootstrap is a cold-start prior for *new* pairs: a single committed batch median
-    // (3 real shots) is already more informative than the static sensorLag() constant,
-    // so any pair with at least one committed median contributes. The IQR fence below
-    // protects against under-trained outliers if many pairs accumulate. Pairs that have
-    // crossed the per-profile graduation threshold (kSawMinMediansForGraduation
-    // medians) for the read path are a stricter bar handled in sawLearnedLagFor /
-    // sawModelSource.
+    // A cold-start prior for NEW pairs: one committed median (3 real shots) already beats
+    // the sensorLag() constant, so every bucket with one contributes. The key stays
+    // per-scale, so a new basket cold-starts from this scale's history.
     //
-    // The contributor set is every THREE-SEGMENT bucket on this scale whose newest median is
-    // not inherited — the two exclusions are applied in the loop below and each is explained
-    // there. That is what pays for the basket dimension: a brand-new basket cold-starts from
-    // this device's own history on this scale rather than from the 0.38 s constant, without
-    // one seeded batch voting once per basket. The bootstrap KEY stays per-scale, so a basket
-    // is never a bootstrap of its own.
-    //
-    // Consequence worth knowing: a store holding only pre-basket buckets, with no seeded
-    // basket yet, now yields NO bootstrap at all (fewer than 2 contributors). That is correct
-    // — every candidate would have been a frozen snapshot — but it is a behaviour change from
-    // the version that counted them.
+    // A store holding only pre-basket buckets yields NO bootstrap. That is correct: every
+    // candidate would have been a frozen snapshot.
     QJsonObject map = loadPerProfileSawHistoryMap();
     QVector<double> lags;
     for (auto it = map.begin(); it != map.end(); ++it) {
         QJsonArray pairHistory = it.value().toArray();
         if (pairHistory.isEmpty()) continue;
-        // Median entries record their scale; only include this scale's pairs.
         if (pairHistory.last().toObject().value("scale").toString() != scaleType) continue;
-        // Use the last committed median lag as that pair's representative.
         QJsonObject last = pairHistory.last().toObject();
-        // Skip buckets whose newest median is still inherited from the pre-basket upgrade
-        // seed. That median was copied into EVERY basket, so counting it once per bucket
-        // would let one batch of shots vote N times and drag the cross-basket median onto
-        // itself. A bucket that has learned nothing of its own has nothing to contribute.
+        // An inherited seed median was copied into EVERY basket, so it would vote N times.
         if (last.value("inherited").toBool()) continue;
-        // Nor the pre-basket bucket the 2.0.3 seed copied FROM. It is left in place for rollback and
-        // nothing ever writes it again, so it would contribute a frozen snapshot of its own
-        // past forever — and, with a single profile and basket, its presence alone lifts the
-        // contributor count to 2 and conjures a bootstrap out of the live bucket averaged
-        // against its own history.
+        // Nor the frozen pre-basket bucket the 2.0.3 seed copied FROM: with one profile and
+        // basket it alone would lift the count to 2 and average the live bucket with its past.
         if (it.key().count(QStringLiteral("::")) != 2) continue;
         double drip = last.value("drip").toDouble();
         double flow = last.value("flow").toDouble();
         if (flow > 0.5) lags.append(drip / flow);
     }
     if (lags.size() < 2) {
-        // Need at least 2 contributing buckets to compute a useful bootstrap median. Logged
-        // because the exclusions above made zero contributors reachable — an unseeded store, or
-        // one whose seed was reopened — and a silent return there leaves no per-scale prior and
-        // no explanation for it.
+        // Logged: the exclusions above make zero contributors reachable, and a silent
+        // return would leave no per-scale prior and no explanation.
         SAWC_LOG(QStringLiteral("Global bootstrap for %1 not computed — %2 eligible bucket(s)")
                      .arg(scaleType).arg(lags.size()));
         return;
     }
     std::sort(lags.begin(), lags.end());
-    // IQR fence (1.5x IQR from Q1/Q3) — same outlier-removal as flow cal's global median.
+    // Same IQR fence as flow cal's global median.
     if (lags.size() >= 4) {
         const qsizetype n = lags.size();
         const double q1 = lags[n / 4];

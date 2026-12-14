@@ -66,10 +66,8 @@ void BookooScale::onTransportDisconnected() {
 }
 
 void BookooScale::onTransportError(const QString& message) {
-    // Log but don't fail - Bookoo rejects CCCD writes but may still work.
-    // Qt transport already swallows DescriptorWriteError before it reaches here,
-    // and CoreBluetooth uses different error strings, so we cannot reliably
-    // filter by message content. Keep the connection alive for all errors.
+    // Never fail: Bookoo rejects CCCD writes but may still work, and CoreBluetooth's
+    // error strings differ from Qt's, so the benign ones cannot be filtered by message.
     BOOKOO_WARN(QString("Transport error: %1 (may be expected)").arg(message));
 }
 
@@ -90,7 +88,6 @@ void BookooScale::onServicesDiscoveryFinished() {
         return;
     }
 
-    // Discover characteristics for the Bookoo service
     m_transport->discoverCharacteristics(Scale::Bookoo::SERVICE);
 }
 
@@ -129,13 +126,11 @@ void BookooScale::parseWeightData(const QByteArray& data) {
     // [0]=0x03, [1]=0x0B, [2-4]=timer ms, [5]=unit, [6]=sign, [7-9]=weight*100,
     // [10]=flow sign, [11-12]=flow*100, [13]=battery%, [14-15]=standby min,
     // [16]=buzzer, [17]=flow smooth, [18-19]=XOR
-    // de1app only parses bytes 0-9 (weight). We also extract battery from byte 13.
     if (data.size() >= 10) {
         const uint8_t* d = reinterpret_cast<const uint8_t*>(data.constData());
 
         char sign = static_cast<char>(d[6]);
 
-        // Weight is 3 bytes big-endian in hundredths of gram
         uint32_t weightRaw = (d[7] << 16) | (d[8] << 8) | d[9];
         double weight = weightRaw / 100.0;
 
@@ -145,7 +140,6 @@ void BookooScale::parseWeightData(const QByteArray& data) {
 
         setWeight(weight);
 
-        // Battery at byte 13 (0-100%)
         if (data.size() >= 14) {
             uint8_t battery = d[13];
             if (battery <= 100) {
@@ -161,8 +155,7 @@ void BookooScale::sendCommand(const QByteArray& cmd) {
 }
 
 void BookooScale::sendKeepAlive() {
-    // No keep-alive needed — notifications stay active without periodic CCCD re-writes.
-    // Re-writing the CCCD risks AuthorizationError disconnects.
+    // Rewriting the CCCD risks AuthorizationError disconnects.
 }
 
 void BookooScale::tare() {

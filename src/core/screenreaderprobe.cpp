@@ -17,14 +17,10 @@ std::optional<bool> decenzaPlatformScreenReaderActive()
     // Windows, does not set the SPI_SETSCREENREADER or SPI_GETSCREENREADER
     // flags."
     //
-    // Treating that false as "no reader" is a real regression and was written
-    // here once: the call SUCCEEDS and writes FALSE, so an engaged optional{false}
-    // comes back, isScreenReaderActive() never consults QAccessible::isActive(),
-    // and the app speaks over Narrator — the overlap PR Kulitorum/Decenza#889 removed, aimed at the
-    // default reader on Windows.
-    //
-    // Returning nullopt instead cannot regress anything: nullopt is main's
-    // behaviour. NVDA and JAWS set the flag and are unaffected.
+    // The call SUCCEEDS and writes FALSE, so returning that would stop
+    // isScreenReaderActive() consulting QAccessible::isActive(), and the app
+    // would speak over Narrator — the overlap PR Kulitorum/Decenza#889 removed.
+    // NVDA and JAWS set the flag.
     BOOL screenReader = FALSE;
     if (SystemParametersInfo(SPI_GETSCREENREADER, 0, &screenReader, 0) && screenReader)
         return true;

@@ -103,12 +103,11 @@ MqttClient::MqttClient(DE1Device* device, MachineState* machineState,
         }
     });
 
-    // The FAST reconnect budget is for "the broker is not answering us", not for "this
-    // device has no network" — an attempt against a down interface says nothing about the
-    // broker, and spending the budget on an outage burned through it (observed on-device
-    // 2026-07-25). So: don't spend attempts while reachability is positively down, and treat
-    // its return as a fresh budget. Only "Disconnected" counts as down — Unknown is what a
-    // backend reports when it cannot tell (macOS does exactly this at startup).
+    // The FAST reconnect budget is for a broker that is not answering, not for a device
+    // with no network (an outage burned through it, observed on-device 2026-07-25). No
+    // attempts are spent while reachability is down, and its return is a fresh budget.
+    // Only "Disconnected" counts as down — Unknown is what a backend reports when it
+    // cannot tell (macOS does exactly this at startup).
     if (QNetworkInformation::loadDefaultBackend()) {
         if (auto* info = QNetworkInformation::instance()) {
             m_networkDown = (info->reachability() == QNetworkInformation::Reachability::Disconnected);
@@ -136,10 +135,9 @@ MqttClient::~MqttClient()
     disconnect(m_client, nullptr, this, nullptr);
     if (m_sessionUp) {
         // The broker publishes the LWT only for an unclean drop, so a clean exit says
-        // "offline" itself. disconnectFromHost() then writes DISCONNECT and flushes both
-        // with a blocking waitForBytesWritten(30000) (qmqttconnection.cpp:716-741) — which
-        // is only quick when the link is moving. With a write backlog it is not, so drop
-        // the connection instead and let the broker's LWT say "offline".
+        // "offline" itself. disconnectFromHost() flushes with a blocking
+        // waitForBytesWritten(30000) (qmqttconnection.cpp:716-741), so with a write
+        // backlog drop the connection instead and let the LWT say "offline".
         if (m_activeSocket && m_activeSocket->bytesToWrite() == 0) {
             publishAvailability(false);
             m_client->disconnectFromHost();
@@ -210,8 +208,8 @@ QString MqttClient::describeCaCertificate(const QString& pem) const
 
 void MqttClient::connectToBroker()
 {
-    // A user-requested disconnect only describes the connection it ended; once we are
-    // dialling again it is meaningless. Cleared unconditionally so no path can strand it.
+    // A user-requested disconnect describes only the connection it ended. Cleared
+    // unconditionally so no path can strand it.
     m_userRequestedDisconnect = false;
     [[maybe_unused]] const quint64 generation = ++m_attemptGeneration;   // Android mDNS
 
@@ -239,7 +237,6 @@ void MqttClient::connectToBroker()
 
 #ifdef Q_OS_ANDROID
     // Android's getaddrinfo() doesn't reliably resolve .local mDNS hostnames.
-    // Resolve on a background thread to avoid blocking the UI.
     if (host.endsWith(".local", Qt::CaseInsensitive)) {
         m_status = "Resolving...";
         emit statusChanged();
@@ -497,10 +494,9 @@ void MqttClient::onClientStateChanged()
 
 void MqttClient::onSessionUp()
 {
-    // Close the books on the outage, if there was one: the collapsed ladders stop being
-    // called now, so nothing else would flush their counts, and the recovery itself must
-    // be visible at INFO — an outage announced at WARN whose end is only DEBUG reads, to
-    // anyone filtering at INFO, as a broker that never came back.
+    // Nothing else would flush the collapsed ladders' counts now, and the recovery must be
+    // at INFO: an outage announced at WARN whose end is only DEBUG reads, at INFO, as a
+    // broker that never came back.
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
     // m_reconnectAttempts counts timer retries, the successful one included. After a
     // drop no connect failed before the first retry; after a failed first connect it did.
@@ -770,7 +766,7 @@ void MqttClient::updateVerifiedState()
     }
 
     // Both fields before either signal: ShotServer's connect endpoint reads isConnected()
-    // inside statusChanged, and saw "Connected" with false.
+    // inside statusChanged, and would read "Connected" with false.
     const bool statusChangedNow = status != m_status;
     const bool connectedChangedNow = verified != m_connected;
     m_status = status;
@@ -798,7 +794,7 @@ void MqttClient::onMessageReceived(const QByteArray& message, const QString& top
     } else if (topic == topicPath("command")) {
         handleCommand(payload.trimmed().toLower());
     } else if (topic == topicPath("profile/set")) {
-        // Profile filename (without .json)
+        // Filename without .json.
         const QString profileName = payload.trimmed();
         if (!profileName.isEmpty()) {
             DIAG_DEBUG(NETWORK, "MqttClient") << "Profile selection requested:" << profileName;
@@ -811,7 +807,6 @@ void MqttClient::onMessageReceived(const QByteArray& message, const QString& top
             emit recipeTitleSelectRequested(name);
         }
     } else if (topic == topicPath("profile/select")) {
-        // Profile title, from the Home Assistant select entity
         const QString title = payload.trimmed();
         if (!title.isEmpty()) {
             DIAG_DEBUG(NETWORK, "MqttClient") << "Profile selection requested by title:" << title;
@@ -1080,8 +1075,8 @@ void MqttClient::publishRaw(const QString& topic, const QString& payload, bool r
 }
 
 // What Home Assistant's availability reads: always retained, like the will and the exit
-// "offline". With the user's retain setting off, a non-retained "online" left the retained
-// "offline" on the broker, and every entity Home Assistant (re)subscribed read unavailable.
+// "offline", or a non-retained "online" leaves the retained "offline" on the broker and
+// every entity Home Assistant (re)subscribes reads unavailable.
 void MqttClient::publishAvailabilityInput(const QString& subtopic, const QString& payload)
 {
     publishRaw(topicPath(subtopic), payload, true, 1);

@@ -20,11 +20,8 @@
 
 namespace {
 const QString kSessionMarker = McpLogFilter::sessionStartMarker();
-// Written by trimLogFile() at the head of what survives a trim. Named because
-// it is produced at one site and READ at another (the headless-fragment scan in
-// sessionIndex(), which must not mistake it for log content) — and a banner
-// those two spelled differently would resurrect the phantom session it exists
-// to keep out.
+// Written by trimLogFile() at the head of what survives a trim, and read by
+// sessionIndex()'s headless-fragment scan, which must not mistake it for content.
 const QString kTrimBanner = QStringLiteral("... [log trimmed] ...");
 
 QStringList readMatchingSessionLines(QIODevice& file,
@@ -170,34 +167,24 @@ void WebDebugLogger::install()
 
 WebDebugLogger* WebDebugLogger::create(QQmlEngine*, QJSEngine*)
 {
-    // Calls install() rather than assuming main() already did. install() is
-    // idempotent (the `if (!s_instance)` above) and needs nothing from the QML
-    // engine, so there is no real case where this should ever return null — and
-    // every caller in QML was written as if it could anyway (the PR Kulitorum/Decenza#1661 truthy-
-    // singleton trap: a registered type with no instance is TRUTHY, so
-    // `WebDebugLogger &&  WebDebugLogger.foo` still reaches the member read).
-    // Calling install() here removes the null case instead of asking every
-    // future view to keep guessing whether it needs a guard.
+    // install() is idempotent and needs nothing from the engine, so calling it
+    // here means this never returns null (a null singleton is still truthy in
+    // QML: the Kulitorum/Decenza#1661 trap).
     install();
-    // The QML engine must NOT own this. A singleton returned from create() is engine-owned
-    // by default, so the engine deleted the logger at its own teardown while the message
-    // handler was still installed and s_instance still pointed at it — every qDebug() after
-    // that read freed memory. It aborted under ASan in ShotServer::stop(), which logs from
-    // ~MainController long after QML is gone, and was a silent bad read in release.
-    //
-    // Logging has to outlive QML by definition: plenty of shutdown runs after the engine.
-    // So the logger is C++-owned and simply lives to process exit.
+    // A singleton returned from create() is engine-owned by default, and the engine
+    // would delete it at teardown while the handler and s_instance still point at it.
+    // Logging outlives QML (ShotServer::stop() logs from ~MainController, which
+    // aborted under ASan), so the logger is C++-owned and lives to process exit.
     QQmlEngine::setObjectOwnership(s_instance, QQmlEngine::CppOwnership);
     return s_instance;
 }
 
 WebDebugLogger::~WebDebugLogger()
 {
-    // Nothing should destroy the process-wide logger now that it is CppOwnership, but a
-    // static left pointing at freed memory is the bug above, so do not leave one. The
-    // handler stays installed: it may not be ours to restore (ShotDebugLogger chains over
-    // us during a shot), and messageHandler() already null-checks s_instance and forwards
-    // to the previous handler, so logging keeps working without the web buffer.
+    // Nothing should destroy the process-wide logger, but never leave s_instance
+    // pointing at freed memory. The handler stays installed: it may not be ours to
+    // restore (ShotDebugLogger chains over us during a shot), and messageHandler()
+    // null-checks s_instance and forwards to the previous handler.
     if (s_instance == this)
         s_instance = nullptr;
 }
@@ -209,13 +196,10 @@ WebDebugLogger::WebDebugLogger(QObject* parent)
     m_timer.start();
 
     // External storage on Android so logs survive APK updates and the user can
-    // retrieve them; internal app data everywhere else. This body used to live
-    // here; it moved to logpaths.h when TranslationManager needed to write its
-    // key dump into the SAME directory, and getting that wrong on Android means
-    // a file the reader of the log cannot open.
+    // retrieve them; internal app data everywhere else. Shared with
+    // TranslationManager's key dump through logpaths.h.
     m_logFilePath = DecenzaPaths::logsDirectory() + "/debug.log";
 
-    // Write session start marker
     QFile file(m_logFilePath);
     if (file.open(QIODevice::Append | QIODevice::Text)) {
         QTextStream stream(&file);
@@ -244,12 +228,11 @@ void WebDebugLogger::installForTesting(WebDebugLogger* instance)
 
 void WebDebugLogger::messageHandler(QtMsgType type, const QMessageLogContext& context, const QString& msg)
 {
-    // Forward to previous handler (console output) - wall clock comes from qSetMessagePattern
+    // Console output; the wall clock comes from qSetMessagePattern.
     if (s_previousHandler) {
         s_previousHandler(type, context, msg);
     }
 
-    // Capture to our buffer (without prefix - internal use)
     if (s_instance) {
         s_instance->handleMessage(type, msg, context);
     }
@@ -323,7 +306,6 @@ void WebDebugLogger::handleMessage(QtMsgType type, const QString& message,
     QMutexLocker locker(&m_mutex);
     m_lines.append(lines);
 
-    // Trim to max size (ring buffer)
     while (m_lines.size() > m_maxLines) {
         m_lines.removeFirst();
     }
@@ -338,10 +320,10 @@ void WebDebugLogger::handleMessage(QtMsgType type, const QString& message,
     const qint64 lastSequence = writeToFile(lines.join(QLatin1Char('\n')));
     const qint64 firstSequence = lastSequence - lines.size() + 1;
 
-    // lineAppended is delivered from the event loop, never from here. This function
-    // runs inside the global message handler, i.e. inside whatever frame logged —
-    // Qt's own internals included — and the receivers are QML views, so a direct
-    // emit ran JS in the middle of those frames (suspected in #2030).
+    // lineAppended is delivered from the event loop, never from here: this runs
+    // inside the global message handler, inside whatever frame logged (Qt's own
+    // internals included), and a direct emit ran QML JS in the middle of those
+    // frames (suspected in #2030).
     //
     // A delivery whose slot logs posts nothing: the line is still buffered and
     // written, but re-delivering it would make every delivery queue the next.
@@ -377,17 +359,12 @@ qint64 WebDebugLogger::writeToFile(const QString& line)
         stream << line << "\n";
         file.close();
 
-        // Check if we need to trim
         if (file.size() > MAX_LOG_FILE_SIZE) {
             trimLogFile();
         }
     } else if (!m_writeFailureWarned) {
-        // Once only: every subsequent line hits the same open() and would
-        // otherwise repeat this at the very moment logging is already broken.
-        // Unmarked and to stderr deliberately — it cannot go through a
-        // registered-subsystem helper (this IS the persistence layer those
-        // helpers write through), and it cannot reach the connections views
-        // either, since they read this same file.
+        // Once only: every subsequent line hits the same open(). This reaches
+        // stderr only, since the connections views read this same file.
         m_writeFailureWarned = true;
         DIAG_WARN(RUNTIME, "WebDebugLogger") << "cannot write" << m_logFilePath
                    << "-" << file.errorString()
@@ -405,13 +382,9 @@ void WebDebugLogger::trimLogFile()
 
     QFile file(m_logFilePath);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        // Latched, for the same reason as the write path below: writeToFile()
-        // re-checks the size after EVERY line, so a trim that cannot read the
-        // file is retried on every subsequent line, forever, while the file grows
-        // past its 2 MB cap without bound. This was a bare `return` — the failure
-        // with the largest user-visible consequence in this class said nothing at
-        // all, and the symptom (a huge debug.log whose recent past is unreachable)
-        // points nowhere near the cause.
+        // Latched: writeToFile() re-checks the size after every line, so a trim
+        // that cannot read the file is retried forever while the file grows past
+        // its 2 MB cap.
         if (!m_trimFailureWarned) {
             m_trimFailureWarned = true;
             DIAG_WARN(RUNTIME, "WebDebugLogger") << "cannot open" << m_logFilePath
@@ -422,50 +395,35 @@ void WebDebugLogger::trimLogFile()
         return;
     }
 
-    // Read all content
     QByteArray content = file.readAll();
     file.close();
 
-    // Keep last ~80% of max size to avoid frequent trimming
+    // ~80%, to avoid frequent trimming
     qint64 keepSize = MAX_LOG_FILE_SIZE * 80 / 100;
     if (content.size() <= keepSize) {
         return;
     }
 
-    // Find a newline near the trim point to keep lines intact
+    // Keep lines intact.
     qint64 trimPoint = content.size() - keepSize;
     qint64 newlinePos = content.indexOf('\n', trimPoint);
     if (newlinePos == -1) {
         newlinePos = trimPoint;
     }
 
-    // Write the trimmed content behind a banner, and NOTHING else.
+    // Write the trimmed content behind a banner, and no session marker: the only
+    // start time held here is the running session's (m_startTime), while the
+    // surviving content belongs to an older one, and sessionIndex() treats every
+    // marker as a boundary. A re-emitted marker made a real log enumerate its
+    // sessions as 07-29 18:17, 07-28 10:23, 07-29 08:21, 07-29 18:17, 07-30 08:20.
+    // If a trim removes the running session's own marker (that session alone
+    // exceeds keepSize), sessionIndex() reports the headless fragment with an
+    // unknown start: an absent timestamp is recoverable, a wrong one is not.
     //
-    // This used to re-emit a session marker here, "so it survives the trim". It
-    // did the opposite. The only start time this function holds is m_startTime —
-    // the CURRENTLY RUNNING session's — while the content it was introducing
-    // belongs to whatever older session survived the cut. sessionIndex()
-    // treats every SESSION START line as a boundary, so the forgery became a real
-    // session in every enumeration, carrying a timestamp from a different day
-    // than its own lines.
-    //
-    // Observed in a real log: five sessions enumerated as 07-29 18:17, 07-28
-    // 10:23, 07-29 08:21, 07-29 18:17, 07-30 08:20 — not chronological, and the
-    // duplicated timestamp is the run that performed the trim. Every session=N
-    // address was wrong, and old lines read as having been written just now,
-    // which is the exact hazard session scoping exists to prevent.
-    //
-    // The concern the old comment named is real: a trim CAN remove the running
-    // session's own marker, if that session alone exceeds keepSize. The remedy is
-    // in sessionIndex(), which reports a headless leading fragment as a
-    // session with an UNKNOWN start rather than borrowing one — an absent
-    // timestamp is recoverable, a wrong one is not.
-    // Both writes are checked, because by the time they run the truncate has
-    // ALREADY happened and the original file is unrecoverable. A short write here
-    // — a full disk, a full quota on Android external storage — amputates the log
-    // mid-line, and QFile::write is not [[nodiscard]], so -Werror=unused-result
-    // never said a word. CLAUDE.md's note about unannotated APIs is this case
-    // exactly: check the result yourself, because the compiler will not.
+    // Both writes are checked because the truncate has already happened: a short
+    // write (a full disk, a full quota on Android external storage) amputates the
+    // log mid-line, and QFile::write is not [[nodiscard]], so -Werror=unused-result
+    // cannot catch it.
     if (file.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
         const QByteArray banner = (kTrimBanner + "\n").toUtf8();
         const QByteArray tail = content.mid(newlinePos + 1);
@@ -479,11 +437,7 @@ void WebDebugLogger::trimLogFile()
                           "unrecoverable.";
         }
     } else {
-        // Warn once, not per line. writeToFile() re-checks the size after EVERY
-        // line, so a trim that cannot open the file is retried forever while the
-        // file grows past its cap without bound — a multi-hundred-megabyte
-        // debug.log and a debug_get_log that never reaches the recent past, with
-        // nothing anywhere saying why. A transient share violation on Windows or a
+        // Latched as above. A transient share violation on Windows or a
         // remounted SD card on Android is enough to start it.
         if (!m_trimFailureWarned) {
             m_trimFailureWarned = true;
@@ -532,11 +486,9 @@ QStringList WebDebugLogger::getPersistedLogChunk(qsizetype offset, qsizetype lim
 {
     QFile file(m_logFilePath);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        // Distinct from "log is genuinely empty" — surfaced so a caller isn't left
-        // reading an empty result as though nothing has ever been logged. QFileInfo's
-        // stat-based size()/mtime() (used by sessionIndex()'s cache key) can succeed
-        // even when the file can't be opened, so this warning is the only signal that
-        // the persisted log is currently unreadable.
+        // Distinct from a genuinely empty log. QFileInfo's stat-based size()/mtime()
+        // (sessionIndex()'s cache key) can succeed even when the file can't be
+        // opened, so this warning is the only sign the persisted log is unreadable.
         DIAG_WARN(RUNTIME, "WebDebugLogger") << "failed to open persisted log for reading:" << m_logFilePath
                    << file.errorString();
         if (totalLines) *totalLines = 0;
@@ -553,10 +505,8 @@ QStringList WebDebugLogger::getPersistedLogChunk(qsizetype offset, qsizetype lim
             result.append(line);
         }
         lineNum++;
-        // Stop once the page is full — but only when nobody asked for the total,
-        // because that is a count of the WHOLE file and needs every line. Without
-        // this the loop read to EOF even for a satisfied 400-line request, so the
-        // connections views paid a full 2 MB scan on top of sessionIndex()'s.
+        // Stop once the page is full, unless the caller asked for the total,
+        // which counts the whole file.
         if (!totalLines && result.size() >= limit)
             break;
     }
@@ -584,45 +534,17 @@ QList<WebDebugLogger::SessionBoundary> WebDebugLogger::sessionIndex(qsizetype* t
 
         QList<SessionBoundary> sessions;
 
-        // A trim cuts from the FRONT, so it can leave lines whose own SESSION
-        // START marker is gone. Those lines are a session — they are just one
-        // whose start time was destroyed, and the file no longer holds the
-        // information needed to recover it.
+        // A trim cuts from the front, so it can leave lines whose SESSION START
+        // marker is gone. Report them as a boundary at line 0 with an empty
+        // timestamp, so the fragment is addressable through session=N and its
+        // start is absent rather than borrowed. Only ever the first boundary:
+        // later sessions carry their own marker.
         //
-        // Report them as a boundary at line 0 with an EMPTY timestamp. Two
-        // properties follow, and both matter:
-        //
-        //   - The fragment is addressable. Without a boundary it belonged to no
-        //     session at all, so its lines were unreachable through session=N and
-        //     invisible in the line accounting.
-        //   - Its start time is absent rather than borrowed. trimLogFile() used to
-        //     supply one by writing a marker stamped with the running session's
-        //     start; that is why this branch exists rather than that one. An
-        //     absent timestamp tells a reader it is unknown. A borrowed one tells
-        //     them yesterday's disconnect happened this morning.
-        //
-        // Only ever the FIRST boundary: any later session was written whole and
-        // carries its own marker.
-        //
-        // "Content before the first marker" is NOT the same as "line 0 is not a
-        // marker", and it is not "line 0 is not blank" either. TWO lines can
-        // legitimately precede the first marker without any orphaned content
-        // existing, and counting either one invents a session:
-        //
-        //   - A BLANK line, on a healthy fresh log. The marker is written with a
-        //     leading newline (see the constructor), so line 0 is empty and the
-        //     marker sits on line 1.
-        //   - The TRIM BANNER, on any trimmed log. trimLogFile() writes it
-        //     unconditionally at the head of what survives.
-        //
-        // The banner case is not hypothetical and was shipped: on a real 21,553
-        // line log the trim landed just before a marker, so the surviving head was
-        // banner-then-marker with no orphaned lines at all, and this scan reported
-        // a session whose entire content was the banner. It read as a genuine
-        // one-line session in every enumeration.
-        //
-        // Skip both, and require something that is neither before concluding a
-        // fragment is real.
+        // Two lines can precede the first marker without any orphaned content,
+        // and counting either invents a session: the blank line of a fresh log
+        // (the constructor writes the marker after a newline), and the trim
+        // banner. The banner case shipped: on a real 21,553-line log the trim
+        // landed just before a marker, and the banner read as a one-line session.
         qsizetype firstMarkerLine = -1;
         for (qsizetype i = 0; i < allLines.size(); ++i) {
             if (allLines[i].startsWith(kSessionMarker)) {
@@ -733,25 +655,15 @@ void WebDebugLogger::clear(bool clearFile)
         if (file.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
             QTextStream stream(&file);
             stream << "========== LOG CLEARED: " << QDateTime::currentDateTime().toString(Qt::ISODate) << " ==========\n";
-            // A session marker IS legitimate here, and the asymmetry with
-            // trimLogFile() is the whole point rather than an inconsistency.
-            //
-            // A trim must not write one because the content it precedes belongs
-            // to an OLDER session, so m_startTime would be a borrowed timestamp
-            // — the forgery this class was fixed to stop. After a clear, every
-            // line that follows belongs to the RUNNING session, so m_startTime is
-            // that content's true start and writing it states a fact.
-            //
-            // Without it the clear banner alone reads as a headless fragment, and
-            // the running session gets reported with an unknown start time and a
-            // note blaming a trim that never happened. The user pressed Clear.
+            // A session marker is legitimate here, unlike in trimLogFile(): after a
+            // clear every following line belongs to the running session, so
+            // m_startTime is its true start. Without it the clear banner reads as
+            // a headless fragment and the session gets an unknown start.
             stream << "\n" << kSessionMarker << " " << m_startTime.toString(Qt::ISODate)
                    << " ==========\n";
         } else {
             // Never silent: the in-memory buffer is now empty, so the user has
             // been shown a cleared log while the file still holds every line.
-            // Believing a log is gone when it is not is the wrong direction to be
-            // wrong in.
             DIAG_WARN(RUNTIME, "WebDebugLogger") << "could not clear" << m_logFilePath << "-"
                        << file.errorString()
                        << "- the in-memory buffer was cleared but the file still holds "

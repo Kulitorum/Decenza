@@ -51,34 +51,28 @@ private:
     void startHeartbeat();
     void stopHeartbeat();
     void startWatchdog();
-    // Fallback arm for the case onNotificationsIssued() can never cover: an
-    // enable that fails or is dropped before it reaches the radio. See the
-    // definition for the budget and why it is measured from submission.
+    // Fallback arm for an enable that fails or is dropped before it reaches
+    // the radio, which onNotificationsIssued() can never see.
     void armWatchdogIfEnableNeverIssues();
-    // Restarts the watchdog's countdown when the weight-notify enable reaches
-    // the radio, so it times from there rather than from submission.
+    // Times the watchdog from when the weight-notify enable reaches the radio.
     void onNotificationsIssued(const QBluetoothUuid& characteristicUuid);
     void stopWatchdog();
     void tickleWatchdog();
     void onWatchdogFired();
 
     // de1app watchdog constants
-    static constexpr int kWatchdogFirstTimeoutMs = 1000;   // Initial: 1s to verify data flowing
-    static constexpr int kWatchdogTickleTimeoutMs = 2000;   // Subsequent: 2s after each update
-    static constexpr int kWatchdogMaxRetries = 10;          // Re-enable notifications up to 10 times
+    static constexpr int kWatchdogFirstTimeoutMs = 1000;   // Until the first update
+    static constexpr int kWatchdogTickleTimeoutMs = 2000;   // After each update
+    static constexpr int kWatchdogMaxRetries = 10;          // Notification re-enables
     // ScaleBleTransport::OPERATION_TIMEOUT_MS (5 s) plus margin: past this, an
     // un-issued enable is abandoned or wedged, never merely queued.
     static constexpr int kEnableIssueBudgetMs = 8000;
     static constexpr int kChecksumFailureThreshold = 5;     // Disable checksum on the Nth consecutive failure (Nth packet is accepted)
-    // Battery polling: the BT scale only reports battery in the LED-response
-    // packet, which it sends in reply to the display-on command. Without
-    // periodic re-polling the value goes stale; piggyback on the 1 s
-    // heartbeat tick — every Nth tick re-send display-on, the scale's reply
-    // refreshes battery. ~4 minutes is a comfortable middle of the 3-5 min
-    // range Jeff asked for. The poll auto-pauses when the scale is asleep
-    // (sleep() calls stopHeartbeat) and is also gated on m_lcdOn so that
-    // disableLcd() (DE1 sleep + keepScaleOn=true) doesn't relight the LCD
-    // every ~4 min — see PR Kulitorum/Decenza#1279.
+    // The BT scale reports battery only in the LED-response packet, its reply
+    // to display-on, so every Nth 1 s heartbeat tick re-sends display-on:
+    // ~4 minutes, mid of the requested 3-5 min range. Pauses while asleep, and
+    // gated on m_lcdOn so disableLcd() (DE1 sleep + keepScaleOn=true) isn't
+    // relit every ~4 min (#1279).
     static constexpr int kBatteryPollHeartbeatTicks = 240;
 
     ScaleBleTransport* m_transport = nullptr;
@@ -89,37 +83,23 @@ private:
     int m_watchdogRetries = 0;
     int m_consecutiveChecksumFailures = 0;
     bool m_checksumDisabled = false;
-    // Firmware version captured from the first LED-response packet of each
-    // connect (bytes [5-6] of cmd=0x0A, header=0x03). Empty until captured;
-    // cleared in onTransportDisconnected so the next connect re-logs it.
+    // From LED-response bytes [5-6] (cmd=0x0A, header=0x03), per connect.
     QString m_firmwareVersion;
-    // Last battery byte (d[4] of the same LED-response packet) captured per
-    // connect. -1 sentinel = not yet captured. Used to log the byte once per
-    // connect, then warn-log on any change. Cleared on disconnect.
+    // d[4] of the same packet, per connect; -1 = not yet captured.
     int m_lastBatteryByte = -1;
-    // Counts 1 s heartbeat ticks; on every kBatteryPollHeartbeatTicks tick
-    // we re-send the display-on command so the scale replies with a fresh
-    // LED-response packet (which carries the battery byte). Reset in
-    // startHeartbeat() so each new connect/wake starts the interval fresh.
     int m_ticksSinceBatteryPoll = 0;
     QTimer* m_heartbeatTimer = nullptr;
     // A wake sequence has requested its weight-notify enable and is waiting for
     // it to reach the radio before the watchdog starts counting.
     bool m_watchdogArmPending = false;
     QTimer* m_watchdogTimer = nullptr;
-    // Gates the periodic battery poll — see kBatteryPollHeartbeatTicks above.
+    // See kBatteryPollHeartbeatTicks.
     bool m_lcdOn = true;
 
-    // The battery poll's log line, collapsed. It is byte-identical every ~4 min
-    // for the whole life of a connection and says only "the timer still runs":
-    // 342 of them in one submitted log, none of which answers a question. The
-    // battery VALUE has its own line (m_lastBatteryByte, warn-on-change) and
-    // that is the one a reader wants.
-    //
-    // EPISODIC — a connection ends — so it is flushed in
-    // onTransportDisconnected(), where every other per-connection field is
-    // cleared. Without that flush the tally would surface on the next connect's
-    // first poll, dating this connection's polls to the next one.
+    // The battery poll's log line, byte-identical every ~4 min (342 in one
+    // submitted log); the battery VALUE has its own line. EPISODIC: flushed in
+    // onTransportDisconnected(), or the tally would date this connection's
+    // polls to the next one.
     LogCollapse m_pollLog{LogCollapse::kChangesOnly};
 
     // Frame shapes the parser did not decode. EPISODIC, and keyed by shapes the

@@ -12,8 +12,6 @@
 class ScaleBleTransport;
 
 /**
- * DiFluidR1 — BLE driver for the DiFluid R1 refractometer.
- *
  * Protocol (reverse-engineered from official DiFluid app v1.2.6):
  *   - Service 0x1EFF (advertised as 0xE01E).
  *   - 1E01 notify: 16-byte AES-128-ECB ciphertext measurement frame.
@@ -32,9 +30,8 @@ class ScaleBleTransport;
  *   bytes  8..11: uint32  refractive index × 1e-5
  *   bytes 12..15: int32   raw sample × 0.01
  *
- * The driver exposes brix as the `tds` property so consumers can treat R1 and
- * R2 identically. The shared MAX_PLAUSIBLE_TDS gate from RefractometerDevice
- * drops physically-impossible readings (defends against bad decrypts here).
+ * Brix is exposed as `tds` so consumers treat R1 and R2 alike. The
+ * MAX_PLAUSIBLE_TDS gate here defends against bad decrypts.
  */
 class DiFluidR1 : public RefractometerDevice {
     Q_OBJECT
@@ -72,9 +69,7 @@ private slots:
     void onCharacteristicRead(const QBluetoothUuid& characteristicUuid, const QByteArray& value);
 
 private:
-    // Link lifecycle. A single monotonic state replaces the four-flag bag
-    // (connected/serviceFound/charsReady/keyReady) the implication chain
-    // would have to encode otherwise. m_measuring is orthogonal.
+    // Link lifecycle, monotonic. m_measuring is orthogonal.
     enum class Phase {
         Disconnected,
         ServiceDiscovery,
@@ -94,8 +89,8 @@ private:
     ScaleBleTransport* m_transport = nullptr;
     QString m_name = "DiFluid R1";
     Phase m_phase = Phase::Disconnected;
-    // Whether the current link ever reached Ready. Survives resetLinkState() so the
-    // disconnect that follows a transport error is not reported as a failed connect.
+    // Survives resetLinkState() so the disconnect that follows a transport error is
+    // not reported as a failed connect.
     bool m_linkReachedReady = false;
     double m_tds = 0.0;
     double m_temperature = 0.0;

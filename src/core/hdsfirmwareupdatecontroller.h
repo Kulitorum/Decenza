@@ -11,15 +11,14 @@ class QNetworkAccessManager;
 class QNetworkReply;
 class ScaleDevice;
 
-// Once a start request is dispatched, the scale may refuse it two different
-// ways: synchronously and in-band (only WiFi has this reply channel — see
+// Once a start request is dispatched, the scale may refuse it two ways:
+// synchronously and in-band (only WiFi has this reply channel — see
 // ScaleDevice::firmwareUpdateRejected / updateError below), or asynchronously
-// after already accepting the request, once it has checked its own signed
-// catalog and closed its transport clients (openscale's pullOtaFail — reaches
-// only the scale's own display, never any transport this controller reads).
-// The second kind is a silent no-op here by construction, not an oversight;
-// see HdsFirmwareCatalog::isPreviewOrRcVersion's comment for the concrete
-// case that puts a user in front of it.
+// after accepting it, once it has checked its own signed catalog and closed its
+// transport clients (openscale's pullOtaFail, shown only on the scale's own
+// display). The second kind is a silent no-op here by construction; see
+// isPreviewOrRcVersion() in hdsfirmwarecatalog.cpp for the case that puts a
+// user in front of it.
 class HdsFirmwareUpdateController : public QObject {
     Q_OBJECT
 
@@ -44,18 +43,14 @@ public:
     QString availableVersion() const;
     QString releaseNotes() const { return m_releaseNotes; }
     bool releaseNotesLoading() const { return m_releaseNotesLoading; }
-    // True once a start request has been DISPATCHED — not once the scale has
-    // accepted it; only a synchronous refusal (see updateError below) is ever
-    // knowable, so this flips back to false on that and stays true otherwise.
-    // The scale reports genuine acceptance as QUEUED, never as installed, and
-    // no transport carries a progress stream, so even while true this must
-    // never be read as a completed, or even a confirmed-accepted, update.
+    // True once a start request has been DISPATCHED, not accepted; it flips
+    // back to false only on a synchronous refusal (see updateError). The scale
+    // reports acceptance as QUEUED, never as installed, and no transport
+    // carries progress, so never read this as a completed or confirmed update.
     bool updateStarted() const { return m_updateStarted; }
     // Non-empty when the scale explicitly, synchronously refused the request
     // (see ScaleDevice::firmwareUpdateRejected) — currently only reachable
-    // over WiFi. Empty otherwise, including while a request is genuinely in
-    // flight or accepted: silence is not evidence of success on any
-    // transport, only an explicit refusal is evidence of failure.
+    // over WiFi. Empty is not evidence of success on any transport.
     QString updateError() const { return m_updateError; }
 
     void setScaleDevice(ScaleDevice* scale);

@@ -63,7 +63,6 @@ void AIConversation::ask(const QString& systemPrompt, const QString& userMessage
         return;
     }
 
-    // Clear previous conversation and start fresh
     m_messages = QJsonArray();
     m_unsyncedMessages = QJsonArray();
     m_systemPrompt = systemPrompt;
@@ -97,19 +96,13 @@ bool AIConversation::followUp(const QString& userMessage)
 
     m_errorMessage.clear();
 
-    // The user is sending a NEW message instead of retrying a failed turn, so
-    // drop any stale unanswered turn first (see dropTrailingFailedUserTurn).
-    // Runs before the rating hook below, which scans for the prior *assistant*
-    // turn and is therefore unaffected by removing a trailing user turn.
     dropTrailingFailedUserTurn();
 
-    // Closed-loop rating capture (issue #1055 Layer 1). When the prior
-    // assistant turn asked the user about taste AND the reply carries
-    // a numeric score, persist that score back to ShotProjection so
-    // bestRecentShot starves less. Runs BEFORE addUserMessage because
-    // we need the *prior* assistant message — and BEFORE sendRequest
-    // because we don't want the rating to depend on the network round
-    // trip succeeding.
+    // Closed-loop rating capture (#1055 Layer 1): when the prior assistant
+    // turn asked about taste AND the reply carries a score, persist it so
+    // bestRecentShot starves less. Before addUserMessage, to find the PRIOR
+    // assistant turn, and before sendRequest, so it does not depend on the
+    // network round trip.
     QString priorAssistant;
     qint64 turnShotId = 0;
     for (qsizetype i = m_messages.size() - 1; i >= 0; --i) {
@@ -122,9 +115,8 @@ bool AIConversation::followUp(const QString& userMessage)
     }
     if (!priorAssistant.isEmpty() && turnShotId > 0) {
         m_aiManager->maybePersistRatingFromReply(userMessage, priorAssistant, turnShotId);
-        // shot-metadata-capture: same anchored-turn invariant as the rating
-        // hook above. Both can fire on the same reply (e.g. "82, dark roast,
-        // balanced" → enjoyment=82 AND roastLevel="Dark").
+        // Both can fire on one reply ("82, dark roast" → enjoyment=82 AND
+        // roastLevel="Dark").
         m_aiManager->maybePersistBeanCorrectionFromReply(userMessage, priorAssistant, turnShotId);
     }
 
@@ -137,7 +129,6 @@ bool AIConversation::followUp(const QString& userMessage)
 
 void AIConversation::clearHistory()
 {
-    // Clear stored data for current key
     if (!m_storageKey.isEmpty()) {
         AppSettings settings;
         QString prefix = "ai/conversations/" + m_storageKey + "/";
@@ -185,11 +176,8 @@ void AIConversation::addUserMessage(const QString& message)
     QJsonObject msg;
     msg["role"] = "user";
     msg["content"] = message;
-    // Apply the latched shotId to the new user turn (issue #1053) but
-    // do NOT consume the latch — the assistant message that follows
-    // shares the pair's shotId. Production flow is
-    // setShotIdForCurrentTurn → ask() → addUserMessage here →
-    // addAssistantMessage (which clears the latch).
+    // Apply the latched shotId (#1053) but do NOT consume it: the assistant
+    // message that follows shares it, and addAssistantMessage clears it.
     if (m_pendingShotId != 0) {
         msg["shotId"] = static_cast<double>(m_pendingShotId);
     }
@@ -208,7 +196,7 @@ void AIConversation::addAssistantMessage(const QString& message,
     }
     if (m_pendingShotId != 0) {
         msg["shotId"] = static_cast<double>(m_pendingShotId);
-        m_pendingShotId = 0;  // consume the latch
+        m_pendingShotId = 0;
     }
     m_messages.append(msg);
     m_unsyncedMessages.append(msg);
@@ -228,16 +216,13 @@ std::optional<QJsonObject> AIConversation::structuredNextForTurn(qsizetype index
 void AIConversation::setShotIdForCurrentTurn(qint64 shotId)
 {
     m_pendingShotId = shotId;
-    // Retroactively stamp the most recent user turn ONLY when it
-    // doesn't already carry a shotId — protects the prior pair's
-    // attribution when this is called between turns of an accumulating
-    // conversation. The latch above covers the future-pair case
-    // (the next addUserMessage / addAssistantMessage stamp from it).
+    // Stamp the most recent user turn ONLY when it has no shotId, which
+    // protects the prior pair's attribution when called between turns.
     if (shotId == 0) return;
     for (qsizetype i = m_messages.size() - 1; i >= 0; --i) {
         QJsonObject msg = m_messages.at(i).toObject();
         if (msg.value("role").toString() == QStringLiteral("user")) {
-            if (msg.contains(QStringLiteral("shotId"))) return;  // already attributed; don't overwrite
+            if (msg.contains(QStringLiteral("shotId"))) return;
             msg["shotId"] = static_cast<double>(shotId);
             m_messages.replace(i, msg);
             return;
@@ -304,8 +289,6 @@ void AIConversation::appendAssistantTurnForKey(
     AppSettings settings;
     const QString prefix = QStringLiteral("ai/conversations/") + storageKey + QStringLiteral("/");
 
-    // Pull the existing messages array (if any) so we append rather than
-    // overwrite. New conversations produce an empty array.
     QJsonArray messages;
     const QByteArray raw = settings.value(prefix + "messages").toByteArray();
     if (!raw.isEmpty()) {
@@ -337,16 +320,10 @@ void AIConversation::appendAssistantTurnForKey(
         QJsonDocument(messages).toJson(QJsonDocument::Compact));
     settings.setValue(prefix + "timestamp",
         QDateTime::currentDateTime().toString(Qt::ISODate));
-    // Note: systemPrompt is not written here. The in-app advisor sets it
-    // via ask(); the MCP path uses analyze(systemPrompt, userPrompt) and
-    // doesn't carry an AIConversation. For recentAdvice purposes the
-    // system prompt isn't needed — only `messages` is read.
+    // systemPrompt is not written: recentAdvice reads only `messages`.
 }
 
-// Rewrite one conversation's turn shotIds through the import's id map.
-// Split out so both the map and the no-map (clear-everything) cases run the
-// same traversal — the shapes differ by one lookup, and writing the traversal
-// twice is how they would come to disagree.
+// A null map clears every turn shotId.
 static QJsonArray remapTurnShotIds(const QJsonArray& messages,
                                    const QHash<qint64, qint64>* shotIdMap,
                                    int& remapped, int& cleared)
@@ -355,8 +332,7 @@ static QJsonArray remapTurnShotIds(const QJsonArray& messages,
     for (const QJsonValue& v : messages) {
         QJsonObject msg = v.toObject();
         if (!msg.contains(QStringLiteral("shotId"))) {
-            // Never carried one (free-form turn, or a pre-shotId conversation).
-            // Nothing to remap, and adding a key here would invent linkage.
+            // Free-form or pre-shotId turn; adding a key would invent linkage.
             out.append(msg);
             continue;
         }
@@ -367,12 +343,9 @@ static QJsonArray remapTurnShotIds(const QJsonArray& messages,
             msg[QStringLiteral("shotId")] = static_cast<double>(destId);
             remapped++;
         } else {
-            // Source shot did not come across (or no shots came at all).
-            // REMOVE rather than zero: omission is this field's documented null
-            // state, and `shotId: 0` would be a placeholder the readers do not
-            // expect. Leaving srcId in place is the one thing that must not
-            // happen — ids only climb, so it would eventually name a real,
-            // unrelated shot.
+            // REMOVE rather than zero: omission is the documented null state.
+            // Keeping srcId must not happen: ids only climb, so it would
+            // eventually name an unrelated shot.
             msg.remove(QStringLiteral("shotId"));
             cleared++;
         }
@@ -401,10 +374,8 @@ QJsonArray AIConversation::exportConversationsStatic(AppSettings& settings, cons
         conv[QStringLiteral("beanBrand")] = entry.value(QStringLiteral("beanBrand")).toString();
         conv[QStringLiteral("beanType")] = entry.value(QStringLiteral("beanType")).toString();
         conv[QStringLiteral("profileName")] = entry.value(QStringLiteral("profileName")).toString();
-        // The package the thread belongs to. `equipmentId` is what the importer
-        // re-keys through; `equipmentLabel` is the snapshot the index shows, and
-        // travels with it so a restored thread is still nameable on a device
-        // whose package rows are numbered differently.
+        // `equipmentId` is what the importer re-keys through; `equipmentLabel`
+        // keeps a restored thread nameable where package rows number differently.
         conv[QStringLiteral("equipmentId")] =
             entry.value(QStringLiteral("equipmentId")).toVariant().toLongLong();
         conv[QStringLiteral("equipmentLabel")] = entry.value(QStringLiteral("equipmentLabel")).toString();
@@ -450,9 +421,6 @@ AIConversation::ImportTally AIConversation::importConversationsStatic(
     ImportTally tally;
     if (conversations.isEmpty()) return tally;
 
-    // Existing index decides which keys are already here. An existing key is
-    // SKIPPED whole, not merged — preserved from both original copies, which
-    // agreed on this.
     QJsonArray index;
     const QByteArray rawIndex = settings.value(QStringLiteral("ai/conversations/index")).toByteArray();
     if (!rawIndex.isEmpty()) {
@@ -468,15 +436,8 @@ AIConversation::ImportTally AIConversation::importConversationsStatic(
     for (const QJsonValue& val : conversations) {
         const QJsonObject conv = val.toObject();
         const QString srcKey = conv.value(QStringLiteral("key")).toString();
-        // Two distinct outcomes that used to be one silent `continue`: a
-        // damaged archive entry with no key at all, and a conversation this
-        // device already has. Counting them separately is what stops "3
-        // imported" from being the whole story when 40 arrived.
-        // A conversation with no key, or whose `messages` is not an array, is a
-        // damaged archive entry. The second shape used to import as an EMPTY
-        // conversation and be reported as a success — a card that opens to
-        // nothing. Both are counted locally and named in the log line below;
-        // neither belongs on ImportTally, which no caller would read them from.
+        // No key, or `messages` not an array: a damaged archive entry, which
+        // would otherwise import as an EMPTY conversation.
         if (srcKey.isEmpty() || !conv.value(QStringLiteral("messages")).isArray()) {
             malformed++;
             continue;
@@ -488,21 +449,16 @@ AIConversation::ImportTally AIConversation::importConversationsStatic(
         const qint64 srcEquipmentId =
             conv.value(QStringLiteral("equipmentId")).toVariant().toLongLong();
 
-        // Re-derive the key the SOURCE should have had from the fields it sent.
         // A mismatch means the archive predates the package being part of the
-        // key, so nothing on this device would ever open the thread — importing
-        // it only occupies an index slot, which is what the one-time wipe of
-        // pre-upgrade conversations already decided against.
+        // key, so nothing on this device would ever open the thread.
         if (ConversationKey::derive(beanBrand, beanType, profileName, srcEquipmentId) != srcKey) {
             tally.refusedLegacyKey++;
             continue;
         }
 
-        // Renumber the package. 0 is the unpackaged pool and means the same
-        // thing on both devices, so it passes through; anything else must be
-        // found in the map. A miss is NOT demoted to 0 — that would file a
-        // thread about one basket under "no basket", mixing it into every
-        // unpackaged answer.
+        // 0 (the unpackaged pool) passes through; anything else must be in the
+        // map. A miss is NOT demoted to 0, which would file a thread about one
+        // basket under "no basket".
         qint64 destEquipmentId = 0;
         if (srcEquipmentId > 0) {
             destEquipmentId = equipmentIdMap ? equipmentIdMap->value(srcEquipmentId, 0) : 0;
@@ -515,8 +471,7 @@ AIConversation::ImportTally AIConversation::importConversationsStatic(
         const QString key =
             ConversationKey::derive(beanBrand, beanType, profileName, destEquipmentId);
 
-        // An existing key is skipped WHOLE, never merged: the copy on this
-        // device is the live one and the archive's is older by construction.
+        // Skipped WHOLE, never merged: this device's copy is the live one.
         if (existingKeys.contains(key)) {
             skippedExisting++;
             continue;
@@ -537,9 +492,7 @@ AIConversation::ImportTally AIConversation::importConversationsStatic(
         entry[QStringLiteral("beanBrand")] = beanBrand;
         entry[QStringLiteral("beanType")] = beanType;
         entry[QStringLiteral("profileName")] = profileName;
-        // The DESTINATION package id, so the entry agrees with the key it is
-        // filed under; the label rides along from the source, since this
-        // device may not have named the package the same way.
+        // The DESTINATION package id, so the entry agrees with its key.
         entry[QStringLiteral("equipmentId")] = destEquipmentId;
         entry[QStringLiteral("equipmentLabel")] = conv.value(QStringLiteral("equipmentLabel")).toString();
         entry[QStringLiteral("timestamp")] = conv.value(QStringLiteral("indexTimestamp")).toVariant().toLongLong();
@@ -564,13 +517,8 @@ AIConversation::ImportTally AIConversation::importConversationsStatic(
     return tally;
 }
 
-// Shared by both note producers: translate through TranslationManager when it is
-// available, fall back to English when it is not, and substitute the count.
-//
-// A count argument rather than a Qt plural form. "%n" needs a QTranslator to
-// pick a form and this app installs none — every language reaches the UI through
-// TranslationManager instead — so "%n conversation(s)" renders the literal source
-// string, "(s)" and all, for everyone.
+// A count argument rather than a Qt plural form: "%n" needs a QTranslator and
+// this app installs none, so it would render literally.
 static QString noteLine(TranslationManager* tm, const char* key, const char* fallback, qsizetype n)
 {
     const QString text = tm ? tm->translateString(QString::fromUtf8(key),
@@ -626,9 +574,8 @@ int AIConversation::dropUnresolvableShotIds(QJsonArray& messages,
 
 void AIConversation::dropTrailingFailedUserTurn()
 {
-    // onAnalysisFailed keeps the failed user turn as the last entry so it can be
-    // retried. A successful turn always ends on an assistant turn, so this only
-    // fires in the failed state — it never discards a legitimate message.
+    // A successful turn always ends on an assistant turn, so this only fires
+    // in the failed state.
     if (!m_messages.isEmpty() &&
         m_messages.last().toObject().value("role").toString() == QStringLiteral("user")) {
         m_messages.removeLast();
@@ -662,14 +609,10 @@ void AIConversation::onAnalysisComplete(const QString& response)
     m_busy = false;
     m_lastResponse = response;
 
-    // Parse the trailing fenced ```json block (issue #1054). When the
-    // response makes a concrete recommendation, the model appends a
-    // `nextShot` JSON object that we persist alongside the prose so
-    // downstream callers (recentAdvice block #1053, future coachmark UI)
-    // can read the structured prediction without re-parsing prose.
+    // The trailing fenced ```json `nextShot` block (#1054), persisted so
+    // recentAdvice (#1053) need not re-parse prose.
     addAssistantMessage(response, AIManager::parseStructuredNext(response));
 
-    // Auto-save so conversation can be continued later
     saveToStorage();
 
     emit busyChanged();
@@ -687,10 +630,8 @@ void AIConversation::onAnalysisFailed(const QString& error)
     m_busy = false;
     m_errorMessage = error;
 
-    // Keep the failed user turn in history so the user can retry it without
-    // retyping (see openspec/changes/add-ai-advisor-retry). The turn is not
-    // persisted — saveToStorage only runs on success — so a failed turn never
-    // survives a reload.
+    // The failed user turn stays in history for retry (add-ai-advisor-retry).
+    // saveToStorage runs only on success, so it never survives a reload.
     emit busyChanged();
     emit historyChanged();
     emit canRetryChanged();
@@ -714,9 +655,7 @@ void AIConversation::retry()
         return;
     }
 
-    // Re-send the existing pending turn verbatim. Unlike followUp(), this does
-    // not append a new user message and does not re-run the rating/metadata
-    // capture hooks — those already fired when the turn was first submitted.
+    // The capture hooks already fired when the turn was first submitted.
     m_errorMessage.clear();
     emit errorOccurred(m_errorMessage);
     sendRequest();
@@ -734,12 +673,6 @@ QString AIConversation::getConversationText() const
         if (i > 0) text += "\n\n---\n\n";
 
         if (role == "user") {
-            // The turn IS a JSON object; the question and the shot label are its
-            // own fields. This used to recover the question from the message text
-            // by finding "Here's my latest shot:", taking the last blank line, and
-            // guessing whether what followed "looked like a question" (no ": ",
-            // under 500 characters) — a heuristic that existed only because the
-            // question was concatenated around the payload.
             QJsonParseError perr{};
             const QJsonDocument pdoc = QJsonDocument::fromJson(content.toUtf8(), &perr);
             if (perr.error == QJsonParseError::NoError && pdoc.isObject()) {
@@ -805,24 +738,19 @@ ShotProjection projectionFromPayload(const QString& content)
 QJsonObject AIConversation::changesFromPreviousShot(const QString& shotLabel,
                                                     const QString& shotPayload) const
 {
-    // Find the previous shot in this conversation, excluding the current one so a
-    // shot never diffs against itself.
     const PreviousShotInfo prev = findPreviousShot(shotLabel);
     if (prev.content.isEmpty() || prev.shotLabel.isEmpty()) return QJsonObject();
 
-    // Both turns are one JSON object — the prose envelope and the regex fallback
-    // that read it are gone, and stored turns in the old shape were cleared in 2.0.4.
+    // Stored turns in the old prose shape were cleared in 2.0.4.
     //
-    // Equipment never shows as a change here: the conversation key holds the
-    // package id, so both turns share it. The grinder identity is read only so the
-    // grind Δ knows both settings are on one dial.
+    // Equipment never shows as a change: the conversation key holds the package
+    // id, so both turns share it. The grinder identity is read only so the grind
+    // Δ knows both settings are on one dial.
     const ShotProjection curr = projectionFromPayload(shotPayload);
     const ShotProjection prevShot = projectionFromPayload(prev.content);
     const QJsonObject changes = ShotComparison::pairChanges(prevShot, curr);
 
-    // "Nothing changed" is a fact the model needs as much as a diff is — it is the
-    // difference between "your change did nothing" and "you changed nothing". So
-    // it is about INPUTS only; the outcomes moving is the shot's answer.
+    // About INPUTS only; the outcomes moving is the shot's answer.
     QJsonObject out;
     out["comparedToShot"] = prev.shotLabel;
     out["changes"] = changes;
@@ -833,7 +761,6 @@ QJsonObject AIConversation::changesFromPreviousShot(const QString& shotLabel,
 QString AIConversation::multiShotSystemPrompt(const QString& beverageType, const QString& profileTitle,
                                                const QString& profileType, const QString& profileKbId)
 {
-    // Use the profile-aware system prompt (base + per-profile knowledge section)
     QString base = ShotSummarizer::shotAnalysisSystemPrompt(beverageType, profileTitle, profileType, profileKbId);
     base += QStringLiteral(
         "\n\n## Multi-Shot Context\n\n"
@@ -845,10 +772,8 @@ QString AIConversation::multiShotSystemPrompt(const QString& beverageType, const
 
 QString AIConversation::stripStructuredNextBlock(const QString& content)
 {
-    // Strip the trailing ```json ... ``` block that the system prompt asks the
-    // model to append when making a concrete parameter recommendation. The block
-    // is parsed and stored as structuredNext on the message; it must not appear
-    // in the displayed conversation text.
+    // The trailing ```json block is stored as structuredNext; it must not
+    // appear in the displayed conversation text.
     QList<qsizetype> fences;
     qsizetype pos = 0;
     while (true) {
@@ -862,12 +787,10 @@ QString AIConversation::stripStructuredNextBlock(const QString& content)
     const qsizetype openerStart = fences.at(fences.size() - 2);
     const qsizetype closerStart = fences.at(fences.size() - 1);
 
-    // Closer must be followed only by whitespace.
     for (qsizetype i = closerStart + 3; i < content.size(); ++i) {
         if (!content[i].isSpace()) return content;
     }
 
-    // Opener tag must be "json".
     const qsizetype tagStart = openerStart + 3;
     const qsizetype nl = content.indexOf(QLatin1Char('\n'), tagStart);
     if (nl < 0 || nl >= closerStart) return content;
@@ -877,15 +800,10 @@ QString AIConversation::stripStructuredNextBlock(const QString& content)
     return content.left(openerStart).trimmed();
 }
 
-
 AIConversation::ShotFields AIConversation::extractShotFields(const QString& content)
 {
-    // Every stored user turn is one JSON object — the whole message, not an
-    // object embedded in prose. This used to walk the string with a brace-depth
-    // counter (skipping string literals and escapes) to find the envelope
-    // between a "## Shot (date)" header and a trailing question, because "Qt's
-    // JSON parser rejects trailing prose". Nothing writes that shape any more,
-    // and the turns that did were cleared in 2.0.4.
+    // Every stored user turn is one JSON object; prose-wrapped turns were
+    // cleared in 2.0.4.
     ShotFields fields;
 
     QJsonParseError err{};
@@ -898,10 +816,8 @@ AIConversation::ShotFields AIConversation::extractShotFields(const QString& cont
             const QJsonObject currentBean = obj.value(QStringLiteral("currentBean")).toObject();
             const QJsonObject profile = obj.value(QStringLiteral("profile")).toObject();
 
-            // Numeric fields render with the same precision the original
-            // regex captured ("18.0" / "36.0" / "30.0") so the legacy
-            // diff strings ("Dose 18.0g→20.0g") read identically. JSON
-            // fromJson() preserves doubles, so we format here.
+            // Fixed precision ("18.0" / "36.0" / "30.0") so summaries read
+            // "18.0g→36.0g".
             auto fmtNum = [](double v, int prec) {
                 return QString::number(v, 'f', prec);
             };
@@ -919,20 +835,13 @@ AIConversation::ShotFields AIConversation::extractShotFields(const QString& cont
             if (shot.contains(QStringLiteral("notes")))
                 fields.notes = shot.value(QStringLiteral("notes")).toString();
 
-            // Grinder string, formatted "<brand> <model> with <burrs> @
-            // <setting>". Both sides of any diff are built here, so the
-            // format is free to change as long as it changes once — the
-            // regex that used to read this shape out of stored prose is
-            // gone, and no conversation spans the two eras (the key change
-            // wipes pre-upgrade threads once).
             const QString gb = currentBean.value(QStringLiteral("grinderBrand")).toString();
             const QString gm = currentBean.value(QStringLiteral("grinderModel")).toString();
             const QString gbur = currentBean.value(QStringLiteral("grinderBurrs")).toString();
             const QString gs = shot.contains(QStringLiteral("grinderSetting"))
                 ? shot.value(QStringLiteral("grinderSetting")).toString()
                 : currentBean.value(QStringLiteral("grinderSetting")).toString();
-            // RPM is the second half of the dial-in; fold it into the change-
-            // detection string so an RPM-only move registers as "grinder changed".
+            // RPM is folded in so an RPM-only move registers as a grinder change.
             const int rpm = shot.contains(QStringLiteral("rpm"))
                 ? shot.value(QStringLiteral("rpm")).toInt()
                 : currentBean.value(QStringLiteral("rpm")).toInt();
@@ -950,25 +859,12 @@ AIConversation::ShotFields AIConversation::extractShotFields(const QString& cont
 
             fields.profileTitle = profile.value(QStringLiteral("title")).toString();
 
-            // Detector flags: read by stable `kind` from the structured
-            // `shot.detectorObservations[]` array (issue #1037). Each
-            // entry's `kind` is a fixed enum the deterministic detector
-            // sets (see ShotAnalysis::analyzeShot in
-            // `src/ai/shotanalysis.cpp`) — robust against future
-            // rewordings of the human-readable `text`.
-            //
-            // Two fallback layers, in order:
-            //  1. Some envelopes ship `text` without `kind` (lines that
-            //     predate #1037's kind annotation). Substring-match the
-            //     production text strings against the per-line `text`.
-            //  2. Older envelopes omit `detectorObservations[]` entirely.
-            //     Substring-match the `shotAnalysis` prose body.
-            //
-            // The substring needles match the actual production strings
-            // (case-insensitive). Earlier code looked for "Channeling
-            // detected" (capital C), which the detector never emitted —
-            // so the flag was always silently false. Fixing here corrects
-            // both the structured-array fallback and the prose path.
+            // Detector flags: read by stable `kind` from
+            // `shot.detectorObservations[]` (#1037), the enum
+            // ShotAnalysis::analyzeShot sets, so rewording `text` is safe.
+            // Fallbacks: entries without `kind` (pre-#1037) substring-match
+            // their `text`; envelopes without the array match the
+            // `shotAnalysis` prose. Needles are case-insensitive.
             auto kindIsChanneling = [](const QString& kind) {
                 return kind == QStringLiteral("channeling_sustained")
                     || kind == QStringLiteral("channeling_transient");
@@ -988,8 +884,6 @@ AIConversation::ShotFields AIConversation::extractShotFields(const QString& cont
                         if (kindIsChanneling(kind))
                             fields.channelingDetected = true;
                     } else {
-                        // Pre-#1037 entries without a `kind`: fall back
-                        // to substring on the line's freeform `text`.
                         if (containsChannelingText(text))
                             fields.channelingDetected = true;
                     }
@@ -1007,10 +901,7 @@ AIConversation::ShotFields AIConversation::extractShotFields(const QString& cont
 
 AIConversation::PreviousShotInfo AIConversation::findPreviousShot(const QString& excludeLabel) const
 {
-    // Walk backwards to the most recent user turn that carried a shot, skipping
-    // the one being excluded so a shot never diffs against itself. A turn carries
-    // a shot when its payload has a `shotLabel` — a field read, where this used to
-    // be two substring probes and a regex over the message text.
+    // The excluded label keeps a shot from diffing against itself.
     for (qsizetype i = m_messages.size() - 1; i >= 0; i--) {
         const QJsonObject msg = m_messages[i].toObject();
         if (msg["role"].toString() != "user") continue;
@@ -1037,23 +928,11 @@ void AIConversation::saveToStorage()
     AppSettings settings;
     QString prefix = "ai/conversations/" + m_storageKey + "/";
 
-    // Guard against AIConversation::appendAssistantTurnForKey (the MCP
-    // ai_advisor_invoke path) having appended turns to this same key since
-    // we last synced (loadFromStorage/saveToStorage). That helper does a
-    // proper read-modify-write, but this method previously did a blind
-    // overwrite from m_messages — if the two interleaved, whichever wrote
-    // last silently erased the other's turn (found during manual
-    // verification of fix-multishot-advice-tracking: a real, on-screen
-    // response never made it into persisted storage).
-    //
-    // m_messages.size() minus m_unsyncedMessages.size() is what we expect
-    // disk to currently hold — everything we last synced, before our own
-    // still-pending additions. If disk actually holds MORE than that,
-    // another writer added turns we don't know about; splice our pending
-    // messages onto the real current disk contents instead of overwriting
-    // them away. Comparing against m_unsyncedMessages (not a simple
-    // "messages synced so far" counter) means this stays correct even when
-    // trimHistory() has compacted m_messages's shape in the meantime.
+    // appendAssistantTurnForKey (MCP ai_advisor_invoke) may have appended to
+    // this key since we last synced. Disk should hold m_messages minus our
+    // unsynced additions; if it holds MORE, splice our pending messages onto
+    // the disk copy instead of erasing the other writer's turns
+    // (fix-multishot-advice-tracking).
     QJsonArray toWrite = m_messages;
     const qsizetype expectedPriorSize = m_messages.size() - m_unsyncedMessages.size();
     const QByteArray onDiskRaw = settings.value(prefix + "messages").toByteArray();
@@ -1068,10 +947,7 @@ void AIConversation::saveToStorage()
                     merged.append(v);
                 toWrite = merged;
                 // The disk copy predates this session's stale-id repair, so
-                // adopting it verbatim brings the forgotten ids straight back —
-                // which silently undid repairStaleTurnShotIds on exactly the
-                // installs that have another writer, i.e. MCP ai_advisor_invoke.
-                // Re-apply the drop to the reconciled array.
+                // re-apply the drop or the forgotten ids come straight back.
                 if (!m_forgottenShotIds.isEmpty()) {
                     for (qsizetype i = 0; i < toWrite.size(); ++i) {
                         QJsonObject msg = toWrite.at(i).toObject();
@@ -1095,9 +971,8 @@ void AIConversation::saveToStorage()
 
     settings.setValue(prefix + "timestamp", QDateTime::currentDateTime().toString(Qt::ISODate));
     m_unsyncedMessages = QJsonArray();
-    // Only adopt the reconciled array when it actually differs — avoids
-    // undoing trimHistory()'s compaction of m_messages on the common path
-    // where no other writer touched this key.
+    // Adopt the reconciled array only when it differs, so trimHistory()'s
+    // compaction survives the common path.
     if (toWrite.size() != m_messages.size())
         m_messages = toWrite;
 
@@ -1107,31 +982,13 @@ void AIConversation::saveToStorage()
 
 void AIConversation::repairStaleTurnShotIds()
 {
-    // Forget turn shotIds that no longer name a shot.
-    //
-    // Conversations imported before the remap existed hold ids from the SOURCE
-    // database. Those are not merely useless: shot ids only ever climb, so a
-    // stale id eventually becomes a VALID id belonging to an unrelated shot,
-    // and the write-back path would then act on the wrong one. Dropping them
-    // closes that window for installs already carrying the damage — and it also
-    // catches an id whose shot the user simply deleted.
-    //
-    // This is NOT undoable, and an earlier version of this comment claimed it
-    // was. It mutates m_messages, and saveToStorage() persists the result — so
-    // the next save of this conversation (a follow-up turn, or switching away
-    // from it, which AIManager::switchConversationFor saves on) makes the drop
-    // permanent. That is acceptable ONLY because the id is known not to
-    // resolve; it is not acceptable on a guess, which is why the nullopt case
-    // below leaves the data alone.
-    //
-    // Called from loadFromStorage AND from AIManager::setShotHistoryStorage:
-    // the manager loads the most recent conversation in its own constructor,
-    // before the storage is wired, so without the second call the conversation
-    // the user is most likely to continue would load unrepaired on every launch.
+    // Stale source-database ids would otherwise let the write-back path act on
+    // an unrelated shot; this also catches a shot the user deleted. NOT
+    // undoable: the next save (a follow-up, or AIManager::switchConversationFor)
+    // persists the drop, which is why the nullopt case below leaves data alone.
     if (m_messages.isEmpty() || !m_aiManager || !m_aiManager->shotHistoryStorage()) {
-        // Not an error — it just means we cannot check yet. setShotHistoryStorage
-        // calls back here when it can. Logged because the silent version of this
-        // branch is the one that actually fires in production.
+        // setShotHistoryStorage calls back here when it can. Logged because
+        // this is the branch that fires in production.
         if (!m_messages.isEmpty()) {
             DIAG_DEBUG(AI, "AIConversation") << "repairStaleTurnShotIds: no shot storage yet for key"
                      << m_storageKey << "- deferring until it is wired";
@@ -1151,23 +1008,19 @@ void AIConversation::repairStaleTurnShotIds()
     const std::optional<QSet<qint64>> live =
         m_aiManager->shotHistoryStorage()->existingShotIds(referenced);
     if (!live) {
-        // Could not answer — a not-ready database or a failed query. Deleting on
-        // an unanswered question is the aggressive direction, not the
-        // conservative one: one transient SQLITE_BUSY would strip every
-        // advisor-to-shot link on the device, permanently, at the next save.
+        // Could not answer (not-ready database or failed query). Deleting here
+        // would let one transient SQLITE_BUSY strip every advisor-to-shot link
+        // permanently at the next save.
         DIAG_WARN(AI, "AIConversation") << "repairStaleTurnShotIds: could not check turn shot"
                    << "references for key" << m_storageKey << "- leaving them as they are";
         return;
     }
 
-    // Capture the count BEFORE `referenced` is reduced to the unresolvable
-    // ones below — logging it afterwards reported 0 while claiming they all
-    // resolved, which is worse than not logging it.
+    // Before `referenced` is reduced to the unresolvable ones below.
     const qsizetype checked = referenced.size();
 
-    // Remembered so saveToStorage can re-apply the drop after it reconciles
-    // against another writer's copy on disk — that copy still holds the stale
-    // ids, and adopting it verbatim silently undid this repair.
+    // Remembered so saveToStorage can re-apply the drop to another writer's
+    // on-disk copy.
     for (qint64 id : std::as_const(*live)) referenced.remove(id);
     m_forgottenShotIds.unite(referenced);
 
@@ -1177,11 +1030,8 @@ void AIConversation::repairStaleTurnShotIds()
                  << "turn shot reference(s) that name no existing shot, for key"
                  << m_storageKey;
     } else {
-        // Say so. The deferral above announces that this check is coming, and
-        // without a line here the clean outcome is indistinguishable in a
-        // submitted log from the check never having run at all — which is the
-        // state this method was added to fix, so silence is the wrong default
-        // for exactly the reader trying to confirm it works.
+        // Without this line a clean outcome is indistinguishable in a log from
+        // the check never having run.
         DIAG_DEBUG(AI, "AIConversation") << "repairStaleTurnShotIds: all" << checked
                  << "distinct turn shot reference(s) resolve, for key" << m_storageKey;
     }
@@ -1214,18 +1064,8 @@ void AIConversation::loadFromStorage()
         }
     }
 
-    // Forget turn shotIds that no longer name a shot.
-    //
-    // Conversations imported before the remap existed hold ids from the SOURCE
-    // database. Those are not merely useless: shot ids only ever climb, so a
-    // stale id eventually becomes a VALID id belonging to an unrelated shot,
-    // and the write-back path would then act on the wrong one. Dropping them at
-    // read time closes that window for installs already carrying the damage —
-    // and it also catches an id whose shot the user simply deleted.
-    //
     repairStaleTurnShotIds();
 
-    // Update last response from the last assistant message
     m_lastResponse.clear();
     for (qsizetype i = m_messages.size() - 1; i >= 0; i--) {
         QJsonObject msg = m_messages[i].toObject();
@@ -1262,15 +1102,9 @@ bool AIConversation::hasSavedConversation() const
 
 void AIConversation::trimHistory()
 {
-    // Keep last MAX_VERBATIM_PAIRS user+assistant pairs + the pending user message verbatim.
-    // Older shot messages get summarized into a compact context block.
-    // Older non-shot messages (plain follow-ups) are dropped.
-
-    // Threshold: MAX_VERBATIM_PAIRS pairs = 2*MAX_VERBATIM_PAIRS messages, plus 1 pending user message
     int maxVerbatim = MAX_VERBATIM_PAIRS * 2 + 1;
     if (m_messages.size() <= maxVerbatim) return;
 
-    // Split messages: everything before the last maxVerbatim are "old"
     int oldCount = static_cast<int>(m_messages.size()) - maxVerbatim;
     // Ensure oldCount lands on a pair boundary (even index) so verbatim
     // messages start with a user message — required for Gemini role alternation
@@ -1288,7 +1122,6 @@ void AIConversation::trimHistory()
             QString content = msg["content"].toString();
             QString summary = summarizeShotMessage(content);
             if (!summary.isEmpty()) {
-                // Look ahead for the assistant response to include recommendation context
                 if (i + 1 < oldCount) {
                     QJsonObject nextMsg = m_messages[i + 1].toObject();
                     if (nextMsg["role"].toString() == "assistant") {
@@ -1311,11 +1144,9 @@ void AIConversation::trimHistory()
         }
     }
 
-    // Build trimmed array
     QJsonArray trimmed;
 
     if (!summaries.isEmpty() || droppedFollowUps > 0) {
-        // Prepend a summary context message
         QString summaryContent;
         if (!summaries.isEmpty()) {
             summaryContent = "Previous shots summary:\n" + summaries.join("\n");
@@ -1330,14 +1161,12 @@ void AIConversation::trimHistory()
         summaryMsg["content"] = summaryContent;
         trimmed.append(summaryMsg);
 
-        // Add a synthetic assistant acknowledgment
         QJsonObject ackMsg;
         ackMsg["role"] = QString("assistant");
         ackMsg["content"] = QString("Got it, I have context from your previous shots and messages. Let's continue.");
         trimmed.append(ackMsg);
     }
 
-    // Append the verbatim recent messages
     for (int i = oldCount; i < m_messages.size(); i++) {
         trimmed.append(m_messages[i]);
     }
@@ -1353,8 +1182,7 @@ void AIConversation::trimHistory()
 
 QString AIConversation::summarizeShotMessage(const QString& content)
 {
-    // A turn carries a shot when its payload has a `shotLabel`. extractShotFields
-    // returns an empty label for a free-form follow-up, which is the guard.
+    // An empty label means a free-form follow-up.
     const ShotFields fields = extractShotFields(content);
     if (fields.shotLabel.isEmpty()) return QString();
 
@@ -1383,21 +1211,14 @@ QString AIConversation::summarizeShotMessage(const QString& content)
 
 QString AIConversation::summarizeAdvice(const QString& response)
 {
-    // Extract the first actionable sentence from the AI's response.
-    // Look for common recommendation patterns.
-    // We take the first sentence that contains an action verb related to espresso dialing.
-
-    // Try to find a line that starts with a recommendation keyword
     static const QRegularExpression recRe("(?:^|\\n)\\s*(?:[-•*]\\s*)?(?:Try|Adjust|Grind|Increase|Decrease|Lower|Raise|Change|Move|Use|Reduce|Extend|Shorten)\\s[^\\n]{5,}",
                                           QRegularExpression::CaseInsensitiveOption);
     QRegularExpressionMatch m = recRe.match(response);
     if (m.hasMatch()) {
         QString advice = m.captured(0).trimmed();
-        // Strip leading bullet markers
         if (advice.startsWith('-') || advice.startsWith(QChar(0x2022)) || advice.startsWith('*')) {
             advice = advice.mid(1).trimmed();
         }
-        // Truncate to keep compact
         if (advice.length() > 80) advice = advice.left(77) + "...";
         return advice;
     }

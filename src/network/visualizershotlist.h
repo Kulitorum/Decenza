@@ -23,15 +23,13 @@ struct Entry {
     qint64 updatedAtEpoch = 0;  // last change on visualizer.coffee, Unix seconds
 };
 
-// What the caller should do after this page.
 enum class Verdict {
-    NextPage,  // keep paging
+    NextPage,
     Done,      // all in-window shots collected
     Fail       // stop and surface `reason`
 };
 
-// Why a page failed (only meaningful when verdict == Fail). Callers map this to
-// their own user-facing / internal message so each keeps its existing wording.
+// Why a page failed (only meaningful when verdict == Fail). Callers word their own message.
 enum class FailReason {
     None,
     ParseError,    // body was not valid JSON / not an object
@@ -72,10 +70,9 @@ inline PageResult parseEnvelope(const QByteArray& body, QJsonArray& data)
     }
 
     const QJsonObject root = doc.object();
-    // A valid list response MUST carry a `paging` object with a numeric `pages`.
-    // A 200 lacking it is almost certainly an auth/error envelope (e.g. an
-    // expired session returning {}), NOT a legitimately empty library — treating
-    // it as an empty success would silently report "nothing to import".
+    // A 200 without a numeric paging.pages is almost certainly an auth/error envelope
+    // (e.g. an expired session returning {}), NOT an empty library — as an empty
+    // success it would silently report "nothing to import".
     const QJsonValue pagingVal = root.value("paging");
     if (!pagingVal.isObject() || !pagingVal.toObject().value("pages").isDouble()) {
         result.reason = FailReason::MissingPaging;
@@ -97,7 +94,6 @@ inline PageResult parseEnvelope(const QByteArray& body, QJsonArray& data)
 }
 
 // Process one page of GET /api/shots?page=N.
-//   body               raw response bytes
 //   page               1-based page number just fetched
 //   maxPages           defensive page ceiling (hitting it before totalPages => PageCeiling)
 //   fromEpoch/toEpoch  inclusive selection window in Unix seconds; pass
@@ -118,7 +114,7 @@ inline PageResult processPage(const QByteArray& body, int page, int maxPages,
         if (id.isEmpty() || clock <= 0) continue;
         minClockThisPage = qMin(minClockThisPage, clock);
         if (clock < fromEpoch || clock > toEpoch)
-            continue;  // outside the requested window
+            continue;
         result.inWindow.append({id, clock, s.value("updated_at").toVariant().toLongLong()});
     }
 
@@ -127,10 +123,9 @@ inline PageResult processPage(const QByteArray& body, int page, int maxPages,
     const bool wholePageOlder =
         !data.isEmpty() && minClockThisPage < fromEpoch;
 
-    // Hitting the page ceiling BEFORE reaching the real end (and before we've
-    // paged past the window) means older in-window shots may exist beyond the
-    // cap. Reporting the partial result as "complete" would be silent data loss,
-    // so fail loudly instead.
+    // The page ceiling hit BEFORE the real end (and before paging past the window)
+    // may leave older in-window shots beyond the cap: fail rather than report
+    // a partial result as complete.
     if (page >= maxPages && page < result.totalPages && !wholePageOlder) {
         result.reason = FailReason::PageCeiling;
         return result;

@@ -17,18 +17,16 @@ struct WidgetLastShot {
     double durationSec = 0.0;
     QString qualityBadge;   // empty → omitted from JSON
 
-    // The validity invariant lives in the type: the only way to get a
-    // WidgetLastShot the writer will publish is through make(), which
-    // rejects non-finite / negative values (returns nullopt). Keeps the
-    // three thin platform readers from having to defend against NaN/Inf.
+    // The only way to a publishable WidgetLastShot: rejects non-finite or
+    // negative values, so the three platform readers need not defend against
+    // NaN/Inf.
     static std::optional<WidgetLastShot> make(double yieldG,
                                               double durationSec,
                                               const QString& qualityBadge);
 };
 
-// Value type for the machine-status snapshot. One serializer (toJson) is the
-// single source of the on-disk schema — the live path and the shutdown
-// disconnected path both go through it so they cannot drift.
+// toJson() is the single source of the on-disk schema; the live path and the
+// shutdown disconnected path both go through it so they cannot drift.
 // Schema: docs/CLAUDE_MD/WIDGET_SNAPSHOT.md
 struct WidgetSnapshot {
     bool connected = false;
@@ -41,10 +39,9 @@ struct WidgetSnapshot {
     QByteArray toJson() const;
 };
 
-// Publishes a WidgetSnapshot to platform-shared storage so the iOS WidgetKit /
-// Android AppWidget can render machine phase, temperature-vs-target, last-shot
-// summary, and an honest connection/staleness state while the app is
-// backgrounded or dead. Reads only existing accessors (no new BLE traffic).
+// Publishes to platform-shared storage for the iOS WidgetKit / Android
+// AppWidget, so they show an honest state while the app is backgrounded or
+// dead. Reads only existing accessors (no new BLE traffic).
 // Snapshot assembly runs on the object's thread; the shared-storage write is
 // dispatched off the main thread per the project's background-I/O rule.
 class MachineStatusSnapshot : public QObject {
@@ -56,10 +53,7 @@ public:
                                    QObject* parent = nullptr);
     ~MachineStatusSnapshot() override;
 
-    // Called by the finalized shot-saved wiring with the just-saved espresso
-    // shot's summary. Non-finite or negative values are rejected (the single
-    // writer-side guard keeps all three platform readers thin). qualityBadge
-    // may be empty (then omitted from the snapshot).
+    // Called once an espresso shot is saved. Invalid values are dropped.
     void setLastShot(double yieldG, double durationSec,
                       const QString& qualityBadge = QString());
 
@@ -75,7 +69,7 @@ private slots:
 
 private:
     WidgetSnapshot buildSnapshot() const;
-    void flush();                              // assemble + async write
+    void flush();
     void writeAsync(const QByteArray& json);   // off-main-thread platform write
     static void platformWrite(const QByteArray& json);
 

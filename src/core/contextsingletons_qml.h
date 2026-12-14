@@ -4,75 +4,40 @@
 //
 // WHY THIS FILE EXISTS SEPARATELY FROM THE CLASS HEADERS
 // -----------------------------------------------------
-// The obvious move is to put QML_ELEMENT straight in each class header, the way CoffeeBagStorage
-// and the types reachable through MainController do it.
-//
-// THE REASON THIS FILE GIVES FOR NOT DOING THAT IS OUT OF DATE. It used to say the classes here
-// are compiled into test and tool targets that link no Qt6::Qml, citing add_decenza_test() as
-// linking "Test/Core/Bluetooth/Sql/Network/Gui and nothing else". That is false: decenza_testlib
-// links Qt6::Qml PUBLIC (tests/CMakeLists.txt, since PR Kulitorum/Decenza#1617) and every add_decenza_test() target
-// links decenza_testlib, so they all get it transitively — de1device.cpp, this file's headline
-// example, is compiled straight into decenza_testlib. The four targets that genuinely lack
-// Qt6::Qml (profile_sync, shot_eval, saw_replay, saw_parity) compile none of these classes.
-//
-// So the link-time argument does not currently justify the indirection. What may still justify it
-// is narrower and UNMEASURED: keeping <QtQml/...> out of class headers that much of the app
-// includes, so adding or changing a registration does not invalidate every TU that includes them.
-// Nobody has measured that, so do not repeat it as the reason either. What IS true and worth
-// keeping: this file compiles only into the Decenza target, so whatever it includes stops here.
-//
-// Only the Decenza target compiles this file (CMakeLists.txt), so the QtQml dependency stops
-// here no matter how widely the underlying headers are included.
+// Not for linking: decenza_testlib links Qt6::Qml PUBLIC (tests/CMakeLists.txt, since PR
+// Kulitorum/Decenza#1617), and the four targets that lack it (profile_sync, shot_eval, saw_replay,
+// saw_parity) compile none of these classes. What may justify it is keeping <QtQml/...> out of
+// widely-included class headers — UNMEASURED, so do not repeat it as the reason. What IS true:
+// only the Decenza target compiles this file (CMakeLists.txt), so whatever it includes stops here.
 //
 // WHY SINGLETONS RATHER THAN CONTEXT PROPERTIES
 // ---------------------------------------------
-// A context property is invisible to qmllint, qmlcachegen and the language server: the name
-// resolves at runtime and at no other time. Every QML reference to one counts as an unqualified
-// access — and, worse, is indistinguishable from a typo, because nothing in the build can tell
-// the two apart. The defect PR Kulitorum/Decenza#1661 fixed is what that costs when it goes wrong.
+// A context property is invisible to qmllint, qmlcachegen and the language server, and every
+// QML reference to one is indistinguishable from a typo. The defect PR Kulitorum/Decenza#1661
+// fixed is what that costs.
 //
-// The 30 context properties live when this file was created accounted for 943 such warnings. The
-// names registered BELOW are now ALL 943 — 660 in the first batch (PR Kulitorum/Decenza#1680), plus
-// SteamHealthTracker, FlowCalibrationModel, ProfileStorage and McpServer, plus USBManager and
-// UsbScaleManager (everywhere but iOS — see below), and finally GHCSimulator, ScaleDevice and
-// Refractometer. The figure is unchanged by the iOS exclusion, because the gate that counts runs
-// on Linux, where both are registered. Update this figure
-// when you add an entry; it is the one number in this file that goes stale silently.
+// The 30 context properties live when this file was created accounted for 943 such warnings,
+// and the names registered BELOW now cover ALL 943 (660 in the first batch, PR
+// Kulitorum/Decenza#1680). The figure is unchanged by the iOS exclusion, because the gate that
+// counts runs on Linux. Update this figure when you add an entry. `setContextProperty()` has no
+// live call in main.cpp; openspec/changes/fix-qmllint-usability/tasks.md §4 records how the
+// last three were moved.
 //
-// NONE remain. `setContextProperty()` has no live call in main.cpp. The three that were listed
-// here as remaining — ScaleDevice and Refractometer (re-pointed at runtime) and GHCSimulator
-// (declared after the engine) — all landed; see openspec/changes/fix-qmllint-usability/tasks.md
-// §4 and the LIFETIME note below for how each obstacle was actually removed.
-//
-// "Inside `#ifndef Q_OS_IOS`" used to be listed here as a blocker for USBManager and
-// UsbScaleManager, and it is still one — for the TYPE. On iOS these two are not registered at all,
-// because naming them means including headers that include <QSerialPort>, which that platform does
-// not build or link. What PR Kulitorum/Decenza#1687 did remove is the blocker for a name whose INSTANCE is optional;
-// that is decenzaOptionalSingleton() below, and GHCSimulator is what it covers. See the note above
-// USBManagerForeign.
-// "Types already registered uncreatable in their own headers"
-// was listed as a blocker too — that one was simply wrong. Only SteamHealthTracker was ever in
-// that shape, and the registration just moved here.
+// On iOS, USBManager and UsbScaleManager are not registered at all: naming them includes
+// <QSerialPort>, which that platform does not build. A name whose INSTANCE is optional (PR
+// Kulitorum/Decenza#1687) uses decenzaOptionalSingleton() below.
 //
 // LIFETIME — READ BEFORE ADDING AN ENTRY
 // --------------------------------------
 // Every object registered here MUST be declared before `QQmlApplicationEngine engine`
-// (src/main.cpp) so it is destroyed after it. This is not a stylistic preference. A context
-// property is dropped by QML when its object emits destroyed(), so publishing a short-lived
-// object that way is survivable; a singleton published through a static raw pointer has no such
+// (src/main.cpp) so it is destroyed after it. A context property is dropped by QML when its
+// object emits destroyed(); a singleton published through a static raw pointer has no such
 // mechanism, and nothing nulls it. main.cpp's teardown comment records a refractometer crash
-// from exactly this ordering — the object died first while live bindings were still reading it.
+// from exactly this ordering.
 //
-// So: hoist the declaration first, then register. flowCalibrationModel was hoisted for exactly
-// that reason and is registered below; de1SimulatorPtr is still declared after `engine` and is
-// deliberately NOT here.
-//
-// ghcSimulator IS here now, and the hoist is what made it possible. It used to be declared in
-// main.cpp after `QQmlApplicationEngine engine`, so registering it as-is would have published a
-// raw pointer to an object that dies while live bindings can still read it — the refractometer
-// crash, again. The declaration moved above the engine first; only then was it registered. Same
-// for scaleProxy and refractometerProxy. Do the hoist, then register; do not register without
-// the hoist.
+// So: hoist the declaration first, then register — as was done for flowCalibrationModel,
+// ghcSimulator, scaleProxy and refractometerProxy. de1SimulatorPtr is still declared after
+// `engine` and is deliberately NOT here.
 
 #include "core/diagnosticlogging.h"
 #include <QtQmlIntegration/qqmlintegration.h>
@@ -105,10 +70,8 @@
 #include "../ble/scaledeviceproxy.h"
 #include "../ble/refractometers/refractometerproxy.h"
 #include "../ble/belkaportaldevice.h"
-// iOS has no USB path at all: CMakeLists.txt builds none of src/usb/ there and does not
-// find_package or link Qt6::SerialPort, while usbmanager.h/usbscalemanager.h include <QSerialPort>
-// on every platform except Android. Including them here unguarded broke the iOS release build with
-// `fatal error: 'QSerialPort' file not found` — see the note above USBManagerForeign below.
+// usbmanager.h/usbscalemanager.h include <QSerialPort>, which iOS does not build; unguarded,
+// they broke the iOS release build. See the note above USBManagerForeign below.
 #ifndef Q_OS_IOS
 #include "../usb/usbmanager.h"
 #include "../usb/usbscalemanager.h"
@@ -123,18 +86,10 @@
 
 // Shared body of every create() below. The QML_* and Q_GADGET macros have to appear literally in
 // each struct — moc does not expand preprocessor macros when it looks for them, so the structs
-// cannot be generated by a macro — but the checked publish logic can be shared, and should be:
-// three hand-written copies of it already exist and two of them differ in what they report.
+// cannot be generated by a macro — but the checked publish logic can be shared.
 //
-// It briefly lived in its own header, src/core/qmlsingletonpublish.h, when this batch added an
-// AppInfo singleton that would have been a second caller. Review deleted AppInfo (its values had
-// owners already — see main.cpp), which left the extraction with one caller and no justification,
-// so it came back here.
 // `consequence` names what a reader will SEE when the instance is missing, in that singleton's
-// own terms. The hand-rolled create()s this replaced each carried their own ("every translated
-// string will be undefined", "most of the UI reading as undefined"), and a single generic
-// sentence lost the part that tells someone which dozen apparently-unrelated bugs share one
-// missing line. One definition of the CHECK, per-caller wording of the SYMPTOM.
+// own terms. One definition of the CHECK, per-caller wording of the SYMPTOM.
 template <typename T>
 T* decenzaPublishedSingleton(T* instance, QJSEngine* engine, const char* qmlName,
                              const char* consequence = "Every binding on this name will be "
@@ -165,14 +120,11 @@ T* decenzaPublishedSingleton(T* instance, QJSEngine* engine, const char* qmlName
 // name main() unconditionally owns and wrong for one whose object is optional on a build that does
 // register the type — a qCritical on every launch would be noise reporting the intended state.
 //
-// GHCSimulator is the only caller. USBManager and UsbScaleManager were the original two and are
-// not any more: their registration and their publish are now behind the SAME `#ifndef Q_OS_IOS`,
-// so there is no build where the type exists and the instance does not, and a null there would be
-// a real publish-order defect that this quiet form would hide. They use the loud form.
+// GHCSimulator is the only caller. USBManager and UsbScaleManager register and publish behind
+// the SAME `#ifndef Q_OS_IOS`, so a null there is a real publish-order defect: they use the loud form.
 //
-// CRITICAL, AND NOT WHAT THIS COMMENT USED TO SAY: a null instance does NOT make the name read as
-// `undefined` in QML. It used to claim that, and every `typeof X !== "undefined"` guard written
-// against this class was relying on it. The Qt 6.11.1 sources say otherwise:
+// CRITICAL: a null instance does NOT make the name read as `undefined` in QML. The Qt 6.11.1
+// sources:
 //
 //   - qv4qmlcontext.cpp:229 resolves a singleton NAME with `QQmlTypeWrapper::create(v4, nullptr,
 //     r.type)`. It calls singletonInstance<QObject*>() and DISCARDS the result — the wrapper is
@@ -201,16 +153,8 @@ T* decenzaPublishedSingleton(T* instance, QJSEngine* engine, const char* qmlName
 // the exception on purpose, qv4runtime.cpp:1750-1758, "typeof doesn't throw". Do not rely on that
 // asymmetry — one idiom that is right in both cases is the platform check.)
 //
-// A platform check (`Qt.platform.os !== "ios"`) is also fine, because it short-circuits before the
-// member read — that is why the USB pair's call sites were never affected by this.
-//
-// The real difference from a context property is that the name is now a declared type: qmllint
-// checks the member you reach for, and a typo in it fails even though the instance may be absent
-// at runtime.
-//
-// Do NOT reach for this to silence a name that should always be present. The loud version is the
-// default for a reason — an unpublished mandatory singleton reads as "every binding is undefined"
-// with nothing saying why.
+// Do NOT reach for this to silence a name that should always be present: an unpublished
+// mandatory singleton reads as "every binding is undefined" with nothing saying why.
 template <typename T>
 T* decenzaOptionalSingleton(T* instance, QJSEngine* engine, const char* qmlName)
 {
@@ -238,11 +182,9 @@ public:
 };
 
 // The screen-reader surface: 149 announce() calls, 11 announceLabel() and the whole
-// Accessibility settings tab. Registered here rather than on the class because the class
-// itself carried QML_ELEMENT + QML_SINGLETON with a defaulted-parent constructor, which is
-// the one shape Qt resolves to `new T` — its create() was never called and QML spent a month
-// talking to an engine-built orphan while the MCP server and announceCoaching held main's
-// object, each with a live QTextToSpeech. A foreign wrapper cannot reach that branch.
+// Accessibility settings tab. A QML_SINGLETON on the class with a defaulted-parent constructor
+// is the one shape Qt resolves to `new T`, leaving QML on an engine-built orphan; a foreign
+// wrapper cannot reach that branch.
 struct AccessibilityManagerForeign
 {
     Q_GADGET
@@ -261,8 +203,7 @@ public:
     }
 };
 
-// The largest name in the app after DE1Device. No per-engine state, so the shared publish
-// helper is the whole of create().
+// The largest name in the app after DE1Device.
 struct MainControllerForeign
 {
     Q_GADGET
@@ -300,11 +241,9 @@ public:
     }
 };
 
-// The one singleton here with genuine per-engine state, so its create() does MORE than publish.
 // `translate` is a QJSValue bound to exactly one QJSEngine and setJsEngine() qFatal()s rather
 // than rebind, so a second engine has to be declined rather than served — this app really does
-// run one, the GHC simulator window in desktop debug builds. Preserved verbatim from the
-// class's own create(); only the publish half moved into the shared helper.
+// run one, the GHC simulator window in desktop debug builds.
 struct TranslationManagerForeign
 {
     Q_GADGET
@@ -335,10 +274,9 @@ public:
     }
 };
 
-// The only foreign singleton here that exposes an enum: Q_ENUM(Phase), read as
-// MachineState.Phase.X at 155 QML sites. QML_FOREIGN registers the foreign class's metaobject,
-// so the enum is exported exactly as it was when the macros sat on the class — checked against
-// the generated Decenza.qmltypes before and after. Note enum reads on a singleton resolve
+// Q_ENUM(Phase) is read as MachineState.Phase.X at 155 QML sites. QML_FOREIGN registers the foreign class's metaobject,
+// so the enum is exported as from the class itself (checked against the generated
+// Decenza.qmltypes). Note enum reads on a singleton resolve
 // INSIDE the instance guard (qqmltypewrapper.cpp:325), so they depend on this publish; see
 // machinestate.h for what that costs if the publish is ever missed.
 struct MachineStateForeign
@@ -360,8 +298,7 @@ public:
 };
 
 // 179 references across 8 files. NOTE the name mismatch: the C++ class is
-// ScreensaverVideoManager and QML has always called it ScreensaverManager, which is why this
-// needs QML_NAMED_ELEMENT rather than QML_ELEMENT. Renaming either side is a separate change.
+// ScreensaverVideoManager and QML has always called it ScreensaverManager.
 struct ScreensaverManagerForeign
 {
     Q_GADGET
@@ -376,7 +313,6 @@ public:
         return decenzaPublishedSingleton(s_singletonInstance, engine, "ScreensaverManager");
     }
 };
-
 
 // 76 references across 6 QML files.
 struct BLEManagerForeign
@@ -578,13 +514,7 @@ public:
 
 // 40 references across 2 QML files.
 //
-// This one carried QML_NAMED_ELEMENT(SteamHealthTrackerType) + QML_UNCREATABLE in its own header
-// until now, because a context property named "SteamHealthTracker" resolves ahead of a type of the
-// same name, so the type needed a second, suffixed name to avoid the collision. The singleton
-// removes the collision rather than working around it: there is no context property left to shadow
-// anything, and QML reads the enums straight off the singleton as
-// SteamHealthTracker.EstablishingAfterReset. That is exactly what MachineState did when
-// MachineStateType went away — see the qmlRegisterUncreatableType block in main.cpp.
+// QML reads the enums straight off the singleton, as SteamHealthTracker.EstablishingAfterReset.
 struct SteamHealthTrackerForeign
 {
     Q_GADGET
@@ -600,9 +530,8 @@ public:
     }
 };
 
-// 37 references across 1 QML file. Its declaration in main.cpp was hoisted above `engine` to
-// satisfy the lifetime rule at the top of this file; the three setters that give it its
-// dependencies stay where they were, because those dependencies are constructed later.
+// 37 references across 1 QML file. Declared above `engine` in main.cpp (the lifetime rule at
+// the top of this file); its three dependency setters run later, after those are constructed.
 struct FlowCalibrationModelForeign
 {
     Q_GADGET
@@ -655,14 +584,10 @@ public:
 // That is why they take decenzaPublishedSingleton() and not the quiet decenzaOptionalSingleton():
 // a null instance here is no longer a platform, it is a publish-order defect, and it should say so.
 //
-// The pair is NOT registered on iOS. This comment used to claim the opposite — that the member was
-// "typed now, on every platform including iOS" — and that is what broke the v2.0.1 iOS build: the
-// types cannot be named on iOS without including their headers, the headers include <QSerialPort>,
-// and iOS builds no part of src/usb/ and links no SerialPort module. Typing them there was never
-// one `#include` away; it needs an iOS-buildable USB header, which is work with no payoff on a
-// platform that has no USB.
+// The pair is NOT registered on iOS: the headers include <QSerialPort>, and iOS builds no part of
+// src/usb/ and links no SerialPort module (naming them there broke the v2.0.1 iOS build).
 //
-// Consequence, and it is the pre-PR Kulitorum/Decenza#1687 behaviour restored: on iOS the NAMES do not resolve, so
+// So, as before PR Kulitorum/Decenza#1687: on iOS the NAMES do not resolve, so
 // evaluating one throws a ReferenceError (qv4qmlcontext.cpp:552-553) rather than reading
 // `undefined`. Every call site is either short-circuited on `Qt.platform.os` before the read
 // (SettingsConnectionsTab's `usbAvailable`, main.qml:1576, ScaleWeightItem.qml:61) or unreachable
@@ -672,10 +597,8 @@ public:
 //
 // Nothing is lost on the qmllint gate, which runs on Linux where both types are registered.
 //
-// This defect is the six-platform rule in CI_CD.md, in the smallest possible form: the include
-// compiled on five platforms, and no PR-time job compiles the sixth. Checking it before merge is
-// one command — `gh workflow run release.yml -f platforms=ios --ref <branch> -f upload_to_release=false` —
-// which is how this fix was verified.
+// No PR-time job compiles iOS (the six-platform rule in CI_CD.md). Check a change here with
+// `gh workflow run release.yml -f platforms=ios --ref <branch> -f upload_to_release=false`.
 
 // 8 references across 1 QML file.
 #ifndef Q_OS_IOS
@@ -720,12 +643,9 @@ public:
 // Decenza.qmltypes on Linux, and since the qmllint baseline is generated on macOS while the gate
 // runs on Linux, the result is a ceiling CI cannot achieve.
 //
-// That split is ALSO why the QML side must guard the member and not the name. This comment used
-// to say main.qml's `typeof GHCSimulator !== "undefined" && GHCSimulator` "stays correct" — it
-// does not, and did not. Where the type is registered and the instance is not (Linux any config,
-// Windows/macOS Release, Android/iOS Debug), the name is a truthy wrapper and only member reads
-// come back undefined, so that guard passes and the call throws. See decenzaOptionalSingleton()
-// above for the Qt sources. main.qml now tests `GHCSimulator.mainWindowActivated !== undefined`.
+// Where the type is registered and the instance is not (Linux any config, Windows/macOS Release,
+// Android/iOS Debug), QML must guard the member, not the name: see decenzaOptionalSingleton().
+// main.qml tests `GHCSimulator.mainWindowActivated !== undefined`.
 #ifdef DECENZA_SIMULATOR
 struct GHCSimulatorForeign
 {
@@ -743,9 +663,8 @@ public:
 };
 #endif
 
-// 79 references across 11 QML files — the largest single name in the tree, and the last context
-// property to go apart from Refractometer. (The file count read 18 until the PR Kulitorum/Decenza#1687 review; an
-// exhaustive `git grep -lw ScaleDevice -- qml/` at the pre-change commit returns 11.)
+// 79 references across 11 QML files (`git grep -lw ScaleDevice -- qml/` at the pre-change
+// commit of PR Kulitorum/Decenza#1687).
 //
 // Registered as ScaleDeviceProxy but NAMED ScaleDevice, so every existing call site is unchanged.
 // The name has to be re-pointed as hardware comes and goes (11 sites in main.cpp) and a singleton
@@ -765,8 +684,8 @@ public:
     }
 };
 
-// The pages now reach the refractometer through ShotReviewActions and the connections
-// service; this singleton has no QML reader left. The last context property.
+// The pages reach the refractometer through ShotReviewActions and the connections
+// service; this singleton has no QML reader left.
 //
 // Registered as RefractometerProxy but NAMED Refractometer, for the same reason as ScaleDevice:
 // main() re-points the name (five sites, at a DiFluid driver on connect and back at nullptr on

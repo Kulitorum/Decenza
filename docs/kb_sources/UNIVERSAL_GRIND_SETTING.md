@@ -215,7 +215,7 @@ appropriate profiles before grind adjustment is even needed.
 | `dialing_get_context` | `src/mcp/mcptools_dialing.cpp` | Single-call aggregation: shot summary, dial-in history, grinder context, bean metadata, full KB, reference tables |
 | `ShotSummarizer` | `src/ai/shotsummarizer.h/cpp` | Per-phase metrics (avg/max/min pressure, flow, temp, weight), channeling detection, temp stability |
 | Resistance metrics | `src/models/shotdatamodel.cpp` | `P/F`, `F²/P`, `P/F²`, and `dC/dt` (9-point Gaussian smoothed, matching Visualizer.coffee) — all computed and exposed |
-| Phase detection | `src/controllers/maincontroller.cpp:1758` | Phase markers with transition reasons stored in `shot_phases` |
+| Phase detection | `src/controllers/maincontroller.cpp:4858` | Phase markers with transition reasons stored in `shot_phases` |
 | Profile KB system | `docs/PROFILE_KNOWLEDGE_BASE.md` | 39 KB sections covering all major profile families (batches 1--5 complete); all built-in profiles match by title/alias; three-tier matching |
 | Profile catalog | `src/ai/shotsummarizer.cpp` | `buildProfileCatalog()` — compact one-liner per KB profile in system prompt for cross-profile awareness (PR #635/#647) |
 | Cross-profile guidance | `shotAnalysisSystemPrompt()` | "When to Suggest a Different Profile" section; guards against premature switching (April 2026) |

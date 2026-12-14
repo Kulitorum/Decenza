@@ -140,7 +140,7 @@ signals:
     void fwMapResponse(uint8_t fwToErase, uint8_t fwToMap, std::array<uint8_t,3> firstError);
 ```
 
-All three write methods call `m_transport->write(...)` directly with hand-built byte arrays — **no MMR dedupe** (the dedupe cache in `m_lastMMRValues` would grow uselessly large for firmware bytes). Parsing added to `onCharacteristicChanged` at `src/ble/de1device.cpp:155` with a new branch for `DE1::Characteristic::FW_MAP_REQUEST`.
+All three write methods call `m_transport->write(...)` directly with hand-built byte arrays — **no MMR dedupe** (the dedupe cache in `m_lastMMRValues` would grow uselessly large for firmware bytes). Parsing added to `onCharacteristicChanged` at `src/ble/de1device.cpp:137` with a new branch for `DE1::Characteristic::FW_MAP_REQUEST`.
 
 A009 notifications are subscribed on demand (at update start) and unsubscribed on completion — not always-on — because firmware notifications don't fire during normal operation and leaving the subscription active adds nothing.
 

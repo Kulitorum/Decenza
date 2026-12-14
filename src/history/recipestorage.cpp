@@ -57,8 +57,7 @@ QString writableWaterJson(const QString& json)
         : QString::fromUtf8(QJsonDocument(writable).toJson(QJsonDocument::Compact));
 }
 
-// The recipes columns (see storagecolumns.h). `shotCount` is not one: it is a
-// per-query aggregate injected by requestInventory only (see InventoryRecipe).
+// `shotCount` is not a column: it is a per-query aggregate (see InventoryRecipe).
 using RecipeCol = StorageColumns::Column<Recipe>;
 #define COL(kind, sqlName, member) StorageColumns::kind<&Recipe::member>(sqlName, #member)
 
@@ -72,8 +71,7 @@ constexpr RecipeCol kCols[] = {
     COL(positive,  "equipment_id",          equipmentId),
     COL(dbl,       "dose_g",                doseG),
     // A gram target and a ratio are both strictly positive, so 0 binding as
-    // NULL is safe here, unlike temp_offset_c. The legacy yield_g column is
-    // dead in place (migration 34), like temp_override_c.
+    // NULL is safe here, unlike temp_offset_c.
     COL(dbl,       "yield_value",           yieldValue),
     COL(yieldMode, "yield_mode",            yieldMode),
     // A signed delta: 0 binds as an explicit 0, never NULL, which is migration
@@ -87,8 +85,6 @@ constexpr RecipeCol kCols[] = {
     COL(positive,  "created_from_shot_id",  createdFromShotId),
     COL(positive,  "cloned_from_recipe_id", clonedFromRecipeId),
     COL(positive,  "last_used",             lastUsedEpoch),
-    // The schema's DEFAULT (strftime) stamps it at insert; the import path
-    // re-stamps it with a direct UPDATE (see importRecipesStatic).
     COL(readOnly,  "created_at",            createdEpoch),
 };
 
@@ -168,8 +164,6 @@ bool Recipe::steamPitcherDiverged(const QString& steamJson, const QString& liveP
     const QJsonObject o = parseBlock(steamJson);
     if (o.value(QStringLiteral("heaterOff")).toBool())
         return !liveIsHeaterOff;
-    // A recipe that names a real pitcher diverges the moment the live selection
-    // is the Heater off marker, whatever the names say.
     if (liveIsHeaterOff)
         return true;
     return o.value(QStringLiteral("pitcherName")).toString()
@@ -270,7 +264,7 @@ void RecipeStorage::requestInventoryImpl(bool archived, QObject* completionConte
     QPointer<QObject> contextGuard(completionContext);
     if (m_dbPath.isEmpty()) {
         if (emitLegacyCompletionSignals)
-            return; // Preserve the historical list-refresh behavior: retry on the next refresh.
+            return; // A list refresh retries on the next refresh.
         if (completion && contextGuard)
             completion(false, {}, QStringLiteral("Recipe database is not initialized"));
         return;
@@ -282,8 +276,6 @@ void RecipeStorage::requestInventoryImpl(bool archived, QObject* completionConte
             const QVector<InventoryRecipe> inventory = loadInventoryStatic(db, archived,
                                                                             querySucceeded.get());
             for (const InventoryRecipe& entry : inventory) {
-                // shotCount and stale are inventory-only aggregates, not
-                // Recipe fields — inject them into the map the QML card reads.
                 QVariantMap map = entry.recipe.toVariantMap();
                 map.insert(QStringLiteral("shotCount"), entry.shotCount);
                 map.insert(QStringLiteral("stale"), entry.stale);
@@ -291,8 +283,7 @@ void RecipeStorage::requestInventoryImpl(bool archived, QObject* completionConte
             }
         },
         // The scoped completion distinguishes an SQL read failure from a
-        // genuine empty inventory. Legacy ready signals keep their established
-        // behavior for a successfully opened database.
+        // genuine empty inventory.
         [this, recipes, querySucceeded, contextGuard, completion,
          emitLegacyCompletionSignals](bool dbOpened) {
             const bool readSucceeded = dbOpened && *querySucceeded;
@@ -341,13 +332,11 @@ void RecipeStorage::requestRecipeImpl(qint64 recipeId, QObject* completionContex
             if (recipe.isValid())
                 *result = recipe.toVariantMap();
         },
-        // An empty result on a successful open would be read as "active
-        // recipe vanished" by SettingsDye; only a genuine not-found (db
-        // opened, row absent) should do that. A failed open instead fires
-        // recipeCheckFailed so a caller needing a terminal signal (recipe-
-        // auto-load) isn't left waiting; the pre-existing active-recipe
-        // cache-refresh caller ignores it and simply retries on the next
-        // refresh.
+        // An empty result on a successful open is read as "active recipe
+        // vanished" by SettingsDye, so only a genuine not-found may produce
+        // one. A failed open fires recipeCheckFailed instead, so recipe-
+        // auto-load gets a terminal signal; the cache-refresh caller ignores
+        // it and retries on the next refresh.
         [this, recipeId, result, querySucceeded, contextGuard, completion,
          emitLegacyCompletionSignals](bool dbOpened) {
             if (emitLegacyCompletionSignals) {
@@ -462,9 +451,6 @@ void RecipeStorage::requestRecipeForActivation(qint64 recipeId)
             if (!r.isValid())
                 return;
             *recipe = r.toVariantMap();
-            // The hard bag link, applied whether or not the bag is still in
-            // inventory — a stale recipe activates with the finished bag's
-            // bean data. Only a deleted bag row degrades to bean-less.
             if (r.bagId > 0) {
                 const CoffeeBag linked = CoffeeBagStorage::loadBagStatic(db, r.bagId);
                 if (linked.isValid()) {
@@ -500,12 +486,10 @@ void RecipeStorage::requestCreateRecipeImpl(const QVariantMap& recipeMap,
 {
     QPointer<QObject> contextGuard(completionContext);
     // Correlation token (transient, never a column): recipeCreated is a
-    // broadcast signal and creates arrive from four surfaces (wizard, MCP,
-    // web, clone) — without a token, whichever create completes first
-    // satisfies EVERY armed one-shot listener, sending recipe JSON to the
-    // wrong requester. Callers put "requestToken" in the map; the emitted
-    // map echoes it (on failure too) so each listener filters on its own.
-    // fromVariantMap ignores the key, so nothing reaches the row.
+    // broadcast and creates arrive from four surfaces (wizard, MCP, web,
+    // clone), so without a token the first completion satisfies EVERY armed
+    // one-shot listener. The emitted map echoes it (on failure too);
+    // fromVariantMap ignores the key.
     const QString requestToken = recipeMap.value(QStringLiteral("requestToken")).toString();
 
     // Guarantee a terminal recipeCreated even when uninitialized — runAsync
@@ -538,11 +522,9 @@ void RecipeStorage::requestCreateRecipeImpl(const QVariantMap& recipeMap,
                            << recipe.bagId << "- dropping the bag link";
                 recipe.bagId = 0;
             }
-            // Active-name uniqueness (block-duplicate-active-names): a new recipe
-            // (archived = false) may not duplicate another non-archived recipe's
-            // name. Reject with an "error" the surfaces read (mirrors equipment).
-            // Opt-in (transient key, like requestToken): number a taken name
-            // ("… 2", "… 3") instead of refusing — Bean Search's Apply.
+            // Active-name uniqueness (block-duplicate-active-names).
+            // numberNameIfTaken (transient, like requestToken) numbers a taken
+            // name instead of refusing — Bean Search's Apply.
             if (recipeMap.value(QStringLiteral("numberNameIfTaken")).toBool()) {
                 const QString base = recipe.name;
                 for (int n = 2; n < 100 && findRecipeByNameStatic(db, recipe.name, 0) > 0; ++n)
@@ -646,7 +628,6 @@ void RecipeStorage::requestUpdateRecipeImpl(
     // Transient hint, not a column: the surface's resolved beverage_type for
     // an installed profileTitle in this patch (installed profiles embed no
     // JSON, and the profile catalog isn't reachable on the DB thread).
-    // Stripped here; consumed by the drink-type re-derivation below.
     QVariantMap patch = fields;
     const QString hintedBev = patch.take(QStringLiteral("profileBeverageType")).toString();
     if (patch.isEmpty()) {
@@ -667,19 +648,17 @@ void RecipeStorage::requestUpdateRecipeImpl(
             // The whole update is transactional so the validity check below
             // can reject the patch without leaving a half-applied row. It reads
             // (loadRecipeStatic) before it writes, so it must take the write
-            // lock up front — see DbWriteTxn, which this is the
-            // bug report for: a plain BEGIN cost a real save here, twice.
+            // lock up front — see DbWriteTxn.
             //
             // Nested is treated as a failure rather than tolerated: the
             // rejection paths below roll back, which would discard an outer
-            // caller's work too. No such caller exists today.
+            // caller's work too.
             DbWriteTxn txn = DbWriteTxn::begin(db, "recipe update");
             if (!txn.ok()) {
                 DIAG_WARN(RECIPES, "RecipeStorage") << "update transaction begin failed for recipe" << recipeId;
                 // "busy" is the one failure here the user can act on — pressing
-                // Save again works. Without it every surface reports the generic
-                // string, and MCP's is "Recipe N not found or update failed",
-                // which reads as "your recipe is gone".
+                // Save again works. Without it MCP reports "Recipe N not found
+                // or update failed", which reads as "your recipe is gone".
                 if (txn.lockTimedOut())
                     *failReason = QStringLiteral("busy");
                 return;
@@ -707,17 +686,15 @@ void RecipeStorage::requestUpdateRecipeImpl(
                 if (!CoffeeBagStorage::loadBagStatic(db, patchBagId).isValid()) {
                     // Same rule as create: a dangling bag id drops the LINK
                     // KEY, not the whole patch — the web editor re-sends the
-                    // stored bagId on every save, and a bag hard-deleted on
-                    // another surface must not turn "rename the recipe" into
-                    // a misleading whole-update failure. The recipe's
-                    // existing link stays as stored.
+                    // stored bagId on every save, and a bag hard-deleted
+                    // elsewhere must not fail a rename. The existing link
+                    // stays as stored.
                     DIAG_WARN(RECIPES, "RecipeStorage") << "update for recipe" << recipeId
                                << "carried unknown bag id" << patchBagId
                                << "- dropping the bag-link field, applying the rest";
                     mergedFields.remove(QStringLiteral("bagId"));
                     if (mergedFields.isEmpty()) {
-                        // The patch was ONLY the dangling link: nothing left
-                        // to apply — succeed as a no-op rather than failing.
+                        // Only the dangling link: a no-op, not a failure.
                         *committedRow = before.toVariantMap();
                         *success = txn.commit();
                         return;
@@ -740,10 +717,7 @@ void RecipeStorage::requestUpdateRecipeImpl(
             }
             // Storage-level invariant: a recipe must stay saveable — a name,
             // and a profile unless hot-water-only. Enforced against the
-            // RESULTING row so every surface inherits it (the web update
-            // route shipped without the MCP tool's early guard, and neither
-            // surface caught removing the hot-water block from an already
-            // profile-less recipe).
+            // RESULTING row so every surface inherits it.
             if (!isArchiveOnly(patchFields)
                 && !Recipe::saveValidationPasses(updated.name, updated.profileTitle,
                                                  updated.hotWaterJson)) {
@@ -756,11 +730,9 @@ void RecipeStorage::requestUpdateRecipeImpl(
             // an unarchive, must not leave two non-archived recipes sharing a name.
             //
             // Gated on what actually CHANGED, not on which keys the patch mentions:
-            // both save paths send `name` on every save, so testing `contains(name)`
-            // fired on every edit of a recipe that already shared a name with
-            // another, disabling Save on both and locking the user out of editing
-            // them at all. Pre-existing duplicates stay editable; only a change that
-            // newly introduces a collision is refused.
+            // both save paths send `name` on every save. Pre-existing duplicates
+            // stay editable; only a change that newly introduces a collision is
+            // refused.
             const bool renamed = QString::compare(updated.name.trimmed(),
                                                   before.name.trimmed(),
                                                   Qt::CaseInsensitive) != 0;
@@ -778,9 +750,8 @@ void RecipeStorage::requestUpdateRecipeImpl(
             // without setting it explicitly (MCP/web edits must not strand a
             // stale type — e.g. adding a hot-water block to an espresso).
             // Derivation from the UPDATED row; profile beverage_type comes
-            // from the embedded JSON when present (installed-profile lookup
-            // isn't available on this thread — the wizard stores the exact
-            // type on its own saves anyway).
+            // from the hint, else the embedded JSON (installed-profile lookup
+            // isn't available on this thread).
             const bool touchesBlocks = mergedFields.contains(QStringLiteral("steamJson"))
                 || mergedFields.contains(QStringLiteral("hotWaterJson"))
                 || mergedFields.contains(QStringLiteral("profileTitle"));
@@ -791,10 +762,7 @@ void RecipeStorage::requestUpdateRecipeImpl(
                               .object().value(QStringLiteral("beverage_type")).toString();
                 // When the profile didn't change, the stored type already
                 // encodes its profile-derived category — without this, a
-                // block edit on a tea or filter recipe would re-derive the
-                // type from the blocks alone and lose the profile-derived
-                // category (beverage_type is unresolvable on this thread for
-                // installed profiles).
+                // block edit on a tea or filter recipe would lose it.
                 if (bev.isEmpty() && !mergedFields.contains(QStringLiteral("profileTitle"))) {
                     if (updated.drinkType == QLatin1String("tea"))
                         bev = QStringLiteral("tea_portafilter");
@@ -895,13 +863,10 @@ void RecipeStorage::requestCloneRecipeImpl(qint64 sourceId, const QString& newNa
             copy.id = 0;
             copy.name = newName;
             copy.archived = false;
-            // Provenance: the clone points at its source recipe; the source's
-            // golden-shot link is NOT copied — the clone hasn't earned one.
             copy.clonedFromRecipeId = sourceId;
             copy.createdFromShotId = 0;
             copy.lastUsedEpoch = QDateTime::currentSecsSinceEpoch();
-            // Active-name uniqueness (block-duplicate-active-names): the clone name
-            // may not duplicate another non-archived recipe.
+            // Active-name uniqueness (block-duplicate-active-names).
             if (findRecipeByNameStatic(db, copy.name, 0) > 0) {
                 created->insert(QStringLiteral("error"), QStringLiteral("nameInUse"));
                 return;  // *newId stays -1
@@ -986,9 +951,8 @@ void RecipeStorage::requestDeleteRecipeImpl(qint64 recipeId, QObject* completion
     auto reason = std::make_shared<QString>();
     runAsync("recipes_delete",
         [recipeId, success, reason](QSqlDatabase& db) {
-            // Recipes with linked shots are history — only Archive is allowed
-            // for them, so shot rows can always name their recipe. Delete is
-            // for mistaken creations. Same rule as bags.
+            // Shot rows must always name their recipe, so a referenced recipe
+            // can only be archived. Same rule as bags.
             QString failure;
             const auto result = ReferencedDelete::run(
                 db, QStringLiteral("SELECT COUNT(*) FROM shots WHERE recipe_id = :id"),
@@ -1279,28 +1243,21 @@ qint64 RecipeStorage::findRecipeByNameStatic(QSqlDatabase& db, const QString& na
 int RecipeStorage::countRecipesUsingProfileStatic(QSqlDatabase& db, const QString& profileTitle)
 {
     const QString target = profileTitle.trimmed();
-    // A recipe that names no profile owns no profile choice, so an empty title
-    // can never be "the profile these recipes use" — Recipe::namesProfile says
-    // the same thing, and answering 0 here keeps the two from disagreeing.
+    // An empty title is never "the profile these recipes use", matching
+    // Recipe::namesProfile.
     if (target.isEmpty())
         return 0;
     QSqlQuery query(db);
-    // TRIM on the stored side only; the bound value is already trimmed above.
-    // Exact and case-SENSITIVE, matching ProfileManager::findProfileByTitle —
-    // see the header comment for why the LOWER() comparisons elsewhere in this
-    // file are answering a different question and must not be copied here.
+    // Case-SENSITIVE, matching ProfileManager::findProfileByTitle — see the
+    // header for why the LOWER() comparisons elsewhere do not apply.
     query.prepare("SELECT COUNT(*) FROM recipes WHERE archived = 0 "
                   "AND TRIM(COALESCE(profile_title,'')) = :profile");
     query.bindValue(":profile", target);
     if (!query.exec() || !query.next()) {
-        // UNKNOWN, not zero. Returning 0 here would be the exact failure this
-        // whole change exists to remove: the delete dialog hides its warning on
-        // a count of 0, so a failed check would render as "no recipes use this"
-        // — identical to a genuine all-clear. shots.db is shared by four
-        // storages on their own worker threads (see dbutils.h), so a lock
-        // collision on the main thread at dialog-open time is a real event, not
-        // a hypothetical. Not blocking the delete and telling the user we could
-        // not check are different things; only the first is a requirement.
+        // UNKNOWN, not zero: a 0 would hide the delete dialog's warning (see
+        // the header). shots.db is shared by four storages on their own worker
+        // threads (see dbutils.h), so a lock collision on the main thread at
+        // dialog-open time is a real event.
         DIAG_WARN(RECIPES, "RecipeStorage") << "countRecipesUsingProfile failed for" << target << ":"
                    << query.lastError().text();
         return kRecipeCountUnknown;
@@ -1312,9 +1269,7 @@ int RecipeStorage::countRecipesUsingProfile(const QString& profileTitle) const
 {
     int count = kRecipeCountUnknown;
     // withTempDb returns false when the database could not be OPENED, which
-    // never reaches the lambda — leaving count at unknown is the honest answer,
-    // and this is the discarded-return CLAUDE.md warns about for APIs that
-    // carry no [[nodiscard]].
+    // never reaches the lambda; it carries no [[nodiscard]], so check it here.
     if (!withTempDb(m_dbPath, QStringLiteral("recipe_profile_count"), [&](QSqlDatabase& db) {
             count = countRecipesUsingProfileStatic(db, profileTitle);
         })) {
@@ -1357,9 +1312,6 @@ QVector<InventoryRecipe> RecipeStorage::loadInventoryStatic(QSqlDatabase& db, bo
         *querySucceeded = false;
     QVector<InventoryRecipe> recipes;
     QSqlQuery query(db);
-    // shot_count subquery feeds the delete-vs-archive action: a recipe
-    // nothing references is a mistaken creation (trash); one with shots is
-    // history (archive only).
     query.prepare(QString("SELECT %1, "
                           "(SELECT COUNT(*) FROM shots WHERE recipe_id = recipes.id) AS shot_count "
                           "FROM recipes WHERE archived = :archived "
@@ -1371,7 +1323,6 @@ QVector<InventoryRecipe> RecipeStorage::loadInventoryStatic(QSqlDatabase& db, bo
     }
     if (querySucceeded)
         *querySucceeded = true;
-    // Read the aggregates by alias, not a hardcoded position.
     const int shotCountCol = query.record().indexOf("shot_count");
     while (query.next()) {
         InventoryRecipe entry;
@@ -1383,7 +1334,6 @@ QVector<InventoryRecipe> RecipeStorage::loadInventoryStatic(QSqlDatabase& db, bo
     // One small bag lookup per recipe; recipe lists are short.
     for (InventoryRecipe& entry : recipes) {
         entry.recipe.bag = bagViewStatic(db, entry.recipe.bagId);
-        // Stale = linked bag not in inventory (finished or deleted).
         entry.stale = entry.recipe.bagId > 0
             && !entry.recipe.bag.value(QStringLiteral("inInventory")).toBool();
     }
@@ -1474,8 +1424,7 @@ bool wouldDuplicateOnBag(QSqlDatabase& db, const Recipe& recipe, qint64 targetBa
     return query.value(0).toLongLong() > 0;
 }
 
-// What the relink toast calls the bag: the coffee name (how users refer to
-// a bean), roaster as fallback.
+// The coffee name is how users refer to a bean; roaster as fallback.
 QString bagDisplayName(const CoffeeBag& bag)
 {
     return bag.coffeeName.isEmpty() ? bag.roasterName : bag.coffeeName;
@@ -1488,15 +1437,9 @@ bool RecipeStorage::convertLegacyTempOffsetsStatic(QSqlDatabase& db,
                                                    const QHash<QString, double>& profileTempsByTitle,
                                                    int* outConvertedCount)
 {
-    // Deferred temp-offset pass (recipe-relative-temp-offset): rows whose
-    // temp_offset_c is NULL were staged unconverted by importRecipesStatic. Converted rows always hold an explicit value
-    // (a signedDbl column never binds NULL), so the pass is idempotent and
-    // re-runs are no-ops. The profile's CURRENT temperature is the anchor
-    // (catalog snapshot first — the files are the live truth); the recipe's
-    // embedded profile_json is the fallback for renamed/deleted profiles.
-    // Neither resolvable → offset 0: a delta against an unknown baseline is
-    // meaningless, and the profile-load stage of activation can't reproduce
-    // the absolute anyway.
+    // Converted rows always hold an explicit value (a signedDbl column never
+    // binds NULL), so the pass is idempotent. The catalog snapshot comes
+    // first because the profile files are the live truth.
     if (outConvertedCount)
         *outConvertedCount = 0;
     QSqlQuery select(db);
@@ -1571,12 +1514,9 @@ void RecipeStorage::requestLegacyTempOffsetConversion(const QHash<QString, doubl
     auto convertedCount = std::make_shared<int>(0);
     runAsync("recipes_temp_offset",
         [profileTempsByTitle, convertedCount](QSqlDatabase& db) {
-            // Existence probe first: a completed no-op pass would otherwise
-            // report success and emit a spurious recipesChanged() (QML
-            // inventory refresh) on every launch — the probe keeps the
-            // steady state signal-free. Its own exec failing is NOT "nothing
-            // to convert", and staying silent here would hide the failure on
-            // every launch.
+            // Existence probe first, so the steady state emits no spurious
+            // recipesChanged() on every launch. Its own exec failing is NOT
+            // "nothing to convert", so it is logged.
             QSqlQuery probe(db);
             if (!probe.exec("SELECT 1 FROM recipes WHERE temp_offset_c IS NULL LIMIT 1")) {
                 DIAG_WARN(RECIPES, "RecipeStorage") << "temp-offset conversion probe failed:"
@@ -1644,11 +1584,8 @@ QVector<qint64> RecipeStorage::relinkForRestockedBagStatic(QSqlDatabase& db, qin
     const CoffeeBag bag = CoffeeBagStorage::loadBagStatic(db, newBagId);
     if (!bag.isValid() || !bag.inInventory)
         return moved;
-    // Stale candidates: non-archived recipes whose linked bag still exists but
-    // is out of inventory, MRU-first so twin recipes wake one at a time — the
-    // first claims the (profile, drink type) slot, the dup-guard holds the rest
-    // back. A candidate wakes when its own bag holds the same bean
-    // (CoffeeBagStorage::sameBeanMatch, the rule roll-on-finish uses).
+    // MRU-first: the first twin claims the (profile, drink type) slot and the
+    // dup-guard holds the rest back. Same-bean rule as roll-on-finish.
     QVector<Recipe> candidates;
     {
         QSqlQuery query(db);
@@ -1731,11 +1668,6 @@ void RecipeStorage::requestRelinkForRestockedBag(qint64 newBagId)
 
 void RecipeStorage::requestRelinkRecipeToBag(qint64 recipeId, qint64 bagId)
 {
-    // The manual re-point is just a bag-link update: requestUpdateRecipe
-    // adopts the chosen bag's bean identity (the user may re-point to a
-    // different bean entirely) and validates the resulting row. Grind
-    // is untouched by construction — it is not in the
-    // patch, and the relink rule says a re-point never rewrites grind.
     requestUpdateRecipe(recipeId, {{QStringLiteral("bagId"), bagId}});
 }
 
@@ -1753,11 +1685,10 @@ bool RecipeStorage::importRecipesStatic(QSqlDatabase& srcDb, QSqlDatabase& destD
         }
     }
 
-    // Build the source SELECT tolerantly: a backup from an older version lacks
-    // columns added since, and naming a missing column fails the whole SELECT — so missing ones are substituted
+    // A backup from an older version lacks columns added since, and naming a
+    // missing column fails the whole SELECT — so missing ones are substituted
     // with NULL, keeping recipeFromQueryRow's positional read aligned with
-    // kCols while absent fields land on the struct defaults. Mirrors
-    // CoffeeBagStorage::importBagsStatic.
+    // kCols. Mirrors CoffeeBagStorage::importBagsStatic.
     QSet<QString> srcColumns;
     {
         QSqlQuery info(srcDb);
@@ -1783,17 +1714,13 @@ bool RecipeStorage::importRecipesStatic(QSqlDatabase& srcDb, QSqlDatabase& destD
                            : QStringLiteral("NULL AS %1").arg(col));
 
     // Unconverted temperature rows (recipe-relative-temp-offset): a source
-    // whose own deferred conversion pass hadn't completed when the backup was
-    // taken holds an ABSOLUTE temp_override_c where temp_offset_c IS NULL.
-    // Those rows arrive "unconverted" — the absolute staged into the
-    // destination's dead temp_override_c and temp_offset_c = NULL, so the
-    // deferred pass finishes the job (readDbl would otherwise flatten the
-    // marker to an explicit 0 and silently destroy the still-recoverable pin).
-    // The per-row NULL check is load-bearing in the other direction too: a
-    // CONVERTED row carries a correct temp_offset_c AND a stale absolute in
-    // its dead column — reconverting from that would resurrect an offset the
-    // user has since changed or cleared, so converted rows import their
-    // offset verbatim and their dead column is ignored.
+    // whose deferred conversion pass hadn't completed holds an ABSOLUTE
+    // temp_override_c where temp_offset_c IS NULL. Those rows arrive
+    // unconverted — absolute staged into the dead temp_override_c, offset
+    // NULL — so the deferred pass finishes the job (readDbl would otherwise
+    // flatten the marker to 0 and lose the pin). The per-row NULL check also
+    // matters the other way: a CONVERTED row's dead column holds a stale
+    // absolute, so converted rows import their offset verbatim.
     const bool srcHasLegacyTemp = srcColumns.contains(QStringLiteral("temp_override_c"))
         && srcColumns.contains(QStringLiteral("temp_offset_c"));
     QString trailingCols = srcHasLegacyTemp
@@ -1822,9 +1749,7 @@ bool RecipeStorage::importRecipesStatic(QSqlDatabase& srcDb, QSqlDatabase& destD
         Recipe recipe = recipeFromQueryRow(srcRecipes);
         const double legacyAbsTemp = srcHasLegacyTemp ? srcRecipes.value(kColCount).toDouble() : 0.0;
         const bool rowUnconverted = srcHasLegacyTemp && srcRecipes.value(kColCount + 1).toBool();
-        // Remap the source equipment_id and bag_id through the id-maps of the
-        // package and bag imports, which ran first. An unmapped id becomes 0
-        // (NULL).
+        // An unmapped id becomes 0 (NULL).
         recipe.equipmentId = packageIdMap.value(recipe.equipmentId, 0);
         recipe.bagId = bagIdMap.value(recipe.bagId, 0);
 
@@ -1847,9 +1772,8 @@ bool RecipeStorage::importRecipesStatic(QSqlDatabase& srcDb, QSqlDatabase& destD
             dupQuery.bindValue(":profile", recipe.profileTitle);
             dupQuery.bindValue(":archived", recipe.archived ? 1 : 0);
             if (!dupQuery.exec()) {
-                // Without this, an exec failure short-circuits to "no duplicate
-                // found" and silently inserts a duplicate on merge — log so a
-                // dedup DB error is at least visible.
+                // An exec failure reads as "no duplicate found" and inserts
+                // one on merge — log so the error is at least visible.
                 DIAG_WARN(RECIPES, "RecipeStorage") << "import dedup query failed (may insert a duplicate):"
                            << dupQuery.lastError().text();
             } else {
@@ -1883,20 +1807,17 @@ bool RecipeStorage::importRecipesStatic(QSqlDatabase& srcDb, QSqlDatabase& destD
                 if (placed > 0)
                     recipe.bagId = placed;
             }
-            // Unvalidated: a stored row is copied as it is. Validating here let
-            // one recipe from before a rule existed roll back the whole import.
+            // Unvalidated: a stored row is copied as it is, so one recipe from
+            // before a rule existed cannot roll back the whole import.
             destId = insertRecipeRowStatic(destDb, recipe);
             if (destId < 0) {
                 DIAG_WARN(RECIPES, "RecipeStorage") << "recipe import: could not insert" << recipe.name;
                 return false;
             }
             imported++;
-            // Preserve the source's original creation timestamp. created_at is
-            // read-only in kCols, so the INSERT let the DEFAULT stamp it with
-            // import-time; restamp it here when the source carried a value, so
-            // "Date created" ordering stays meaningful across transfer / backup
-            // restore. Best-effort: the row already has a valid DEFAULT, so a
-            // failure here only loses the original date — never abort the import.
+            // Preserve the source's creation timestamp: created_at is read-only
+            // in kCols, so the INSERT stamped import-time. Best-effort: a
+            // failure only loses the original date — never abort the import.
             if (recipe.createdEpoch > 0) {
                 QSqlQuery keepCreated(destDb);
                 keepCreated.prepare("UPDATE recipes SET created_at = :c WHERE id = :id");
@@ -1907,9 +1828,8 @@ bool RecipeStorage::importRecipesStatic(QSqlDatabase& srcDb, QSqlDatabase& destD
                                << keepCreated.lastError().text();
             }
             if (rowUnconverted && legacyAbsTemp > 0) {
-                // Stage the legacy absolute + the unconverted marker; the
-                // deferred pass (convertLegacyTempOffsetsStatic) turns it into
-                // an offset once the caller re-triggers conversion.
+                // convertLegacyTempOffsetsStatic finishes this once the caller
+                // re-triggers conversion.
                 QSqlQuery stage(destDb);
                 stage.prepare("UPDATE recipes SET temp_offset_c = NULL, "
                               "temp_override_c = :abs WHERE id = :id");

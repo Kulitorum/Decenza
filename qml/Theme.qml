@@ -448,7 +448,7 @@ QtObject {
     // (works — the mixed state is benign, which is why nobody caught it), and both
     // sides typed after a full QML regen (works; the Infuse Temp field reads "93.0°C").
     // The C++ side was never at fault — TemperatureDisplay::unitSuffix(bool) returns
-    // QString (src/profile/temperaturedisplay.h:92).
+    // QString (src/profile/temperaturedisplay.h:71).
     //
     // Six of the seven now AOT-compile; formatTemperature still skips on `.toFixed`.
     // Global AOT coverage moved 60.6% -> 60.7%, so the point of this is removing a

@@ -39,7 +39,6 @@ void registerDialingTools(McpToolRegistry* registry, MainController* mainControl
                           ProfileManager* profileManager,
                           ShotHistoryStorage* shotHistory, Settings* settings)
 {
-    // dialing_get_context
     registry->registerAsyncTool(
         "dialing_get_context",
         "Primary read for a dial-in conversation: one call returns the dial-in session history with "
@@ -64,7 +63,6 @@ void registerDialingTools(McpToolRegistry* registry, MainController* mainControl
             int historyLimit = qBound(1, args["history_limit"].toInt(5), 20);
             const bool includeFullKnowledge = args.value("includeFullKnowledge").toBool();
 
-            // Resolve shot ID on the main thread (lastSavedShotId is a simple getter)
             qint64 shotId = args["shot_id"].toInteger(0);
             if (shotId <= 0)
                 shotId = shotHistory->lastSavedShotId();
@@ -78,7 +76,7 @@ void registerDialingTools(McpToolRegistry* registry, MainController* mainControl
 
                 qint64 resolvedShotId = shotId;
 
-                // If no shot saved this session, query DB for most recent
+                // No shot saved this session.
                 if (resolvedShotId <= 0) {
                     withTempDb(dbPath, "mcp_dialing_latest", [&](QSqlDatabase& db) {
                         QSqlQuery q(db);
@@ -102,29 +100,14 @@ void registerDialingTools(McpToolRegistry* registry, MainController* mainControl
                     dbResult.shotData = ShotHistoryStorage::convertShotRecord(record);
                     dbResult.profileKbId = record.profileKbId;
 
-                    // The DB-backed dialing-context blocks are produced by
-                    // shared helpers in dialing_blocks. Both
-                    // dialing_get_context and the in-app advisor's
-                    // user-prompt enrichment path call the same builders so
-                    // the two surfaces cannot drift. See openspec
-                    // add-dialing-blocks-to-advisor.
+                    // The shared assembler the in-app advisor also calls (openspec
+                    // add-dialing-blocks-to-advisor); it derives the advice scope
+                    // from the analysed shot, not the gear mounted now.
                     //
-                    // Cross-profile grinder calibration is deliberately NOT
-                    // built here (#1164) — see GrinderCalibration::Omit. The
-                    // one-shot in-app advisor and ai_advisor_invoke include it
-                    // because they have no follow-up tool-call channel.
-                    //
-                    // The whole bundle comes from the shared assembler, which
-                    // also derives the advice scope from the shot being analysed
-                    // rather than live machine state (that shot's gear may not be
-                    // what is mounted now). Hand-writing the individual builder
-                    // calls here would be a second scope construction and a
-                    // second decision about which blocks exist — that is how a
-                    // surface ends up without noDialInHistory.
-                    //
-                    // recentAdvice is empty here on purpose: an MCP client owns
-                    // its own conversation, so prior assistant turns are already
-                    // in its context.
+                    // Grinder calibration is deliberately omitted (#1164): the
+                    // one-shot advisors include it because they have no follow-up
+                    // tool-call channel. recentAdvice is empty because an MCP
+                    // client already holds its own conversation.
                     const DialingBlocks::AdvisorContextBlocks blocks =
                         DialingBlocks::buildAdvisorContextBlocks(
                             db, dbResult.shotData, resolvedShotId, {}, historyLimit,
@@ -136,7 +119,6 @@ void registerDialingTools(McpToolRegistry* registry, MainController* mainControl
                 });
 
                 // --- Deliver results to main thread for final assembly ---
-                // Main-thread work: settings access, AI analysis, profile info
                 QMetaObject::invokeMethod(qApp,
                     [respond, dbResult, resolvedShotId, includeFullKnowledge, mainController, profileManager, settings]() {
 
@@ -159,26 +141,15 @@ void registerDialingTools(McpToolRegistry* registry, MainController* mainControl
                     if (!dbResult.grinderContext.isEmpty())
                         result["grinderContext"] = dbResult.grinderContext;
 
-                    // --- Resolved shot reference (used by tasting + bean blocks below) ---
-                    // Note: result["shot"] is intentionally NOT emitted (see openspec
-                    // change optimize-dialing-context-payload, task 2). The fields it
-                    // used to carry — profileName, doseG, yieldG, durationSec, ratio,
-                    // grinder, bean, roastLevel, notes, enjoyment — are rendered in
-                    // shotAnalysis prose, which is the single canonical surface for
-                    // resolved-shot summary metadata. Shipping both forced consumers
-                    // to pick a canonical version when precisions / framings differed.
+                    // No result["shot"]: shotAnalysis prose is the one surface for
+                    // resolved-shot summary metadata (openspec
+                    // optimize-dialing-context-payload, task 2).
                     const auto& sd = dbResult.shotData;
 
                     // --- Tasting feedback completeness ---
-                    // Surface structural booleans so the AI knows whether
-                    // taste/measurement data is present before suggesting
-                    // changes. Per openspec optimize-dialing-context-payload
-                    // (task 4), the per-call `recommendation` framing
-                    // string is moved to the system prompt's "How to read
-                    // structured fields" section — taught once per
-                    // conversation. The boolean fields stay; the AI reads
-                    // the "ask first when all are false" gate from the
-                    // system prompt.
+                    // Booleans only; the "ask first when all are false" gate is
+                    // taught in the system prompt (openspec
+                    // optimize-dialing-context-payload, task 4).
                     QJsonObject tastingFeedback;
                     tastingFeedback["hasEnjoymentScore"] = sd.enjoyment0to100 > 0;
                     tastingFeedback["hasNotes"] = !sd.espressoNotes.trimmed().isEmpty();
@@ -186,48 +157,29 @@ void registerDialingTools(McpToolRegistry* registry, MainController* mainControl
                     result["tastingFeedback"] = tastingFeedback;
 
                     // --- AI-generated shot analysis ---
-                    // Prose-only — `currentBean` / `profile` /
-                    // `tastingFeedback` already live at the top level of
-                    // the response, so the previously-embedded JSON
-                    // envelope was double-shipping them with disagreeing
-                    // values for the same shot. See openspec change
-                    // drop-nested-envelope-in-dialing-shot-analysis.
+                    // Prose-only: the structured blocks are top-level (openspec
+                    // drop-nested-envelope-in-dialing-shot-analysis).
                     if (mainController && mainController->aiManager()) {
                         AIManager* ai = mainController->aiManager();
-                        // buildShotAnalysisProseForShot takes QVariant now (#1298);
-                        // wrap the real ShotProjection so coerceShot() returns it directly.
+                        // Takes QVariant (#1298); a wrapped ShotProjection is
+                        // returned directly by coerceShot().
                         QString analysis = ai->buildShotAnalysisProseForShot(QVariant::fromValue(dbResult.shotData));
                         if (!analysis.isEmpty())
                             result["shotAnalysis"] = analysis;
                     }
 
                     // --- Profile knowledge ---
-                    // Default: ship only the current profile's KB section
-                    // (~1 KB). The full system prompt + reference tables +
-                    // cross-profile catalog (~18 KB total) is opt-in via
-                    // includeFullKnowledge — useful at session start, but
-                    // redundant on later turns of a multi-call dial-in
-                    // conversation. See #987.
-                    //
-                    // #1164 finding #1: this gate used to leak. The lite
-                    // branch unconditionally appended the cross-profile
-                    // catalog + UGS tables + families/discipline framing for
-                    // espresso (~17 KB), so every call shipped nearly the
-                    // full payload regardless of includeFullKnowledge —
-                    // contradicting this tool's own documented contract and
-                    // dominating per-call token cost. That bulk is STABLE
-                    // reference content: the AI fetches it ONCE via
-                    // includeFullKnowledge, after which it lives in the
-                    // external client's cached conversation prefix and never
-                    // needs resending. The lite branch now keeps only a
-                    // compact guardrail (see below).
+                    // Default: only the current profile's KB section (~1 KB). The
+                    // full system prompt + reference tables + cross-profile catalog
+                    // (~18 KB) is opt-in via includeFullKnowledge (#987): it is
+                    // stable, so the client fetches it once and keeps it in
+                    // context. The lite branch must not leak that bulk (#1164
+                    // finding #1, ~17 KB per call).
                     QString profileTitle = sd.profileName;
                     QString bevType = sd.beverageType.isEmpty() ? QStringLiteral("espresso") : sd.beverageType;
-                    // Extract the editor type from the embedded profile JSON
-                    // so the fuzzy-match fallback can find a section for
-                    // custom-titled D-Flow / A-Flow profiles whose stored
-                    // profileKbId is stale or absent. Without this, the
-                    // fallback only matches on title alone.
+                    // The editor type lets the fuzzy-match fallback find a section
+                    // for custom-titled D-Flow / A-Flow profiles whose stored
+                    // profileKbId is stale or absent.
                     QString profileType;
                     if (!sd.profileJson.isEmpty()) {
                         const QJsonObject pj = QJsonDocument::fromJson(sd.profileJson.toUtf8()).object();
@@ -240,8 +192,8 @@ void registerDialingTools(McpToolRegistry* registry, MainController* mainControl
                     } else {
                         // Resolve the KB id once so the content and its name label
                         // stay attached to the same entry — see shotAnalysisSystemPrompt's
-                        // "## Current Profile Knowledge" block above for why the label
-                        // is required (issue #1459).
+                        // "## Current Profile Knowledge" block for why the label is
+                        // required (issue #1459).
                         QString resolvedKbId = dbResult.profileKbId;
                         profileKnowledge = ShotSummarizer::profileKnowledgeForKbId(resolvedKbId);
                         if (profileKnowledge.isEmpty()) {
@@ -261,14 +213,9 @@ void registerDialingTools(McpToolRegistry* registry, MainController* mainControl
                             }
                         }
 
-                        // Compact guardrail only (espresso-only — the full
-                        // catalog is espresso-centric, so filter/pour-over
-                        // never received it). This replaces the ~17 KB
-                        // cross-profile reference that used to be appended
-                        // here unconditionally (#1164 finding #1). It steers
-                        // the AI away from hallucinating other-profile
-                        // setpoints before it has pulled the full reference,
-                        // and tells it exactly how to get that reference once.
+                        // Compact guardrail, espresso-only (the full catalog is
+                        // espresso-centric): steers the AI away from inventing
+                        // other-profile setpoints and says how to fetch them.
                         if (bevType.toLower() != "filter" && bevType.toLower() != "pourover") {
                             if (!profileKnowledge.isEmpty())
                                 profileKnowledge += QStringLiteral("\n\n");
@@ -295,33 +242,18 @@ void registerDialingTools(McpToolRegistry* registry, MainController* mainControl
                         result["profileKnowledge"] = profileKnowledge;
 
                     // --- Bean/grinder metadata (resolved shot's setup) ---
-                    // currentBean describes the setup that produced the
-                    // resolved shot, not live DYE. Both this surface and
-                    // the in-app advisor's user prompt build through the
-                    // same helper so a single system-prompt reading lands
-                    // on byte-equivalent JSON.
-                    // Single shared mapper (DialingBlocks::beanInputsFromProjection)
-                    // so this surface and the advisor's summarizeFromHistory path
-                    // build currentBean from a ShotProjection identically.
+                    // The setup that produced the resolved shot, not live DYE,
+                    // through the same mapper as the in-app advisor.
                     result["currentBean"] = DialingBlocks::buildCurrentBeanBlock(
                         DialingBlocks::beanInputsFromProjection(sd));
 
                     // --- Profile (single canonical block) ---
-                    // Per openspec optimize-dialing-context-payload (task 8):
-                    // `result.profile` is the *only* canonical surface for
-                    // profile metadata. Replaces the legacy `currentProfile`
-                    // block and the prose-only `Profile:` / `Profile intent:` /
-                    // `## Profile Steps` sections in `shotAnalysis`. Identity,
-                    // intent and steps describe the resolved SHOT's profile
-                    // (read off `dbResult.shotData` — already in memory, no
-                    // extra DB query); the targets below describe the profile
-                    // CURRENTLY loaded on the machine. The asymmetry is
-                    // intentional — the shot is what happened, the targets are
-                    // what the user can act on now — but it stops at identity:
-                    // `title` naming the loaded profile while `steps` described
-                    // the shot's put the wrong name on the shot's own frames,
-                    // and the knowledge block tells the model to refer to the
-                    // shot by exactly this field.
+                    // The only surface for profile metadata (openspec
+                    // optimize-dialing-context-payload, task 8). Identity, intent
+                    // and steps describe the resolved SHOT's profile; the loaded*
+                    // targets describe the profile CURRENTLY on the machine, what
+                    // the user can act on now. `title` must stay the shot's: the
+                    // knowledge block tells the model to name the shot by it.
                     if (profileManager) {
                         QJsonObject profileInfo;
                         profileInfo["title"] = profileTitle;
@@ -329,30 +261,16 @@ void registerDialingTools(McpToolRegistry* registry, MainController* mainControl
                         if (!sd.profileNotes.isEmpty())
                             profileInfo["intent"] = sd.profileNotes;
                         if (!sd.profileJson.isEmpty()) {
-                            // Issue #1158: shared helper appends the
-                            // stop-at-weight note so these MCP steps
-                            // match the in-app advisor's exactly. Gate
-                            // it on the SHOT's stored target weight
-                            // (`sd.targetWeightG`) — the same source the
-                            // step text comes from (`sd.profileJson`)
-                            // and the same source the advisor uses
-                            // (`summary.targetWeight`). Using the
-                            // current profile's target here instead
-                            // would re-introduce MCP/advisor drift for
-                            // historical shots whose profile differs
-                            // from the loaded one. The emitted
-                            // `targetWeightG` field below stays
-                            // current-profile per the documented
-                            // shot-vs-targets asymmetry.
+                            // #1158: gated on the SHOT's stored target weight,
+                            // the same source as the step text and the in-app
+                            // advisor's, not the loaded profile's.
                             const QString steps = DialingBlocks::withStopAtWeightNote(
                                 Profile::describeFramesFromJson(sd.profileJson),
                                 sd.targetWeightG);
                             if (!steps.isEmpty())
                                 profileInfo["steps"] = steps;
                         }
-                        // The loaded profile's, not the shot's — see the asymmetry
-                        // above. Named so a reader cannot take them for the shot's
-                        // own settings when the two profiles differ.
+                        // The loaded profile's, not the shot's — see above.
                         profileInfo["loadedTargetWeightG"] = profileManager->profileTargetWeight();
                         profileInfo["loadedTargetTemperatureC"] = profileManager->profileTargetTemperature();
                         if (profileManager->profileHasRecommendedDose())
@@ -361,19 +279,12 @@ void registerDialingTools(McpToolRegistry* registry, MainController* mainControl
                     }
 
                     // --- SAW (Stop-at-Weight) prediction (#1021) ---
-                    // Built on the main thread because the SAW learner
-                    // lives on Settings::calibration() and reads
-                    // ProfileManager::baseProfileName(). Body lives in the
-                    // shared helper so the in-app advisor and MCP advisor
-                    // ship the same shape.
+                    // Main thread: the SAW learner lives on Settings::calibration()
+                    // and reads ProfileManager::baseProfileName().
                     const QJsonObject sawPrediction = DialingBlocks::buildSawPredictionBlock(
                         settings, profileManager, dbResult.shotData);
                     if (!sawPrediction.isEmpty())
                         result["sawPrediction"] = sawPrediction;
-
-                    // Note: dial-in reference tables and profile knowledge base are now
-                    // embedded in the profileKnowledge system prompt (shared with in-app AI),
-                    // so they are no longer sent as separate fields here.
 
                     respond(result);
                 }, Qt::QueuedConnection);
@@ -384,19 +295,10 @@ void registerDialingTools(McpToolRegistry* registry, MainController* mainControl
         },
         "read", McpTierCore);
 
-    // dialing_get_grinder_calibration
-    //
-    // Split out of dialing_get_context (#1164). The cross-profile grinder
-    // calibration is only relevant when the user is weighing a profile
-    // switch or asks "what grind for profile X?", so the AI fetches it on
-    // demand here instead of re-receiving it on every conversational
-    // dialing_get_context turn. The one-shot in-app advisor and
-    // ai_advisor_invoke still build the same block inline via
-    // DialingBlocks::buildGrinderCalibrationBlock — they have no follow-up
-    // tool-call channel, so they need it in the initial payload. All three
-    // surfaces share the one builder, so they cannot drift. NOTE (PR Kulitorum/Decenza#1236):
-    // the block is anchored on the CURRENT roast batch, so it is NOT a
-    // stable per-conversation constant — re-fetch when the coffee changes.
+    // Split out of dialing_get_context (#1164): fetched on demand, only when a
+    // profile switch is being weighed. The one-shot advisors build the same
+    // block inline. Anchored on the CURRENT roast batch (PR Kulitorum/Decenza#1236), so
+    // re-fetch when the coffee changes.
     registry->registerAsyncTool(
         "dialing_get_grinder_calibration",
         "Cross-profile grind guidance for this equipment package, anchored on the current roast batch "
@@ -467,17 +369,8 @@ void registerDialingTools(McpToolRegistry* registry, MainController* mainControl
                     if (calibration.isEmpty()) {
                         // {} comes from the hard guards (empty grinder model,
                         // filter/pourover, no dialed-in shots on this package)
-                        // AND from a failed query — the builder logs that and
-                        // returns the same empty object. An invalid shot is not
-                        // in that list: it returns above, before this branch.
-                        //
-                        // So the reason names the OUTCOME, not a cause. It used
-                        // to assert "no qualifying shots", which on a database
-                        // error tells the model as fact something the database
-                        // never said — the defect noDialInHistory exists to
-                        // avoid, and one this scoping makes far easier to hit,
-                        // since narrowing from grinder to package makes an
-                        // empty result the common case rather than the rare one.
+                        // AND from a failed query, so the reason names the
+                        // OUTCOME, never a cause the database did not report.
                         result["available"] = false;
                         result["reason"] =
                             "No cross-profile grinder calibration could be produced for this "
@@ -488,19 +381,11 @@ void registerDialingTools(McpToolRegistry* registry, MainController* mainControl
                             "because this answer does not distinguish it from a lookup that "
                             "could not complete.";
                     } else {
-                        // Block is present and self-describing via
-                        // `confidence`: "approximate" carries numbers within
-                        // a stated range; "directional" carries finer/coarser
-                        // only. The builder guarantees no numeric table when
-                        // not validated. On the directional path, surface a
-                        // `reason` so the model gives direction + a
-                        // reference-shot suggestion — but do NOT set
-                        // `available: false`: the directional block IS
-                        // actionable data, and a top-level "unavailable" flag
-                        // alongside a populated block makes some models
-                        // discard the finer/coarser guidance entirely
-                        // (review of PR Kulitorum/Decenza#1236). `confidence` + `reason` already
-                        // signal the constraint; the spec permits this form.
+                        // `confidence`: "approximate" carries numbers within a
+                        // stated range; "directional" carries finer/coarser only.
+                        // Directional gets a `reason` but NOT `available: false`:
+                        // that flag beside a populated block makes some models
+                        // discard the guidance entirely (PR Kulitorum/Decenza#1236).
                         result["grinderCalibration"] = calibration;
                         if (calibration[QStringLiteral("confidence")].toString()
                                 == QStringLiteral("directional")) {

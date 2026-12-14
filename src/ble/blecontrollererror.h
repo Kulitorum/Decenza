@@ -3,13 +3,8 @@
 #include <QLowEnergyController>
 #include <QString>
 
-// Shared naming + classification for QLowEnergyController errors and states.
-//
-// The DE1 transport (bletransport.cpp) and the scale transport
-// (transport/qtscalebletransport.cpp) each carried their own copy of both
-// switch statements, so the same radio failure could be described two different
-// ways in one debug log. This is that mapping made shared, mirroring what
-// bleserviceerror.h already does for QLowEnergyService::ServiceError.
+// Shared naming + classification for QLowEnergyController errors and states,
+// used by the DE1 and scale transports.
 //
 // No `default:` label on purpose: a new value in Qt's enum trips -Wswitch rather
 // than silently falling through to a bare number. That is an error on clang and
@@ -68,13 +63,8 @@ inline QString bleControllerStateName(QLowEnergyController::ControllerState stat
 // True for the "the link went away" family: the DE1 stopped being reachable, or
 // the OS tore the encrypted link down under BLE contention. This is the
 // dual-HIGH contention signature the connection-priority coordinator and the
-// BLE-stack-wedge detector key off, reported via de1LinkFault().
-//
-// Scoped to that fault family on purpose. An earlier draft also asserted here
-// that no controller error raises a modal — but that is DE1-transport policy,
-// and this header is shared with QtScaleBleTransport, which routes its
-// controller errors differently. Policy belongs at the call site that enforces
-// it; see BleTransport::onControllerError (#1658).
+// BLE-stack-wedge detector key off, reported via de1LinkFault(). Modal policy
+// is the caller's: see BleTransport::onControllerError (#1658).
 inline bool bleControllerErrorIsLinkTeardown(QLowEnergyController::Error err) {
     return err == QLowEnergyController::ConnectionError
         || err == QLowEnergyController::RemoteHostClosedError

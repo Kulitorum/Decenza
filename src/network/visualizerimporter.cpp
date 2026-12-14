@@ -19,16 +19,13 @@
 #include <QUrl>
 #include <QDebug>
 
-// Sanitize JSON to fix malformed numbers from Visualizer API
-// Fixes: .5 -> 0.5, 9. -> 9.0
+// The Visualizer API can emit .5 and 9., which QJsonDocument rejects.
 static QByteArray sanitizeVisualizerJson(const QByteArray& data)
 {
     QString jsonStr = QString::fromUtf8(data);
 
-    // Fix numbers starting with decimal point (e.g., .5 -> 0.5)
     jsonStr.replace(QRegularExpression(R"(([:,\[]\s*)\.(\d))"), "\\10.\\2");
 
-    // Fix numbers ending with decimal point (e.g., 9. -> 9.0)
     jsonStr.replace(QRegularExpression(R"((\d)\.([,\]\s}]))"), "\\1.0\\2");
 
     return jsonStr.toUtf8();
@@ -43,7 +40,6 @@ VisualizerImporter::VisualizerImporter(QNetworkAccessManager* networkManager, Ma
 {
     Q_ASSERT(networkManager);
 
-    // Forward helper signals to our own signals
     connect(m_saveHelper, &ProfileSaveHelper::importSuccess, this, &VisualizerImporter::importSuccess);
     connect(m_saveHelper, &ProfileSaveHelper::importFailed, this, &VisualizerImporter::importFailed);
     connect(m_saveHelper, &ProfileSaveHelper::duplicateFound, this, &VisualizerImporter::duplicateFound);
@@ -213,7 +209,6 @@ void VisualizerImporter::importSelectedShots(const QStringList& shotIds, bool ov
 
     DIAG_DEBUG(VISUALIZER, "VisualizerImporter") << "Starting batch import of" << shotIds.size() << "profiles";
 
-    // Start fetching first profile
     QString shotId = m_batchShotIds.takeFirst();
     QString url = QString(VISUALIZER_PROFILE_API).arg(shotId);
 
@@ -254,13 +249,11 @@ void VisualizerImporter::onFetchFinished(QNetworkReply* reply) {
 
     QByteArray data = reply->readAll();
 
-    // Check if response is TCL format instead of JSON
-    // TCL profiles start with "profile_" while JSON starts with "{" or "["
+    // Some Visualizer profiles come back as TCL instead of JSON.
     QString dataStr = QString::fromUtf8(data).trimmed();
     bool isTclFormat = dataStr.startsWith("profile_") || dataStr.startsWith("advanced_shot");
 
     if (isTclFormat) {
-        // Handle TCL format response (some Visualizer profiles return TCL instead of JSON)
         DIAG_DEBUG(VISUALIZER, "VisualizerImporter") << "Detected TCL format profile from Visualizer";
 
         Profile profile = Profile::loadFromTclString(dataStr);
@@ -283,7 +276,6 @@ void VisualizerImporter::onFetchFinished(QNetworkReply* reply) {
         m_requestType = RequestType::None;
         emit importingChanged();
 
-        // Save the TCL profile
         QString filename = m_saveHelper->titleToFilename(profile.title());
         ProfileSaveHelper::SaveResult result = m_saveHelper->saveProfile(profile, filename);
         if (result == ProfileSaveHelper::SaveResult::Saved) {
@@ -319,7 +311,6 @@ void VisualizerImporter::onFetchFinished(QNetworkReply* reply) {
         return;
     }
 
-    // Handle FetchList request - store shots and fetch profile details
     if (m_requestType == RequestType::FetchList) {
         if (!doc.isArray()) {
             m_fetching = false;
@@ -352,10 +343,9 @@ void VisualizerImporter::onFetchFinished(QNetworkReply* reply) {
             shotData["grinder_model"] = shot["grinder_model"].toString();
             shotData["grinder_setting"] = shot["grinder_setting"].toString();
 
-            // Initial status check (without frame comparison yet)
             QVariantMap status = m_saveHelper->checkProfileStatus(shot["profile_title"].toString());
             shotData["exists"] = status["exists"];
-            shotData["identical"] = false;  // Will be updated after fetching profile
+            shotData["identical"] = false;  // set once the profile is fetched
             shotData["source"] = status["source"];
             shotData["filename"] = status["filename"];
             shotData["selected"] = false;
@@ -363,7 +353,6 @@ void VisualizerImporter::onFetchFinished(QNetworkReply* reply) {
             m_pendingShots.append(shotData);
         }
 
-        // Start fetching profile details for comparison
         if (!m_pendingShots.isEmpty()) {
             fetchProfileDetailsForShots();
         } else {
@@ -375,7 +364,6 @@ void VisualizerImporter::onFetchFinished(QNetworkReply* reply) {
         return;
     }
 
-    // Handle ShareCode request
     QJsonObject json;
 
     if (doc.isArray()) {
@@ -405,7 +393,6 @@ void VisualizerImporter::onFetchFinished(QNetworkReply* reply) {
         return;
     }
 
-    // If we're fetching from share code, get the profile
     if (m_requestType == RequestType::ShareCode) {
         QString shotId = json["id"].toString();
         if (shotId.isEmpty()) {
@@ -421,13 +408,11 @@ void VisualizerImporter::onFetchFinished(QNetworkReply* reply) {
         DIAG_DEBUG(VISUALIZER, "VisualizerImporter") << "Got shot ID from share code:" << shotId << "- fetching profile...";
         m_requestType = RequestType::FetchProfile;
 
-        // Use profile_url from shot metadata if available, otherwise construct from shot ID
-        // Always request JSON format explicitly to get complete profile data
         QString url = json["profile_url"].toString();
         if (url.isEmpty()) {
             url = QString("https://visualizer.coffee/api/shots/%1/profile").arg(shotId);
         }
-        // Add format=json to get structured JSON instead of TCL
+        // Without format=json the profile can come back as TCL.
         if (!url.contains("?")) {
             url += "?format=json";
         } else {
@@ -444,7 +429,6 @@ void VisualizerImporter::onFetchFinished(QNetworkReply* reply) {
         return;
     }
 
-    // We have the profile data - parse and save
     bool isRenamedImport = (m_requestType == RequestType::RenamedImport);
     QString customName = m_customImportName;
 
@@ -464,7 +448,6 @@ void VisualizerImporter::onFetchFinished(QNetworkReply* reply) {
         return;
     }
 
-    // For renamed imports, save with the custom name (with duplicate detection via helper)
     if (isRenamedImport && !customName.isEmpty()) {
         profile.setTitle(customName);
 
@@ -488,7 +471,6 @@ void VisualizerImporter::onFetchFinished(QNetworkReply* reply) {
     if (result == ProfileSaveHelper::SaveResult::Saved) {
         DIAG_DEBUG(VISUALIZER, "VisualizerImporter") << "Successfully imported profile:" << profile.title();
         emit importSuccess(profile.title());
-        // Refresh shared shots list to update status
         fetchSharedShots();
     } else if (result == ProfileSaveHelper::SaveResult::Failed) {
         m_lastError = tr_("visualizer.error.saveFailed", "Failed to save profile");
@@ -506,7 +488,6 @@ void VisualizerImporter::onProfileFetchFinished(QNetworkReply* reply) {
             .arg(int(reply->error())).arg(DecenzaLog::safeUrl(reply->url().toString()));
         m_batchSkipped++;
 
-        // Continue with next profile
         if (!m_batchShotIds.isEmpty()) {
             QString shotId = m_batchShotIds.takeFirst();
             QString url = QString(VISUALIZER_PROFILE_API).arg(shotId);
@@ -517,7 +498,6 @@ void VisualizerImporter::onProfileFetchFinished(QNetworkReply* reply) {
                 onProfileFetchFinished(nextReply);
             });
         } else {
-            // Done with batch
             m_importing = false;
             m_requestType = RequestType::None;
             emit importingChanged();
@@ -552,10 +532,6 @@ void VisualizerImporter::onProfileFetchFinished(QNetworkReply* reply) {
     }
 
     if (!profile.isValid() || profile.steps().isEmpty()) {
-        // Every other skip and failure in this loop names the profile; this one
-        // used to increment a counter and say nothing, so a batch that quietly
-        // dropped items gave the user an aggregate number and no way to find out
-        // which or why.
         DIAG_WARN(VISUALIZER, "VisualizerImporter") << "skipping" << profile.title()
                    << "-" << (profile.steps().isEmpty()
                                   ? QStringLiteral("no frames")
@@ -578,7 +554,6 @@ void VisualizerImporter::onProfileFetchFinished(QNetworkReply* reply) {
             DIAG_DEBUG(VISUALIZER, "VisualizerImporter") << "Skipping existing profile:" << profile.title();
             m_batchSkipped++;
         } else {
-            // Save the profile
             bool saved = false;
             if (storage && storage->isConfigured()) {
                 saved = storage->writeProfile(filename, profile.toJsonString());
@@ -600,7 +575,6 @@ void VisualizerImporter::onProfileFetchFinished(QNetworkReply* reply) {
         }
     }
 
-    // Continue with next profile or finish
     if (!m_batchShotIds.isEmpty()) {
         QString shotId = m_batchShotIds.takeFirst();
         QString url = QString(VISUALIZER_PROFILE_API).arg(shotId);
@@ -622,19 +596,16 @@ void VisualizerImporter::onProfileFetchFinished(QNetworkReply* reply) {
 }
 
 Profile VisualizerImporter::parseVisualizerProfile(const QJsonObject& json) {
-    // Use the unified Profile::fromJson() which handles both de1app v2 and legacy formats,
-    // including string-encoded numbers, nested exit/limiter objects, profile params, etc.
     Profile profile = Profile::fromJson(QJsonDocument(json));
 
-    // Override default title for imports (fromJson defaults to "Default")
+    // fromJson defaults the title to "Default".
     if (profile.title() == "Default" || profile.title().isEmpty()) {
         profile.setTitle(json["title"].toString("Imported Profile"));
     }
 
-    // profile-import-beverage-inference: fromJson() already defaulted a missing
-    // beverage_type to "espresso" (profile.cpp), which loses whether the RAW
-    // payload actually carried one — so check the raw payload here, never
-    // profile.beverageType(). An explicit tag, even "espresso", is never revisited.
+    // fromJson() already defaulted a missing beverage_type to "espresso"
+    // (profile.cpp), so check the raw payload, never profile.beverageType(). An
+    // explicit tag, even "espresso", is never revisited.
     if (json.value(QStringLiteral("beverage_type")).toString().trimmed().isEmpty()) {
         const QString inferred = Profile::inferBeverageType(profile.title(), profile.steps());
         profile.setBeverageType(inferred);
@@ -642,19 +613,10 @@ Profile VisualizerImporter::parseVisualizerProfile(const QJsonObject& json) {
                    << "for imported profile" << profile.title() << "(source carried none)";
     }
 
-    // There is deliberately NO frame-generation safety net here for a payload that
-    // arrives with no steps.
-    //
-    // One used to call regenerateFromParams() on the theory that a profile carrying
-    // a recipe block but no frames could be rebuilt from the block. Two things
-    // retired it. First, fabricating a profile from unestablished parameters is
-    // finding REC-1 — it produced a complete default 88 °C / 20 s / 4 g profile from
-    // a broken download. Second, a stored block is no longer read into ProfileParams
-    // at all, so regenerateFromParams() would refuse regardless: it is guarded on
-    // m_hasProfileParams, which nothing sets from JSON any more.
-    //
-    // A payload with no steps is simply broken, and is rejected by the
-    // isValid()/steps().isEmpty() checks in both callers of this function.
+    // Deliberately NO frame generation for a payload with no steps: fabricating a
+    // profile from unestablished parameters is finding REC-1 (it produced a default
+    // 88 °C / 20 s / 4 g profile from a broken download). Both callers reject it
+    // via their isValid()/steps().isEmpty() checks.
 
     DIAG_DEBUG(VISUALIZER, "VisualizerImporter") << "Parsed Visualizer profile:" << profile.title()
              << "with" << profile.steps().size() << "steps";
@@ -711,14 +673,12 @@ void VisualizerImporter::onProfileDetailsFetched(QNetworkReply* reply, int shotI
             }
 
             if (profile.isValid()) {
-                // Check if profile has no frames (invalid)
                 if (profile.steps().isEmpty()) {
                     shot["invalid"] = true;
                     shot["invalidReason"] = "Profile has no frames";
                     m_pendingShots[shotIndex] = shot;
                     DIAG_DEBUG(VISUALIZER, "VisualizerImporter") << "Profile" << shot["profile_title"].toString() << "has no frames - marked invalid";
                 } else if (profile.isValid() && shot["exists"].toBool()) {
-                    // Compare with local profile
                     QVariantMap status = m_saveHelper->checkProfileStatus(shot["profile_title"].toString(), &profile);
                     shot["identical"] = status["identical"];
                     m_pendingShots[shotIndex] = shot;
@@ -743,7 +703,6 @@ void VisualizerImporter::onProfileDetailsFetched(QNetworkReply* reply, int shotI
         }
     }
 
-    // All profile details fetched
     if (m_pendingProfileFetches <= 0) {
         m_fetching = false;
         emit fetchingChanged();
@@ -789,7 +748,7 @@ void VisualizerImporter::recoverShots(qint64 fromEpoch, qint64 toEpoch)
         return;
     }
 
-    // Normalise the range (tolerate a swapped from/to).
+    // Tolerate a swapped from/to.
     m_recoverFromEpoch = qMin(fromEpoch, toEpoch);
     m_recoverToEpoch   = qMax(fromEpoch, toEpoch);
     m_recoverQueue.clear();
@@ -806,12 +765,7 @@ void VisualizerImporter::recoverShots(qint64 fromEpoch, qint64 toEpoch)
 
 void VisualizerImporter::recoverFetchListPage(int page)
 {
-    // GET /api/shots?page=N&items=100 — authenticated => the user's own shots.
-    // The page body is processed by the shared VisualizerShotList::processPage
-    // (see visualizershotlist.h): it parses the response, filters each entry's
-    // `clock` against the window, and returns a verdict (keep paging / done /
-    // fail). The same helper drives the uploader's back-sync, so the paging /
-    // early-stop policy lives in exactly one place. No page ceiling here: the
+    // Authenticated, so the list is the user's own shots. No page ceiling: the
     // window's early stop bounds the walk.
     constexpr int kItemsPerPage = 100;
 
@@ -887,12 +841,7 @@ void VisualizerImporter::recoverNextShot()
 
 void VisualizerImporter::recoverDownloadCurrent()
 {
-    // Step 1: download the full shot record (telemetry + metadata). A transient
-    // network/server failure is retried a bounded number of times (mirrors the
-    // uploader's transient-retry policy) so one blip mid-run doesn't permanently
-    // drop an otherwise-recoverable shot; a definitive client error (4xx, e.g. a
-    // deleted shot) is not retried. Retries re-fetch the SAME shot without
-    // advancing the queue.
+    // A transient failure retries the same shot; a 4xx (e.g. a deleted shot) does not.
     QUrl url(QString(VISUALIZER_SHOT_DOWNLOAD_API).arg(m_recoverCurrent.visualizerId));
     QNetworkRequest request(url);
     request.setRawHeader("Authorization", authHeader().toUtf8());
@@ -906,13 +855,13 @@ void VisualizerImporter::recoverDownloadCurrent()
         if (reply->error() != QNetworkReply::NoError) {
             constexpr int kMaxAttempts = 3;   // 1 initial + up to 2 retries
             const int sc = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            const bool transient = (sc == 0 || sc >= 500);  // transport error or 5xx
+            const bool transient = (sc == 0 || sc >= 500);
             m_recoverAttempts++;
             if (transient && m_recoverAttempts < kMaxAttempts) {
                 DIAG_WARN(VISUALIZER, "VisualizerImporter") << "shot download transient failure for"
                            << m_recoverCurrent.visualizerId << reply->errorString()
                            << "- retrying" << m_recoverAttempts << "of" << (kMaxAttempts - 1);
-                recoverDownloadCurrent();   // retry the same shot
+                recoverDownloadCurrent();
                 return;
             }
             DIAG_WARN(VISUALIZER, "VisualizerImporter") << "shot download failed for"
@@ -925,8 +874,8 @@ void VisualizerImporter::recoverDownloadCurrent()
         }
         const QByteArray shotBody = reply->readAll();
 
-        // Step 2: fetch the profile (the download carries only a profile_url).
-        // The profile is best-effort — a shot with no profile still imports.
+        // The download carries only a profile_url. Best-effort: a shot with no
+        // profile still imports.
         QUrl purl(QString::fromLatin1(VISUALIZER_PROFILE_API)
                       .arg(m_recoverCurrent.visualizerId));
         QNetworkRequest preq(purl);
@@ -946,15 +895,7 @@ void VisualizerImporter::recoverDownloadCurrent()
                            << m_recoverCurrent.visualizerId << preply->errorString()
                            << "- importing shot without a profile";
 
-            // Step 3: parse and insert (dedupes). Run the body through
-            // sanitizeVisualizerJson first: visualizer.coffee can emit the
-            // malformed number tokens (.5, 9.) that QJsonDocument rejects outright,
-            // which would otherwise drop the whole shot (the sibling profile path
-            // sanitizes for the same reason).
-
-            // Emit progress and move to the next shot. Shared by every outcome so
-            // the loop advances exactly once per shot whether it succeeded, was a
-            // duplicate, or failed.
+            // Shared by every outcome, so the loop advances exactly once per shot.
             auto advance = [this]() {
                 emit recoveryProgress(m_recoverTotal, m_recoverImported,
                                       m_recoverSkipped, m_recoverFailed);
@@ -982,10 +923,7 @@ void VisualizerImporter::recoverDownloadCurrent()
                 return;
             }
 
-            // Insert on the DB worker thread (no DB I/O on the main thread) and
-            // continue the loop from the completion callback. overwriteExisting
-            // = false => existing shots are skipped (dedupe), which is exactly the
-            // idempotent recovery we want.
+            // overwriteExisting = false skips existing shots.
             m_controller->shotHistory()->importShotRecordAsync(
                 res.record, false, [this, advance](qint64 shotId) {
                     if (shotId > 0)       m_recoverImported++;

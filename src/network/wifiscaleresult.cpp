@@ -11,8 +11,7 @@ QString normalizeFirmwareVersion(const QString& raw)
     if (value.isEmpty())
         return {};
 
-    // "FW: 3.1.12" -> "3.1.12". Observed on shipping firmware; the enum-looking
-    // bare version this code originally assumed does not exist on the wire.
+    // "FW: 3.1.12" -> "3.1.12", as observed on shipping firmware.
     static const QRegularExpression prefix(QStringLiteral("^fw\\s*:\\s*"),
                                            QRegularExpression::CaseInsensitiveOption);
     value.remove(prefix);
@@ -35,7 +34,6 @@ WifiScaleResult fromBrowseTxt(const QString& instanceName,
     // the firmware default and the fallback when SRV gave us nothing.
     r.port = port != 0 ? port : quint16(80);
 
-    // Each of these is optional. Absent means "use the default", never "reject".
     if (txt.contains(QStringLiteral("name")))
         r.mdnsName = txt.value(QStringLiteral("name"));
     if (txt.contains(QStringLiteral("path"))) {
@@ -99,26 +97,13 @@ bool sameResult(const WifiScaleResult& a, const WifiScaleResult& b)
 
 bool upsertByHostname(QVector<WifiScaleResult>& set, const WifiScaleResult& incoming)
 {
-    // Identity is the HOSTNAME, not the resolved address.
-    //
-    // The address is the least stable thing we have: DHCP moves it, and keying
-    // on it would make the same scale appear as a new entry after a lease
-    // change while its old entry lingered. The hostname survives that, it is
-    // what the scale answers to, and it is already what the saved-address
-    // scheme ("wifi:<hostname>") persists.
-    //
-    // A hardware address would be better still, but mDNS does not carry one —
-    // we get hostname, address, instance name and TXT, and nothing else.
-    //
-    // The two discovery paths agree on this key: the browse reports the SRV
-    // target ("hds.local") and the fallback reports the name it queried
-    // ("hds.local"). Only case and a trailing dot can differ, hence the
-    // normalization.
+    // Identity is the hostname (see the header), which is also what
+    // "wifi:<hostname>" persists. Both paths agree on it: the browse reports the
+    // SRV target ("hds.local") and the fallback the name it queried. Only case
+    // and a trailing dot can differ, hence the normalization.
     const QString key = normalizeHostname(incoming.hostname);
     if (key.isEmpty())
         return false;
-    // Still require an address — without one the entry cannot be connected to,
-    // which means the instance never resolved.
     if (incoming.address.isEmpty())
         return false;
 
@@ -126,14 +111,9 @@ bool upsertByHostname(QVector<WifiScaleResult>& set, const WifiScaleResult& inco
         if (normalizeHostname(seen.hostname) != key)
             continue;
 
-        // A browse hit supersedes anything: it carries instance name, port,
-        // path and firmware the A-record path structurally cannot produce.
         if (incoming.foundBy == WifiScaleResult::Source::Browse) {
-            // "Changed" has to mean changed. mDNS re-announces the same record
-            // periodically, so a long browse re-delivers an identical result
-            // several times; returning true for those would report a change on
-            // every re-announce to any caller that trusts this rather than
-            // re-deriving the difference itself.
+            // mDNS re-announces the same record periodically, so an identical
+            // re-delivery must not report a change.
             if (sameResult(seen, incoming))
                 return false;
             seen = incoming;
@@ -169,7 +149,6 @@ QString baseLabel(const QString& instanceName)
     return s.trimmed();
 }
 
-// What to call this scale before any disambiguation.
 QString rawLabel(const WifiScaleResult& result)
 {
     if (!result.instanceName.isEmpty())
@@ -177,8 +156,7 @@ QString rawLabel(const WifiScaleResult& result)
     if (!result.mdnsName.isEmpty())
         return result.mdnsName;
     // Fallback-only hit: all we have is the hostname. Composed through the same
-    // helper the CONNECTED scale's name uses, so one scale does not read
-    // "hds" while discovered and "Half Decent Scale (hds)" once connected.
+    // helper as the connected scale's name, so both read the same.
     return wifiScaleLabel(result.hostname);
 }
 
@@ -190,22 +168,12 @@ QString displayName(const WifiScaleResult& result, bool ambiguous)
     if (label.isEmpty())
         label = result.address;
 
-    // The hostname goes in unconditionally, whatever the firmware chose to
-    // publish. openscale only embeds the scale's name in its DNS-SD instance
-    // label when the user has RENAMED it: a default scale advertises the bare
-    // "Half Decent Scale", so its row read "Half Decent Scale (WiFi)" with no
-    // hostname anywhere, while a renamed one beside it read "Half Decent Scale
-    // (hdstest) (WiFi)". Two scales, one of them unidentifiable, and the
-    // difference was a firmware detail rather than anything about the device.
-    //
-    // It was also inconsistent with itself: the same scale, once CONNECTED,
-    // is named by wifiScaleDisplayName(), which has always put the hostname in.
-    // The hostname is the identity everything else keys on — it is what
-    // "wifi:<hostname>" persists and what upsertByHostname dedupes by — so it
-    // is the one part of the label that has to be there.
-    //
-    // Skipped when the label already carries it, so a renamed scale does not
-    // become "Half Decent Scale (hdstest) (hdstest)".
+    // The hostname goes in unconditionally: openscale embeds the scale's name in
+    // its DNS-SD instance label only when the user has renamed it, so a default
+    // scale's bare "Half Decent Scale" would otherwise be unidentifiable. It is
+    // also what wifiScaleDisplayName() uses once connected. Skipped when the
+    // label already carries it, so a renamed scale does not become
+    // "Half Decent Scale (hdstest) (hdstest)".
     const QString host = shortHostname(result.hostname);
     if (!host.isEmpty() && !label.contains(host, Qt::CaseInsensitive))
         label += QStringLiteral(" (%1)").arg(host);

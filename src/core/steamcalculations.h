@@ -62,7 +62,7 @@ inline bool steamPitcherNameTaken(const QVariantList& presets, const QString& na
 // pour, or carried over from the old global setting, is stored as it is.
 inline constexpr double kMaxSecondsPerGram = 2.0;
 
-// A preset's own steam rate in seconds per gram of milk. 0 = uncalibrated.
+// 0 = uncalibrated.
 inline double presetSecondsPerGram(const QVariantMap& preset)
 {
     const double rate = preset.value(QStringLiteral("secondsPerGram")).toDouble();

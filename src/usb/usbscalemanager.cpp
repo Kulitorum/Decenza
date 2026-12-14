@@ -10,8 +10,6 @@
 
 #include <QDebug>
 
-// Single source of the prefix, the severity and the emit — see the declarations
-// in usbscalemanager.h for why nothing here logs any other way.
 void UsbScaleManager::log(const QString& message)
 {
     SCALE_LOG_TAGGED("USB Scale", message);
@@ -44,10 +42,6 @@ UsbScaleManager::~UsbScaleManager()
 #endif
 }
 
-// ---------------------------------------------------------------------------
-// Properties
-// ---------------------------------------------------------------------------
-
 bool UsbScaleManager::isScaleConnected() const
 {
     return m_scale != nullptr;
@@ -70,14 +64,14 @@ void UsbScaleManager::setScaleAvailable(bool available)
 
 void UsbScaleManager::connectToScale()
 {
-    if (m_scale) return;            // Already connected
+    if (m_scale) return;
     if (!m_scaleAvailable) {
         log(QStringLiteral("connectToScale() called but no scale available"));
         return;
     }
 
 #ifdef Q_OS_ANDROID
-    // Re-validate presence; the JNI side still owns the (probe-opened) connection.
+    // The JNI side still holds the probe-opened connection.
     if (!AndroidUsbScaleHelper::hasDevice()) {
         warn(QStringLiteral("connectToScale(): device no longer present"));
         setScaleAvailable(false);
@@ -104,21 +98,16 @@ void UsbScaleManager::connectToScale()
     m_scale->open(m_confirmedPortName);
 #endif
 
-    // open() can fail (port grabbed by another app, JNI open refused). If it did,
-    // the scale never connected — don't emit scaleDiscovered (that would wire a
-    // dead object and, on desktop, leave m_confirmedPortName/m_knownPorts pinned
-    // so polling never re-probes the still-plugged-in scale). Instead, tear the
-    // half-open scale down and re-enable recovery so the next poll re-confirms it.
+    // No scaleDiscovered for a failed open: that would wire a dead object and, on
+    // desktop, leave m_confirmedPortName/m_knownPorts pinned so polling never
+    // re-probes the still-plugged-in scale.
     if (!m_scale->isConnected()) {
         warn(QStringLiteral("open() failed — scale did not connect, retrying discovery"));
         m_scale->deleteLater();
         m_scale = nullptr;
 #ifdef Q_OS_ANDROID
-        // Release the JNI connection so the next poll re-probes from scratch.
         AndroidUsbScaleHelper::close();
 #else
-        // Drop the confirmed port from the known set so onPollTimerTickDesktop's
-        // candidate filter (!m_knownPorts.contains(port)) re-probes it next tick.
         m_knownPorts.remove(m_confirmedPortName);
         m_confirmedPortName.clear();
 #endif
@@ -128,7 +117,7 @@ void UsbScaleManager::connectToScale()
 
     // Unconditional, not Android-only: with USB scanning off (the default) desktop
     // has no poll and no hotplug, so a manual "Scan for Devices" was the only
-    // trigger left. Measured on macOS before this: port died t=253.7, scale still
+    // trigger left. Measured on macOS without it: port died t=253.7, scale still
     // held until the scan at t=272.9 — 19 s with neither the USB scale nor its
     // FlowScale fallback.
     connect(m_scale, &ScaleDevice::connectedChanged, this, [this] {
@@ -144,18 +133,12 @@ void UsbScaleManager::connectToScale()
 
 bool UsbScaleManager::teardownConnectedScale()
 {
-    if (!m_scale) return false;     // Already torn down — idempotent
+    if (!m_scale) return false;
 
-    // Drop the Android connectedChanged watchdog (wired in connectToScale) BEFORE
-    // close() below: close() emits connectedChanged synchronously, which would
-    // otherwise re-enter this function and double-free m_scale. Load-bearing on
-    // EVERY platform — the watchdog stopped being Android-only when USB scanning
-    // became opt-in and desktop lost the poll that used to catch an unplug.
+    // BEFORE close(): close() emits connectedChanged synchronously, which would
+    // re-enter this function and double-free m_scale.
     disconnect(m_scale, &ScaleDevice::connectedChanged, this, nullptr);
 
-    // Emit scaleLost() FIRST, while m_scale is still valid: main.cpp's handler
-    // calls scale() to unwire the weight signals. Nulling before the emit would
-    // make those disconnects dead (the signals would keep feeding a stale scale).
     emit scaleLost();
 
     m_scale->close();
@@ -164,8 +147,7 @@ bool UsbScaleManager::teardownConnectedScale()
 
 #ifdef Q_OS_ANDROID
     m_androidPermissionRequested = false;
-    // Close the JNI USB connection — UsbDecentScale::close() deliberately does
-    // NOT (UsbScaleManager owns the JNI connection lifecycle).
+    // UsbDecentScale::close() deliberately leaves this to us.
     AndroidUsbScaleHelper::close();
 #else
     m_confirmedPortName.clear();
@@ -179,19 +161,11 @@ bool UsbScaleManager::teardownConnectedScale()
 
 void UsbScaleManager::disconnectScale()
 {
-    if (!m_scale) return;           // Nothing connected — no-op
+    if (!m_scale) return;
 
-    // Switching away to a BLE/WiFi scale: the USB scale is still physically
-    // plugged in, so this is NOT a loss. Deliberately do NOT emit scaleLost()
-    // and do NOT touch m_scaleAvailable — we only stop feeding the USB weight so
-    // the new primary scale doesn't double-feed WeightProcessor. The USB entry
-    // stays selectable; reselecting it calls connectToScale() again.
     info(QStringLiteral("Disconnected (switched to another scale)"));
 
-    // Drop the Android connectedChanged watchdog before close() — same re-entrancy
-    // hazard as teardownConnectedScale(): close() emits connectedChanged, which the
-    // watchdog would turn into a teardownConnectedScale() re-entry. On every
-    // platform now, not just Android — see connectToScale().
+    // Before close(): same re-entrancy hazard as teardownConnectedScale().
     disconnect(m_scale, &ScaleDevice::connectedChanged, this, nullptr);
 
     m_scale->close();
@@ -199,17 +173,12 @@ void UsbScaleManager::disconnectScale()
     m_scale = nullptr;
 
 #ifdef Q_OS_ANDROID
-    // Release the JNI connection; the device stays enumerated, so the next poll
-    // re-probes and re-confirms availability without changing m_scaleAvailable here.
+    // The device stays enumerated, so m_scaleAvailable is left as is.
     AndroidUsbScaleHelper::close();
 #endif
 
     emit scaleConnectedChanged();
 }
-
-// ---------------------------------------------------------------------------
-// Polling control
-// ---------------------------------------------------------------------------
 
 void UsbScaleManager::startPolling()
 {
@@ -244,20 +213,15 @@ void UsbScaleManager::probeNow()
     log(QStringLiteral("On-demand probe requested (scan)"));
     m_scanProbePending = true;
 #ifdef Q_OS_ANDROID
-    // Clear the permission latch: a scan is the user explicitly asking again, and
-    // without this the button is inert for the rest of the session after a denial.
+    // A scan is the user asking again; without this the button is inert for the
+    // rest of the session after a denial.
     m_androidPermissionRequested = false;
 #endif
 
 #ifndef Q_OS_ANDROID
-    // Forget which ports have already been probed, so a user-initiated scan
-    // RETRIES one that previously failed to answer.
-    //
-    // The background poll deliberately probes each port once — re-probing every
-    // 2 s would hammer a device that isn't a scale. But "Scan for Devices" is an
-    // explicit request to look again, and a port that timed out earlier (a scale
-    // still booting, a cable reseated, a transient) would otherwise be skipped
-    // for the rest of the session with "nothing new to probe".
+    // A scan RETRIES a port that previously failed to answer (a scale still
+    // booting, a cable reseated). The background poll probes each port once —
+    // re-probing every 2 s would hammer a device that isn't a scale.
     //
     // Not cleared when a scale is already connected: m_confirmedPortName is in
     // this set and re-probing the live port would disturb the connection.
@@ -267,16 +231,8 @@ void UsbScaleManager::probeNow()
 
     onPollTimerTick();
 
-    // A pass does not always start a probe: onPollTimerTick only probes when
-    // there is an un-probed candidate port and no scale is already connected.
-    // When it didn't, there is nothing to wait for — say so rather than leaving
-    // the scan indicator pinned on a probe that never began.
-    //
-    // An earlier version emitted probeFinished() unconditionally right here,
-    // which made the whole thing inert: the signal round-tripped through
-    // BLEManager synchronously and cleared the in-flight flag before the
-    // composite `scanning` property was ever read, so USB never actually
-    // contributed to it.
+    // A pass does not always start a probe; without this the scan indicator stays
+    // pinned on a probe that never began.
     const bool probeRunning =
 #ifdef Q_OS_ANDROID
         m_androidProbeTimer != nullptr;
@@ -309,10 +265,6 @@ void UsbScaleManager::stopPolling()
 #endif
 }
 
-// ---------------------------------------------------------------------------
-// Port polling — dispatches to platform-specific implementation
-// ---------------------------------------------------------------------------
-
 void UsbScaleManager::onPollTimerTick()
 {
 #ifdef Q_OS_ANDROID
@@ -322,35 +274,25 @@ void UsbScaleManager::onPollTimerTick()
 #endif
 }
 
-// ===========================================================================
-// Android implementation
-// ===========================================================================
-
 #ifdef Q_OS_ANDROID
 
 void UsbScaleManager::onPollTimerTickAndroid()
 {
     bool devicePresent = AndroidUsbScaleHelper::hasDevice();
 
-    // Log when a scale first appears
     if (!m_hasLoggedInitialPorts && devicePresent) {
         m_hasLoggedInitialPorts = true;
         QString deviceInfo = AndroidUsbScaleHelper::deviceInfo();
         info(QStringLiteral("Device found: %1").arg(deviceInfo));
     }
 
-    // Check if connected scale disappeared
     if (m_scale && !devicePresent) {
         warn(QStringLiteral("Scale disconnected — connected scale disappeared"));
-        // teardownConnectedScale() emits scaleLost() while m_scale is still
-        // valid (so main.cpp can unwire weight signals), then deletes + nulls
-        // it, releases the JNI connection, and clears availability.
         teardownConnectedScale();
         return;
     }
 
-    // Available-but-not-connected scale unplugged: drop availability and release
-    // the JNI connection held open since the probe confirmed.
+    // The JNI connection has been held open since the probe confirmed.
     if (!m_scale && m_scaleAvailable && !devicePresent) {
         info(QStringLiteral("Scale unplugged before connect"));
         AndroidUsbScaleHelper::close();
@@ -360,23 +302,21 @@ void UsbScaleManager::onPollTimerTickAndroid()
         return;
     }
 
-    // Check if probing device disappeared
     if (m_androidProbing && !devicePresent) {
         log(QStringLiteral("Probing device disappeared"));
         cleanupAndroidProbe(true);
         return;
     }
 
-    if (m_scale) return;            // Already connected
-    if (m_scaleAvailable) return;   // Already confirmed + listed; awaiting selection
-    if (m_androidProbing) return;   // Already probing
+    if (m_scale) return;
+    if (m_scaleAvailable) return;   // awaiting selection
+    if (m_androidProbing) return;
     if (!devicePresent) {
         m_androidPermissionRequested = false;
         m_hasLoggedInitialPorts = false;
         return;
     }
 
-    // Check permission
     if (!AndroidUsbScaleHelper::hasPermission()) {
         if (!m_androidPermissionRequested) {
             m_androidPermissionRequested = true;
@@ -386,7 +326,6 @@ void UsbScaleManager::onPollTimerTickAndroid()
         return;
     }
 
-    // Device present with permission — probe it
     probeAndroid();
 }
 
@@ -405,12 +344,11 @@ void UsbScaleManager::probeAndroid()
         return;
     }
 
-    // Send init command to wake the scale: [0x03, 0x20, 0x01, 0x00, 0x00, 0x00, XOR]
+    // The init command wakes the scale.
     QByteArray initCmd(7, 0);
     initCmd[0] = 0x03;
     initCmd[1] = 0x20;
     initCmd[2] = 0x01;
-    // Calculate XOR over bytes 0..5
     uint8_t xorVal = 0;
     for (int i = 0; i < 6; i++) xorVal ^= static_cast<uint8_t>(initCmd[i]);
     initCmd[6] = static_cast<char>(xorVal);
@@ -418,13 +356,11 @@ void UsbScaleManager::probeAndroid()
     AndroidUsbScaleHelper::write(initCmd);
     log(QStringLiteral("Sent init command"));
 
-    // Set up timeout
     m_androidProbeTimer = new QTimer(this);
     m_androidProbeTimer->setSingleShot(true);
     m_androidProbeTimer->setInterval(PROBE_TIMEOUT_MS);
     connect(m_androidProbeTimer, &QTimer::timeout, this, &UsbScaleManager::onAndroidProbeTimeout);
 
-    // Poll for response every 50ms
     m_androidReadTimer = new QTimer(this);
     m_androidReadTimer->setInterval(50);
     connect(m_androidReadTimer, &QTimer::timeout, this, &UsbScaleManager::onAndroidProbeRead);
@@ -445,12 +381,9 @@ void UsbScaleManager::onAndroidProbeRead()
 
     info(QStringLiteral("Half Decent Scale confirmed (weight packet received)"));
 
-    // Stop probe timers but DON'T close — connectToScale() reuses the JNI
-    // connection when the user selects the USB entry.
+    // DON'T close: connectToScale() reuses the JNI connection.
     cleanupAndroidProbe(false);
 
-    // Record availability only — do NOT auto-connect. main.cpp lists it as
-    // selectable and connects on selection / saved-primary.
     setScaleAvailable(true);
 }
 
@@ -464,7 +397,7 @@ void UsbScaleManager::onAndroidProbeTimeout()
 
 void UsbScaleManager::cleanupAndroidProbe(bool closeConnection)
 {
-    // Android's equivalent of cleanupProbe(): the single point a probe pass ends.
+    // The single point a probe pass ends.
     finishScanProbe();
 
     if (m_androidProbeTimer) {
@@ -489,17 +422,12 @@ void UsbScaleManager::cleanupAndroidProbe(bool closeConnection)
 
 #endif // Q_OS_ANDROID
 
-// ===========================================================================
-// Desktop implementation
-// ===========================================================================
-
 #ifndef Q_OS_ANDROID
 
 void UsbScaleManager::onPollTimerTickDesktop()
 {
     const auto ports = QSerialPortInfo::availablePorts();
 
-    // Log ports on first poll
     if (!m_hasLoggedInitialPorts && !ports.isEmpty()) {
         m_hasLoggedInitialPorts = true;
         for (const auto& port : ports) {
@@ -513,7 +441,6 @@ void UsbScaleManager::onPollTimerTickDesktop()
         }
     }
 
-    // Build set of scale ports
     QSet<QString> currentPorts;
     QList<QSerialPortInfo> candidatePorts;
 
@@ -529,19 +456,11 @@ void UsbScaleManager::onPollTimerTickDesktop()
         }
     }
 
-    // Check if connected scale port disappeared
     if (m_scale && !m_scale->isConnected()) {
-        // Scale already disconnected itself (port error)
         warn(QStringLiteral("Scale disconnected — port lost"));
-        // teardownConnectedScale() emits scaleLost() while m_scale is still
-        // valid (so main.cpp can unwire weight signals), then deletes + nulls
-        // it, clears m_confirmedPortName + m_hasLoggedInitialPorts, and drops
-        // availability — matching the Android path and the available-unplugged
-        // branch below.
         teardownConnectedScale();
     }
 
-    // Available-but-not-connected scale unplugged: its confirmed port is gone.
     if (!m_scale && m_scaleAvailable && !m_confirmedPortName.isEmpty()
         && !currentPorts.contains(m_confirmedPortName)) {
         info(QStringLiteral("Scale unplugged before connect (%1)").arg(m_confirmedPortName));
@@ -550,7 +469,6 @@ void UsbScaleManager::onPollTimerTickDesktop()
         setScaleAvailable(false);
     }
 
-    // Check if probing port disappeared
     if (m_probePort && m_probingPortInfo.portName().isEmpty() == false
         && !currentPorts.contains(m_probingPortInfo.portName())) {
         log(QStringLiteral("Probing port disappeared"));
@@ -559,8 +477,7 @@ void UsbScaleManager::onPollTimerTickDesktop()
 
     m_knownPorts = currentPorts;
 
-    // Probe new candidates (one at a time). Skip while a scale is already
-    // connected OR available (single-scale invariant — don't grab a second).
+    // Single-scale invariant: never probe while one is connected OR available.
     if (!m_probePort && !candidatePorts.isEmpty() && !m_scale && !m_scaleAvailable) {
         probePort(candidatePorts.first());
     }
@@ -601,7 +518,6 @@ void UsbScaleManager::probePort(const QSerialPortInfo& portInfo)
     connect(m_probeTimer, &QTimer::timeout, this, &UsbScaleManager::onProbeTimeout);
     m_probeTimer->start();
 
-    // Send init command: [0x03, 0x20, 0x01, 0x00, 0x00, 0x00, XOR]
     QByteArray initCmd(7, 0);
     initCmd[0] = 0x03;
     initCmd[1] = 0x20;
@@ -623,14 +539,9 @@ void UsbScaleManager::onProbeReadyRead()
     // "<millis> Weight: <value>" from sendUsbTextWeight(), which is ungated in
     // firmware. The binary packet below is gated on b_usbweight_enabled, which
     // defaults to false and is only turned on by the 0x20 command we send on
-    // probe. A scale that is busy serving BLE or WiFi does not act on that
-    // command, so binary never arrives and the probe used to time out — the
-    // scale was plugged in, streaming, and reported as absent.
-    //
-    // Accepting the text line fixes that: the scale is listed on all three
-    // transports regardless of which one is currently in use, and the user picks
-    // one. Binary streaming is (re)requested by connectToScale() when USB is
-    // actually selected, which is the point at which it matters.
+    // probe — and a scale busy serving BLE or WiFi does not act on that command.
+    // Accepting the text line lists the scale on all three transports; binary
+    // streaming is (re)requested by connectToScale() when USB is actually selected.
     if (m_probeBuffer.contains(" Weight: ")) {
         const QString confirmedPort = m_probingPortInfo.portName();
         info(QStringLiteral("Half Decent Scale found on %1 (text weight stream)")
@@ -648,11 +559,8 @@ void UsbScaleManager::onProbeReadyRead()
     info(QStringLiteral("Half Decent Scale found on %1 (binary weight packet)")
             .arg(confirmedPort));
 
-    // Close the probe port — connectToScale() reopens it on demand.
     cleanupProbe();
 
-    // Record availability only — do NOT auto-connect. main.cpp lists it as
-    // selectable and connects on selection / saved-primary.
     m_confirmedPortName = confirmedPort;
     setScaleAvailable(true);
 }
@@ -665,10 +573,8 @@ void UsbScaleManager::onProbeTimeout()
             .arg(m_probingPortInfo.portName())
             .arg(m_probeBuffer.size()));
 
-    // Dump what actually arrived when the port talked but we rejected all of
-    // it. "Received N bytes" alone cannot distinguish a device that is not a
-    // scale from a scale whose framing we fail to parse — and the latter looks
-    // identical to a dead port from the user's side.
+    // A byte count alone cannot tell a non-scale from a scale whose framing we
+    // fail to parse.
     if (!m_probeBuffer.isEmpty()) {
         const QByteArray head = m_probeBuffer.left(64);
         log(QStringLiteral("Rejected %1 bytes; first %2: %3")
@@ -682,8 +588,7 @@ void UsbScaleManager::onProbeTimeout()
 
 void UsbScaleManager::cleanupProbe()
 {
-    // The one place a desktop probe pass ends — success, failure or timeout.
-    // A scan is waiting on this, not on the pass merely having been started.
+    // The one place a desktop probe pass ends, which is what a scan waits on.
     finishScanProbe();
 
     if (m_probeTimer) {

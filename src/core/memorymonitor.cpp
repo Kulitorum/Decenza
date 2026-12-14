@@ -42,7 +42,6 @@ MemoryMonitor::MemoryMonitor(QObject* parent)
     connect(&m_timer, &QTimer::timeout, this, &MemoryMonitor::onSampleTimerTick);
     m_timer.start();
 
-    // Take initial sample
     onSampleTimerTick();
 }
 
@@ -87,9 +86,8 @@ void MemoryMonitor::onSampleTimerTick()
                     + m_logCollapse.suffixSimilar(collapsed);
         }
     }
-    // No reset when a sample breaks the trend: a one-sample flicker used to forget
-    // the level and re-print the same growth line minutes later. A new line needs
-    // 5 MB above the last one printed.
+    // No reset when a sample breaks the trend, so a one-sample flicker cannot
+    // re-print the same growth line. A new line needs 5 MB above the last one printed.
 
     emit sampleTaken();
 
@@ -187,7 +185,6 @@ int MemoryMonitor::countQObjects()
 {
     const auto all = collectAllQObjects();
 
-    // Build per-class counts for on-demand diagnostics.
     m_prevClassCounts = m_classCounts;
     m_classCounts.clear();
     for (auto* obj : all) {
@@ -195,7 +192,7 @@ int MemoryMonitor::countQObjects()
         m_classCounts[QString::fromLatin1(name)]++;
     }
 
-    // Capture baseline on first sample after engine is set (when QML tree is populated)
+    // After the engine is set, so the QML tree is populated.
     if (!m_baselineCaptured && m_engine) {
         m_baselineClassCounts = m_classCounts;
         m_baselineCaptured = true;
@@ -342,7 +339,6 @@ QString MemoryMonitor::toSummaryString() const
              .arg(startupRssMB(), 0, 'f', 1);
     s << QString("QObjects: %1\n").arg(m_lastQObjectCount);
 
-    // Top 20 classes sorted by count, with delta vs baseline
     if (!m_classCounts.isEmpty()) {
         QVector<QPair<QString, int>> sorted;
         sorted.reserve(m_classCounts.size());
@@ -368,7 +364,6 @@ QString MemoryMonitor::toSummaryString() const
     for (const QString& a : m_runningAnimations)
         s << "  " << a << "\n";
 
-    // Last 20 samples
     if (!m_samples.isEmpty()) {
         s << "Recent samples (time / QObjects / RSS MB):\n";
         qsizetype start = qMax(qsizetype(0), m_samples.size() - 20);
@@ -410,7 +405,6 @@ QJsonObject MemoryMonitor::toJson() const
         samplesArr.append(obj);
     }
 
-    // Per-class breakdown: sort by count descending, return top 30
     QVector<QPair<QString, int>> sorted;
     sorted.reserve(m_classCounts.size());
     for (auto it = m_classCounts.constBegin(); it != m_classCounts.constEnd(); ++it)

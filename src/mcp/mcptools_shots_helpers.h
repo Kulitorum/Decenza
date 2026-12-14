@@ -11,23 +11,12 @@
 
 namespace McpShotsHelpers {
 
-// Drop heavy fields (time-series, debugLog, profileJson) from a shot projection
-// JSON object so it fits within typical LLM context windows. The full payload
-// for a single shot is ~85K chars (mostly time-series); the summary is ~3K and
-// covers every dialing/comparison use case (scalars, phaseSummaries,
-// summaryLines, detectorResults, ratings).
-//
-// This allowlists the array-valued fields the summary carries and drops every
-// other array, rather than naming the series to remove. Every ShotProjection
-// series is a QVariantList of {x,y} points, so a newly added one is excluded by
-// construction instead of riding along until someone remembers to denylist it —
-// which is exactly how temperatureMixGoal started leaking a 200-400 point array
-// into every response. Scalars are unaffected: adding one still reaches MCP
-// without an edit here.
+// Fits a shot into typical LLM context windows: the full payload is ~85K chars
+// (mostly time-series), the summary ~3K. Allowlists the summary's arrays rather
+// than denylisting series, so a newly added series is excluded by construction.
 inline void stripTimeSeriesFields(QJsonObject& obj)
 {
-    // The only arrays the summary is meant to expose. detectorResults is a JSON
-    // object, not an array, so it needs no entry.
+    // detectorResults is a JSON object, not an array, so it needs no entry.
     static const QSet<QString> summaryArrays = {
         QStringLiteral("summaryLines"),
         QStringLiteral("phases"),
@@ -43,14 +32,8 @@ inline void stripTimeSeriesFields(QJsonObject& obj)
     obj.remove(QStringLiteral("profileJson"));
 }
 
-// Wrap inline scalar detector outputs (pourTruncated/pourStart/pourEnd/
-// peakPressureBar, skipFirstFrame, verdictCategory) into envelope objects
-// so detectorResults has one consistent shape the AI can iterate over.
-// Without this, "did detector X run / what's its verdict" is sometimes
-// detectorResults.X.checked|direction|unstable and sometimes a flat
-// top-level scalar — inconsistency the LLM has to special-case per field.
-// QML reads ShotProjection directly (not this JSON), so callers there are
-// unaffected.
+// Gives detectorResults one envelope shape the AI can iterate over. QML reads
+// ShotProjection directly, not this JSON.
 inline void reshapeDetectorEnvelopes(QJsonObject& obj)
 {
     if (!obj.contains("detectorResults"))

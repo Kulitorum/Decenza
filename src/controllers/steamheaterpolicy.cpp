@@ -83,7 +83,6 @@ SteamTarget SteamHeaterPolicy::resolve() const
     const QVariantMap pitcher = brew->getSteamPitcherPreset(brew->selectedSteamPitcher());
     const bool heaterOffPitcher = SettingsBrew::isHeaterOffPitcher(pitcher);
 
-    // Event permission short-circuits every veto — see setEventPermission().
     if (!eventPermission()) {
         // Recipe activation selects the pitcher. Its heat persists across
         // shots and steam sessions, even after the recipe is deselected.
@@ -99,9 +98,8 @@ SteamTarget SteamHeaterPolicy::resolve() const
     //
     // The built-in "Heater off" entry deliberately carries no values, so steaming
     // with it selected falls through to the live settings — which hold the last
-    // real pitcher's duration, flow and temperature. That is the pre-existing
-    // behaviour, kept on purpose: a GHC press cannot be refused, and inventing
-    // parameters for it would be worse than reusing the ones the user last used.
+    // real pitcher's duration, flow and temperature. On purpose: a GHC press
+    // cannot be refused, and inventing parameters for it would be worse.
     const double pitcherTemp = heaterOffPitcher
         ? 0.0
         : pitcher.value(QStringLiteral("temperature")).toDouble();

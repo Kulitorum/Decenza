@@ -7,12 +7,6 @@
 
 #include "../ble/scaledevice.h"
 
-/**
- * SimulatedScale - A virtual scale for simulation mode
- *
- * Integrates with the scale infrastructure just like physical scales.
- * Receives weight updates from DE1Simulator.
- */
 class SimulatedScale : public ScaleDevice {
     Q_OBJECT
 
@@ -28,10 +22,10 @@ public:
 public slots:
     void tare() override;
 
-    // Called by DE1Simulator to update weight
+    // Called by DE1Simulator
     void setSimulatedWeight(double weight);
 
-    // Simulate connection (called when simulation starts)
+    // Called when simulation starts
     void simulateConnection();
     void simulateDisconnection();
 

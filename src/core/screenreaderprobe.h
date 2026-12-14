@@ -29,14 +29,12 @@
 //
 // Linux is the known-bad fallback: the AT_SPI_BUS atom makes isActive() true with
 // no reader running (tdesktop#30511). Left alone deliberately — that fix belongs
-// in Qt and is being made there (QTBUG-145881), though it is not in 6.11.2, whose
-// dbusconnection.cpp still sets m_enabled unconditionally from the atom. A Qt
-// bump will fix it here for free.
+// in Qt (QTBUG-145881); 6.11.2's dbusconnection.cpp still sets m_enabled
+// unconditionally from the atom.
 std::optional<bool> decenzaPlatformScreenReaderActive();
 
-// Extracted so it can be tested: an engaged optional{false} short-circuits the
-// fallback, so "the call answered no" and "nobody could say" must stay distinct.
-// That distinction is where this file's one Windows bug lived.
+// An engaged optional{false} short-circuits the fallback, so "the call answered
+// no" and "nobody could say" must stay distinct.
 inline bool decenzaResolveScreenReaderActive(std::optional<bool> platform, bool qtIsActive)
 {
     return platform.value_or(qtIsActive);

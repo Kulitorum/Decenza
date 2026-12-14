@@ -47,7 +47,7 @@ inline bool isSqliteLockError(const QSqlError& e) {
 }
 
 // Owns a write transaction for its scope: rolls back on any exit that is not an
-// explicit commit(). Construct with DbWriteTxn::begin() and check ok().
+// explicit commit().
 //
 // Use this, NOT QSqlDatabase::transaction(), for any transaction that reads
 // before it writes. Qt's SQLite driver issues a plain DEFERRED BEGIN (see
@@ -59,11 +59,10 @@ inline bool isSqliteLockError(const QSqlError& e) {
 // at all.) The PRAGMA busy_timeout that withTempDb sets is simply not reached, so
 // the write fails on the first brush with contention.
 //
-// That is not theoretical here: four storages (shots, bags, equipment, recipes)
-// share shots.db, each on its own worker thread, so their writes overlap by
-// design — ordering is guaranteed per storage, not globally. It cost a real
-// recipe save twice in a three-day log ("database is locked", and a "Couldn't
-// save to the recipe" banner) before this existed.
+// Four storages (shots, bags, equipment, recipes) share shots.db, each on its
+// own worker thread, so their writes overlap by design — ordering is guaranteed
+// per storage, not globally. It cost a real recipe save twice in a three-day log
+// ("database is locked").
 //
 // begin() issues BEGIN IMMEDIATE, which takes the write lock up front. That is
 // what lets busy_timeout absorb the contention, and it concentrates the
@@ -74,11 +73,9 @@ inline bool isSqliteLockError(const QSqlError& e) {
 // because it retries the whole INSERT, not just the begin) — so check commit().
 //
 // WHY A GUARD and not a status code: the obligation is "terminate this exactly
-// once, and only if you started it". As a returned enum that was caller
-// discipline, and it was already wrong at one of four sites within a day —
-// shot import checked for one failure value and fell through on the others,
-// running the whole body with no transaction, which silently turned its
-// rollbacks into no-ops. Here an early return, a missed branch and a thrown
+// once, and only if you started it". A returned status leaves that to caller
+// discipline, where a fall-through runs the body with no transaction and turns
+// its rollbacks into no-ops. Here an early return, a missed branch and a thrown
 // exception all roll back, and a discarded guard is a compile error.
 //
 // A nested begin (a caller that already opened a transaction) is a FAILURE here,
@@ -100,7 +97,6 @@ inline bool isSqliteLockError(const QSqlError& e) {
 // GUI thread should pass attempts = 1.
 class [[nodiscard]] DbWriteTxn {
 public:
-    // Takes the write lock, retrying while another writer holds it. Check ok().
     static DbWriteTxn begin(QSqlDatabase& db, const char* what, int attempts = 2) {
         QSqlQuery q(db);
         for (int attempt = 1; ; ++attempt) {
@@ -135,12 +131,9 @@ public:
         // A failing rollback here means the transaction we thought we owned was
         // already terminated by someone else — in practice, a caller that
         // committed with the raw QSqlDatabase::commit() instead of commit()
-        // below, which leaves this guard armed. That happened at two sites
-        // within a day of the class existing, silently, because the return was
-        // discarded. Logging it makes the next occurrence fail loudly instead:
-        // the test suite runs with QTest::failOnWarning(), so any storage test
-        // touching such a path now breaks, at every present and future site,
-        // without anyone having to write a test for it.
+        // below, which leaves this guard armed. The suite runs with
+        // QTest::failOnWarning(), so this warning fails any storage test that
+        // reaches such a path.
         //
         // It also catches the genuinely dangerous case: on a long-lived
         // connection a failed ROLLBACK leaves the write transaction open, and
@@ -158,8 +151,8 @@ public:
     DbWriteTxn& operator=(const DbWriteTxn&) = delete;
     DbWriteTxn& operator=(DbWriteTxn&&) = delete;
 
-    // True when we hold a transaction. False means nothing was started and the
-    // caller must abandon the work — never proceed unwrapped.
+    // False means nothing was started and the caller must abandon the work —
+    // never proceed unwrapped.
     bool ok() const { return m_db != nullptr; }
 
     // True when ok() is false BECAUSE another writer held the lock, as opposed to
@@ -167,9 +160,7 @@ public:
     // again"), so surfaces that show a message want to distinguish it.
     bool lockTimedOut() const { return m_lockTimedOut; }
 
-    // Commits and releases. False if the COMMIT failed (the transaction is rolled
-    // back in that case) or if we never held one. After this the guard is inert,
-    // so the destructor does nothing.
+    // A failed COMMIT is rolled back. The guard is inert afterwards.
     bool commit() {
         if (!m_db) {
             m_commitError = QStringLiteral("no transaction was held");
@@ -190,8 +181,7 @@ public:
         return false;
     }
 
-    // Why the last commit() failed. Always set when commit() returns false,
-    // including when the guard held no transaction. Empty after a success.
+    // Set whenever commit() returns false, including when no transaction was held.
     QString commitError() const { return m_commitError; }
 
 private:
@@ -203,20 +193,15 @@ private:
     QString m_commitError;
 };
 
-// Opens a temporary QSQLITE connection, runs `work(db)`, then removes the connection.
-// Sets PRAGMA busy_timeout and foreign_keys. Returns true if the DB opened successfully.
-// Thread-safe: each call uses a unique connection name based on the current thread ID.
+// Returns whether the DB opened. Thread-safe: the connection name is unique per thread.
 template<typename Work>
 static bool withTempDb(const QString& dbPath, const QString& connPrefix, Work&& work) {
     const QString connName = connPrefix + QString("_%1")
         .arg(reinterpret_cast<quintptr>(QThread::currentThreadId()), 0, 16);
     bool opened = false;
-    // The removal has to survive `work` throwing. Without this it sat as a plain
-    // statement after the block, so an exception escaping `work` would skip it
-    // and strand the connection — and with it the SQLite file descriptor — for
-    // the life of the process. No caller throws today (there is not one `throw`
-    // in src/), so this is defence against std::bad_alloc and against the first
-    // caller that does, not a fix for a live bug.
+    // The removal has to survive `work` throwing, or the connection — and with
+    // it the SQLite file descriptor — is stranded for the life of the process.
+    // No caller throws today; this is defence against std::bad_alloc.
     //
     // Declared BEFORE the scope that holds `db` so it destructs AFTER it. If a
     // QSqlDatabase copy is still alive, QSqlDatabasePrivate::invalidateDb warns
@@ -274,13 +259,10 @@ public:
     ~SerialDbWorker() {
         if (!m_thread)
             return;
-        // Report the discard below, not just document it. This was a documented
-        // property with no signal anywhere it happened — a queued write (a shot's
-        // edited notes/rating, a Visualizer id) silently vanishes if the owner is
-        // destroyed before the worker drains, with no error, no warning, and the
-        // caller left thinking either outcome occurred. A caller that must not
-        // lose queued work should wait on isIdle() before destroying the owner;
-        // this warning is the backstop for the one that didn't.
+        // quit() below discards queued work (a shot's edited notes/rating, a
+        // Visualizer id) with no other signal. A caller that must not lose it
+        // waits on isIdle() before destroying the owner; this warning is the
+        // backstop for one that didn't.
         if (const int pending = m_outstanding->load(std::memory_order_acquire); pending > 0) {
             STORAGE_WARN_STDERR("Worker", QString(
                 "\"%1\" destroyed with %2 DB task(s) still queued - those writes are "
@@ -296,11 +278,8 @@ public:
     SerialDbWorker(const SerialDbWorker&) = delete;
     SerialDbWorker& operator=(const SerialDbWorker&) = delete;
 
-    // Post an arbitrary task to the worker thread (FIFO). The task runs on the
-    // worker thread and is responsible for opening its own DB connection (via
-    // withTempDb) and marshaling any result back to its owner's thread itself
-    // (e.g. QMetaObject::invokeMethod(receiver, ..., Qt::QueuedConnection)). For
-    // callers whose work receives a ready db handle, prefer run() below.
+    // The task opens its own connection (withTempDb) and marshals any result
+    // back to its owner's thread itself. For work that wants a ready db, use run().
     void post(std::function<void()> task) {
         ensureStarted();
         m_outstanding->fetch_add(1, std::memory_order_relaxed);
@@ -317,12 +296,8 @@ public:
     // Nothing submitted through this worker is still queued or running.
     //
     // Exists so a caller that must not proceed until the DB work has actually
-    // finished can WAIT ON THAT, rather than on a duration. tst_mcptools_write had
-    // five copies of `for (i < 20) { processEvents(); msleep(25); }` after
-    // storage.close() — a 500 ms guess at how long a background write takes, which
-    // is precisely the "timers as guards" anti-pattern CLAUDE.md forbids: it breaks
-    // on a slow or loaded machine, and under the parallel ASan+UBSan test run it
-    // did, intermittently, while passing on its own and on retry.
+    // finished can WAIT ON THAT, rather than on a duration (a fixed 500 ms wait in
+    // tst_mcptools_write failed intermittently under the parallel ASan+UBSan run).
     //
     // For run(), idle additionally means the `done` callback has been delivered on
     // the receiver's thread — the full round trip — because that callback is what a
@@ -334,21 +309,15 @@ public:
     // interchangeable — only the former guarantees the work happened.
     bool isIdle() const { return m_outstanding->load(std::memory_order_acquire) == 0; }
 
-    // Identifies which storage's worker this is in a thread dump.
     QString name() const { return m_name; }
 
-    // Post `work(db)` to the worker thread (FIFO), then deliver `done(dbOpened)`
-    // back on `receiver`'s thread via a queued call. `dbOpened` is false when the
-    // connection could not be opened — in which case `work` never ran and any
-    // captured result is empty/default. Note `dbOpened == true` means only that
-    // the connection opened and `work` ran, NOT that `work` succeeded — a write
-    // caller still reports its own success/failure from inside `work`. Read callers MUST gate their "Ready"
-    // emission on `dbOpened`: delivering an empty result on an open *failure* is
+    // `dbOpened` false: the connection failed and `work` never ran. True means
+    // only that `work` ran, NOT that it succeeded. Read callers MUST gate their
+    // "Ready" emission on `dbOpened`: an empty result on an open failure is
     // indistinguishable from a genuine not-found, and a consumer that treats
     // empty as "row vanished" (e.g. SettingsDye clearing the active bag) would
-    // wipe valid state on a transient DB hiccup. Write callers can ignore it —
-    // their work already tracks success and reports a terminal status either way.
-    // `destroyed` guards delivery if the owner is torn down while in flight.
+    // wipe valid state on a transient DB hiccup. `destroyed` guards delivery if
+    // the owner is torn down while in flight.
     void run(const QString& dbPath, const QString& connPrefix,
              std::function<void(QSqlDatabase&)> work,
              std::function<void(bool dbOpened)> done,
@@ -359,10 +328,7 @@ public:
         // deleter rather than an explicit release, because this chain has four
         // exits — work completed, owner destroyed mid-flight, owner destroyed
         // before delivery, and the receiver dying so the queued lambda is dropped
-        // undelivered — and only the last copy going away catches all four. An
-        // explicit decrement would leak the count on whichever path someone
-        // forgot, and a leaked count makes isIdle() never true, i.e. a waiter
-        // hangs until its timeout.
+        // undelivered — and only the last copy going away catches all four.
         auto ticket = roundTripTicket();
         post([dbPath, connPrefix, ownedWork = std::move(work), ownedDone = std::move(done),
               receiver, destroyed, ticket]() mutable {
@@ -426,11 +392,9 @@ private:
     // QMetaCallEvent and with it the lambda holding the ticket. Its deleter then
     // decrements — after the free.
     //
-    // A first version captured `this` in that deleter and ASan caught it exactly
-    // there: a use-after-free write in tst_coffeebags, from
+    // Capturing `this` instead is a use-after-free ASan reports in tst_coffeebags:
     // removePostedEvents -> ~QMetaCallEvent -> ~shared_ptr -> fetch_sub on the
-    // destroyed worker. It aborted the whole test binary rather than failing a
-    // case, which is why the run reported "fatal" and no assertion.
+    // destroyed worker.
     std::shared_ptr<std::atomic<int>> m_outstanding =
         std::make_shared<std::atomic<int>>(0);
 };

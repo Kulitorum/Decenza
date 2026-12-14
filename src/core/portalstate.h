@@ -2,7 +2,6 @@
 
 #include <QString>
 
-// The native enum and session wire strings share one ordered state table.
 #define DECENZA_PORTAL_STATES(X) \
     X(Disconnected, "disconnected") \
     X(Connecting, "connecting") \

@@ -99,8 +99,7 @@ void AtomheartEclairScale::onCharacteristicsDiscoveryFinished(const QBluetoothUu
     ECLAIR_LOG("Characteristics discovered");
     m_characteristicsReady = true;
 
-    // Enable notifications after a 200ms settle (de1app timing). The watchdog
-    // reports connected on the first weight frame.
+    // de1app's settle time. The watchdog reports connected on the first weight frame.
     ECLAIR_LOG(DECENZA_BLE_MSG_NOTIFY_SCHEDULED(200));
     QTimer::singleShot(200, this, [this]() {
         if (!m_transport || !m_characteristicsReady) {
@@ -117,7 +116,6 @@ bool AtomheartEclairScale::validateXor(const QByteArray& data) {
 
     const uint8_t* d = reinterpret_cast<const uint8_t*>(data.constData());
 
-    // XOR all bytes except header and last (XOR) byte
     uint8_t xorResult = 0;
     for (int i = 1; i < data.size() - 1; i++) {
         xorResult ^= d[i];
@@ -133,10 +131,8 @@ void AtomheartEclairScale::onCharacteristicChanged(const QBluetoothUuid& charact
         if (value.size() >= 9) {
             const uint8_t* d = reinterpret_cast<const uint8_t*>(value.constData());
 
-            // Check header is 'W' (0x57)
             if (d[0] != 0x57) return;
 
-            // Validate XOR checksum
             if (!validateXor(value)) {
                 ECLAIR_WARN("XOR checksum failed");
                 return;
@@ -144,9 +140,8 @@ void AtomheartEclairScale::onCharacteristicChanged(const QBluetoothUuid& charact
 
             m_watchdog.feed();
 
-            // Weight is 4-byte signed int32 in milligrams (little-endian)
             int32_t weightMg = d[1] | (d[2] << 8) | (d[3] << 16) | (d[4] << 24);
-            double weight = weightMg / 1000.0;  // Convert to grams
+            double weight = weightMg / 1000.0;
 
             setWeight(weight);
         }
@@ -168,9 +163,8 @@ void AtomheartEclairScale::enableNotifications() {
 }
 
 void AtomheartEclairScale::sendKeepAlive() {
-    // No keep-alive needed — notifications stay active without periodic CCCD re-writes.
-    // Re-writing the CCCD risks AuthorizationError disconnects, so the watchdog only
-    // re-enables on missing data, never while weight is streaming normally.
+    // Rewriting the CCCD risks AuthorizationError disconnects, so only the watchdog
+    // re-enables, and only when weight frames are missing.
 }
 
 void AtomheartEclairScale::tare() {
@@ -186,6 +180,6 @@ void AtomheartEclairScale::stopTimer() {
 }
 
 void AtomheartEclairScale::resetTimer() {
-    // de1app PR #349 gives the Eclair a dedicated timer-reset opcode, distinct from tare
+    // de1app PR #349
     sendCommand(QByteArray::fromHex("520101"));
 }

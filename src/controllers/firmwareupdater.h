@@ -16,26 +16,14 @@
 class DE1Device;
 class DE1Transport;
 
-// Orchestrates the three-phase DE1 firmware update (erase → upload → verify)
-// over BLE, using DE1Device for the wire writes and FirmwareAssetCache for
-// source download + file validation. Lives as a peer of SteamCalibrator and
-// UpdateChecker under MainController.
-//
 // State machine (see docs/plans/2026-04-20-firmware-update-design.md §5):
 //   Idle → Checking (checkForUpdate) → Idle (with updateAvailable=true/false)
 //   Idle/Ready → Downloading (startUpdate; skipped if cache already valid)
 //   Ready → Erasing → Uploading → Verifying → Succeeded
 //   any → Failed on disconnect / timeout / verify error
-//
-// Qt-timing knobs are injectable so tests can fast-forward through what would
-// otherwise be a 45-second real-world flash.
 
 class FirmwareUpdater : public QObject {
     Q_OBJECT
-
-    // Compile-time QML registration, so qmllint, qmlcachegen and the language server can
-    // follow MainController's property through to this class. A runtime qmlRegister* call is
-    // invisible to all three. Full rationale in src/controllers/maincontroller.h.
     QML_ELEMENT
     QML_UNCREATABLE("FirmwareUpdater is created in C++ and reached via MainController")
     Q_PROPERTY(State state READ state NOTIFY stateChanged)
@@ -43,14 +31,10 @@ class FirmwareUpdater : public QObject {
     Q_PROPERTY(bool updateAvailable READ updateAvailable NOTIFY availabilityChanged)
     Q_PROPERTY(bool isDowngrade READ isDowngrade NOTIFY availabilityChanged)
     Q_PROPERTY(bool isReflash READ isReflash NOTIFY availabilityChanged)
-    // True while wired to the DE1 simulator (no real BLE). The check,
-    // download, and version surfaces still run so the page is usable;
-    // only the flash itself is blocked.
+    // Under the simulator only the flash itself is blocked.
     Q_PROPERTY(bool isSimulated READ isSimulated NOTIFY isSimulatedChanged)
-    // True while the state machine is actively talking to the DE1 over
-    // BLE (Erasing, Uploading, or Verifying). Used by the root QML to
-    // suppress the sleep countdown / screensaver for the ~15-minute
-    // flash duration.
+    // Root QML suppresses the sleep countdown and screensaver while true,
+    // for the ~15-minute flash.
     Q_PROPERTY(bool isFlashing READ isFlashing NOTIFY stateChanged)
     Q_PROPERTY(int availableVersion READ availableVersion NOTIFY availabilityChanged)
     Q_PROPERTY(QString availableVersionLabel READ availableVersionLabel NOTIFY availabilityChanged)
@@ -60,10 +44,8 @@ class FirmwareUpdater : public QObject {
     Q_PROPERTY(double progress READ progress NOTIFY progressChanged)
     Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY stateChanged)
     Q_PROPERTY(bool retryAvailable READ retryAvailable NOTIFY stateChanged)
-    // True while we need the user to flip the DE1's power switch for the
-    // new firmware to take effect. Set as soon as we enter AwaitingReboot
-    // (verify succeeded) and cleared on Succeeded/Failed. The UI surfaces
-    // a "power-cycle the DE1" instruction when this is true.
+    // Set on entering AwaitingReboot, cleared on Succeeded/Failed; the UI
+    // then asks the user to power-cycle the DE1.
     Q_PROPERTY(bool needsManualReboot READ needsManualReboot NOTIFY needsManualRebootChanged)
 
 public:
@@ -77,13 +59,10 @@ public:
         Verifying,
         Succeeded,
         Failed,
-        // The bootloader confirmed the new bank verifies, but the DE1 is
-        // still running the old firmware. In practice the DE1 never auto-
-        // reboots (captured on every flash we've instrumented), so we
-        // prompt the user to power-cycle immediately and stay in this
-        // state until the DE1 disconnects + reconnects reporting the
-        // expected version. Added after PR Kulitorum/Decenza#822 — appending rather than
-        // inserting so existing numeric values are stable for QML/tests.
+        // Verified, but the DE1 still runs the old firmware: it never
+        // auto-reboots (seen on every instrumented flash), so stay here until
+        // it reconnects reporting the expected version. Appended last
+        // (PR Kulitorum/Decenza#822) so existing numeric values stay stable.
         AwaitingReboot
     };
     Q_ENUM(State)
@@ -95,16 +74,11 @@ public:
 
     // Dependency injection / test hooks --------------------------------
 
-    // Supplies the current DE1-installed firmware version (from MMR 0x800010
-    // typically). Defaults to the device's current build, including in simulation.
-    // Called on every checkForUpdate() / startUpdate() to decide Newer-vs-Same
-    // and to race-guard before erase.
+    // Installed version (typically MMR 0x800010); defaults to the device's
+    // build, including in simulation. Also re-read to race-guard before erase.
     void setInstalledVersionProvider(std::function<uint32_t()> fn);
 
-    // Supplies the "is it OK to start a firmware update right now?" gate.
-    // Typical wiring checks MachineState::phase against Sleep/Idle/Heating/
-    // Ready and rejects anything else (espresso, steam, flush, descale,
-    // clean). Not-set is treated as "yes, allow".
+    // Unset allows. Typical wiring allows only Sleep/Idle/Heating/Ready.
     void setPreconditionProvider(std::function<bool()> fn);
 
     // Read-only state -----------------------------------------------
@@ -112,15 +86,11 @@ public:
     State state() const { return m_state; }
     QString stateText() const;
     bool updateAvailable() const { return m_updateAvailable; }
-    // True when the available firmware is *older* than what's installed.
-    // Mirrors de1app's "Firmware downgrade available" affordance: the user
-    // is allowed to flash it, but the UI should label it as a downgrade.
+    // Mirrors de1app's "Firmware downgrade available": flashable, but labelled.
     bool isDowngrade() const { return m_isDowngrade; }
-    // True when the available firmware is the *same build* as what's
-    // installed. Flashing is still permitted — de1app has no version gate at
-    // all (every check in start_firmware_update is commented out), and a
-    // re-flash is the only way to recover a bank that verified but did not
-    // take. The UI warns rather than disabling the button.
+    // Still flashable: de1app has no version gate (every check in
+    // start_firmware_update is commented out), and a re-flash is the only way
+    // to recover a bank that verified but did not take.
     bool isReflash() const { return m_isReflash; }
     bool isSimulated() const;
     bool isFlashing() const {
@@ -135,11 +105,9 @@ public:
     QString availableChannelLabel() const { return m_availableChannelLabel; }
     QString availableReleaseNotes() const { return m_availableReleaseNotes; }
     int installedVersion() const;  // logs [firmware] getter call so we can verify QML reads it
-    // Fraction of firmware packets acknowledged, 0..1. Preparation and verify
-    // have separate UI states and do not consume a share of this percentage.
+    // Acknowledged packets, 0..1; preparation and verify are not a share of it.
     double progress() const { return m_progress; }
-    // Upload only: -1 until ACKs establish a rate, or outside Uploading.
-    // Projected through UpdateService alongside progress on each ACK.
+    // -1 until ACKs establish a rate, and outside Uploading.
     int estimatedUploadSecondsRemaining() const;
     QString errorMessage() const { return m_errorMessage; }
     bool retryAvailable() const { return m_retryAvailable; }
@@ -151,11 +119,8 @@ public:
     Q_INVOKABLE void retry();
     Q_INVOKABLE void dismissAvailability();
 
-    // Reset state + errorMessage if we're currently in Failed. Used before
-    // a programmatic re-check (e.g. channel-toggle re-check) so a stale
-    // Failed state from a prior attempt doesn't bleed into the new flow
-    // as a red "Update failed" strip flashing under the toggle. No-op in
-    // any non-Failed state.
+    // Before a programmatic re-check (e.g. channel toggle), so a stale
+    // failure doesn't show under the toggle.
     void dismissLingeringFailure();
 
 signals:
@@ -223,53 +188,34 @@ private:
     QString     m_errorMessage;
     bool        m_retryAvailable   = false;
 
-    // Cached firmware bytes for the chunk pump. Loaded once at the start
-    // of uploading so we don't re-read the ~453 KB file for every chunk.
+    // Loaded once at upload start rather than re-reading ~453 KB per chunk.
     //
-    // Two counters, because "queued" (what we've handed to BleTransport's
-    // command queue) and "acked" (what the DE1 has actually confirmed
-    // over BLE) diverge significantly on Android — we can queue 28k chunks
-    // in seconds but BLE drains them at ~15 ms/ACK. The progress bar and
-    // the verify-trigger gate both use m_chunksAcked so the user sees real
-    // progress and verify doesn't race ahead of the wire.
+    // Two counters, because queued and acked diverge on Android: 28k chunks
+    // queue in seconds but BLE drains them at ~15 ms/ACK. Progress and the
+    // verify trigger use m_chunksAcked so verify doesn't race ahead of the wire.
     QByteArray  m_firmwareBytes;
     qsizetype   m_chunksTotal      = 0;
     qsizetype   m_chunksQueued     = 0;   // handed to BleTransport
     qsizetype   m_chunksAcked      = 0;   // confirmed by DE1 via writeComplete
 
-    // Dismissed-version memory. When the user taps the banner's "x",
-    // availableVersion is pinned here; subsequent checks that return
-    // the same version don't re-surface the banner. A strictly newer
-    // remote version clears the pin via onCheckFinished.
+    // Pinned by the banner's "x"; a different remote version clears it.
     uint32_t    m_dismissedVersion = 0;
 
-    // Verify-disconnect grace window: when the DE1 disconnects during
-    // Verifying or AwaitingReboot, we wait briefly to see if the
-    // post-reconnect version matches what we just flashed before
-    // classifying the outcome. This is the primary success path under
-    // the current model — the DE1 doesn't auto-reboot, so completion
-    // runs through a user power-cycle + reconnect, not a direct
-    // verify → Succeeded transition.
+    // A disconnect during Verifying or AwaitingReboot waits for a reconnect
+    // reporting the flashed version: the primary success path, since the DE1
+    // doesn't auto-reboot.
     bool        m_verifyingAmbiguous    = false;
     QTimer      m_verifyDisconnectGrace;
-    // Generous default so a user power-cycle (sees prompt, walks to the
-    // machine, flips switch, waits for DE1 BLE stack to come back) doesn't
-    // trip a spurious "did not reconnect after verify" failure. Real-world
-    // DE1 boot + BLE rediscovery is typically 30–60 s; 180 s leaves room
-    // for slow reconnects on Android. Tests override via setter to keep
-    // runtime short.
+    // Generous, to cover the user walking to the machine to power-cycle it.
+    // DE1 boot + BLE rediscovery is typically 30–60 s; 180 s leaves room for
+    // slow reconnects on Android.
     int         m_verifyDisconnectGraceMs = 180000;
 
-    // True between verify-success notification and the final Succeeded
-    // transition. Persists through a spurious Failed state so that if the
-    // DE1 eventually comes back on the new firmware (e.g. a boot took
-    // longer than the grace window), onDeviceFirmwareVersionChanged can
-    // retroactively flip to Succeeded instead of the user re-flashing via
-    // Retry.
+    // True between verify success and Succeeded. Persists through a spurious
+    // Failed so a DE1 that returns on the new firmware after the grace window
+    // can still flip to Succeeded in onDeviceFirmwareVersionChanged.
     bool        m_flashCompleted       = false;
 
-    // Set the moment verify succeeds so the UI prompts the user to
-    // power-cycle immediately. Cleared on Succeeded/Failed.
     bool        m_needsManualReboot    = false;
 
     QTimer      m_postEraseWaitTimer;
@@ -277,9 +223,7 @@ private:
     QTimer      m_eraseTimeoutTimer;
     QTimer      m_verifyTimeoutTimer;
 
-    // Wall clock since the user tapped "Update now". Prefixes [firmware]
-    // log lines with "[+MM:SS.ms]" so a later review of logcat can tell
-    // at a glance how long each phase took.
+    // Since "Update now"; drives the "[+MM:SS.ms]" log prefix.
     QElapsedTimer m_updateTimer;
     qint64 m_uploadStartedMs = 0;  // relative to m_updateTimer; excludes erase
 
@@ -287,14 +231,11 @@ private:
     int         m_postEraseWaitMs      = 0;       // set in ctor; see DEFAULT_POST_ERASE_WAIT_MS
     int         m_chunkPumpIntervalMs  = 1;
     int         m_eraseTimeoutMs       = 30000;
-    int         m_verifyTimeoutMs      = 60000;   // bumped from 10000; see below
-    // Settle delay between the last firmware chunk and the verify request.
-    // Matches Kal Freese's reference Python (asyncio.sleep(1)) — gives the
-    // DE1's BLE queue time to drain the upload tail before we ask "did it
-    // work?". Without it the verify request lands behind the last few chunks
-    // still in flight, and the DE1 either ignores it or its response races our
-    // timeout.
-    int         m_postUploadSettleMs   = 1500;    // delay after last ACK → verify
+    int         m_verifyTimeoutMs      = 60000;
+    // As in Kal Freese's reference Python (asyncio.sleep(1)): without it the
+    // verify request lands behind chunks still in flight and is ignored or
+    // races the timeout.
+    int         m_postUploadSettleMs   = 1500;
 
     std::function<uint32_t()> m_installedVersionProvider;
     std::function<bool()>     m_preconditionProvider;

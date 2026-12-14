@@ -16,7 +16,7 @@
 // the machine-apply callback so callers do not duplicate preset field mapping.
 namespace MachineControlPresets {
 
-// Apply one resolved plan without rewriting an existing shared fixed row.
+// Never rewrites an existing shared fixed row.
 inline bool applyWaterPlan(SettingsBrew* brew, SettingsHardware* hardware,
                            const WaterAmount::Plan& plan, const std::function<void()>& apply)
 {

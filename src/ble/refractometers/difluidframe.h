@@ -15,7 +15,7 @@ class ScaleBleTransport;
 
 /**
  * DiFluid's encrypted frame protocol: the RS Extract's only channel, and the R2's FF01
- * channel beside its plaintext DF DF one on AA01. Framing, cipher and payload layouts.
+ * channel beside its plaintext DF DF one on AA01.
  *
  * Recovered from DiFluid's CoffeeOS Android app (libapp.so, Dart AOT) and checked
  * against captured RS and R2 traces, where every frame decrypts and verifies. The
@@ -171,8 +171,7 @@ private:
 // app's public key, so its hex is as readable as plaintext.
 QString loggableBytes(const QByteArray& bytes, const Cipher& cipher);
 
-// One encrypted characteristic: the RS's only channel, the R2's FF01. It does not log —
-// a driver logs what it returns, under its own tag — so the wording is written once.
+// Does not log: a driver logs what it returns, under its own tag, so the wording is written once.
 class Channel {
 public:
     Channel(const Cipher& cipher, const QBluetoothUuid& service, const QBluetoothUuid& characteristic)
@@ -187,10 +186,9 @@ public:
                  bool* sent);
     QString sendAtLevel(ScaleBleTransport& transport, const Command& command, const QByteArray& payload,
                         quint8 keyLevel, bool* sent);
-    // The messages a notification completes, in order, each carrying its key level.
-    // Each discarded frame or byte run is described in `problems`.
+    // In order, each carrying its key level. Each discarded frame or byte run is
+    // described in `problems`.
     QList<Message> receive(const QByteArray& notification, QStringList* problems);
-    // The level-2 cipher for one update session.
     void setLevel2Cipher(const Cipher& cipher) { m_level2 = cipher; }
     void clearLevel2Cipher() { m_level2.reset(); }
     void clear() { m_assembler.clear(); m_level2.reset(); }
@@ -204,7 +202,6 @@ private:
     Assembler m_assembler;
 };
 
-// The battery percent in a heartbeat reply, if the payload carries one.
 std::optional<int> heartbeatBatteryPercent(const QByteArray& payload);
 
 // DET_REG_DET_RESULT (r2_config.dart, 101 bytes packed little-endian). Offsets used:

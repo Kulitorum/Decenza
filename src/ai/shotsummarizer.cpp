@@ -85,10 +85,8 @@ QList<PhaseSummary> ShotSummarizer::buildPhaseSummariesForRange(
         const double endTime = (i + 1 < markers.size())
             ? markers[i + 1].time
             : totalDuration;
-        // Degenerate phases (endTime <= startTime) skip the per-phase metric
-        // computation but the caller's parallel marker list still appended
-        // the corresponding HistoryPhaseMarker — frame transitions matter to
-        // skip-first-frame detection even when their span is degenerate.
+        // The caller's marker list keeps degenerate phases: frame transitions
+        // matter to skip-first-frame detection even when the span is empty.
         if (endTime <= startTime) continue;
 
         PhaseSummary phase;
@@ -141,13 +139,10 @@ void ShotSummarizer::runShotAnalysisAndPopulate(ShotSummary& summary,
     int frameCount,
     const QVector<double>& framePressureLimitsBar) const
 {
-    // profileKbResolved gates grind Arm 1: "do we have any profile context at
-    // all". Read off the caller's resolved set, NOT off summary.profileKbId —
-    // that column is a title resolution only, so a shape-resolved shot carries
-    // an empty id while having full context, and deriving the bit here would
-    // skip Arm 1 on exactly the shots the shape work exists to serve. See
-    // openspec changes skip-grind-arm1-when-kb-unresolved and
-    // resolve-profile-kb-by-shape.
+    // profileKbResolved gates grind Arm 1. Read off the resolved set, NOT
+    // summary.profileKbId: a shape-resolved shot has an empty title id while
+    // having full context (skip-grind-arm1-when-kb-unresolved,
+    // resolve-profile-kb-by-shape).
     const bool profileKbResolved = !kbIds.isEmpty();
     const ShotAnalysis::AnalysisResult analysis = ShotAnalysis::analyzeShot(
         pressure, flow, weight,
@@ -165,7 +160,6 @@ ShotSummary ShotSummarizer::summarizeFromHistory(const ShotProjection& shotData)
 {
     ShotSummary summary;
 
-    // Profile info
     summary.profileTitle = shotData.profileName.isEmpty() ? QStringLiteral("Unknown") : shotData.profileName;
     summary.beverageType = shotData.beverageType.isEmpty() ? QStringLiteral("espresso") : shotData.beverageType;
     summary.profileNotes = shotData.profileNotes;
@@ -174,18 +168,12 @@ ShotSummary ShotSummarizer::summarizeFromHistory(const ShotProjection& shotData)
     if (!shotData.profileJson.isEmpty())
         summary.profileSteps = Profile::describeFramesFromJson(shotData.profileJson);
 
-    // Parse stored profile JSON once and use it for: (1) editorType-derived
-    // profile-style description, (2) frame description, (3) firstFrameSeconds
-    // for skip-first-frame detection. Was three separate parses; now one.
     const QString profileJson = shotData.profileJson;
     QJsonDocument profileDoc;
     if (!profileJson.isEmpty()) {
         profileDoc = QJsonDocument::fromJson(profileJson.toUtf8());
         if (profileDoc.isObject()) {
             const QJsonObject profileObj = profileDoc.object();
-            // Profile's brewing temperature target — overridden by the
-            // shot's per-pull temperatureOverrideC if non-zero, else
-            // sourced from the profile's espresso_temperature field.
             if (shotData.temperatureOverrideC > 0)
                 summary.targetTemperatureC = shotData.temperatureOverrideC;
             else if (profileObj.contains("espresso_temperature"))
@@ -195,8 +183,7 @@ ShotSummary ShotSummarizer::summarizeFromHistory(const ShotProjection& shotData)
                 summary.targetTemperatureC = profileJsonToDouble(profileObj["espresso_temperature"], 0.0);
             if (profileObj["has_recommended_dose"].toBool(false))
                 summary.recommendedDoseG = profileJsonToDouble(profileObj["recommended_dose"], 0.0);
-            // Derive editorType from title + profileType (matching Profile::editorType()).
-            // Legacy shots may also have is_recipe_mode + recipe.editorType as a fallback.
+            // Matches Profile::editorType().
             QString editorType;
             const QString title = profileObj["title"].toString();
             const QString t = title.startsWith(QLatin1Char('*')) ? title.mid(1) : title;
@@ -220,7 +207,6 @@ ShotSummary ShotSummarizer::summarizeFromHistory(const ShotProjection& shotData)
         }
     }
 
-    // Overall metrics
     summary.doseWeight = shotData.doseWeightG;
     summary.finalWeight = shotData.finalWeightG;
     summary.totalDuration = shotData.durationSec;
@@ -244,16 +230,10 @@ ShotSummary ShotSummarizer::summarizeFromHistory(const ShotProjection& shotData)
     summary.tasteBalance = shotData.tasteBalance;
     summary.tasteBody = shotData.tasteBody;
 
-    // Canonical currentBean inputs — single shared mapping. Carries the
-    // puck-prep, basket, and freeze/thaw fields the old per-surface hand-roll
-    // dropped, so the advisor sees the same currentBean as dialing_get_context.
     summary.beanInputs = DialingBlocks::beanInputsFromProjection(shotData);
-    // ShotProjection.stoppedBy was introduced by #1161 (see
-    // shotprojection.h:127); #1280 added the forwarding into buildShotBlock
-    // so the standalone shot prompt carries the stop-reason anchor too.
+    // #1161 (shotprojection.h:208); forwarded into buildShotBlock by #1280.
     summary.stoppedBy = shotData.stoppedBy;
 
-    // Convert curve data
     summary.pressureCurve = curveToPoints(shotData.pressure);
     summary.flowCurve = curveToPoints(shotData.flow);
     summary.tempCurve = curveToPoints(shotData.temperature);
@@ -266,28 +246,15 @@ ShotSummary ShotSummarizer::summarizeFromHistory(const ShotProjection& shotData)
 
     if (summary.pressureCurve.isEmpty()) return summary;
 
-    // Phase processing — build PhaseSummary (per-phase metrics for the prompt)
-    // and HistoryPhaseMarker (typed input for ShotAnalysis::analyzeShot)
-    // in a single pass over the stored phase list. Skipped-phase rows still
-    // contribute their HistoryPhaseMarker (frame transitions matter to
-    // skip-first-frame detection even when their span is degenerate).
     QList<HistoryPhaseMarker> historyMarkers;
     const QVariantList phases = shotData.phases;
     historyMarkers.reserve(phases.size());
 
     if (!phases.isEmpty()) {
-        // Build the typed marker list once; it feeds both the per-phase
-        // metric helper and ShotAnalysis::analyzeShot. Skipped-phase rows
-        // (degenerate spans handled by buildPhaseSummariesForRange) still
-        // contribute their HistoryPhaseMarker because frame transitions
-        // matter to skip-first-frame detection.
         for (const QVariant& v : phases) {
             const QVariantMap marker = v.toMap();
             HistoryPhaseMarker h;
             h.time = marker.value("time", 0.0).toDouble();
-            // Match the pre-helper inline loop's fallback: legacy/malformed
-            // shotData rows with a missing "label" key surface as "Phase"
-            // rather than empty string in the per-phase prompt block.
             h.label = marker.value("label", "Phase").toString();
             h.frameNumber = marker.value("frameNumber", 0).toInt();
             h.isFlowMode = marker.value("isFlowMode", false).toBool();
@@ -306,33 +273,16 @@ ShotSummary ShotSummarizer::summarizeFromHistory(const ShotProjection& shotData)
                                                  summary.totalDuration));
     }
 
-    // Fast path: when shotData came out of ShotHistoryStorage::convertShotRecord
-    // it already carries `summaryLines` (from convertShotRecord's analyzeShot
-    // pass) and `detectorResults.pourTruncated`. Reuse those directly instead
-    // of running analyzeShot a second time on the same data — both the fast
-    // path's pre-computed lines and the slow path's recomputation invoke the
-    // same analyzeShot body on equivalent inputs, so the two paths produce
-    // matching observation lines.
-    //
-    // Precondition: callers populating `summaryLines` MUST also populate
-    // `detectorResults.pourTruncated` (convertShotRecord does both, atomically),
-    // since downstream consumers read the flag separately from the prose.
+    // Fast path: convertShotRecord already ran analyzeShot. Callers populating
+    // `summaryLines` MUST also populate `detectorResults.pourTruncated`.
     if (!shotData.summaryLines.isEmpty()) {
         summary.summaryLines = shotData.summaryLines;
         summary.pourTruncatedDetected = shotData.detectorResults.value("pourTruncated").toBool();
         return summary;
     }
 
-    // Slow path: shotData not produced by convertShotRecord (imported shots,
-    // direct test callers) has empty summaryLines and needs the full analysis
-    // pipeline. Delegate detector orchestration to runShotAnalysisAndPopulate,
-    // which is this helper's only caller. historyMarkers was already populated
-    // alongside the PhaseSummary list above (single pass).
-    //
-    // One Profile parse serves three consumers: the KB resolution, the
-    // first-frame duration and the frame count. Profile::fromJson normalizes
-    // both modern and legacy shapes, so skip-first-frame detection stays
-    // accurate on legacy shots whose first frame was configured > 2 s.
+    // Slow path: imported shots and direct test callers have empty
+    // summaryLines.
     double firstFrameSeconds = -1.0;
     int frameCount = -1;
     QStringList kbIds;
@@ -341,13 +291,11 @@ ShotSummary ShotSummarizer::summarizeFromHistory(const ShotProjection& shotData)
         const Profile p = Profile::fromJson(profileDoc);
         frameCount = static_cast<int>(p.steps().size());
         framePressureLimitsBar = p.flowStepPressureLimitsBar();
-        // Both of these need frames, and for the same reason the guard is
-        // load-bearing rather than defensive: a default-constructed Profile is
-        // titled "Default", which is a REAL shipped profile carrying
-        // flow_trend_ok, so resolving one would hand an unparseable shot
-        // another profile's suppression flags. The resolution itself is the
-        // one the storage layer runs (prepareAnalysisInputs): title steps
-        // first, then SHAPE.
+        // The guard is load-bearing: a default-constructed Profile is titled
+        // "Default", a REAL shipped profile carrying flow_trend_ok, so
+        // resolving one would hand an unparseable shot another profile's
+        // suppression flags. Same resolution as the storage layer's
+        // prepareAnalysisInputs: title steps first, then SHAPE.
         if (!p.steps().isEmpty()) {
             firstFrameSeconds = p.steps().first().seconds;
             kbIds = resolveProfileKb(p).ids;
@@ -362,9 +310,8 @@ ShotSummary ShotSummarizer::summarizeFromHistory(const ShotProjection& shotData)
 
     const QVector<QPointF> derivCurve = curveToPoints(shotData.conductanceDerivative);
 
-    // Per-shot targetWeight drives both arms of the grind-vs-yield check
-    // (the choked-puck yield arm and the gusher arm added in PR Kulitorum/Decenza#910) —
-    // matches the input convertShotRecord passes to analyzeShot.
+    // Drives both arms of the grind-vs-yield check (choked-puck yield and the
+    // gusher arm, PR Kulitorum/Decenza#910), as convertShotRecord passes it.
     const double targetWeightG = shotData.targetWeightG;
 
     runShotAnalysisAndPopulate(summary,
@@ -378,11 +325,6 @@ ShotSummary ShotSummarizer::summarizeFromHistory(const ShotProjection& shotData)
 
 static QJsonObject buildCurrentBeanBlock(const ShotSummary& summary)
 {
-    // Renders straight from the beanInputs that summarizeFromHistory()
-    // assembled via the shared beanInputsFromProjection() mapper — the same
-    // mapper dialing_get_context uses — so the two surfaces emit byte-
-    // equivalent currentBean JSON for the same shot. The field mapping lives
-    // in the mapper, never duplicated here.
     return DialingBlocks::buildCurrentBeanBlock(summary.beanInputs);
 }
 
@@ -391,9 +333,7 @@ static QJsonObject buildCurrentProfileBlock(const ShotSummary& summary)
     QJsonObject profile;
     profile["title"] = summary.profileTitle;
     if (!summary.profileNotes.isEmpty()) profile["intent"] = summary.profileNotes;
-    // Issue #1158: append the stop-at-weight clarification via the
-    // shared helper so this (advisor) path and dialing_get_context's
-    // MCP profile block render the steps identically.
+    // Shared with dialing_get_context's profile block (#1158).
     if (!summary.profileSteps.isEmpty())
         profile["steps"] = DialingBlocks::withStopAtWeightNote(
             summary.profileSteps, summary.targetWeight);
@@ -405,19 +345,14 @@ static QJsonObject buildCurrentProfileBlock(const ShotSummary& summary)
 
 static QJsonObject buildTastingFeedbackBlock(const ShotSummary& summary)
 {
-    // Only structural booleans — the per-call recommendation framing is
-    // taught once in the system prompt's "How to read structured fields"
-    // section, not repeated per call. Mirrors dialing_get_context's
-    // tastingFeedback shape so a single system prompt reads correctly off
-    // either surface.
+    // Only structural booleans: the framing is taught once in the system
+    // prompt. Mirrors dialing_get_context's tastingFeedback shape.
     QJsonObject tf;
     tf["hasEnjoymentScore"] = summary.enjoymentScore > 0;
     tf["hasNotes"] = !summary.tastingNotes.isEmpty();
     tf["hasRefractometer"] = summary.drinkTds > 0 || summary.drinkEy > 0;
-    // Structured taste taps (add-ai-taste-intake) count as tasting feedback:
-    // when either is set the user HAS told us how it tasted, so the advisor
-    // must not open by asking "how did it taste?". Also carry the values so the
-    // model reasons on them directly.
+    // Taste taps count as tasting feedback: the advisor must not open by
+    // asking "how did it taste?" (add-ai-taste-intake).
     const bool hasTasteAxis = !summary.tasteBalance.isEmpty() || !summary.tasteBody.isEmpty();
     tf["hasTasteAxis"] = hasTasteAxis;
     if (!summary.tasteBalance.isEmpty()) tf["tasteBalance"] = summary.tasteBalance;
@@ -425,7 +360,6 @@ static QJsonObject buildTastingFeedbackBlock(const ShotSummary& summary)
     return tf;
 }
 
-// Helper: peak {value, atSec} over the given curve.
 static QJsonObject peakWithTime(const QVector<QPointF>& curve)
 {
     double peakVal = 0;
@@ -439,8 +373,6 @@ static QJsonObject peakWithTime(const QVector<QPointF>& curve)
     return obj;
 }
 
-// Helper: peak {value, atSec} for a curve restricted to a [start, end]
-// time window. Used for per-phase peaks within the structured block.
 static QJsonObject peakWithTimeInWindow(const QVector<QPointF>& curve,
                                          double startTime, double endTime)
 {
@@ -468,16 +400,9 @@ static QJsonObject buildOverallPeaksBlock(const ShotSummary& summary)
     return peaks;
 }
 
-// Build a structured phases[] array. Each phase carries name, duration,
-// control mode, and peak pressure / flow within the phase. Phase samples
-// (start / peakDeviation / end) stay in the prose body for now — the
-// deterministic detector lines that summarize them already live in
-// `detectorObservations`. Issue #1037: structural fields the AI can
-// iterate over without pattern-matching prose.
-//
-// Threading: pure read of `summary.phases` and the curve members. Safe
-// to call on any thread that owns `summary`. Same threading contract
-// as `buildUserPromptObject` overall.
+// Structured phases[] the AI can iterate without pattern-matching prose
+// (#1037). Phase samples (start / peakDeviation / end) stay in the prose
+// body; the detector lines summarizing them are in `detectorObservations`.
 static QJsonArray buildPhasesBlock(const ShotSummary& summary)
 {
     QJsonArray phases;
@@ -485,7 +410,6 @@ static QJsonArray buildPhasesBlock(const ShotSummary& summary)
         QJsonObject p;
         p["name"] = phase.name;
         p["durationSec"] = QString::number(phase.duration, 'f', 0).toInt();
-        // Human-readable enum (CLAUDE.md MCP convention).
         p["controlMode"] = phase.isFlowMode
             ? QStringLiteral("flow")
             : QStringLiteral("pressure");
@@ -504,29 +428,10 @@ static QJsonArray buildPhasesBlock(const ShotSummary& summary)
     return phases;
 }
 
-// Build a structured detectorObservations[] array. Each entry is
-// `{type, kind, text}`:
-//   - `type` ∈ {warning, caution, good, observation} — severity tag.
-//   - `kind` is a stable enum identifier ("channeling_sustained",
-//     "grind_too_fine", etc.) populated by the
-//     deterministic detector pipeline. Consumers SHOULD read by `kind`
-//     instead of substring-matching `text`, which is freeform prose
-//     intended for the LLM and may be reworded across releases.
-//   - `text` is the human-readable line shown in the in-app dialog.
-//
-// The verdict line (`type=verdict`) is omitted — it's a deterministic
-// prescriptive conclusion ("Puck choked — grind way too fine.
-// Coarsen significantly.") that would anchor the LLM on a pre-cooked
-// answer. The non-verdict lines still ship — they are pre-interpreted,
-// severity-tagged observation strings, not raw curve data — but
-// withholding the verdict preserves the LLM's value-add of synthesizing
-// across signals (bean / prior shots / tasting feedback) instead of
-// parroting the verdict line. See the long rationale in
-// buildShotAnalysisProse.
-//
-// `kind` is omitted only for legacy lines that predate #1037 — every
-// production line emitted by ShotAnalysis::analyzeShot today carries
-// one. See `src/ai/shotanalysis.cpp` for the canonical kind list.
+// Consumers SHOULD read `kind` (a stable enum, canonical list in
+// `src/ai/shotanalysis.cpp`) rather than substring-match `text`, which may be
+// reworded. `kind` is absent only on legacy pre-#1037 lines. The verdict is
+// omitted; see buildShotAnalysisProse.
 static QJsonArray buildDetectorObservationsBlock(const ShotSummary& summary)
 {
     QJsonArray observations;
@@ -623,46 +528,28 @@ QJsonObject ShotSummarizer::buildPortalBlock(const QVariantMap& pa)
 
 static QJsonObject buildShotBlock(const ShotSummary& summary)
 {
-    // Shot-VARIABLE fields the AIConversation change-detection layer
-    // diffs between adjacent shots in a multi-shot session. Issue #1039:
-    // before this block existed, AIConversation parsed dose / yield /
-    // duration / score / notes via brittle regex against the prose
-    // body. Now they live as structured fields the consumer can read
-    // directly. Identity fields (bean / grinder / profile) stay in
-    // `currentBean` / `profile` — this block only carries what the
-    // user iterates on.
+    // Shot-VARIABLE fields only (#1039), which AIConversation diffs between
+    // adjacent shots; identity stays in `currentBean` / `profile`. #1037
+    // added `phases[]`, `detectorObservations[]` and `overallPeaks`.
     //
-    // Issue #1037 layered structured `phases[]`, `detectorObservations[]`,
-    // and `overallPeaks` on top so the AI can iterate over phase data
-    // and detector signals programmatically instead of pattern-matching
-    // prose.
-    //
-    // Empty / zero / false fields are omitted so the regex consumer's
-    // legacy "field absent on either side ⇒ skip the diff" semantics
-    // carry over to the structured path without special-casing.
+    // Empty / zero / false fields are omitted: "absent on either side ⇒
+    // skip the diff".
     QJsonObject shot;
     if (summary.doseWeight > 0) shot["doseG"] = summary.doseWeight;
     if (summary.finalWeight > 0) shot["yieldG"] = summary.finalWeight;
     if (summary.totalDuration > 0) shot["durationSec"] = summary.totalDuration;
     if (summary.ratio > 0) shot["ratio"] = summary.ratio;
     if (!summary.grinderSetting.isEmpty()) shot["grinderSetting"] = summary.grinderSetting;
-    if (summary.rpm > 0) shot["rpm"] = summary.rpm;  // RPM half of the dial-in (sparse)
+    if (summary.rpm > 0) shot["rpm"] = summary.rpm;
     if (summary.drinkTds > 0) shot["extractionTdsPct"] = summary.drinkTds;
     if (summary.drinkEy > 0) shot["extractionEyPct"] = summary.drinkEy;
-    // CLAUDE.md MCP convention: scale lives in the field name for
-    // bounded values. Mirrors `dialing_get_context.bestRecentShot.enjoyment0to100`.
+    // Mirrors `dialing_get_context.bestRecentShot.enjoyment0to100`.
     if (summary.enjoymentScore > 0) shot["enjoyment0to100"] = summary.enjoymentScore;
     if (!summary.tastingNotes.isEmpty()) shot["notes"] = summary.tastingNotes;
-    // Structured taste taps (add-ai-taste-intake): the two dial-in axes the
-    // curve can't reveal, so the model reasons on them directly.
     if (!summary.tasteBalance.isEmpty()) shot["tasteBalance"] = summary.tasteBalance;
     if (!summary.tasteBody.isEmpty()) shot["tasteBody"] = summary.tasteBody;
-    // #1280: stop-reason anchor. Allowlist matches dialing_blocks.cpp so the
-    // standalone shot block carries the same field set as bestRecentShot /
-    // dialInSessions[].history. "profileEnd" and empty are intentionally
-    // omitted — the system prompt's "stoppedBy → is the yield a real outcome
-    // or a user choice?" rubric documents how the model should treat an
-    // absent field (profile-end vs DE1 hardware button).
+    // #1280: allowlist matches dialing_blocks.cpp. "profileEnd" and empty are
+    // omitted; the system prompt's stoppedBy rubric covers an absent field.
     if (summary.stoppedBy == QStringLiteral("manual")
         || summary.stoppedBy == QStringLiteral("weight")
         || summary.stoppedBy == QStringLiteral("volume"))
@@ -681,23 +568,12 @@ static QJsonObject buildShotBlock(const ShotSummary& summary)
 
 QJsonObject ShotSummarizer::buildUserPromptObject(const ShotSummary& summary) const
 {
-    // JSON envelope so the system prompt's references to
-    // `currentBean.*`, `profile.*`, `tastingFeedback.*`, etc., land on
-    // actual fields. The existing prose body lives verbatim under
-    // `shotAnalysis` — preserves the deterministic detector lines,
-    // phase data, etc. in the form the model already understands. (It had a
-    // second audience once, the regex consumers in AIConversation; those are
-    // deleted, so the format now answers to the model alone.)
-    // Key names mirror dialing_get_context's response shape so a single
-    // system prompt reads correctly off either surface.
+    // The system prompt's `currentBean.*`, `profile.*`, `tastingFeedback.*`
+    // references land on these fields.
     QJsonObject payload;
     payload["currentBean"] = buildCurrentBeanBlock(summary);
     payload["profile"] = buildCurrentProfileBlock(summary);
     payload["tastingFeedback"] = buildTastingFeedbackBlock(summary);
-    // Shot-VARIABLE structured fields (issue #1039). The downstream
-    // change-detection layer in `AIConversation` reads these directly
-    // instead of regex-extracting them out of the prose body. Empty
-    // when the shot has no quantitative data populated yet.
     const QJsonObject shot = buildShotBlock(summary);
     if (!shot.isEmpty()) payload["shot"] = shot;
     payload["shotAnalysis"] = buildShotAnalysisProse(summary);
@@ -719,14 +595,8 @@ QString ShotSummarizer::buildShotAnalysisProse(const ShotSummary& summary) const
     QString prompt;
     QTextStream out(&prompt);
 
-    // Shot summary — shot-VARIABLE fields only. Per openspec
-    // optimize-dialing-context-payload (tasks 8 + 9): profile identity
-    // (title / intent / steps) lives in `result.profile`; bean identity
-    // lives in `currentBean`; grinder brand/model/burrs lives in
-    // `currentBean.grinder*` and `dialInSessions[].context`. The prose
-    // body carries only what changes per-shot (dose, yield, ratio,
-    // duration, grinder setting, extraction, peaks, phase data, detector
-    // observations).
+    // Shot-VARIABLE fields only: profile, bean and grinder identity live in
+    // the structured blocks (optimize-dialing-context-payload).
     out << "## Shot Summary\n\n";
     out << "- **Dose**: " << QString::number(summary.doseWeight, 'f', 1) << "g → ";
     out << "**Yield**: " << QString::number(summary.finalWeight, 'f', 1) << "g";
@@ -743,7 +613,7 @@ QString ShotSummarizer::buildShotAnalysisProse(const ShotSummary& summary) const
     out << "- **Duration**: " << QString::number(summary.totalDuration, 'f', 0) << "s\n";
     if (!summary.grinderSetting.isEmpty()) {
         out << "- **Grind setting**: " << summary.grinderSetting;
-        if (summary.rpm > 0)  // pair the RPM half for variable-RPM grinders
+        if (summary.rpm > 0)
             out << " @ " << summary.rpm << " RPM";
         out << "\n";
     }
@@ -754,8 +624,8 @@ QString ShotSummarizer::buildShotAnalysisProse(const ShotSummary& summary) const
         if (summary.drinkEy > 0) out << "EY " << QString::number(summary.drinkEy, 'f', 1) << "%";
         out << "\n";
     }
-    // Overall shot peaks across ALL phases — so the AI can compare against profile peak-pressure
-    // targets (e.g. D-Flow "grind for 6–9 bar peak") without conflating per-phase peaks.
+    // Across ALL phases, so the AI can compare against profile peak-pressure
+    // targets (D-Flow "grind for 6–9 bar peak") without per-phase peaks.
     {
         double peakPressureVal = 0, peakPressureTime = 0;
         for (const auto& pt : summary.pressureCurve) {
@@ -773,7 +643,6 @@ QString ShotSummarizer::buildShotAnalysisProse(const ShotSummary& summary) const
     }
     out << "\n";
 
-    // Phase breakdown: start, peak-deviation (most diagnostic), end
     out << "## Phase Data\n\n";
     out << "Each phase shows peak values with timing, then start, peak deviation from target, and end. Values: actual(target).\n\n";
 
@@ -784,16 +653,13 @@ QString ShotSummarizer::buildShotAnalysisProse(const ShotSummary& summary) const
 
         out << "### " << phase.name << " (" << QString::number(phase.duration, 'f', 0) << "s) " << controlMode << "\n";
 
-        // Show phase peak values with timing so the AI knows actual extremes and curve shape
         if (phase.maxPressure > 0.1 || phase.maxFlow > 0.1) {
-            // Find time of peak pressure within this phase
             double peakPressureTime = phase.startTime;
             double peakPressureVal = 0;
             for (const auto& pt : summary.pressureCurve) {
                 if (pt.x() < phase.startTime || pt.x() > phase.endTime) continue;
                 if (pt.y() > peakPressureVal) { peakPressureVal = pt.y(); peakPressureTime = pt.x(); }
             }
-            // Find time of peak flow within this phase
             double peakFlowTime = phase.startTime;
             double peakFlowVal = 0;
             for (const auto& pt : summary.flowCurve) {
@@ -805,8 +671,7 @@ QString ShotSummarizer::buildShotAnalysisProse(const ShotSummary& summary) const
             out << "flow " << QString::number(peakFlowVal, 'f', 2) << " ml/s @" << QString::number(peakFlowTime, 'f', 0) << "s\n";
         }
 
-        // Find time of max deviation from target for the controlled variable
-        double peakDevTime = (phase.startTime + phase.endTime) / 2;  // fallback to middle
+        double peakDevTime = (phase.startTime + phase.endTime) / 2;
         double maxDev = 0;
         const auto& actualCurve = phase.isFlowMode ? summary.flowCurve : summary.pressureCurve;
         const auto& goalCurve = phase.isFlowMode ? summary.flowGoalCurve : summary.pressureGoalCurve;
@@ -821,11 +686,9 @@ QString ShotSummarizer::buildShotAnalysisProse(const ShotSummary& summary) const
             }
         }
 
-        // Sample at start, peak-deviation, end
         double times[3] = { phase.startTime, peakDevTime, phase.endTime - 0.1 };
         const char* labels[3] = { "Start", "Peak\u0394", "End" };
 
-        // Skip peak-deviation if it's too close to start or end (within 1s)
         bool showPeak = std::abs(peakDevTime - phase.startTime) > 1.0 &&
                         std::abs(peakDevTime - phase.endTime) > 1.0;
 
@@ -856,7 +719,6 @@ QString ShotSummarizer::buildShotAnalysisProse(const ShotSummary& summary) const
         out << "\n";
     }
 
-    // Tasting feedback - put this prominently as it's most important
     out << "## Tasting Feedback\n\n";
     if (summary.enjoymentScore > 0) {
         out << "- **Score**: " << summary.enjoymentScore << "/100";
@@ -869,8 +731,6 @@ QString ShotSummarizer::buildShotAnalysisProse(const ShotSummary& summary) const
     if (!summary.tastingNotes.isEmpty()) {
         out << "- **Notes**: \"" << summary.tastingNotes << "\"\n";
     }
-    // Structured taste taps (add-ai-taste-intake) — the user's coarse
-    // single-tap impression of the two dial-in axes the curve can't reveal.
     if (!summary.tasteBalance.isEmpty()) {
         out << "- **Taste (extraction balance)**: " << summary.tasteBalance << "\n";
     }
@@ -883,22 +743,9 @@ QString ShotSummarizer::buildShotAnalysisProse(const ShotSummary& summary) const
     }
     out << "\n";
 
-    // Detector observations — the same line list ShotAnalysis::analyzeShot
-    // produces for the in-app Shot Summary dialog, minus the verdict line.
-    //
-    // Why omit the verdict: the verdict is a deterministic, prescriptive
-    // conclusion ("Puck choked — grind way too fine. Coarsen significantly.")
-    // computed from the same observations the AI is already seeing. Including
-    // it would anchor the LLM on a pre-cooked answer and collapse the
-    // advisor's job to "say it again with bean context." Letting the AI reason
-    // independently from the deterministic *signals* (which it can't reliably
-    // compute from raw curves on its own — see the channeling and choked-puck
-    // arms) preserves the value-add over the badge UI. The user still sees
-    // the verdict in the dialog; the AI synthesizes its own.
-    //
-    // The preamble frames severity tags as detector confidence, not the
-    // advisor's final assessment, to discourage parroting [warning] lines as
-    // imperatives.
+    // The verdict is a prescriptive conclusion from the same observations;
+    // including it would anchor the LLM on a pre-cooked answer. The
+    // deterministic signals, which it cannot reliably compute, still ship.
     QVariantList nonVerdictLines;
     for (const QVariant& v : summary.summaryLines) {
         if (v.toMap().value(QStringLiteral("type")).toString() != QLatin1String("verdict"))
@@ -906,11 +753,8 @@ QString ShotSummarizer::buildShotAnalysisProse(const ShotSummary& summary) const
     }
 
     if (!nonVerdictLines.isEmpty()) {
-        // Per openspec optimize-dialing-context-payload (task 3): the
-        // legend explaining `[warning] / [caution] / [good] / [observation]`
-        // tags lives in the system prompt, not in every per-call prose
-        // body. Per-line tags survive here; the AI reads the legend once
-        // per conversation from `shotAnalysisSystemPrompt`.
+        // The tag legend lives once in `shotAnalysisSystemPrompt`
+        // (optimize-dialing-context-payload).
         out << "## Detector Observations\n\n";
         for (const QVariant& v : nonVerdictLines) {
             const QVariantMap line = v.toMap();
@@ -936,10 +780,8 @@ QString ShotSummarizer::shotAnalysisSystemPrompt(const QString& beverageType, co
 {
     QString base = systemPrompt(beverageType);
 
-    // Per openspec optimize-dialing-context-payload (task 4): structural
-    // gating fields live in the JSON payload; their per-call framing
-    // strings (which were skimmed past by the AI) move here, taught once
-    // per conversation.
+    // The framing for the payload's gating fields, taught once per
+    // conversation rather than per call (optimize-dialing-context-payload).
     base += QStringLiteral(R"(
 
 ## How to Read Structured Fields
@@ -980,14 +822,8 @@ When `outcomeRating0to100` is OMITTED, the follow-up was unrated: assume neither
 **Grind settings compare only WITHIN one equipment package.** A grind number is a position on one grinder's dial (9.5 on a Niche Zero and on an EG-1 are unrelated), and the same number through a different basket is a different flow. The history here is already filtered to the current package (grinder, basket and puck prep), so other gear is absent by design. Do not reason across packages.
 )");
 
-    // Conversational metadata corrections (capability shot-metadata-capture).
-    // When the user volunteers a bean-field correction mid-conversation
-    // ("actually it's really dark", "the bean is from Sey", "roasted
-    // 2026-04-15"), the app parses the correction and writes it back to
-    // the anchored shot's metadata before the next request lands. This
-    // teaches the model to (a) acknowledge the write so the user knows it
-    // stuck, and (b) trust the next-turn `currentBean.*` over what the
-    // user typed last turn.
+    // The app writes a volunteered bean-field correction back to the anchored
+    // shot before the next request lands.
     base += QStringLiteral(R"(
 
 ## Conversational metadata corrections
@@ -997,16 +833,9 @@ If the user clarifies bean info in their reply (roast level, brand, roast date),
 Bean-identity fields (roastLevel, beanBrand, roastDate) are the only fields captured this way. Per-shot physical recordings (dose, yield, grind setting, duration, curves) are NOT editable from conversation — if those look wrong, ask the user to pull a new shot.
 )");
 
-    // Structured nextShot output. The shot-analysis system prompt teaches
-    // the model to emit a fenced ```json block at the very end of any
-    // response that makes a concrete parameter recommendation (grind,
-    // RPM, dose, yield target, profile). The app parses that block out of the
-    // response, persists it alongside the assistant turn in
-    // `AIConversation`, and surfaces it on the `ai_advisor_invoke` MCP
-    // envelope so downstream consumers don't have to re-parse prose. The
-    // block MUST be omitted entirely when the response is a clarifying
-    // question or has no parameter recommendation — there is no null-state
-    // placeholder.
+    // Structured nextShot output: parsed out of the response, persisted on the
+    // assistant turn in `AIConversation`, and surfaced on the
+    // `ai_advisor_invoke` envelope.
     base += QStringLiteral(R"RF(
 
 ## Response Format
@@ -1041,12 +870,8 @@ Example (grind change):
 The opening fence is exactly ```json (never ```nextShot). Use only ASCII double-quotes for keys and strings — no smart quotes.
 )RF");
 
-    // Detector-observations legend. Per openspec optimize-dialing-context-payload
-    // (task 3), this lives in the system prompt (taught once per
-    // conversation) instead of the per-call prose body. Per-shot blocks
-    // still emit `[warning] / [caution] / [good] / [observation]` tags
-    // on individual detector lines; this legend tells the AI how to
-    // weight them.
+    // Detector-observations legend, taught once per conversation; per-shot
+    // lines carry only the tags (optimize-dialing-context-payload).
     base += QStringLiteral(R"(
 
 ## Reading Detector Observations
@@ -1061,7 +886,7 @@ Per-shot blocks may include a `## Detector Observations` section of severity-tag
 Cross-check against the raw curves and the user's tasting feedback and reason independently — you have richer context (bean, prior shots, tasting notes) than the detectors.
 )");
 
-    // Append dial-in reference tables for espresso (cacheable, shared with MCP)
+    // Cacheable, shared with MCP.
     if (beverageType.toLower() != "filter" && beverageType.toLower() != "pourover") {
         if (const QString& dialIn = dialInReference(); !dialIn.isEmpty()) {
             base += QStringLiteral("\n\n## Espresso Dial-In Reference Tables\n\n"
@@ -1071,8 +896,7 @@ Cross-check against the raw curves and the user's tasting feedback and reason in
         }
     }
 
-    // Include profile catalog for cross-profile awareness (espresso only — catalog
-    // and "When to Suggest a Different Profile" guidance are espresso-centric)
+    // Espresso only: the catalog and switching guidance are espresso-centric.
     if (beverageType.toLower() != "filter" && beverageType.toLower() != "pourover") {
         loadProfileKnowledge();
         if (!s_profileCatalog.isEmpty()) {
@@ -1082,12 +906,7 @@ Cross-check against the raw curves and the user's tasting feedback and reason in
                 "below.\n\n")
                 + s_profileCatalog;
 
-            // Profile families — every catalog entry above carries a
-            // [family: <name>] tag. Profiles in the same family share the
-            // same underlying mechanic; switching within a family is
-            // usually a parameter tweak in disguise (e.g., D-Flow → Londinium:
-            // both lever-decline). This block is added unconditionally
-            // after the catalog so the rule sits where the data is.
+            // Right after the catalog, so the family rule sits where the tags are.
             base += QStringLiteral(R"(
 
 ## Profile families
@@ -1104,18 +923,12 @@ Describe a different profile qualitatively — "lower temperature regime", "high
 )");
         }
 
-        // Cross-cutting reference sections (Skip-Catalog: true) — currently
-        // contains "Cross-Profile Grind Ordering". Injected within the espresso
-        // path (filter and pour-over excluded) so the model can reason about
-        // cross-profile and cross-roast grind direction.
         const QString crossProfile = crossProfileReferenceContent();
         if (!crossProfile.isEmpty()) {
             base += QStringLiteral("\n\n") + crossProfile;
         }
     }
 
-    // Look up profile-specific knowledge by KB ID (computed from title/alias matching),
-    // falling back to fuzzy title/editorType matching for shots without a stored KB ID
     QString resolvedKbId = profileKbId;
     loadProfileKnowledge();
     if (resolvedKbId.isEmpty() || !s_profileKnowledge.contains(resolvedKbId)) {
@@ -1123,17 +936,9 @@ Describe a different profile qualitatively — "lower temperature regime", "high
     }
     if (!resolvedKbId.isEmpty() && s_profileKnowledge.contains(resolvedKbId)) {
         const auto pk = s_profileKnowledge.value(resolvedKbId);
-        // Name the KB entry explicitly (issue #1459): without a label here,
-        // this prose was indistinguishable from any other catalog entry's
-        // description, and the model picked a plausible-sounding catalog
-        // name by matching the DESCRIBED characteristics (e.g. attributing
-        // Allongé's "constant ~4.5 ml/s flow, low pressure" to TurboTurbo,
-        // which shares that description) instead of the shot's actual
-        // profile. `pk.name` is the matched KB entry's canonical display
-        // name, NOT the shot's own title, and NOT its `family` tag (the
-        // `[family: ...]` cluster used elsewhere for switching guidance) —
-        // a custom or renamed profile can resolve to this KB entry while
-        // having a different title in `result.profile.title`.
+        // Name the KB entry explicitly (#1459): unlabelled, the model matched
+        // the DESCRIBED characteristics to a catalog name (Allongé's
+        // "constant ~4.5 ml/s flow, low pressure" credited to TurboTurbo).
         base += QStringLiteral("\n\n## Current Profile Knowledge: ") + pk.name + QStringLiteral("\n\n"
             "Curated knowledge for the profile matched to this shot. The heading is the matched KB "
             "entry's canonical name; the shot's actual title is `result.profile.title` and may "
@@ -1331,7 +1136,6 @@ double ShotSummarizer::findValueAtTime(const QVector<QPointF>& data, double time
 {
     if (data.isEmpty()) return 0;
 
-    // Use binary search for O(log N) lookup in time-sorted data
     auto it = std::lower_bound(data.begin(), data.end(), time, [](const QPointF& p, double t) {
         return p.x() < t;
     });
@@ -1339,11 +1143,10 @@ double ShotSummarizer::findValueAtTime(const QVector<QPointF>& data, double time
     if (it == data.end()) return data.last().y();
     if (it == data.begin()) return it->y();
 
-    // Linear interpolation between *prev and *it
     const auto& p1 = *(it - 1);
     const auto& p2 = *it;
     double dx = p2.x() - p1.x();
-    if (std::abs(dx) < 1e-6) return p2.y(); // Guard against division by zero
+    if (std::abs(dx) < 1e-6) return p2.y();
 
     double t = (time - p1.x()) / dx;
     return p1.y() + t * (p2.y() - p1.y());

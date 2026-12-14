@@ -20,12 +20,7 @@
 #include <QSqlError>
 #include <QCoreApplication>
 
-
-// Strip per-detector implementation-detail blocks (currently `gates`) from
-// detectorResults so MCP responses only expose the user-facing scalars the
-// detectors commit to externally. Threshold values inside `gates` (e.g.
-// chokedFlowMaxMlPerSec) are scratch input/output for the detector and
-// invite the LLM to reason about them as if they were dialing parameters.
+// `gates` thresholds (e.g. chokedFlowMaxMlPerSec) invite the LLM to treat them as dialing parameters.
 static void stripDetectorInternals(QJsonObject& obj)
 {
     if (!obj.contains("detectorResults"))
@@ -48,20 +43,14 @@ static void stripDetectorInternals(QJsonObject& obj)
 using McpShotsHelpers::reshapeDetectorEnvelopes;
 using McpShotsHelpers::stripTimeSeriesFields;
 
-// Resolve the detail argument. Default "summary" — drops time-series, debugLog,
-// profileJson. "full" — return the complete projection. Unknown values fall
-// back to summary so the LLM gets a usable response rather than the 200K-char
-// firehose.
+// Unknown values fall back to summary rather than the 200K-char firehose.
 static bool wantsFullDetail(const QJsonObject& args)
 {
     return args.value("detail").toString() == QStringLiteral("full");
 }
 
-// Replace 0 with null for enjoyment0to100/drinkTdsPct/drinkTdsTempC/drinkEyPct so MCP
-// consumers can distinguish unrated shots (and shots without TDS/EY
-// measurements) from a deliberate zero. The QML UI already does this
-// implicitly with `(value || 0) > 0 ? value : "-"` on display; this gives
-// the LLM the same signal.
+// So MCP consumers can tell unrated/unmeasured shots from a deliberate zero,
+// as the QML display's "-" does.
 static void nullifyUnratedFields(QJsonObject& obj)
 {
     static const char* ratingFields[] = {
@@ -77,9 +66,7 @@ static void nullifyUnratedFields(QJsonObject& obj)
     }
 }
 
-// MCP consumers get the Bean Base snapshot as a parsed `beanBase` object —
-// LLMs cannot reliably read a double-encoded JSON string. Absent/unparseable
-// snapshots are simply omitted (sparse, like the projection's own emit).
+// LLMs cannot reliably read a double-encoded JSON string.
 static void reshapeBeanBase(QJsonObject& obj)
 {
     if (!obj.contains("beanBaseJson"))
@@ -105,7 +92,6 @@ static void reshapePortal(QJsonObject& obj)
 
 void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistory)
 {
-    // shots_list
     registry->registerAsyncTool(
         "shots_list",
         "List recent shots with optional filters. Returns summary data (no time-series).",
@@ -130,7 +116,6 @@ void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistor
                 return;
             }
 
-            // Capture current time on the main thread before spawning background work
             auto now = QDateTime::currentDateTime();
             QString currentDateTime = now.toOffsetFromUtc(now.offsetFromUtc()).toString(Qt::ISODate);
 
@@ -163,21 +148,12 @@ void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistor
                 qint64 totalCount = 0;
 
                 if (!withTempDb(dbPath, "mcp_shots_list", [&](QSqlDatabase& db) {
-                    // Grinder model resolves through the equipment_id pointer
-                    // (the per-shot grinder_model column is dropped in migration
-                    // 23, add-equipment-packages task 4.1).
-                    // Recipe identity resolves through s.recipe_id the same way
-                    // (history-recipe-identity): live from `recipes`, so a rename
-                    // is reflected here too. A shot-linked recipe can only be
-                    // archived, never deleted, so the row always resolves.
+                    // Grinder model resolves through equipment_id (migration 23,
+                    // add-equipment-packages task 4.1); recipe identity through
+                    // s.recipe_id, live (history-recipe-identity). A shot-linked
+                    // recipe can only be archived, never deleted.
                     // EVERY shots column is qualified `s.`: joining `recipes` makes
-                    // ten names ambiguous (bag_id, beanbase_id, created_at,
-                    // equipment_id, hot_water_json, id, profile_json, steam_json,
-                    // updated_at, yield_mode), and SQLite rejects the whole
-                    // statement on any one of them. Do not hand-maintain that list
-                    // — recompute it from the two CREATE TABLEs plus their
-                    // ALTER TABLE ADD COLUMN migrations if you need it. Qualifying
-                    // unconditionally is what makes the list not matter.
+                    // ten names ambiguous and SQLite rejects the whole statement.
                     QString sql = QStringLiteral(
                                   "SELECT s.id, s.timestamp, s.profile_name, s.dose_weight, s.final_weight, "
                                   "s.duration_seconds, s.enjoyment, "
@@ -190,9 +166,7 @@ void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistor
                                   "WHERE 1=1 ")
                         .arg(BagJoin::selectList({BagJoin::Field::Roaster, BagJoin::Field::Coffee}),
                              BagJoin::joins());
-                    // Aliased `s` as well, though it skips the equipment and recipe joins: it lets the shared
-                    // WHERE fragments below carry one qualified spelling instead of
-                    // two that can drift apart.
+                    // Aliased `s` too, so the shared WHERE fragments have one spelling.
                     QString countSql = QStringLiteral("SELECT COUNT(*) FROM shots s %1 WHERE 1=1 ").arg(BagJoin::joins());
 
                     if (!profileFilter.isEmpty()) {
@@ -232,13 +206,10 @@ void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistor
                     sql += " ORDER BY s.timestamp DESC LIMIT " + QString::number(limit) + " OFFSET " + QString::number(offset);
 
                     QSqlQuery query(db);
-                    // prepare() checked with || so it SHORT-CIRCUITS. Calling
-                    // exec() after a failed prepare clears lastError and then
-                    // reports whatever the finalized statement produces —
-                    // "Parameter count mismatch" with any filter bound — which
-                    // sends the reader hunting a bind bug instead of the real
-                    // "ambiguous column name". (qsqlquery.cpp clears the error
-                    // before delegating; qsql_sqlite.cpp clears it again.)
+                    // exec() after a failed prepare clears lastError and reports
+                    // "Parameter count mismatch" instead of the real error
+                    // (qsqlquery.cpp clears it before delegating; qsql_sqlite.cpp
+                    // clears it again), so exec() is skipped.
                     const bool prepared = query.prepare(sql);
                     if (!prepared)
                         MCP_WARN_TAGGED("shots_list", QStringLiteral("prepare failed - %1").arg(query.lastError().text()));
@@ -268,15 +239,11 @@ void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistor
                             shot["grinderSetting"] = query.value("grinder_setting").toString();
                             const qint64 rpm = query.value("rpm").toLongLong();
                             if (rpm > 0)
-                                shot["rpm"] = rpm;  // RPM half of the dial-in (sparse)
+                                shot["rpm"] = rpm;
                             shot["grinderModel"] = query.value("grinder_model").toString();
-                            // Sparse: both omitted when the shot used no recipe,
-                            // so their presence alone answers "was this a recipe
-                            // drink?" without a sentinel value to interpret.
-                            // Both or neither. Emitting an id beside an empty name
-                            // would defeat the sparse convention's whole point —
-                            // presence answers "was this a recipe drink?" — and an
-                            // LLM client renders the empty string literally.
+                            // Sparse, both or neither: presence alone answers "was
+                            // this a recipe drink?", and an LLM renders an empty
+                            // name literally.
                             const qint64 recipeId = query.value("recipe_id").toLongLong();
                             const QString recipeName = query.value("recipe_name").toString();
                             if (recipeId > 0 && !recipeName.isEmpty()) {
@@ -296,8 +263,6 @@ void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistor
                                     || sb == QStringLiteral("volume"))
                                     shot["stoppedBy"] = sb;
                             }
-                            // Use the saved target weight (from yield_override column) if set,
-                            // else fall back to the profile snapshot's target_weight.
                             double targetWeight = query.value("yield_override").toDouble();
                             if (targetWeight > 0) {
                                 shot["targetWeightG"] = targetWeight;
@@ -314,13 +279,8 @@ void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistor
                             shots.append(shot);
                         }
                     } else {
-                        // A bare `if (exec())` with no else is how a broken query
-                        // here reaches a user: the loop is skipped, the count query
-                        // still succeeds because it does not join, and the tool
-                        // answers `shots: []` beside a non-zero `total` — forever,
-                        // with no log line and no error field. That is exactly what
-                        // an unqualified `profile_json` did once the recipes join
-                        // landed. Report it instead.
+                        // Unreported, a broken query answers `shots: []` beside a
+                        // non-zero `total`: the count query does not join.
                         const QString why = prepared ? query.lastError().text()
                                                      : QStringLiteral("statement did not prepare");
                         MCP_WARN_TAGGED("shots_list", QStringLiteral("query failed - %1").arg(why));
@@ -342,10 +302,8 @@ void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistor
                         countQuery.bindValue(":after", afterEpoch);
                     if (beforeEpoch > 0)
                         countQuery.bindValue(":before", beforeEpoch);
-                    // The count query needs the same treatment as the data query
-                    // above: swallowed here, totalCount stays 0, which makes
-                    // hasMore false and nextOffset null — a client paginating gets
-                    // a truncated result set and no error.
+                    // Swallowed, totalCount stays 0 and a paginating client gets a
+                    // truncated result set with no error.
                     if (!countQuery.exec()) {
                         MCP_WARN_TAGGED("shots_list",
                                         QStringLiteral("count query failed - %1")
@@ -373,9 +331,8 @@ void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistor
                         ? QJsonValue(static_cast<qint64>(offset) + returned)
                         : QJsonValue(QJsonValue::Null);
 
-                    // Per MCP 2025-06-18: emit a resource_link block per shot
-                    // pointing at decenza://shots/{id} so subscribing clients
-                    // can correlate the result with future resource updates.
+                    // MCP 2025-06-18 resource_link per shot, so subscribing
+                    // clients can correlate it with future resource updates.
                     QJsonArray links;
                     for (const QJsonValue& v : std::as_const(shots)) {
                         const QJsonObject s = v.toObject();
@@ -396,7 +353,6 @@ void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistor
         },
         "read", McpTierCore);
 
-    // shots_get_detail
     registry->registerAsyncTool(
         "shots_get_detail",
         "Get a shot record. Default detail='summary' returns scalars, phase summaries, "
@@ -467,7 +423,6 @@ void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistor
         },
         "read", McpTierCore);
 
-    // shots_compare
     registry->registerAsyncTool(
         "shots_compare",
         "Compare 2 or more shots against the OLDEST one (the base). `comparison` lists, per "
@@ -519,9 +474,6 @@ void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistor
                         ShotRecord record = ShotHistoryStorage::loadShotRecordStatic(db, shotId, nullptr, Q_FUNC_INFO);
                         ShotProjection shot = ShotHistoryStorage::convertShotRecord(record);
                         if (!shot.isValid()) {
-                            // Dropped IDs used to vanish: the caller got a shorter
-                            // array and could only detect the loss by comparing
-                            // counts, with no way to learn WHICH id was bad.
                             unresolved.append(shotId);
                             continue;
                         }
@@ -541,9 +493,6 @@ void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistor
                 })) {
                     result["error"] = "Failed to open shot database";
                 } else if (shots.isEmpty()) {
-                    // Nothing resolved, so there is nothing to compare — a result
-                    // with an empty `shots` array and a `count` of 0 would read as
-                    // a successful comparison of nothing.
                     QStringList ids;
                     for (const QJsonValue& v : std::as_const(unresolved))
                         ids << QString::number(v.toInteger());
@@ -554,12 +503,8 @@ void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistor
                 if (!result.contains("error")) {
                     if (!unresolved.isEmpty())
                         result["unresolvedShotIds"] = unresolved;
-                    // Dedupe shared profile metadata. Comparing dial-in
-                    // iterations on a single profile is the common case, and
-                    // profileNotes is ~700 chars per shot — hoisting it to
-                    // sharedProfile saves ~20% of payload at N=2 and scales
-                    // with N. When shots span multiple profiles, leave the
-                    // per-shot fields in place.
+                    // Hoist shared profile metadata: profileNotes is ~700 chars
+                    // per shot, so this saves ~20% of payload at N=2.
                     if (shots.size() >= 2) {
                         const QJsonObject first = shots.first().toObject();
                         const QString sharedName = first.value("profileName").toString();
@@ -611,7 +556,6 @@ void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistor
         },
         "read", McpTierCore);
 
-    // shots_get_debug_log — read the per-shot debug log with pagination
     registry->registerAsyncTool(
         "shots_get_debug_log",
         "Read the debug log captured during one shot: BLE frames, phase transitions, stop-at-weight "
@@ -666,9 +610,7 @@ void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistor
             qsizetype limit = qBound(qsizetype(1), static_cast<qsizetype>(args["limit"].toInt(500)), qsizetype(2000));
             const QString filter = args["filter"].toString();
             const bool regexMode = args["regex"].toBool(false);
-            // tail:0 (or a negative value, clamped to 0) means "no tail" — must NOT be
-            // treated the same as a real tail request below, or hasMore gets forced to
-            // false on an ordinary paginated page that may have more lines beyond it.
+            // tail <= 0 means "no tail"; treating it as one would force hasMore false.
             const qsizetype tail = args.contains("tail")
                 ? qMax(qsizetype(0), static_cast<qsizetype>(args["tail"].toInt(0))) : 0;
             const bool tailActive = tail > 0;
@@ -688,7 +630,7 @@ void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistor
                         if (debugLog.isEmpty()) {
                             result["error"] = "No debug log for shot " + QString::number(shotId);
                         } else if (filter.isEmpty() && !tailActive && !dedupe) {
-                            // Unnarrowed — original chunk behavior/shape, unchanged.
+                            // Unnarrowed: the plain chunk shape.
                             const QStringList allLines = debugLog.split('\n');
                             const qsizetype totalLines = allLines.size();
 

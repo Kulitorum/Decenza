@@ -18,10 +18,8 @@
 namespace {
 
 // signature -> what that shape resolves to, built once from the shipped profile
-// set. Both members are derived from the same walk: `kbIds` is what resolution
-// reads, `profiles` is what the dial-in difference block reads. Kept side by
-// side rather than derived on demand so neither consumer can see a bucket the
-// other's view of does not account for.
+// set. `kbIds` is what resolution reads, `profiles` what the dial-in difference
+// block reads; built in one walk so neither sees a bucket the other does not.
 struct ShapeBucket {
     QStringList kbIds;                              // unique, sorted
     QVector<ProfileShapeIndex::BundledMatch> profiles;  // sorted by resourcePath
@@ -32,49 +30,35 @@ bool s_loaded = false;
 QMutex s_mutex;
 
 // Build the index from `:/profiles/*.json`, keeping only profiles whose own
-// TITLE resolves to a KB entry through the existing title steps. A shipped
-// profile with no KB entry has no facts to lend, so indexing it would only
-// create buckets that can never transfer anything.
+// TITLE resolves to a KB entry: a shipped profile with no KB entry has no facts
+// to lend.
 //
-// Cost: one-time per process, paid by the first profile that reaches EITHER
-// shape resolution or the dial-in difference block. It is no longer only the
-// title-resolution failures: compareWithBundledBase() looks the shape up before
-// it branches on origin, so a title-resolved profile builds the index too — and
-// that is the population the difference block targets.
+// Cost: one-time per process, paid by the first profile that reaches shape
+// resolution or the dial-in difference block (compareWithBundledBase() looks the
+// shape up before branching on origin, so title-resolved profiles build it too).
 //
 // MEASURED, 2023 MacBook Pro, DEBUG build with ASan+UBSan, 100 shipped
 // profiles through Profile::fromJson: 48 ms, yielding 85 shapes. Release is
-// materially faster (sanitizers dominate this workload) but is not measured
-// here, so treat 48 ms as the pessimistic bound rather than the typical one.
-// A warm lookup afterwards is a hash probe.
+// materially faster (sanitizers dominate this workload) but is not measured, so
+// treat 48 ms as the pessimistic bound. A warm lookup afterwards is a hash probe.
 //
-// Where that lands, all FOUR callers:
+// The four callers:
 //   - shot SAVE (main thread, machine idle after the shot),
 //   - shot LOAD (background DB thread),
-//   - the profile CATALOG SCAN, ProfileManager::refreshProfiles() — main
-//     thread, synchronous, and reached from profile save/delete/import,
-//     Visualizer import and startup. This is the one a user can feel: a cold
-//     index (48 ms worst case above) lands on top of that scan's own
-//     per-profile Profile::fromJson. It is a discrete user action rather than
-//     a repeating binding, and it is paid once per process, which is why it is
-//     accepted rather than threaded.
-//   - the DIAL-IN DIFFERENCE BLOCK, on knowledge-dialog open (main thread).
-//     In practice the catalog scan has already paid for it by then — the dialog
-//     is reached from a profile list or a shot page, both of which follow a
-//     scan — but a cold index CAN land here, and this is the one place where a
-//     user is waiting on a dialog rather than on a page they already asked to
-//     rebuild.
+//   - the profile CATALOG SCAN, ProfileManager::refreshProfiles(): main thread,
+//     synchronous, reached from profile save/delete/import, Visualizer import
+//     and startup. The one a user can feel; accepted because it is a discrete
+//     action, not a repeating binding, and paid once per process.
+//   - the DIAL-IN DIFFERENCE BLOCK on knowledge-dialog open (main thread).
+//     A scan has usually paid already, but a cold index CAN land here.
 // It must NOT be called from a QML binding or anything per-sample.
 //
-// Caller must hold s_mutex. The lock deliberately covers the READS in
-// candidatesForShape and bundledProfilesForShape too: a double-checked `if (s_loaded) return;` outside the
-// mutex is a data race on a plain bool AND on the QHash, and its benign
-// outcome is the worst possible one here — a torn read yields an empty
-// QStringList, which resolveProfileKb cannot distinguish from a legitimate
-// no-match, so a shot would silently lose its suppression flags once,
-// unreproducibly. An uncontended QMutex on a path that already costs a hash
-// probe is not a measurable cost, and TSan is unavailable in this build so
-// nothing would have caught the race.
+// Caller must hold s_mutex, which also covers the READS in candidatesForShape
+// and bundledProfilesForShape: a double-checked `if (s_loaded) return;` outside
+// it is a data race on the bool and the QHash, and a torn read yields an empty
+// QStringList that resolveProfileKb cannot tell from a real no-match, so a shot
+// would silently lose its suppression flags. An uncontended QMutex beside a
+// hash probe is not a measurable cost, and TSan is unavailable in this build.
 void loadIndexLocked()
 {
     if (s_loaded) return;
@@ -90,11 +74,9 @@ void loadIndexLocked()
     for (const QString& name : files) {
         QFile f(dir.filePath(name));
         if (!f.open(QIODevice::ReadOnly)) {
-            // A shipped profile that cannot be opened is a packaging defect,
-            // not a data outcome: its shape silently stops matching for every
-            // user, forever, and the only symptom is the feature quietly not
-            // working. Loud, and counted, so the summary line below cannot
-            // read as a healthy build.
+            // A packaging defect, not a data outcome: its shape silently stops
+            // matching for every user. Loud, and counted, so the summary line
+            // below cannot read as a healthy build.
             DIAG_WARN(PROFILES, "ProfileShapeIndex").nospace()
                 << "cannot open shipped profile '" << name
                 << "' - its shape will never match; the index is incomplete";
@@ -116,10 +98,7 @@ void loadIndexLocked()
 
         // isValid() is a STRICTER bar than "parsed": it also rejects an
         // unsupported step key and a malformed value. Checked here so the index
-        // never hands out a candidate the comparator would then reject — the
-        // divergence was real, because a shipped profile carrying a step key the
-        // parser does not know indexed cleanly with no warning anywhere, and
-        // then failed at compare time where the only report of it lived.
+        // never hands out a candidate the comparator would then reject.
         if (!p.isValid()) {
             DIAG_WARN(PROFILES, "ProfileShapeIndex").nospace()
                 << "shipped profile '" << name
@@ -134,7 +113,7 @@ void loadIndexLocked()
 
         const QString kbId =
             ShotSummarizer::computeProfileKbId(p.title(), p.editorType());
-        if (kbId.isEmpty()) continue;  // no facts to lend
+        if (kbId.isEmpty()) continue;
         ++resolved;
 
         ShapeBucket& bucket = s_index[sig];
@@ -146,9 +125,8 @@ void loadIndexLocked()
         bucket.profiles.append({ dir.filePath(name), kbId });
     }
 
-    // Sorted so a bucket's contents never depend on directory enumeration
-    // order — callers compare and log these sets, and an order-dependent
-    // result would be an order-dependent resolution.
+    // Sorted so a bucket never depends on directory enumeration order: callers
+    // compare and log these sets.
     for (ShapeBucket& bucket : s_index) {
         bucket.kbIds.sort();
         std::sort(bucket.profiles.begin(), bucket.profiles.end(),
@@ -160,24 +138,16 @@ void loadIndexLocked()
 
     s_loaded = true;
 
-    // An empty index means shape resolution is off for this whole process, and
-    // every user silently gets back the false-positive channeling and
-    // flow-trend findings this feature exists to suppress. Reported, but at
-    // INFO, because every cause of it is either already reported by whoever
-    // owns it or is not a fault at all:
-    //
-    //  - `:/profiles` absent — a link-time fact. Impossible in the app
-    //    (profiles.qrc is unconditional on the Decenza target) and the normal
-    //    state of a test binary that links the KB but not the 494 KB set.
-    //  - a file unreadable or unparseable — already warned per file above.
-    //  - every file readable but none RESOLVING — that is the KB not being
-    //    loaded, which loadProfileKnowledge() warns about itself. Warning here
-    //    too would double-report its failure, and it is exactly the state of
-    //    the four test binaries that link profiles.qrc without the KB, none of
-    //    which caused a defect.
-    //
-    // So: state it, do not raise it. The per-file warnings above are the ones
-    // that name something genuinely wrong.
+    // An empty index turns shape resolution off for the whole process, bringing
+    // back the false-positive channeling and flow-trend findings it suppresses.
+    // INFO, because every cause is reported by its owner or is not a fault:
+    //  - `:/profiles` absent: impossible in the app (profiles.qrc is
+    //    unconditional on the Decenza target), normal in a test binary that
+    //    links the KB but not the 494 KB set.
+    //  - a file unreadable or unparseable: already warned per file above.
+    //  - none RESOLVING: the KB is not loaded, which loadProfileKnowledge()
+    //    warns about itself; the state of the four test binaries that link
+    //    profiles.qrc without the KB.
     if (s_index.isEmpty()) {
         DIAG_INFO(PROFILES, "ProfileShapeIndex").nospace()
             << "empty - " << files.size() << " file(s) in :/profiles, "
@@ -187,14 +157,8 @@ void loadIndexLocked()
         return;
     }
 
-    // `resolved` counts PROFILES that contributed, not distinct ids — two
-    // shipped profiles resolving to one entry contribute twice here and add
-    // one id to one bucket, so shapes < resolved is normal and not a defect.
-    //
-    // No bracketed marker: [ProfileShape] would be a hand-typed prefix that
-    // core/logtags.h does not register, which advertises a subsystem query
-    // that returns nothing (LOGGING.md, rule 5). A plain class-name prefix
-    // claims nothing it cannot deliver.
+    // `resolved` counts PROFILES that contributed, not distinct ids, so
+    // shapes < resolved is normal.
     DIAG_DEBUG(PROFILES, "ProfileShapeIndex").nospace()
         << "built shape index: " << s_index.size()
         << " shapes from " << resolved << " of " << parsed
@@ -219,7 +183,7 @@ QVector<BundledMatch> bundledProfilesForShape(const Profile& p)
 {
     const QString sig = p.shapeSignature();
     if (sig.isEmpty()) return {};
-    QMutexLocker lock(&s_mutex);   // same lock, same reason as above
+    QMutexLocker lock(&s_mutex);
     loadIndexLocked();
     return s_index.value(sig).profiles;
 }
@@ -237,10 +201,9 @@ void resetForTesting()
 
 namespace {
 
-// Do two delta lists say the SAME thing about a profile? Used only to decide
-// whether tied candidates may be merged into one entry-level answer: if they
-// disagree about any value, there is no true "before" column to render and the
-// comparison must abstain rather than pick one sibling's numbers.
+// Do two delta lists say the SAME thing about a profile? Decides whether tied
+// candidates may merge into one entry-level answer: if they disagree about any
+// value there is no true "before" column, and the comparison must abstain.
 bool sameDeltas(const QVector<ProfileFieldDelta>& a, const QVector<ProfileFieldDelta>& b)
 {
     if (a.size() != b.size()) return false;
@@ -270,17 +233,11 @@ DialInComparison compareWithBundledBase(const Profile& p, const KbResolution& re
     DialInComparison out;
     if (resolution.isEmpty()) return out;
 
-    // SHAPE is the gate, whichever way the id was reached. bundledProfilesForShape
-    // returns nothing for a frameless profile and for one whose structure matches
-    // no bundled profile, which is exactly the "no block" case — no separate
-    // check needed for either.
+    // No candidates covers both a frameless profile and an unmatched structure.
     QVector<BundledMatch> candidates = ProfileShapeIndex::bundledProfilesForShape(p);
     if (candidates.isEmpty()) return out;
 
     if (resolution.origin == KbResolution::Origin::Title) {
-        // The entry on screen is the one the title resolved to, so the base must
-        // be a profile THAT entry was authored against. A same-shape bundled
-        // profile carrying a different entry is not what the prose describes.
         const QString id = resolution.ids.first();
         QVector<BundledMatch> sameEntry;
         for (const BundledMatch& m : candidates)
@@ -289,18 +246,10 @@ DialInComparison compareWithBundledBase(const Profile& p, const KbResolution& re
         if (candidates.isEmpty()) return out;
     }
 
-    // Fewest differing dial-in fields wins. The deltas are kept because the
-    // winner's list IS the block — recomputing it separately would let the
-    // selection and the thing selected drift apart.
-    //
-    // EVERY candidate level with the best count is kept, not just the first.
-    // The tie is on the delta COUNT, and equal counts do not imply equal
-    // content: the six bundled tea profiles all differ from an 85 degree copy
-    // on the same NUMBER of fields, while each states a different "before"
-    // value. (The count itself is pinned by the test, not asserted here — an
-    // unverified figure in a comment is how the last three defects in this
-    // file got written.) Keeping only the first one's list showed the user
-    // numbers from a profile they had never brewed.
+    // EVERY candidate tied on the best count is kept: equal counts are not
+    // equal content. The six bundled tea profiles all differ from an 85
+    // degree copy on the same NUMBER of fields while each states a different
+    // "before" value (the count is pinned by the test, not asserted here).
     struct Scored {
         QString path;
         QString title;
@@ -313,12 +262,10 @@ DialInComparison compareWithBundledBase(const Profile& p, const KbResolution& re
     for (const BundledMatch& m : candidates) {
         const Profile bundled = Profile::loadFromFile(m.resourcePath);
         if (!bundled.isValid()) {
-            // The index refuses an invalid profile at build time, so this is
-            // unreachable short of the resource system changing under us. It must
-            // ABSTAIN rather than skip: a candidate we cannot read makes the set
-            // incomplete, and an incomplete set cannot establish "strictly
-            // nearest". Skipping instead would promote a worse candidate to
-            // winner and could turn a genuine tie into a confident wrong answer.
+            // Unreachable short of the resource system changing: the index
+            // refuses invalid profiles. ABSTAIN rather than skip: an incomplete
+            // set cannot establish "strictly nearest", and skipping could turn
+            // a genuine tie into a confident wrong answer.
             DIAG_WARN(PROFILES, "ProfileShapeIndex").nospace()
                 << "bundled base '" << m.resourcePath
                 << "' did not load; the candidate set is incomplete, so no base "
@@ -341,19 +288,13 @@ DialInComparison compareWithBundledBase(const Profile& p, const KbResolution& re
 
     // A profile compared with itself is the documentation, not a copy of it.
     //
-    // Gated on the DELTAS, not on Profile::functionallyEqual(). That predicate
-    // deliberately ignores profile-level limits (its own comment says so) and
-    // never compares a frame's display name — which is five of the fields this
-    // block exists to show. Using it meant a user who changed only the yield, a
-    // pressure/flow limit, or a step name was told nothing at all, in exactly
-    // the population the feature targets.
+    // Gated on the DELTAS, not Profile::functionallyEqual(), which ignores
+    // profile-level limits and never compares a frame's display name: five of
+    // the fields this block shows.
     //
-    // Checked against EVERY tied candidate's title, not just the first one's.
-    // chinese green and white tea are byte-identical apart from their titles, so
-    // opening the dialog on the bundled white tea scores chinese green first;
-    // comparing only that one's title let the self-check miss, and the block
-    // announced "Unchanged copy of Tea" on the profile that IS the
-    // documentation.
+    // Checked against EVERY tied candidate's title: chinese green and white tea
+    // are byte-identical apart from their titles, so the bundled white tea
+    // scores chinese green first.
     if (bestCount == 0)
         for (const Scored& s : best)
             if (s.title == p.title()) return {};
@@ -361,23 +302,6 @@ DialInComparison compareWithBundledBase(const Profile& p, const KbResolution& re
     const Scored* winner = &best.first();
 
     if (best.size() > 1) {
-        // Several candidates are equally near. Two conditions must BOTH hold for
-        // the block to be shown, and the second is the one an earlier version of
-        // this code missed.
-        //
-        // 1. They must describe the same KNOWLEDGE. Across entries, naming one
-        //    asserts a relationship the comparison did not establish.
-        //
-        // 2. They must say the same thing about this profile. Equal counts are
-        //    not equal content — an 85 degree tea copy ties all six bundled tea
-        //    profiles at the same row count while each carries a different
-        //    "before" value, and there is then no true column to render. Naming
-        //    the entry does not rescue that: the numbers beside it would still
-        //    be one arbitrary sibling's.
-        //
-        // Where both hold — a renamed but untouched copy of one of two identical
-        // twins, say — the block is shown against the ENTRY, because every tied
-        // candidate agrees on what it would say.
         QSet<QString> distinctIds;
         for (const Scored& s : best) distinctIds.insert(s.kbId);
         if (distinctIds.size() > 1) return {};
@@ -385,11 +309,9 @@ DialInComparison compareWithBundledBase(const Profile& p, const KbResolution& re
         for (const Scored& s : best)
             if (!sameDeltas(s.deltas, winner->deltas)) return {};
 
-        // An entry-level answer needs an entry NAME. Falling through without
-        // one would drop to the single-winner path below and label the block
-        // with winner->title — the first tied candidate's own bundled title,
-        // chosen by iteration order, which is exactly the arbitrary pick the
-        // two conditions above exist to prevent. Abstain instead.
+        // An entry-level answer needs an entry NAME. winner->title would be
+        // the first tied candidate's, the arbitrary pick the checks above
+        // prevent. Abstain instead.
         const QString canonical = ShotSummarizer::canonicalNameForKbId(winner->kbId);
         if (canonical.isEmpty()) return {};
 
@@ -409,9 +331,9 @@ DialInComparison compareWithBundledBase(const Profile& p, const KbResolution& re
 
 KbResolution resolveProfileKb(const Profile& p)
 {
-    // Title steps first and unchanged. Every shipped/starter profile and both
+    // Title steps first. Every shipped/starter profile and both
     // editor-canonical outputs resolve here, so the shape step cannot alter a
-    // built-in's resolution — it is only ever reached after a total miss.
+    // built-in's resolution.
     const QString titleId =
         ShotSummarizer::computeProfileKbId(p.title(), p.editorType());
     if (!titleId.isEmpty())
@@ -419,13 +341,11 @@ KbResolution resolveProfileKb(const Profile& p)
 
     const QStringList byShape = ProfileShapeIndex::candidatesForShape(p);
     if (byShape.isEmpty())
-        return {};   // explicitly unresolved, exactly as before this change
+        return {};
 
-    // qInfo, not qDebug: this records an inference the app made on the user's
-    // behalf that changes what their shot is told about. The connections views
-    // default to minLevel INFO (LOGGING.md), so a DEBUG line here would be
-    // absent from the surface a user or their assistant actually reads. It is
-    // not chatty — it fires only for a profile whose title resolved to nothing
+    // INFO, not DEBUG: an inference made on the user's behalf that changes what
+    // their shot is told, and the connections views default to minLevel INFO
+    // (LOGGING.md). It fires only for a profile whose title resolved to nothing
     // and whose shape then matched, which no shipped profile ever does.
     DIAG_INFO(PROFILES, "ProfileShapeIndex").nospace()
         << "'" << p.title() << "' resolved by shape to ["

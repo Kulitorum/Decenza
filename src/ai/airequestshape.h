@@ -6,8 +6,7 @@
 #include <QUrl>
 
 // Request-shape rules every caller of a cloud AI provider must apply: the
-// advisor (aiprovider.cpp) and the bulk translator (translationmanager.cpp),
-// which once hand-rolled its own bodies and missed them.
+// advisor (aiprovider.cpp) and the bulk translator (translationmanager.cpp).
 //
 // Header-only, depending on nothing but Qt types, on purpose:
 // decenza_testlib compiles translationmanager.cpp but not the AI stack, and
@@ -30,8 +29,8 @@ constexpr int kMaxOutputTokens = 4096;
 //
 // The direct-provider values were verified live on 2026-10-05, OpenRouter's on
 // 2026-10-06, and Terra/Luna advisor efforts on 2026-10-30 (tools/ai_model_eval).
-// A model added to a catalog must be probed
-// and added here and to tst_aiproviders' verified table.
+// A model added to a catalog must be probed and added here and to
+// tst_aiproviders' verified table.
 
 // claude-sonnet-5-5 rejects {"type":"disabled"} and asks for "between_tools"
 // (no thinking before the reply); every other model, Haiku 5.5 included, takes "disabled".
@@ -122,15 +121,14 @@ inline void setOpenRouterReasoning(QJsonObject& requestBody, const QString& mode
 }
 
 // Match direct Luna's advisor effort (live-probed 2026-10-30); Test Connection
-// keeps none at its 10-token cap. Other models retain their existing settings.
+// keeps none at its 10-token cap.
 inline void setOpenRouterAdvisorReasoning(QJsonObject& requestBody, const QString& model)
 {
     setOpenRouterReasoning(requestBody, model);
     if (model == kOpenRouterDefaultModel)
         requestBody["reasoning"] = QJsonObject{{QStringLiteral("effort"), QStringLiteral("medium")}};
 }
-// Each provider's URL and auth headers. baseUrl is the user's custom endpoint,
-// which replaces the provider's own host when set. timeoutMs 0 defers to the network manager's timeout.
+// timeoutMs 0 defers to the network manager's timeout.
 inline QNetworkRequest jsonRequest(const QUrl& url, int timeoutMs)
 {
     QNetworkRequest req(url);

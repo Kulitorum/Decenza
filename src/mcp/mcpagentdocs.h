@@ -4,18 +4,12 @@
 #include <QString>
 #include <QStringList>
 
-// Long-form per-tool documentation, kept OUT of the `tools/list` descriptions.
-//
-// A tool description has to carry what a client needs in order to CHOOSE the tool
-// and fill its arguments, and nothing else: every byte of it is paid on every
-// listing, by every client, forever. Output-field meanings, worked sequences and
-// the interaction rules that used to make descriptions 700-2300 characters live
-// here instead, and are read on demand — `get_agent_file(topic)` for clients that
-// use tools, `decenza://tools/<topic>` for clients that use resources.
+// Long-form per-tool documentation, kept OUT of the `tools/list` descriptions,
+// whose every byte is paid on every listing by every client. Read on demand via
+// `get_agent_file(topic)` or `decenza://tools/<topic>`.
 //
 // Both surfaces derive their topic list from the resource directory, so adding a
-// markdown file to resources/ai/tools/ (and to resources/ai.qrc) is the whole
-// job — there is no list in code to update, and therefore none to forget.
+// markdown file to resources/ai/tools/ (and to resources/ai.qrc) is the whole job.
 namespace McpAgentDocs {
 
 inline QString topicPath(const QString& topic)

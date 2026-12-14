@@ -60,8 +60,7 @@ bool replace(Owner* owner, QRemoteObjectNode* nextNode,
 
 } // namespace RemoteServiceReplica
 
-// Every shared facade attaches to the same authenticated node. Keeping this
-// contract common avoids per-domain connection/reconnection plumbing.
+// Every shared facade attaches to the same authenticated node.
 class RemoteService : public QObject
 {
     Q_OBJECT

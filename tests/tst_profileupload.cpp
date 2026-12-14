@@ -454,7 +454,7 @@ private slots:
     // already refuses to start an upload while one is in flight and arms its
     // retry timer only from the profileUploaded handler, so a retry cannot
     // overlap the ATTEMPT. It overlapped the attempt's WRITES: the tracker
-    // gives up after 10 s (de1device.cpp:79) while a timing-out write held the
+    // gives up after 10 s (de1device.cpp:60) while a timing-out write held the
     // link far longer, so the gate was released with every frame of the failed
     // attempt still queued, and the retry's header landed behind them.
     //

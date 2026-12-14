@@ -9,7 +9,6 @@
 ShotDataModel::ShotDataModel(QObject* parent)
     : QObject(parent)
 {
-    // Pre-allocate vectors to avoid reallocations during shot
     m_pressurePoints.reserve(INITIAL_CAPACITY);
     m_portalSamples.reserve(INITIAL_CAPACITY);
     m_flowPoints.reserve(INITIAL_CAPACITY);
@@ -25,13 +24,11 @@ ShotDataModel::ShotDataModel(QObject* parent)
     m_cumulativeWeightPoints.reserve(INITIAL_CAPACITY);
     m_weightFlowRatePoints.reserve(INITIAL_CAPACITY);
 
-    // Initialize first segments for goal curves
     m_pressureGoalSegments.append(QVector<QPointF>());
     m_pressureGoalSegments[0].reserve(INITIAL_CAPACITY);
     m_flowGoalSegments.append(QVector<QPointF>());
     m_flowGoalSegments[0].reserve(INITIAL_CAPACITY);
 
-    // Chart update timer (~30fps) - batches data samples for efficient chart redraw
     m_flushTimer = new QTimer(this);
     m_flushTimer->setInterval(FLUSH_INTERVAL_MS);
     m_flushTimer->setTimerType(Qt::PreciseTimer);
@@ -61,7 +58,6 @@ void ShotDataModel::registerFastSeries(FastLineRenderer* pressure, FastLineRende
     m_fastDarcyResistance = darcyResistance;
     m_fastTemperatureMix = temperatureMix;
 
-    // Reset flush indices
     m_lastFlushedPressure = 0;
     m_lastFlushedFlow = 0;
     m_lastFlushedTemp = 0;
@@ -72,7 +68,7 @@ void ShotDataModel::registerFastSeries(FastLineRenderer* pressure, FastLineRende
     m_lastFlushedDarcyResistance = 0;
     m_lastFlushedTemperatureMix = 0;
 
-    // Bulk-load any existing data (e.g., returning to espresso page after shot)
+    // e.g. returning to the espresso page after a shot
     if (!m_pressurePoints.isEmpty() || !m_flowPoints.isEmpty() || !m_weightPoints.isEmpty()) {
         DIAG_DEBUG(SHOT, "ShotDataModel") << "Populating fast renderers with existing data ("
                  << m_pressurePoints.size() << " pressure,"
@@ -89,7 +85,6 @@ void ShotDataModel::registerFastSeries(FastLineRenderer* pressure, FastLineRende
         if (m_fastDarcyResistance) m_fastDarcyResistance->setPoints(m_darcyResistancePoints);
         if (m_fastTemperatureMix) m_fastTemperatureMix->setPoints(m_temperatureMixPoints);
 
-        // Mark all as flushed
         m_lastFlushedPressure = m_pressurePoints.size();
         m_lastFlushedFlow = m_flowPoints.size();
         m_lastFlushedTemp = m_temperaturePoints.size();
@@ -103,9 +98,7 @@ void ShotDataModel::registerFastSeries(FastLineRenderer* pressure, FastLineRende
 
     DIAG_DEBUG(SHOT, "ShotDataModel") << "Registered fast renderers (QSGGeometryNode, pre-allocated VBO)";
 
-    // Replay any goal-curve data we already accumulated so the goal series'
-    // bindings see the current state immediately (e.g., returning to the
-    // espresso page after a shot completes).
+    // So the goal series' bindings see accumulated goals immediately.
     if (!m_pressureGoalSegments.isEmpty() && !m_pressureGoalSegments[0].isEmpty()) {
         m_goalCurvesDirty = true;
         m_dirty = true;
@@ -126,10 +119,8 @@ void ShotDataModel::recordWeightSource(const QString& source)
 void ShotDataModel::clear() {
     m_weightSource.clear();
     m_portalMountingMode.clear();
-    // Stop timer during clear
     m_flushTimer->stop();
 
-    // Clear data vectors (keep capacity)
     m_pressurePoints.clear();
     m_portalSamples.clear();
     m_portalEcBounds = {};
@@ -151,7 +142,6 @@ void ShotDataModel::clear() {
     m_weightFlowRateRawPoints.clear();
     m_consecutiveSpikeRejections = 0;
 
-    // Reset goal segments - keep first segment with capacity
     m_pressureGoalSegments.clear();
     m_pressureGoalSegments.append(QVector<QPointF>());
     m_pressureGoalSegments[0].reserve(INITIAL_CAPACITY);
@@ -159,7 +149,6 @@ void ShotDataModel::clear() {
     m_flowGoalSegments.append(QVector<QPointF>());
     m_flowGoalSegments[0].reserve(INITIAL_CAPACITY);
 
-    // Clear fast renderers
     if (m_fastPressure) m_fastPressure->clear();
     if (m_fastFlow) m_fastFlow->clear();
     if (m_fastTemperature) m_fastTemperature->clear();
@@ -200,12 +189,10 @@ void ShotDataModel::clear() {
     emit maxTimeChanged();
     emit rawTimeChanged();
 
-    // Restart timer
     m_flushTimer->start();
 }
 
 void ShotDataModel::clearWeightData() {
-    // Clear any pre-tare weight samples (race condition fix)
     m_weightPoints.clear();
     m_cumulativeWeightPoints.clear();
     m_weightFlowRatePoints.clear();
@@ -227,18 +214,14 @@ void ShotDataModel::addSample(double time, double pressure, double flow, double 
                               int frameNumber, bool isFlowMode) {
     Q_UNUSED(frameNumber);
 
-    // Pure vector append - no signals, no chart updates
     m_pressurePoints.append(QPointF(time, pressure));
     m_flowPoints.append(QPointF(time, flow));
     m_temperaturePoints.append(QPointF(time, temperature));
     m_temperatureMixPoints.append(QPointF(time, mixTemp));
 
     // Resistance (P/F), conductance (F²/P) and Darcy resistance (P/F², the
-    // inverse of conductance) all live in the Conductance:: namespace and are
-    // shared with the load-time recompute in ShotHistoryStorage, so per-sample
-    // production behavior and historical recompute can't drift apart. Conductance
-    // is additionally shared with tools/shot_eval (offline); shot_eval doesn't
-    // compute resistance or Darcy resistance, so that third leg is conductance-only.
+    // inverse of conductance) are shared with the load-time recompute in
+    // ShotHistoryStorage; conductance also with tools/shot_eval.
     const double resistance = Conductance::resistance(pressure, flow);
     const double conductance = Conductance::sample(pressure, flow);
     const double darcyResistance = Conductance::darcyResistanceSample(pressure, flow);
@@ -246,7 +229,7 @@ void ShotDataModel::addSample(double time, double pressure, double flow, double 
     m_conductancePoints.append(QPointF(time, conductance));
     m_darcyResistancePoints.append(QPointF(time, darcyResistance));
 
-    // Water dispensed: cumulative flow integration (flow is ml/s)
+    // flow is ml/s
     double waterDispensed = 0.0;
     if (!m_waterDispensedPoints.isEmpty()) {
         double lastWater = m_waterDispensedPoints.last().y();
@@ -258,16 +241,14 @@ void ShotDataModel::addSample(double time, double pressure, double flow, double 
     }
     m_waterDispensedPoints.append(QPointF(time, waterDispensed));
 
-    // Start new segments when pump mode changes (creates visual gap in goal curves)
+    // A new segment leaves a visual gap in the goal curve.
     if (m_hasPumpModeData && isFlowMode != m_lastPumpModeIsFlow) {
         if (isFlowMode) {
-            // Switching to flow mode: start new pressure goal segment
             m_currentPressureGoalSegment++;
             if (m_currentPressureGoalSegment >= m_pressureGoalSegments.size()) {
                 m_pressureGoalSegments.append(QVector<QPointF>());
             }
         } else {
-            // Switching to pressure mode: start new flow goal segment
             m_currentFlowGoalSegment++;
             if (m_currentFlowGoalSegment >= m_flowGoalSegments.size()) {
                 m_flowGoalSegments.append(QVector<QPointF>());
@@ -277,7 +258,6 @@ void ShotDataModel::addSample(double time, double pressure, double flow, double 
     m_lastPumpModeIsFlow = isFlowMode;
     m_hasPumpModeData = true;
 
-    // Add goal points to current segments
     if (pressureGoal > 0) {
         m_pressureGoalSegments[m_currentPressureGoalSegment].append(QPointF(time, pressureGoal));
         m_goalCurvesDirty = true;
@@ -290,20 +270,17 @@ void ShotDataModel::addSample(double time, double pressure, double flow, double 
     m_temperatureMixGoalPoints.append(QPointF(time, temperatureMixGoal));
     m_goalCurvesDirty = true;
 
-    // Update raw time - QML uses this to calculate axis max with pixel-based padding
-    // Signal deferred to onFlushTimerTick() to avoid triggering chart axis recalc on every 5Hz sample
+    // Signal deferred to the flush tick so the chart axis is not recalculated per sample.
     if (time > m_rawTime) {
         m_rawTime = time;
         m_rawTimeDirty = true;
     }
 
     m_dirty = true;
-    // Timer-driven: onFlushTimerTick() runs every 33ms (~30fps), batching samples
 }
 
 void ShotDataModel::addWeightSample(double time, double weight, double flowRate) {
-    // Store weight flow rate for visualizer export (flow["by_weight"])
-    // Clamp negative values to 0 (can occur from scale noise)
+    // Visualizer flow["by_weight"]; scale noise can go negative.
     m_weightFlowRatePoints.append(QPointF(time, qMax(0.0, flowRate)));
     addWeightSample(time, weight);
 }
@@ -316,23 +293,14 @@ void ShotDataModel::addWeightSample(double time, double weight) {
         return;
     }
 
-    // Spike filtering: reject readings that jump unrealistically from the last value
-    // Max reasonable flow is ~5g/s, so anything faster is likely a scale glitch
-    //
+    // Max reasonable flow is ~5g/s, so anything faster is likely a scale glitch.
     // The comparison anchor is the last ACCEPTED point, which is only meaningful for an isolated
-    // glitch. A sustained move — cup nudged, second vessel set down, a real fast pour — fails the
-    // test on its first sample and then keeps failing, because every later sample is still measured
-    // against the pre-move anchor while the true weight walks further away. The filter recovers
-    // only by accident, once deltaTime has grown enough to dilute the rate below the threshold.
-    //
-    // A 2026-07-29 shot log shows the cost: 30 consecutive rejections over 2.0 s, all measured
-    // against a frozen 39.94 g while the scale climbed to 61.68 g. The weight series had a 2-second,
-    // 21-gram hole in it and the log had 30 near-identical WARN lines.
-    //
-    // So: cap the run. After kMaxConsecutiveRejections the move is no longer treated as a glitch —
-    // a glitch does not persist across four samples — and the sample is accepted, which re-anchors
-    // the filter on reality. Report once at the start of a run and once when it ends, never per
-    // sample.
+    // glitch. A sustained move — cup nudged, second vessel set down, a real fast pour — keeps
+    // failing against the pre-move anchor (a 2026-07-29 shot log: 30 consecutive rejections over
+    // 2.0 s against a frozen 39.94 g while the scale climbed to 61.68 g).
+    // So: cap the run. A glitch does not persist across four samples, so after
+    // kMaxConsecutiveRejections the sample is accepted, which re-anchors the filter. Report once
+    // at the start of a run and once when it ends, never per sample.
     constexpr int kMaxConsecutiveRejections = 3;
     if (!m_weightPoints.isEmpty()) {
         double lastWeight = m_weightPoints.last().y();
@@ -340,8 +308,7 @@ void ShotDataModel::addWeightSample(double time, double weight) {
         double deltaWeight = qAbs(weight - lastWeight);
         double deltaTime = time - lastTime;
 
-        // Max allowed change rate: 10g/s (very generous to avoid false positives)
-        // Minimum deltaTime of 0.05s to avoid division issues
+        // 10g/s is deliberately generous to avoid false positives.
         if (deltaTime > 0.05) {
             double changeRate = deltaWeight / deltaTime;
             if (changeRate > 10.0 && m_consecutiveSpikeRejections < kMaxConsecutiveRejections) {
@@ -376,18 +343,15 @@ void ShotDataModel::addWeightSample(double time, double weight) {
         m_consecutiveSpikeRejections = 0;
     }
 
-    // Store cumulative weight for export (visualizer, shot history)
     m_cumulativeWeightPoints.append(QPointF(time, weight));
 
-    // Add initial zero point when weight curve starts (so line starts from zero at correct time)
+    // So the line starts from zero at the right time.
     if (m_weightPoints.isEmpty()) {
         m_weightPoints.append(QPointF(time, 0.0));
     }
 
-    // Plot cumulative weight (g) - shows weight progression during shot (0g -> 36g typical)
     m_weightPoints.append(QPointF(time, weight));
     m_dirty = true;
-    // Timer-driven: onFlushTimerTick() runs every 33ms (~30fps), batching samples
     emit finalWeightChanged();  // For accessibility announcement
 }
 
@@ -404,7 +368,6 @@ void ShotDataModel::markExtractionStart(double time) {
 void ShotDataModel::markStopAt(double time) {
     m_stopTime = time;
 
-    // Find the weight at or just before the stop time
     m_weightAtStop = 0.0;
     for (qsizetype i = m_weightPoints.size() - 1; i >= 0; --i) {
         if (m_weightPoints[i].x() <= time) {
@@ -425,7 +388,7 @@ void ShotDataModel::markStopAt(double time) {
 }
 
 void ShotDataModel::smoothWeightFlowRate(int window) {
-    // Save raw copy before smoothing (for by_weight_raw export)
+    // For the by_weight_raw export.
     m_weightFlowRateRawPoints = m_weightFlowRatePoints;
 
     qsizetype n = m_weightFlowRatePoints.size();
@@ -434,8 +397,7 @@ void ShotDataModel::smoothWeightFlowRate(int window) {
         return;
     }
 
-    // Centered moving average: each point averages with `window` neighbors on each side.
-    // With window=5 and ~5Hz data, this spans ~2.2s on top of the 1s LSLR recording window
+    // `window` neighbours each side. With window=5 and ~5Hz data, this spans ~2.2s on top of the 1s LSLR recording window
     // and the real-time EMA smoothing. X values (timestamps) are preserved.
     QVector<QPointF> smoothed;
     smoothed.reserve(n);
@@ -453,26 +415,22 @@ void ShotDataModel::smoothWeightFlowRate(int window) {
 }
 
 void ShotDataModel::computeConductanceDerivative() {
-    // Delegate to Conductance::derivative so ShotDataModel (per-sample live
-    // data) and tools/shot_eval (batch offline data) share one formula —
-    // keeps live-graph curves identical to offline-evaluation curves.
+    // Shared with tools/shot_eval so live and offline curves are identical.
     m_conductanceDerivativePoints = Conductance::derivative(m_conductancePoints);
     DIAG_DEBUG(SHOT, "ShotDataModel") << "Computed conductance derivative ("
              << m_conductanceDerivativePoints.size() << " points)";
 }
 
 void ShotDataModel::trimSettlingData() {
-    // Find the last sample with non-zero pressure — samples after this are from the
-    // SAW settling period where the DE1 reports 0 pressure/flow while the scale settles.
-    // De1app stops recording at the end of pouring substate; we trim at save time to
-    // preserve live drip visualization during settling but produce clean history graphs.
+    // The DE1 reports 0 pressure/flow while the scale settles after SAW. De1app stops
+    // recording at the end of pouring; we trim at save time to keep the live drip view.
     qsizetype trimIndex = m_pressurePoints.size();
     while (trimIndex > 0 && m_pressurePoints[trimIndex - 1].y() <= 0.0) {
         --trimIndex;
     }
 
     if (trimIndex >= m_pressurePoints.size()) {
-        return;  // Nothing to trim
+        return;
     }
 
     if (trimIndex == 0) {
@@ -485,7 +443,6 @@ void ShotDataModel::trimSettlingData() {
     DIAG_DEBUG(SHOT, "ShotDataModel") << "Trimming" << removed << "trailing zero-pressure settling samples"
              << "(keeping" << trimIndex << "of" << m_pressurePoints.size() << ")";
 
-    // Trim sensor data series to the same length
     m_pressurePoints.resize(trimIndex);
     m_flowPoints.resize(qMin(m_flowPoints.size(), trimIndex));
     m_temperaturePoints.resize(qMin(m_temperaturePoints.size(), trimIndex));
@@ -495,9 +452,7 @@ void ShotDataModel::trimSettlingData() {
     m_darcyResistancePoints.resize(qMin(m_darcyResistancePoints.size(), trimIndex));
     m_waterDispensedPoints.resize(qMin(m_waterDispensedPoints.size(), trimIndex));
 
-    // Trim time-based series using cutoff from last retained pressure sample.
     // Goals and weight flow rate have different sample counts than DE1 sensor data.
-    // (trimIndex is guaranteed > 0 by the early returns above)
     double cutoffTime = m_pressurePoints.last().x();
     for (auto& segment : m_pressureGoalSegments) {
         while (!segment.isEmpty() && segment.last().x() > cutoffTime)
@@ -516,8 +471,7 @@ void ShotDataModel::trimSettlingData() {
     while (!m_weightFlowRateRawPoints.isEmpty() && m_weightFlowRateRawPoints.last().x() > cutoffTime)
         m_weightFlowRateRawPoints.removeLast();
 
-    // Do NOT trim cumulative weight data (m_weightPoints, m_cumulativeWeightPoints) —
-    // weight continues to change during settling and the settled final weight is accurate.
+    // Weight is not trimmed: it keeps changing during settling, and the settled value is the accurate one.
 }
 
 void ShotDataModel::addPhaseMarker(double time, const QString& label, int frameNumber, bool isFlowMode, const QString& transitionReason) {
@@ -555,7 +509,6 @@ void ShotDataModel::addPortalSample(double time, double ecRaw, double temperatur
 void ShotDataModel::onFlushTimerTick() {
     if (!m_dirty) return;
 
-    // Incrementally append new points to fast renderers (pre-allocated VBO, no rebuild)
     if (m_fastPressure) {
         for (qsizetype i = m_lastFlushedPressure; i < m_pressurePoints.size(); ++i)
             m_fastPressure->appendPoint(m_pressurePoints[i].x(), m_pressurePoints[i].y());
@@ -602,13 +555,11 @@ void ShotDataModel::onFlushTimerTick() {
         m_lastFlushedTemperatureMix = m_temperatureMixPoints.size();
     }
 
-    // Goal-curve points republished as QML-bindable properties for the live graph's goal series.
     if (m_goalCurvesDirty) {
         m_goalCurvesDirty = false;
         emit goalCurvesChanged();
     }
 
-    // Emit deferred rawTimeChanged (axis recalc) at flush rate instead of per-sample
     if (m_rawTimeDirty) {
         m_rawTimeDirty = false;
         emit rawTimeChanged();
@@ -644,7 +595,6 @@ QVariantList ShotDataModel::phaseMarkersVariant() const {
 }
 
 QVector<QPointF> ShotDataModel::pressureGoalData() const {
-    // Combine all segments for export
     QVector<QPointF> combined;
     for (const auto& segment : m_pressureGoalSegments) {
         combined.append(segment);
@@ -653,7 +603,6 @@ QVector<QPointF> ShotDataModel::pressureGoalData() const {
 }
 
 QVector<QPointF> ShotDataModel::flowGoalData() const {
-    // Combine all segments for export
     QVector<QPointF> combined;
     for (const auto& segment : m_flowGoalSegments) {
         combined.append(segment);
@@ -661,9 +610,8 @@ QVector<QPointF> ShotDataModel::flowGoalData() const {
     return combined;
 }
 
-// Point lists for the live graph's goal series, which bind to these. Display only: a point in the middle of a flat run is dropped, since the line through
-// its neighbours is the same line. Goals hold one value per frame, and these lists are
-// rebuilt and redrawn on every flush.
+// Display only: a point mid flat run is dropped, since the line through its neighbours is
+// the same line. Goals hold one value per frame, and these lists are redrawn every flush.
 static QVariantList pointsToVariantList(const QVector<QPointF>& pts) {
     QVariantList out;
     out.reserve(pts.size());

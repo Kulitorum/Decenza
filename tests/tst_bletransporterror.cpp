@@ -136,7 +136,7 @@ private slots:
     // A timing-out write occupies the link for
     //   (MAX_WRITE_RETRIES + 1) × WRITE_TIMEOUT_MS + MAX_WRITE_RETRIES × WRITE_RETRY_DELAY_MS
     // and the app issues periodic writes on a 60 s cadence (BatteryManager's
-    // charger keepalive, batterymanager.cpp:26). At the old budget of 10 that
+    // charger keepalive, batterymanager.cpp:35). At the old budget of 10 that
     // came to exactly 60.0 s, so on a degraded link the next keepalive was
     // queued before the previous one was abandoned and the link never went
     // idle — measured dispatch→abandonment in #1691 at 60.06 s, with keepalive
@@ -152,7 +152,7 @@ private slots:
         // BatteryManager's charger keepalive is the fastest recurring writer.
         // Stated because this test silently goes vacuous if a faster one is
         // added without revisiting the name.
-        constexpr int kShortestPeriodicWriteMs = 60000;  // batterymanager.cpp:26
+        constexpr int kShortestPeriodicWriteMs = 60000;  // batterymanager.cpp:35
 
         constexpr int worstCaseMs =
             (BleTransport::MAX_WRITE_RETRIES + 1) * BleTransport::WRITE_TIMEOUT_MS

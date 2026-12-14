@@ -22,13 +22,11 @@ class Settings;
 class QTemporaryDir;
 class ProfileStorage;
 
-// Media type for catalog items
 enum class MediaType {
     Video,
     Image
 };
 
-// Represents a video category from the categories manifest
 struct VideoCategory {
     QString id;
     QString name;
@@ -36,7 +34,6 @@ struct VideoCategory {
     bool isValid() const { return !id.isEmpty(); }
 };
 
-// Represents a single media item from the catalog (video or image)
 struct VideoItem {
     int id = 0;
     MediaType type = MediaType::Video;
@@ -55,7 +52,6 @@ struct VideoItem {
     bool isVideo() const { return type == MediaType::Video; }
 };
 
-// Represents a cached video file
 struct CachedVideo {
     QString localPath;
     QString sha256;
@@ -128,11 +124,8 @@ class ScreensaverVideoManager : public QObject, public BackgroundImageCatalog {
     Q_PROPERTY(bool pipesShowClock READ pipesShowClock WRITE setPipesShowClock NOTIFY pipesShowClockChanged)
     Q_PROPERTY(bool attractorShowClock READ attractorShowClock WRITE setAttractorShowClock NOTIFY attractorShowClockChanged)
 
-    // Overlay items — global, shared across every background (Clock above is the
-    // one legacy exception that stays per-type). Water Level/Shot Plan/Battery
-    // render in a compact row using the same item components as the persistent
-    // StatusBar (icon+value for Water Level/Battery, a text sentence for Shot
-    // Plan); the Link Button opens a URL without waking the machine.
+    // Overlay items are global across backgrounds (Clock above is the one legacy
+    // per-type exception). The Link Button opens a URL without waking the machine.
     Q_PROPERTY(bool overlayShowWaterLevel READ overlayShowWaterLevel WRITE setOverlayShowWaterLevel NOTIFY overlayShowWaterLevelChanged)
     Q_PROPERTY(bool overlayShowShotPlan READ overlayShowShotPlan WRITE setOverlayShowShotPlan NOTIFY overlayShowShotPlanChanged)
     Q_PROPERTY(bool overlayShowBattery READ overlayShowBattery WRITE setOverlayShowBattery NOTIFY overlayShowBatteryChanged)
@@ -147,12 +140,9 @@ class ScreensaverVideoManager : public QObject, public BackgroundImageCatalog {
     Q_PROPERTY(bool isRateLimited READ isRateLimited NOTIFY rateLimitedChanged)
     Q_PROPERTY(int rateLimitMinutesRemaining READ rateLimitMinutesRemaining NOTIFY rateLimitedChanged)
 
-    // Whether the screensaver page is currently shown. QML writes true when
-    // entering goToScreensaver() and false when waking. Observed by C++
-    // subsystems that want to throttle background work while the user is away
-    // (e.g. BLE scan-reconnect loops for absent scale / refractometer, which
-    // otherwise keep the radio busy and have nothing useful to do during the
-    // unattended hours).
+    // QML writes true in goToScreensaver() and false on wake. C++ subsystems read
+    // it to throttle background work while the user is away (e.g. BLE
+    // scan-reconnect loops for an absent scale / refractometer).
     Q_PROPERTY(bool screensaverActive READ screensaverActive WRITE setScreensaverActive NOTIFY screensaverActiveChanged)
 
 public:
@@ -210,19 +200,16 @@ public:
     QString overlayLinkButtonLabel() const { return m_overlayLinkButtonLabel; }
     QString overlayLinkButtonUrl() const { return m_overlayLinkButtonUrl; }
 
-    // Overlay chips offered for a given screensaver type: excludes "clock" for
-    // "flipclock" (redundant — the background already is a clock) and returns
-    // an empty list for "disabled" (no overlay when the screen is off).
+    // Excludes "clock" for "flipclock" (the background already is a clock);
+    // empty for "disabled".
     Q_INVOKABLE QStringList overlayChipsForType(const QString& type) const;
 
-    // Hardware video decoder detection
     bool hasHardwareVideoDecoder() const;
 
     // Rate limiting
     bool isRateLimited() const;
     int rateLimitMinutesRemaining() const;
 
-    // Screensaver-active observation (set by QML, read by C++ subsystems)
     bool screensaverActive() const { return m_screensaverActive; }
     void setScreensaverActive(bool active);
 
@@ -256,13 +243,12 @@ public:
     void setOverlayLinkButtonUrl(const QString& url);
 
 public slots:
-    // Screen wake lock (prevents screen from turning off)
     void setKeepScreenOn(bool on);
 
-    // Restore screen brightness (after disabled mode wake)
+    // After a disabled-mode wake
     void restoreScreenBrightness();
 
-    // Set real screen dimming via platform brightness API (0=no dim, 100=minimum brightness)
+    // 0 = no dim, 100 = minimum brightness
     void setScreenDimming(int dimPercent);
 
     // Category management
@@ -271,11 +257,11 @@ public slots:
     // Catalog management
     void refreshCatalog();
 
-    // Get next video to play (returns local file URL if cached, or streaming URL)
+    // Local file URL, or empty when nothing is cached
     QString getNextVideoSource();
 
-    // Select through the canonical manager policy and mint a bounded opaque
-    // ticket for serving the selected cached file to a paired browser.
+    // Mints a bounded opaque ticket for serving the selected cached file to a
+    // paired browser.
     QVariantMap getNextMediaTicket();
     bool resolveMediaTicket(
         const QString& ticket, ScreensaverMediaTicket* result,
@@ -284,19 +270,17 @@ public slots:
     bool markMediaTicketCorrupt(const QString& ticket);
     static constexpr qint64 mediaTicketLifetimeSeconds() { return 24 * 60 * 60; }
 
-    // Mark current video as played (for LRU tracking)
+    // For LRU tracking
     void markVideoPlayed(const QString& source);
 
-    // Mark a cached video as corrupt / unplayable. Deletes the local file,
-    // drops the cache-index entry, and triggers a background re-download so
-    // a clean copy is fetched on the next download cycle. No-op if `source`
-    // doesn't resolve to a cached catalog video (e.g. personal media, which
-    // has its own delete path, or an already-evicted entry).
+    // Deletes the file and its cache-index entry and re-queues a download.
+    // No-op unless `source` resolves to a cached catalog video (personal media
+    // has its own delete path).
     void markVideoCorrupt(const QString& source);
 
     // Cache management
     void clearCache();
-    void clearCacheWithRateLimit();  // Clears cache and enables rate limiting
+    void clearCacheWithRateLimit();
     void startBackgroundDownload();
     void stopBackgroundDownload();
 
@@ -318,10 +302,9 @@ public slots:
                                     int durationSeconds = -1);
     bool hasPersonalMediaWithName(const QString& originalName) const;
     QVariantList getPersonalMediaList() const;
-    // Background picker projection. The token is process-secret derived and is
-    // valid only while the image remains in the manager's personal/cache roots.
-    // `includeLocalPath` is for the native in-process facade only; replicated
-    // state always uses the path-free form.
+    // The token is process-secret derived and valid only while the image stays in
+    // the personal/cache roots. `includeLocalPath` is for the native in-process
+    // facade only; replicated state always uses the path-free form.
     QVariantList backgroundPickerImages(bool includeLocalPath = false) const override;
     QString resolveBackgroundImageToken(const QString& token) const override;
     QString backgroundImageTokenForPath(const QString& path) const override;
@@ -332,12 +315,8 @@ public slots:
     bool deletePersonalMedia(int mediaId);
     void clearPersonalMedia();
 
-    // Read-only: catalog (stock) images that are already downloaded to disk.
-    // Does NOT trigger any download — coverage grows over time as
-    // startBackgroundDownload()'s rate-limited queue progresses. Same item
-    // shape as getPersonalMediaList() ({id, type, filename, path, bytes,
-    // author}) so callers (e.g. the background-image picker) can merge both
-    // lists uniformly. Videos are never included.
+    // Catalog images already on disk; triggers no download. Same row shape as
+    // getPersonalMediaList() so callers can merge both lists. No videos.
     QVariantList getCachedCatalogImages() const;
 
 signals:
@@ -454,7 +433,6 @@ private:
     bool m_isFetchingCategories = false;
     QNetworkReply* m_categoriesReply = nullptr;
 
-    // Screensaver lifecycle (set by QML in goToScreensaver / wake handlers)
     bool m_screensaverActive = false;
 
     // Catalog state
@@ -476,10 +454,10 @@ private:
     // Download state
     bool m_isDownloading = false;
     double m_downloadProgress = 0.0;
-    QList<int> m_downloadQueue;  // List of catalog indices to download
+    QList<int> m_downloadQueue;  // catalog indices
     int m_currentDownloadIndex = -1;
-    int m_totalToDownload = 0;   // Total videos to download this session
-    int m_downloadedCount = 0;   // Videos downloaded so far this session
+    int m_totalToDownload = 0;
+    int m_downloadedCount = 0;
     QNetworkReply* m_downloadReply = nullptr;
     QFile* m_downloadFile = nullptr;
 
@@ -489,7 +467,7 @@ private:
     QString m_currentVideoSourceUrl;
     QString m_currentMediaDate;
     bool m_currentItemIsImage = false;
-    int m_imageDisplayDuration = 10;  // seconds to display each image
+    int m_imageDisplayDuration = 10;  // seconds
 
     struct TicketEntry {
         ScreensaverMediaTicket media;
@@ -509,11 +487,11 @@ private:
 
     // Screensaver type
     QString m_screensaverType = "videos";
-    double m_pipesSpeed = 0.5;  // Default to slower speed
-    double m_pipesCameraSpeed = 60.0;  // Seconds for full rotation (default 60s)
-    bool m_flipClockUse3D = true;  // Default to 3D (perspective) mode
-    bool m_videosShowClock = true;  // Default to showing clock on videos
-    bool m_pipesShowClock = true;  // Default to showing clock on pipes
+    double m_pipesSpeed = 0.5;
+    double m_pipesCameraSpeed = 60.0;  // seconds per full rotation
+    bool m_flipClockUse3D = true;
+    bool m_videosShowClock = true;
+    bool m_pipesShowClock = true;
     bool m_attractorShowClock = false;
     QString m_shotMapShape = "flat";  // flat, globe
     QString m_shotMapTexture = "dark";  // dark, bright, satellite
@@ -529,12 +507,11 @@ private:
     QString m_overlayLinkButtonUrl;
 
     // Rate limiting (after cache clear to prevent S3 abuse)
-    QDateTime m_rateLimitedUntil;  // Rate limit active until this time
-    QDateTime m_lastDownloadTime;  // When the last video finished downloading
-    QTimer* m_rateLimitTimer = nullptr;  // Timer for delayed downloads
-    static constexpr int RATE_LIMIT_MINUTES = 3;  // Minutes between downloads when rate limited
+    QDateTime m_rateLimitedUntil;
+    QDateTime m_lastDownloadTime;
+    QTimer* m_rateLimitTimer = nullptr;
+    static constexpr int RATE_LIMIT_MINUTES = 3;  // between downloads
 
-    // Constants
     static const QString BASE_URL;
     static const QString CATEGORIES_URL;
     static const QString DEFAULT_CATALOG_URL;

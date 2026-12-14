@@ -22,10 +22,8 @@ const QHash<QString, QStringList>& readoutOptionSchema() {
         { QStringLiteral("doseWeight"),       { QStringLiteral("displayMode"), QStringLiteral("color") } },
         { QStringLiteral("milkWeight"),       { QStringLiteral("displayMode"), QStringLiteral("color") } },
         { QStringLiteral("profileName"),      { QStringLiteral("color") } },
-        // Built-in ACTION widgets (layout-widget-gesture-overrides). They carry no
-        // readout keys; what makes them configurable is that a user may override a
-        // gesture. Listing them here is what turns on the has-options indicator and
-        // the instance editor for them, on both surfaces.
+        // Built-in ACTION widgets (layout-widget-gesture-overrides): listing their gesture keys
+        // here turns on the has-options indicator and the instance editor, on both surfaces.
         { QStringLiteral("recipes"),          { QStringLiteral("longPressAction"), QStringLiteral("doubleclickAction") } },
         { QStringLiteral("beans"),            { QStringLiteral("longPressAction"), QStringLiteral("doubleclickAction") } },
         { QStringLiteral("steam"),            { QStringLiteral("longPressAction"), QStringLiteral("doubleclickAction") } },
@@ -43,19 +41,13 @@ const QHash<QString, QStringList>& readoutOptionSchema() {
 // Which gesture a widget type must KEEP for reaching its own page, expressed as the
 // navigate action that gesture performs.
 //
-// These seven widgets spend their tap on an operation (togglePreset:<mode>), so their page
-// is reachable ONLY by long-press and double-click — and today BOTH open it. That
-// redundancy is the budget a gesture override spends: override one, and the other stays
-// bound to the page. Whichever gesture the user leaves empty is the reserved one, so the
-// choice of which carries the action is theirs.
+// These widgets spend their tap on an operation (togglePreset:<mode>), so their page is
+// reachable ONLY by long-press and double-click, and both open it. Override one and the other
+// stays bound to the page; whichever the user leaves empty is the reserved one.
 //
-// A type ABSENT from this table has no reservation: history, autofavorites and settings
-// open their page on TAP, so both gestures are genuinely free.
+// A type ABSENT from this table opens its page on TAP, so both gestures are free.
 //
-// Declared here so both editors DERIVE the rule — which slot locks, and the label for the
-// destination it opens (resolved through layoutActionLabels()). The alternative is two
-// hand-written lists that must agree about ten widgets, which is the drift the action
-// catalog was just centralized to end.
+// Declared here so both editors DERIVE which slot locks and its label (via layoutActionLabels()).
 const QHash<QString, QString>& gestureReservedDestination() {
     static const QHash<QString, QString> kReserved = {
         { QStringLiteral("recipes"),   QStringLiteral("navigate:recipeList") },
@@ -105,10 +97,8 @@ const QHash<QString, QString>& displayModeDefaults() {
     return kDefaults;
 }
 
-// Widget catalog: the single declaration of every placeable widget type — its
-// palette category, palette label, and short chip label (both as translation
-// key + English fallback), plus the special/screensaver flag the web editor
-// uses to color chips and add-menu items. Consumed by the in-app palette +
+// The single declaration of every placeable widget type, labels as translation
+// key + English fallback. Consumed by the in-app palette +
 // chip names (LayoutEditorZone.qml), the library card (LibraryItemCard.qml),
 // and the web editor (injected as WIDGET_CATALOG). Table order is not display
 // order — both pickers group by category and sort by label at runtime.
@@ -117,10 +107,10 @@ const QHash<QString, QString>& displayModeDefaults() {
 struct WidgetCatalogEntry {
     const char* type;
     int cat;              // indexes the category-name list below
-    const char* labelKey; // palette label translation key
-    const char* label;    // palette label English fallback
-    const char* chipKey;  // chip/short name translation key
-    const char* chip;     // chip/short name English fallback
+    const char* labelKey;
+    const char* label;
+    const char* chipKey;
+    const char* chip;
     const char* flag;     // "" | "special" | "screensaver" (web chip + add-menu coloring)
     bool inPalette;
 };
@@ -158,8 +148,8 @@ const QVector<WidgetCatalogEntry>& widgetCatalogTable() {
         { "geniusGrind",      1, "layoutEditor.widgetGeniusGrind",   "Genius Grind",   "layoutEditor.chipGeniusGrind","Genius",     "", true },
         { "temperatureQuickSelect", 1, "layoutEditor.widgetTempQuickSelect", "Temp Quick-Select", "layoutEditor.chipTempQuick", "Temp Quick", "", true },
         { "shotPlan",         1, "layoutEditor.widgetShotPlan",      "Shot Plan",      "layoutEditor.chipShotPlan",   "Shot Plan",  "", true },
-        // The clock palette label reuses the chip key — pre-existing (the widget
-        // was renamed to "Time" and the chip key kept for translations).
+        // The clock palette label reuses the chip key: the widget was renamed to "Time" and
+        // the chip key kept for translations.
         { "clock",            1, "layoutEditor.chipTime",            "Time",           "layoutEditor.chipTime",       "Time",       "", true },
         // Legacy alias: merged into machineStatus. The active-layout migration
         // rewrites it on load, but saved library items/layouts keep the old
@@ -196,35 +186,24 @@ const QVector<WidgetCategoryName>& widgetCategoryTable() {
     return kCategories;
 }
 
-// Action catalog: the single declaration of every action a Custom widget can be
-// assigned to a gesture. Consumed by the in-app action picker
-// (CustomEditorPopup.qml) and the web layout editor (injected as ACTIONS).
+// The single declaration of every action a Custom widget can assign to a gesture. Consumed
+// by the in-app action picker (CustomEditorPopup.qml) and the web layout editor (ACTIONS).
 //
-// This replaces two hand-written copies that had already drifted: the web list
-// was sixteen entries behind the in-app one and labelled `command:scanScale`
-// differently in each. Nothing failed when they diverged, which is exactly why
-// they did.
-//
-// Two flags, each stating a FACT about the action. Nothing here names a
-// consequence — the surfaces derive their own rules, so an action does not have
-// to be mislabelled to get the behaviour it needs.
+// Each flag states a FACT about the action; the surfaces derive their own rules from it.
 //
 // `inPicker=false` — a legacy alias a stored layout may still carry. It still
 // needs a LABEL: `command:scanDE1` dispatches identically to
-// `command:scanScale` (both call BLEManager::scanForDevices()), so offering both
-// would be two rows that do the same thing, but a widget saved with it must not
-// render as its raw id. Same role as `inPalette` in the widget catalog above,
-// widgetChipNames() retains labels for entries excluded from the palette.
+// `command:scanScale` (both call BLEManager::scanForDevices()), but a widget saved with
+// it must not render as its raw id. Same role as `inPalette` above.
 //
-// `expandsToSubmenu=true` — selecting it opens a second list rather than
-// committing, because the stored form carries an argument
-// (`command:loadProfile:<filename>`). The picker appends an ellipsis to the label.
+// `expandsToSubmenu=true` — the stored form carries an argument
+// (`command:loadProfile:<filename>`), so selecting it opens a second list.
 //
 // The picker's "None" entry is NOT here: it is an absence of an action, not an
 // action, and each surface renders it its own way.
 //
-// Adding an entry here does NOT make it work — CustomItem.executeActionString()
-// still needs the matching dispatch arm (tst_customwidgethtml asserts that).
+// Adding an entry here does NOT make it work — LayoutActions.execute() still
+// needs the matching dispatch arm (tst_customwidgethtml asserts that).
 struct LayoutActionEntry {
     const char* id;
     const char* labelKey;  // translation key, resolved in-app
@@ -275,7 +254,6 @@ const QVector<LayoutActionEntry>& layoutActionTable() {
         { "command:toggleCharging",   "customaction.command.toggleCharging",   "Toggle Charging Mode",      "idle all", true,  false },
         { "command:uploadVisualizer", "customaction.command.uploadShot",       "Upload last shot",          "idle",     true,  false },
         { "command:disconnectDE1",    "customaction.command.disconnectDE1",    "Disconnect DE1",            "idle",     true,  false },
-        // The one parameterized action — see the expandsToSubmenu note above.
         { "command:loadProfile",      "customaction.command.loadProfile",      "Load Profile",              "idle",     true,  true },
         { "command:previousProfile",  "customaction.command.previousProfile",  "Previous Profile",          "idle",     true,  false },
         { "command:quit",             "customaction.command.quit",             "Quit App",                  "idle",     true,  false },
@@ -357,9 +335,7 @@ QVariantList LayoutCatalog::widgetCategoryNames() {
 }
 
 namespace {
-// "idle all" → ["idle", "all"]. Stored as one string in the table so an entry
-// stays one readable line; split once per call, which happens when a picker
-// opens.
+// One string in the table so an entry stays one line; split when a picker opens.
 QStringList splitActionContexts(const char* contexts) {
     return QString::fromLatin1(contexts).split(QLatin1Char(' '), Qt::SkipEmptyParts);
 }
@@ -382,11 +358,8 @@ QVariantList LayoutCatalog::layoutActionCatalog() {
 }
 
 QVariantMap LayoutCatalog::layoutActionLabels() {
-    // EVERY entry, including !inPicker — the analogue of widgetChipNames().
-    // A layout can carry an action that is no longer offered, and both editors
-    // fall back to printing the raw id when a lookup misses, so this is what
-    // keeps `command:scanDE1` reading "Scan for DE1" rather than
-    // "command:scanDE1".
+    // EVERY entry, including !inPicker: a layout can carry an action no longer offered, and
+    // both editors print the raw id when a lookup misses.
     QVariantMap map;
     for (const auto& e : layoutActionTable()) {
         map.insert(QString::fromLatin1(e.id), QVariantMap{

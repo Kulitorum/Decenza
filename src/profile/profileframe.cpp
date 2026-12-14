@@ -1,13 +1,12 @@
 #include "core/diagnosticlogging.h"
 #include "profileframe.h"
 #include "profilejson.h"
-#include "profile.h"   // profileJsonToDouble
+#include "profile.h"
 #include "../ble/protocol/de1frameflags.h"
 #include <QRegularExpression>
 
-// String-or-number parsing and the canonical precision table both live in
-// profilejson.h — this file must not carry its own copy of either. It did, and a
-// second identical jsonToDouble here is exactly how the two serializers drifted.
+// String-or-number parsing (profile.h) and the precision table (profilejson.h)
+// each have one home — this file must not carry its own copy of either.
 static double jsonToDouble(const QJsonValue& val, double defaultVal = 0.0) {
     return profileJsonToDouble(val, defaultVal);
 }
@@ -16,11 +15,6 @@ QJsonObject ProfileFrame::toJson() const {
     // Canonical DE1 v2 serialization: numeric fields are string-encoded, matching
     // de1app / the tablet / Visualizer / Decaid. Decenza's own import stays
     // dual-tolerant via jsonToDouble(), so string output round-trips losslessly.
-    // Precisions come from profilejson.h, and two of them deliberately DIFFER
-    // from the historical Visualizer upload builder this replaced: `volume`
-    // widened 0→1 dp so it agrees with toTclList(), and the limiter 1→2 dp to
-    // match the editor's 0.01 step. So the step objects are equivalent, not
-    // byte-identical — the earlier wording here claimed the latter.
     QJsonObject obj;
     obj["name"] = name;
     obj["temperature"] = ProfileJson::enc(temperature, ProfileJson::Temperature);
@@ -32,9 +26,7 @@ QJsonObject ProfileFrame::toJson() const {
     obj["seconds"] = ProfileJson::enc(seconds, ProfileJson::Seconds);
     obj["volume"] = ProfileJson::enc(volume, ProfileJson::Volume);
 
-    // Exit condition (de1app nested format)
-    // Note: weight-only exits (exitType == "weight") are NOT written to the exit object —
-    // weight is app-side only, serialized separately as the standalone "weight" key below
+    // Weight is app-side only: never in the exit object, only the standalone "weight" key below
     if (exitIf && !exitType.isEmpty()) {
         QJsonObject exitObj;
         if (exitType == "pressure_over") {
@@ -59,20 +51,17 @@ QJsonObject ProfileFrame::toJson() const {
         if (!exitObj.isEmpty()) obj["exit"] = exitObj;
     }
 
-    // Weight exit (independent of exit object — app-side via scale).
     // Omit when zero: Decaid reads an absent weight as "no weight exit"
     // (parseOptionalDouble → null), so omitting is the correct semantic.
     if (exitWeight > 0) obj["weight"] = ProfileJson::enc(exitWeight, ProfileJson::Weight);
 
-    // Limiter (de1app nested format)
-    // Always save the limiter object for round-trip fidelity
+    // Always saved for round-trip fidelity
     // (D-Flow profiles set range to 0.2 even when limiter value is 0)
     QJsonObject limiterObj;
     limiterObj["value"] = ProfileJson::enc(maxFlowOrPressure, ProfileJson::Limiter);
     limiterObj["range"] = ProfileJson::enc(maxFlowOrPressureRange, ProfileJson::Limiter);
     obj["limiter"] = limiterObj;
 
-    // User notification popup
     if (!popup.isEmpty()) {
         obj["popup"] = popup;
     }
@@ -119,23 +108,14 @@ QStringList ProfileFrame::unknownJsonKeys(const QJsonObject& json) {
 
 namespace {
 
-// Report a key nested inside `exit`/`limiter` that this build does not read.
-//
 // knownJsonKeys() lists `exit` and `limiter` as whole keys, so unknownJsonKeys()
-// sees them as understood and never looks inside. That made their contents the one
-// place a step could carry something unrecognised and pass silently — an
-// `exit: {type, value, condition, tolerance}` from a future app version would drop
-// `tolerance` with nothing said anywhere.
+// never looks inside: an `exit: {type, value, condition, tolerance}` from a future
+// app version would drop `tolerance` silently.
 //
-// Warns rather than invalidating, deliberately. Refusing would be the consistent
-// choice with an unknown top-level step key, but nothing in any profile we have
-// examined — 93 shipped, 93 golden, 96 Decaid, 371 exit objects — carries such a
-// key, so a refusal path here would be written blind and would first execute on a
-// user's machine. A warning turns the case from invisible into diagnosable in the
-// field, which is what decides whether it is worth building the refusal at all.
-//
-// Phrased for whoever reads the log — often a user's own AI over MCP — so it names
-// the consequence and the remedy rather than only the fact.
+// Warns rather than invalidating, deliberately: no profile we have examined — 93
+// shipped, 93 golden, 96 Decaid, 371 exit objects — carries such a key, so a
+// refusal path would be written blind. The warning makes the case diagnosable in
+// the field. Phrased for whoever reads the log, often a user's own AI over MCP.
 void warnUnmodelledNestedKeys(const QJsonObject& nested, const char* which,
                               const QSet<QString>& read)
 {
@@ -176,15 +156,11 @@ ProfileFrame ProfileFrame::fromJson(const QJsonObject& json) {
     // A frame drives EITHER pressure or flow, and de1app / the Visualizer write
     // the unused one as "" rather than omitting it. That blank is inapplicable,
     // not lost, so reading it must not warn — one reporter's log carried 128
-    // "failed to parse string" lines from a single library browse, every one of
-    // them a pressure frame's empty `flow` (#1658).
+    // "failed to parse string" lines from a single library browse (#1658).
     //
-    // Scoped to exactly that pair, and only when the pump says the field is
-    // unused. Everything else — including a FLOW frame with an empty `flow`, or
-    // an empty `seconds` — still goes through the warning path, because there a
-    // blank means a real value was lost and the default silently fabricates one.
-    // The resulting VALUE is identical either way — both arms yield the same
-    // default the warning path would have returned. Only the log line differs.
+    // Scoped to the field the pump says is unused. Anything else blank — a FLOW
+    // frame's empty `flow`, an empty `seconds` — still warns, because there a
+    // real value was lost. The resulting value is the same default either way.
     const bool flowDriven = frame.pump == QStringLiteral("flow");
     frame.pressure = (flowDriven && isBlankSetpoint(json["pressure"]))
                          ? 9.0 : jsonToDouble(json["pressure"], 9.0);
@@ -193,7 +169,6 @@ ProfileFrame ProfileFrame::fromJson(const QJsonObject& json) {
     frame.seconds = jsonToDouble(json["seconds"], 30.0);
     frame.volume = jsonToDouble(json["volume"], 0.0);
 
-    // Exit conditions: try de1app nested object first, fall back to flat fields
     QJsonObject exitObj = json["exit"].toObject();
     if (!exitObj.isEmpty()) {
         static const QSet<QString> exitRead = {QStringLiteral("type"),
@@ -255,7 +230,7 @@ ProfileFrame ProfileFrame::fromJson(const QJsonObject& json) {
             frame.exitIf = false;
         }
     } else {
-        // Flat fields (legacy Decenza format, pre-migration)
+        // Legacy Decenza format, pre-migration
         frame.exitIf = json["exit_if"].toBool(false);
         frame.exitType = json["exit_type"].toString();
         if (frame.exitIf && !frame.exitType.isEmpty()
@@ -278,7 +253,6 @@ ProfileFrame ProfileFrame::fromJson(const QJsonObject& json) {
         frame.exitFlowUnder = jsonToDouble(json["exit_flow_under"], 0.0);
     }
 
-    // Weight exit: check de1app "weight" field first, then Decenza "exit_weight"
     // Weight exit is INDEPENDENT of exitIf — both can coexist on the same frame.
     // Never set exitIf/exitType here; weight is app-side only and must not override
     // the machine-side exit flag (e.g. exit_if=0 frames with weight exit would
@@ -289,7 +263,6 @@ ProfileFrame ProfileFrame::fromJson(const QJsonObject& json) {
         frame.exitWeight = weightExit;
     }
 
-    // Limiter: try de1app nested object first, fall back to flat fields
     QJsonObject limiterObj = json["limiter"].toObject();
     if (!limiterObj.isEmpty()) {
         static const QSet<QString> limiterRead = {QStringLiteral("value"),
@@ -307,21 +280,15 @@ ProfileFrame ProfileFrame::fromJson(const QJsonObject& json) {
     return frame;
 }
 
-// Tokenize a de1app Tcl frame into its key/value pairs.
-//
-// Shared by fromTclList() and unknownTclKeys() on purpose. A detector that
-// tokenized differently from the parser would disagree about what counts as a
-// key, and would miss precisely the keys the parser silently drops — the one
-// thing it exists to catch. One tokenizer, so they cannot drift.
+// Shared by fromTclList() and unknownTclKeys(), so the detector and the parser
+// agree on what counts as a key.
 static QList<QPair<QString, QString>> tclKeyValues(const QString& tclList) {
     QString cleaned = tclList.trimmed();
 
-    // Remove outer braces if present
     if (cleaned.startsWith('{') && cleaned.endsWith('}')) {
         cleaned = cleaned.mid(1, cleaned.length() - 2);
     }
 
-    // Handle braced values {content}, quoted strings "content", and simple words
     // Pattern: word + whitespace + ({braced} OR "quoted" OR simple_word)
     static const QRegularExpression re(
         QStringLiteral("(\\w+)\\s+(?:\\{([^}]*)\\}|\"([^\"]*)\"|([^\\s]+))"));
@@ -333,11 +300,11 @@ static QList<QPair<QString, QString>> tclKeyValues(const QString& tclList) {
         // Value is in capture group 2 (braced), 3 (quoted), or 4 (simple)
         QString value;
         if (!match.captured(2).isNull()) {
-            value = match.captured(2);  // Braced value (may be empty string)
+            value = match.captured(2);  // may be empty
         } else if (!match.captured(3).isEmpty()) {
-            value = match.captured(3);  // Quoted value
+            value = match.captured(3);
         } else {
-            value = match.captured(4);  // Simple value
+            value = match.captured(4);
         }
         pairs.append({match.captured(1), value});
     }
@@ -347,17 +314,14 @@ static QList<QPair<QString, QString>> tclKeyValues(const QString& tclList) {
 const QSet<QString>& ProfileFrame::knownTclKeys() {
     // EXACTLY the keys fromTclList's if/else chain reads — no more.
     //
-    // This deliberately does NOT reuse knownJsonKeys(). That set is a superset:
-    // it carries `exit`, `limiter` (nested JSON objects with no Tcl spelling)
-    // and `exit_weight` (the JSON spelling; Tcl says `weight`). Validating Tcl
-    // against it meant a .tcl frame carrying `exit_weight 36` passed as fully
-    // understood while fromTclList read nothing at all — the weight exit was
-    // silently dropped and the shot ran past target weight.
+    // This deliberately does NOT reuse knownJsonKeys(), a superset carrying
+    // `exit`, `limiter` (nested JSON objects with no Tcl spelling) and
+    // `exit_weight` (the JSON spelling; Tcl says `weight`). A .tcl frame carrying
+    // `exit_weight 36` would pass as understood while fromTclList ignored it and
+    // the shot ran past target weight.
     //
-    // A key an allowlist blesses but no parser reads is worse than an unguarded
-    // drop, because the guard certifies it as audited. Every entry here must
-    // correspond to a branch in fromTclList; tst_builtinprofileformat asserts
-    // that correspondence so the two cannot drift.
+    // Every entry here must correspond to a branch in fromTclList;
+    // tst_builtinprofileformat asserts that correspondence.
     static const QSet<QString> k = {
         QStringLiteral("name"),                QStringLiteral("temperature"),
         QStringLiteral("sensor"),              QStringLiteral("pump"),
@@ -374,11 +338,6 @@ const QSet<QString>& ProfileFrame::knownTclKeys() {
 }
 
 QStringList ProfileFrame::malformedTclValues(const QString& tclList) {
-    // The value-level twin of unknownTclKeys(). That one refuses a frame whose
-    // KEY we do not understand; this refuses one whose known key carries a value
-    // we cannot interpret.
-    //
-    // Without it the strict-import story has a hole precisely where it matters:
     // `value.toDouble()` returns 0.0 for anything unparseable, and 0 is a legal
     // value for every one of these fields, so nothing downstream can tell the
     // difference. `pressure ninebar` becomes a 0-bar frame and `seconds 10s`
@@ -423,7 +382,6 @@ QStringList ProfileFrame::unknownTclKeys(const QString& tclList) {
 }
 
 ProfileFrame ProfileFrame::fromTclList(const QString& tclList) {
-    // Parse de1app Tcl list format: {key value key value ...}
     // Example: {exit_if 1 flow 2.0 volume 100 transition fast exit_flow_under 0.0
     //           temperature 93.0 name {preinfusion} pressure 1.0 sensor coffee
     //           pump pressure exit_type pressure_over popup {$weight} seconds 10}
@@ -432,14 +390,10 @@ ProfileFrame ProfileFrame::fromTclList(const QString& tclList) {
 
     // A de1app frame omits the axis its pump does not drive — a pressure frame
     // carries no `flow` key at all. ProfileFrame's member defaults exist for the
-    // EDITOR (a new frame starts at 9 bar / 2 mL/s), and letting them stand in
-    // for an absent key writes a value de1app never had into the profile.
-    //
-    // Measured on the corpus: 23 of the 89 stock .tcl files have at least one
-    // frame that omits its inactive axis, and 19 of the 93 built-ins shipped
-    // the exact member default there as a result. The DE1 ignores the inactive
-    // axis so no shot changed, but every byte-level reader of our JSON saw an
-    // invented number.
+    // EDITOR (a new frame starts at 9 bar / 2 mL/s) and must not stand in for an
+    // absent key: 23 of the 89 stock .tcl files have such a frame, and 19 of the 93
+    // built-ins had shipped the member default there. The DE1 ignores the inactive
+    // axis, so only byte-level readers of our JSON saw the invented number.
     frame.pressure = 0.0;
     frame.flow = 0.0;
 
@@ -482,17 +436,13 @@ ProfileFrame ProfileFrame::fromTclList(const QString& tclList) {
         } else if (key == "max_flow_or_pressure_range") {
             frame.maxFlowOrPressureRange = value.toDouble();
         } else if (key == "weight") {
-            // Per-frame weight exit condition (requires scale)
-            // NOTE: Weight exit is INDEPENDENT of exitIf - in de1app, a frame can have
-            // exit_if 0 (no machine-side exit) with weight > 0 (app-side weight exit).
-            // The weight check is always done app-side regardless of exit_if.
+            // App-side weight exit, INDEPENDENT of exit_if (see fromJson): a de1app
+            // frame can have exit_if 0 with weight > 0.
             double weightVal = value.toDouble();
             if (weightVal > 0) {
                 frame.exitWeight = weightVal;
-                // Do NOT set exitIf or exitType here - weight is independent
             }
         } else if (key == "popup") {
-            // User notification message during this frame
             if (!value.isEmpty()) {
                 frame.popup = value;
             }
@@ -503,8 +453,6 @@ ProfileFrame ProfileFrame::fromTclList(const QString& tclList) {
 }
 
 QString ProfileFrame::toTclList() const {
-    // Inverse of fromTclList() — produces de1app Tcl list format
-    // Values with spaces go in braces; empty strings use {}
     auto tclVal = [](const QString& s) -> QString {
         if (s.isEmpty()) return QStringLiteral("{}");
         if (s.contains(' ') || s.contains('{') || s.contains('}'))
@@ -542,22 +490,18 @@ uint8_t ProfileFrame::computeFlags() const {
     // Extension frames (max_flow_or_pressure) work independently.
     uint8_t flags = DE1::FrameFlag::IgnoreLimit;
 
-    // Flow vs pressure control
     if (pump == "flow") {
         flags |= DE1::FrameFlag::CtrlF;
     }
 
-    // Mix temp vs basket temp
     if (sensor == "water") {
         flags |= DE1::FrameFlag::TMixTemp;
     }
 
-    // Smooth transition (interpolate)
     if (transition == "smooth") {
         flags |= DE1::FrameFlag::Interpolate;
     }
 
-    // Exit conditions
     if (exitIf) {
         if (exitType == "pressure_under") {
             flags |= DE1::FrameFlag::DoCompare;

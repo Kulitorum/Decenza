@@ -1,10 +1,8 @@
 #pragma once
 
-// Whole file compiles to nothing without DECENZA_SIMULATOR — the same guard, for the same
-// reason, as de1simulator.h: this class drives DE1Simulator's signals and cannot exist without
-// it. That condition is every desktop configuration plus Debug on Android and iOS, so a tablet
-// production build has neither. (moc then reports "No relevant classes found" for this header on
-// those builds; that note is expected, not a fault.)
+// Compiles to nothing without DECENZA_SIMULATOR, like de1simulator.h, whose signals it drives:
+// that is every desktop configuration plus Debug on Android and iOS. (moc then reports "No
+// relevant classes found" for this header on those builds; that note is expected.)
 #ifdef DECENZA_SIMULATOR
 
 #include <QObject>
@@ -14,8 +12,7 @@
 class DE1Device;
 class DE1Simulator;
 
-// GHC Simulator - Virtual Group Head Controller for debugging
-// Shows 5 buttons and 12 RGB LEDs in a ring like the real GHC
+// 5 buttons and a ring of 12 RGB LEDs, like the real GHC
 class GHCSimulator : public QObject {
     Q_OBJECT
 
@@ -51,15 +48,12 @@ public slots:
     void pressStop();
     void releaseStop();
 
-    // Window management - called when a window becomes active
-    // Uses a flag to prevent infinite loop when raising triggers activation
+    // Raising a window triggers activation; m_isRaisingWindows breaks that loop
     void mainWindowActivated();
     void ghcWindowActivated();
 
-    // Called when shot data arrives
     void onShotSample(double pressure, double flow);
 
-    // Called when machine state changes
     void onStateChanged();
     void onSimulatorStateChanged();
 
@@ -75,9 +69,7 @@ private:
     void setLedRange(int start, int count, const QColor& color);
     void updateEspressoLeds(double pressure, double flow);
 
-    // LED positions (clockwise from 12:00):
-    // 0=12:00, 1=1:00, 2=2:00, 3=3:00, 4=4:00, 5=5:00
-    // 6=6:00, 7=7:00, 8=8:00, 9=9:00, 10=10:00, 11=11:00
+    // LED i sits at i o'clock (0 = 12:00).
     //
     // Button LED groups (3 LEDs closest to each button):
     // HotWater (top): 11, 0, 1
@@ -91,7 +83,7 @@ private:
     DE1Simulator* m_simulator = nullptr;
     bool m_stopPressed = false;
     ActiveFunction m_activeFunction = ActiveFunction::None;
-    bool m_isRaisingWindows = false;  // Guard to prevent raise loop
+    bool m_isRaisingWindows = false;
 
     // Pressure/flow scaling
     static constexpr double MAX_PRESSURE = 12.0;  // bar

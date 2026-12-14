@@ -12,24 +12,11 @@ class MainController;
 class ProfileSaveHelper;
 class Settings;
 
-/**
- * ProfileImporter - Import profiles directly from DE1 tablet
- *
- * Scans de1plus/profiles (TCL) and de1plus/profiles_v2 (JSON) folders
- * on the device and allows importing profiles without going through Visualizer.
- *
- * Features:
- * - Auto-detects DE1 app profile folders
- * - Supports both TCL (legacy) and JSON (v2) profile formats
- * - Duplicate detection with frame-by-frame comparison (via ProfileSaveHelper)
- * - Batch import with overwrite/skip options
- */
+// Imports de1app profiles (de1plus/profiles TCL, de1plus/profiles_v2 JSON) on the
+// device without going through Visualizer.
 class ProfileImporter : public QObject {
     Q_OBJECT
 
-    // Compile-time QML registration, so qmllint, qmlcachegen and the language server can
-    // follow MainController's property through to this class. A runtime qmlRegister* call is
-    // invisible to all three. Full rationale in src/controllers/maincontroller.h.
     QML_ELEMENT
     QML_UNCREATABLE("ProfileImporter is created in C++ and reached via MainController")
 
@@ -52,21 +39,16 @@ public:
     int totalProfiles() const { return m_totalProfiles; }
     int processedProfiles() const { return m_processedProfiles; }
 
-    // Auto-detect de1plus folder paths
     Q_INVOKABLE QString detectDE1AppPath() const;
 
-    // Scan for available profiles (both TCL and JSON)
     Q_INVOKABLE void scanProfiles();
     Q_INVOKABLE void scanProfilesFromPath(const QString& path);
 
-    // Import a single profile
     Q_INVOKABLE void importProfile(const QString& sourcePath);
     Q_INVOKABLE void forceImportProfile(const QString& sourcePath);  // Overwrite without asking
 
-    // Auto-detect and import all new profiles from DE1 app folder (one-shot convenience)
     Q_INVOKABLE void importFromDE1App(bool overwriteExisting = false);
 
-    // Import all new profiles (skip existing unless overwrite is true)
     Q_INVOKABLE void importAllNew();
     Q_INVOKABLE void importAll(bool overwriteExisting);
     Q_INVOKABLE void updateAllDifferent();  // Update all profiles marked as "different"
@@ -77,7 +59,6 @@ public:
     Q_INVOKABLE void saveWithNewName(const QString& newName);
     Q_INVOKABLE void cancelImport();
 
-    // Refresh status of a single profile after import
     Q_INVOKABLE void refreshProfileStatus(int index);
 
 signals:
@@ -123,6 +104,6 @@ private:
     int m_batchSkipped = 0;
     int m_batchFailed = 0;
 
-    bool m_autoImportAfterScan = false;       // Set by importFromDE1App() to trigger import after scan
-    bool m_autoImportOverwrite = false;       // Overwrite flag for the auto-import triggered by importFromDE1App()
+    bool m_autoImportAfterScan = false;       // Set by importFromDE1App()
+    bool m_autoImportOverwrite = false;
 };

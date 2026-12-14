@@ -13,7 +13,6 @@
 #include <QNetworkReply>
 #include <QtGlobal>
 
-
 #define UPDATE_INFO(msg) REFRACTOMETER_INFO_TAGGED("DiFluid Update", msg)
 #define UPDATE_WARN(msg) REFRACTOMETER_WARN_TAGGED("DiFluid Update", msg)
 
@@ -54,8 +53,7 @@ QString releaseNotesFrom(const QJsonObject& data) {
     return lines.join(QLatin1Char('\n'));
 }
 
-// How long a token says it lasts, for the log. Only its expiry and issue times are read;
-// the token itself is never logged.
+// For the log; the token itself is never logged.
 QString describeTokenLifetime(const QString& token) {
     const QStringList parts = token.split(QLatin1Char('.'));
     if (parts.size() == 3) {

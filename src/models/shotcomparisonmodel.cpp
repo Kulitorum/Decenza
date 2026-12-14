@@ -20,9 +20,8 @@ ShotComparisonModel::ShotComparisonModel(QObject* parent)
 
 ShotComparisonModel::~ShotComparisonModel()
 {
-    // A request-scoped comparison model can be released as soon as its owner
-    // disconnects. Join any worker before destroying the QObject captured by
-    // the queued completion functor.
+    // A request-scoped model dies when its owner disconnects; join workers
+    // before destroying the QObject their queued functor captures.
     const auto threads = m_loadThreads;
     m_loadThreads.clear();
     for (const QPointer<QThread>& guarded : threads) {
@@ -96,7 +95,7 @@ QVariantList ShotComparisonModel::selectedShotIds() const
 
 void ShotComparisonModel::clearAll()
 {
-    ++m_loadSerial;  // Invalidate any in-flight background loads
+    ++m_loadSerial;
     m_shotIds.clear();
     m_baseShotId = 0;
     m_displayShots.clear();
@@ -145,7 +144,6 @@ void ShotComparisonModel::shiftWindowRight()
 
 void ShotComparisonModel::scheduleLoad()
 {
-    // Increment serial so any in-flight load knows its result is stale
     ++m_loadSerial;
     int serial = m_loadSerial;
 
@@ -170,9 +168,7 @@ void ShotComparisonModel::scheduleLoad()
         emit loadingChanged();
     }
 
-    // Open a dedicated SQLite connection on the worker thread, order the selection, load
-    // the base and the window, and deliver results back to the main thread via a queued
-    // invocation. Qt guarantees the functor is not called if `this` is already destroyed.
+    // Qt guarantees the queued functor is not called if `this` is already destroyed.
     QThread* thread = QThread::create([this, dbPath, ids, requestedBase, requestedStart, serial]() {
         QList<qint64> ordered;
         qint64 base = 0;
@@ -248,7 +244,7 @@ void ShotComparisonModel::scheduleLoad()
 
         QMetaObject::invokeMethod(this, [this, ordered, base, windowStart, ownedShots = std::move(shots),
                                          comparison, serial]() mutable {
-            if (serial != m_loadSerial) return;  // superseded by a newer load
+            if (serial != m_loadSerial) return;
             m_shotIds = ordered;
             m_baseShotId = base;
             m_windowStart = windowStart;

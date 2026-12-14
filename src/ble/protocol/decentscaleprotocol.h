@@ -11,8 +11,7 @@
 // the 10-byte v1.2 weight frame and the 41-byte ADS debug frame below.
 namespace DecentScaleProtocol {
 
-// Every frame this protocol sends or receives opens with it, and the USB
-// framer keys on it to tell a command from text.
+// The USB framer keys on this to tell a command from text.
 inline constexpr char PacketHeader = 0x03;
 
 // Frame type (byte 1) of the notified frames whose length or checksum rule
@@ -41,7 +40,6 @@ inline constexpr qsizetype AdsDebugFrameLength = 41;
 // :1424-1427.) The original scale has no USB, so this length is notified only.
 inline constexpr qsizetype V12WeightFrameLength = 10;
 
-// XOR checksum: XOR of all bytes except the last (byte 6 in a 7-byte packet).
 inline uint8_t calculateXor(const QByteArray& data) {
     uint8_t result = 0;
     for (qsizetype i = 0; i < data.size() - 1; i++) {
@@ -52,11 +50,10 @@ inline uint8_t calculateXor(const QByteArray& data) {
 
 // How many bytes the frame for `command` needs, or 0 when fewer than that have
 // arrived. It is a MINIMUM check: every type but 0x25 maps to 7, so an unknown
-// type is not rejected here. For a stream framer that is the right question --
-// its buffer legitimately holds more than one frame. A caller that wants
-// exactness must use notifiedFrameLengthExact() and NOT compare this result
-// against its own frame size: this one never returns 10, so that comparison
-// rejects a v1.2 weight frame.
+// type is not rejected here -- right for a stream framer, whose buffer can hold
+// more than one frame. A caller that wants exactness must use
+// notifiedFrameLengthExact(), NOT compare this result against its own frame
+// size: this one never returns 10, so that comparison rejects a v1.2 weight frame.
 //
 // Sourced from the firmware, not inferred: every openscale notify goes through
 // bleNotifyReadPacket() (openscale include/ble.h:535) and there are exactly
@@ -67,20 +64,17 @@ inline uint8_t calculateXor(const QByteArray& data) {
 //
 // de1app 3abea2fb reports the scale also notifying 2/4/8/12/16-byte frames.
 // Two of those are host-to-scale COMMAND lengths (decentCommandFrameLength,
-// openscale include/decent_protocol_frame.h:52-126, which returns 1-7 and never
-// 8, 12 or 16), and the other three are unexplained by this firmware. Undecoded
-// lengths are logged rather than parsed, so do not widen this table until one
-// of them has a source.
+// openscale include/decent_protocol_frame.h:52-126, which returns 1-7), and the
+// other three are unexplained by this firmware. Do not widen this table until
+// one of them has a source.
 inline qsizetype notifiedFrameLength(uint8_t command, qsizetype available) {
     const qsizetype expected =
         (command == TypeAdsDebug) ? AdsDebugFrameLength : StandardFrameLength;
     return available >= expected ? expected : 0;
 }
 
-// The same question for a caller holding exactly one frame: a notification. It
-// returns `len` when that is a length this command is notified at, and 0 when
-// it is not -- which notifiedFrameLength() cannot express, since a stream
-// framer's buffer legitimately holds more than one frame.
+// The same question for a caller holding exactly one frame (a notification):
+// `len` when that is a length this command is notified at, else 0.
 //
 // Only weight is accepted at ten bytes. de1app unpacks any 10-byte frame with
 // the v1.2 layout (binary.tcl:1424-1427) but decodes only weight from it
@@ -97,11 +91,8 @@ inline qsizetype notifiedFrameLengthExact(uint8_t command, qsizetype len) {
     return 0;
 }
 
-// True when the trailing XOR byte of the first `frameLen` bytes matches.
-//
 // frameLen is required because calculateXor() runs to data.size()-1: handed a
-// buffer longer than the frame it XORs bytes the checksum never covered and
-// compares the result against the wrong byte.
+// longer buffer it XORs bytes the checksum never covered.
 //
 // Callers must pass a frameLen the buffer actually holds. A false return means
 // the checksum FAILED, and callers spend that against the v1 auto-disable
@@ -112,12 +103,8 @@ inline bool checksumMatches(const QByteArray& data, qsizetype frameLen) {
     return static_cast<uint8_t>(frame[frameLen - 1]) == calculateXor(frame);
 }
 
-// Offset of the first valid 7-byte weight packet in `data`, or -1.
-//
-// This SCANS rather than frames, because its callers -- the USB probes, which
-// identify a scale by seeing one weight packet -- open a port mid-stream and so
-// start at an arbitrary byte. A framer that assumed data[0] began a frame would
-// miss the scale entirely on a port that happened to be mid-packet.
+// SCANS rather than frames: its callers, the USB probes, open a port mid-stream
+// and so start at an arbitrary byte.
 inline qsizetype indexOfWeightPacket(const QByteArray& data) {
     for (qsizetype i = 0; i + StandardFrameLength <= data.size(); i++) {
         if (static_cast<uint8_t>(data[i]) != static_cast<uint8_t>(PacketHeader))
@@ -134,8 +121,8 @@ inline qsizetype indexOfWeightPacket(const QByteArray& data) {
 // HDS LED responses carry the firmware triple in their last two bytes: the
 // major version is BCD packed and the minor and patch values occupy one nibble
 // each, so a patch above 15 decodes wrongly — see
-// HdsFirmwareCatalog::resolveLedPackedVersion. Keep this transport-neutral
-// because USB and Bluetooth receive the same packet shape.
+// HdsFirmwareCatalog::resolveLedPackedVersion. USB and Bluetooth receive the
+// same packet shape.
 inline QString decodeHdsFirmwareVersion(uint8_t packedMajor, uint8_t packedMinorPatch) {
     const int major = ((packedMajor >> 4) & 0x0F) * 10 + (packedMajor & 0x0F);
     const int minor = (packedMinorPatch >> 4) & 0x0F;
@@ -143,10 +130,8 @@ inline QString decodeHdsFirmwareVersion(uint8_t packedMajor, uint8_t packedMinor
     return QStringLiteral("%1.%2.%3").arg(major).arg(minor).arg(patch);
 }
 
-// The three firmware-update diagnostics, written once. All three HDS drivers
-// emit them through their own subsystem marker, and this subsystem is
-// diagnosed from user-submitted logs — where a reader cannot know that the
-// same event is worded differently depending on which transport produced it.
+// Written once: all three HDS drivers emit these through their own subsystem
+// marker, and this subsystem is diagnosed from user-submitted logs.
 inline QString firmwareUpdateUnknownVersionMessage() {
     return QStringLiteral("Firmware update command dropped - HDS firmware version is unknown");
 }
@@ -188,10 +173,8 @@ inline constexpr int OtaTargetPayloadBytes = 3;
 // rejects.
 //
 // Empty rather than a bare 0x1B, and every caller must honour that: a bare 0x1B
-// is a VALID command that drops the scale into its own on-display picker. Sending
-// one because a target failed to resolve would silently downgrade the release the
-// user confirmed in the dialog into a second choice they must make on the
-// hardware — the exact interaction this feature removes.
+// is a VALID command that drops the scale into its own on-display picker, turning
+// the release the user confirmed in the dialog into a second choice on the hardware.
 inline QByteArray buildTargetedFirmwareUpdateCommand(const QString& version) {
     const auto components = HdsFirmwareCatalog::parseVersion(version);
     if (!components)

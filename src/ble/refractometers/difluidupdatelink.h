@@ -8,8 +8,7 @@
 #include <functional>
 
 /**
- * What a DiFluid driver lends the WiFi firmware update: its identity and its encrypted
- * channel. The RS and the R2 on FF01 each own one; the update session talks only to this.
+ * A DiFluid driver's identity and encrypted channel, lent to the WiFi firmware update session.
  *
  * Replies on the update registers (func 0 and 6) come here instead of through the
  * driver's own frame log, because they can echo the WiFi password or carry the cloud
@@ -19,7 +18,7 @@ class DiFluidUpdateLink : public QObject {
     Q_OBJECT
 
 public:
-    // Writes one request on the driver's channel; false if nothing was written.
+    // False if nothing was written.
     using Sender = std::function<bool(const DiFluidFrame::Command&, const QByteArray&, quint8 keyLevel)>;
 
     DiFluidUpdateLink(DiFluidFrame::Channel* channel, Sender sender, QObject* parent);

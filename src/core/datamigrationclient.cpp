@@ -68,7 +68,7 @@ void DataMigrationClient::setFullBackupRestore(FullBackupRestore* restore)
 
 void DataMigrationClient::setupSslHandling(QNetworkReply* reply)
 {
-    // Ignore SSL errors for self-signed certificates on LAN migration servers
+    // LAN migration servers use self-signed certificates.
     connect(reply, &QNetworkReply::sslErrors, this, [reply](const QList<QSslError>& errors) {
         DIAG_DEBUG(STORAGE, "DataMigrationClient") << "Ignoring SSL errors for LAN migration:" << errors.size();
         reply->ignoreSslErrors();
@@ -106,7 +106,6 @@ void DataMigrationClient::connectToServer(const QString& serverUrl)
     }
     LocalNetworkAccess::request(LocalNetworkAccess::Feature::DeviceMigration);
 
-    // Normalize URL
     m_serverUrl = serverUrl;
     if (!m_serverUrl.startsWith("http://") && !m_serverUrl.startsWith("https://")) {
         m_serverUrl = "http://" + m_serverUrl;
@@ -131,22 +130,18 @@ void DataMigrationClient::connectToServer(const QString& serverUrl)
 
     setCurrentOperation(tr("Connecting..."));
 
-    // Load cached session token for this server
     QUrl parsedUrl(m_serverUrl);
     m_connectHost = parsedUrl.host();
     m_connectPort = static_cast<quint16>(
         parsedUrl.port(parsedUrl.scheme() == QLatin1String("https") ? 443 : 80));
     m_sessionToken = loadSessionToken(m_connectHost);
     m_manifestRetriesLeft = MANIFEST_MAX_RETRIES;
-    // A fresh connect supersedes any prior cancel/disconnect. Without this the
-    // stale flag makes tryNextProbeCandidate() early-return, hanging the
+    // A stale flag makes tryNextProbeCandidate() early-return, hanging the
     // preflight (m_connecting stuck true) on a reconnect to a multi-homed peer.
     m_cancelled = false;
 
-    // Pick a reachable local interface before the HTTP flow. This is what makes
-    // migration work on a host that is multi-homed on the peer's subnet, where
-    // an unbound request can otherwise fail with EHOSTUNREACH. The preflight
-    // calls fetchManifest() on success, or reports the peer unreachable.
+    // On a host multi-homed on the peer's subnet an unbound request can fail
+    // with EHOSTUNREACH.
     startReachabilityPreflight();
 }
 
@@ -184,8 +179,8 @@ QList<QHostAddress> DataMigrationClient::gatherSubnetCandidates(const QHostAddre
         }
     }
 
-    // Which source address would the kernel pick for this target by default?
-    // Connecting a UDP socket resolves the source without sending any traffic.
+    // Connecting a UDP socket resolves the kernel's default source without sending
+    // any traffic.
     QHostAddress preferred;
     QUdpSocket sourceProbe;
     sourceProbe.connectToHost(target, port ? port : quint16(9));
@@ -201,12 +196,9 @@ void DataMigrationClient::startReachabilityPreflight()
 {
     const QHostAddress target(m_connectHost);
 
-    // Only the ambiguous case needs a probe: the target is an IPv4 literal and
-    // we hold more than one local address on its subnet (i.e. genuinely
-    // multi-homed there). A hostname, a routed target, or a single/zero on-subnet
-    // address has no ambiguity — keep the existing direct path, adding no probe
-    // round-trips (an IPv4 literal still does a sub-millisecond local route
-    // lookup here, but no TCP probe or per-candidate timeout).
+    // Only an IPv4 literal with two or more local addresses on its subnet is
+    // ambiguous; everything else takes the direct path with no probe (an IPv4
+    // literal still does a sub-millisecond local route lookup here).
     QList<QHostAddress> candidates;
     if (!target.isNull() && target.protocol() == QAbstractSocket::IPv4Protocol) {
         candidates = gatherSubnetCandidates(target, m_connectPort);
@@ -334,7 +326,6 @@ void DataMigrationClient::onManifestReply()
     QNetworkReply* reply = qobject_cast<QNetworkReply*>(sender());
     if (!reply) return;
 
-    // Safety check: if reply doesn't match (stale signal from race condition)
     if (reply != m_currentReply) {
         reply->deleteLater();
         return;
@@ -343,11 +334,8 @@ void DataMigrationClient::onManifestReply()
     const int statusCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     const QNetworkReply::NetworkError err = reply->error();
 
-    // Retry transient network failures before declaring failure — a cold
-    // neighbour on a multi-homed subnet can drop the first attempt. (When the
-    // multi-homed preflight ran it already picked a reachable link; on the common
-    // direct path this simply re-attempts the transient failure.) HTTP status
-    // codes and parse errors mean the connection itself worked — never retried.
+    // A cold neighbour on a multi-homed subnet can drop the first attempt. HTTP
+    // status codes and parse errors mean the connection worked — never retried.
     if (statusCode != 401 && err != QNetworkReply::NoError &&
         isTransientNetworkError(err) && m_manifestRetriesLeft > 0) {
         m_manifestRetriesLeft--;
@@ -363,13 +351,11 @@ void DataMigrationClient::onManifestReply()
     m_connecting = false;
     emit isConnectingChanged();
 
-    // Check for 401 (authentication required) — reachable, needs a code.
     if (statusCode == 401) {
         DIAG_DEBUG(STORAGE, "DataMigrationClient") << "Server requires authentication (401)";
         reply->deleteLater();
         m_currentReply = nullptr;
 
-        // Clear stale token from memory and persistent storage
         m_sessionToken.clear();
         QUrl parsedUrl(m_serverUrl);
         saveSessionToken(parsedUrl.host(), QString());
@@ -381,11 +367,8 @@ void DataMigrationClient::onManifestReply()
     }
 
     if (err != QNetworkReply::NoError) {
-        // Distinguish "could not reach the device at all" from "reached it, but
-        // the connection dropped/errored" so the message is truthful. Keep the
-        // raw error string in the reachability case too — UnknownNetworkError is
-        // a Qt grab-bag (EHOSTUNREACH lands here, but so can other transport
-        // faults), so the detail must stay visible rather than be replaced.
+        // The raw error string stays in the reachability case too: UnknownNetworkError
+        // is a Qt grab-bag (EHOSTUNREACH lands here, but so do other transport faults).
         const QString msg = isTransientNetworkError(err)
             ? tr("Connection failed: device is not reachable on your local network (%1)")
                   .arg(reply->errorString())
@@ -489,13 +472,11 @@ void DataMigrationClient::onAuthReply()
     m_currentReply = nullptr;
 
     if (statusCode == 200) {
-        // Extract session token from Set-Cookie header
         QRegularExpression re("decenza_session=([^;]+)");
         QRegularExpressionMatch match = re.match(setCookie);
         if (match.hasMatch()) {
             m_sessionToken = match.captured(1);
 
-            // Persist the token
             QUrl parsedUrl(m_serverUrl);
             saveSessionToken(parsedUrl.host(), m_sessionToken);
 
@@ -506,10 +487,8 @@ void DataMigrationClient::onAuthReply()
         emit needsAuthenticationChanged();
         emit authenticationSucceeded();
 
-        // Retry connecting now that we have a session
         connectToServer(m_serverUrl);
     } else {
-        // Parse error from response
         QJsonDocument doc = QJsonDocument::fromJson(data);
         QString errorMsg = tr("Authentication failed");
         if (doc.isObject() && doc.object().contains("error")) {
@@ -536,12 +515,8 @@ void DataMigrationClient::startImport(const QStringList& types)
     m_mediaImported = 0;
     m_aiConversationsImported = 0;
     setAiConversationNote(QString());
-    // Reset with the other per-run counters. It is a member so the conversations
-    // step can read the shots step's map, and a member that survives a run is
-    // how a second import — importOnlyAIConversations(), or a reconnect to a
-    // DIFFERENT source device — would remap this run's turns through the last
-    // run's map. importDatabaseStatic may return before writing outResult, so
-    // it cannot be relied on to overwrite this.
+    // importDatabaseStatic may return before writing outResult, so it cannot be
+    // relied on to overwrite this.
     m_shotImport = {};
     m_progress = 0.0;
     m_errorMessage.clear();
@@ -550,7 +525,6 @@ void DataMigrationClient::startImport(const QStringList& types)
     emit progressChanged();
     emit errorMessageChanged();
 
-    // Calculate total bytes for progress based on requested types
     m_totalBytes = 0;
     if (types.contains("settings")) {
         m_totalBytes += m_manifest["settingsSize"].toLongLong();
@@ -570,8 +544,7 @@ void DataMigrationClient::startImport(const QStringList& types)
     m_receivedBytes = 0;
 
     // An unreported source is checked by its database before anything else is
-    // applied: the shots step does that when it is queued, so it goes first;
-    // otherwise a check-only step fetches the database.
+    // applied: by the shots step if queued, otherwise by a check-only step.
     m_importQueue = types;
     if (const qsizetype shots = m_importQueue.indexOf(QStringLiteral("shots")); shots > 0) {
         m_importQueue.move(shots, 0);
@@ -616,7 +589,6 @@ void DataMigrationClient::importAll(bool replace)
         connect(m_currentReply, &QNetworkReply::downloadProgress, this, &DataMigrationClient::onDownloadProgress);
         return;
     }
-    // Build list of all available data types
     QStringList types;
     if (m_manifest["hasSettings"].toBool()) {
         types << "settings";
@@ -788,8 +760,6 @@ void DataMigrationClient::onAIConversationsReply()
     if (reply->error() != QNetworkReply::NoError) {
         // Reported, not just logged: without this the run ends `clean` and the
         // dialog prints a green "Import complete" for a transfer that failed.
-        // Same defect as the non-array case below — they are two arms of one if,
-        // and only the second was fixed the first time.
         setErrorIfFirst(tr("The AI conversations could not be fetched from the other device."));
         DIAG_WARN(STORAGE, "DataMigrationClient") << "Failed to import AI conversations:" << reply->errorString();
     } else {
@@ -798,9 +768,6 @@ void DataMigrationClient::onAIConversationsReply()
 
         QJsonDocument doc = QJsonDocument::fromJson(data);
         if (!doc.isArray()) {
-            // Not an array means the peer answered with something else — an
-            // error page, a truncated body, an object. Silence here fell
-            // through to a green "Import complete" with nothing imported.
             setErrorIfFirst(tr("The other device did not return a usable list of "
                                "AI conversations."));
             DIAG_WARN(STORAGE, "DataMigrationClient") << "AI conversations payload was not a JSON array ("
@@ -809,39 +776,21 @@ void DataMigrationClient::onAIConversationsReply()
         if (doc.isArray()) {
             AppSettings settings;
 
-            // Same importer the backup restore uses. This loop used to be a
-            // second hand-written copy of it; the two were identical only by
-            // luck, and the shotId remap below is exactly the kind of change
-            // that would have landed in one and not the other.
-            //
-            // The map comes from the `shots` step of this same import run —
-            // importAll() queues shots before ai_conversations, so by the time
-            // we get here it is filled, and startImport() clears it at the top
-            // of every run so a previous run's map can never stand in.
-            //
-            // A REFUSAL is its own case and must NOT import. The guards fire
-            // on a transient condition, so the user's next move is to run the
-            // migration again — and importing now with every id cleared makes
-            // that retry useless, because the keys would already exist and the
-            // retry skips them as duplicates.
+            // A REFUSAL must NOT import. The guards fire on a transient condition,
+            // so the user's next move is to retry — and importing now with every
+            // id cleared makes that retry useless: the keys would already exist
+            // and be skipped as duplicates.
             if (m_shotImport.refused()) {
-                // Held back, and SAID so. The user is already being told the shot
-                // history was refused; without this they are not told that their
-                // conversations were held back with it, and the retry that
-                // recovers both looks optional.
+                // SAID, or the retry that recovers both looks optional.
                 setAiConversationNote(
                     AIConversation::importHeldBackNote(doc.array().size(), m_translationManager));
                 DIAG_WARN(STORAGE, "DataMigrationClient") << "shot import was refused, so AI conversations"
                            << "were NOT imported — retry the migration rather than lose their"
                            << "shot links";
             } else {
-                // No map means every turn's shotId is cleared: the user imported
-                // conversations WITHOUT shots, or the shot import failed. Either
-                // way the ids name the source device's database, which this
-                // device does not have — keeping them is the bug. The equipment
-                // packages arrive with the shots too, so a conversations-only
-                // migration carries across only the unpackaged threads: the rest
-                // name a package this device cannot identify.
+                // No map clears every turn's shotId: the ids name the source
+                // device's database. Equipment packages arrive with the shots, so
+                // a conversations-only migration carries only unpackaged threads.
                 const AIConversation::ImportTally tally =
                     AIConversation::importConversationsStatic(settings, doc.array(),
                                                               m_shotImport.idMapOrNull(),
@@ -873,10 +822,8 @@ void DataMigrationClient::startNextImport()
     }
 
     if (m_importQueue.isEmpty()) {
-        // All done. "Complete" only when nothing failed — the dialog renders
-        // importComplete's summary in the success colour and errorMessage in
-        // red, and printing both leaves the user reading "Shots were not
-        // imported" directly above a green "Import complete".
+        // "Complete" only when nothing failed, or the user reads "Shots were not
+        // imported" in red directly above a green "Import complete".
         m_importing = false;
         setProgress(1.0);
         const bool clean = m_errorMessage.isEmpty();
@@ -929,7 +876,6 @@ void DataMigrationClient::onSettingsReply()
     QNetworkReply* reply = qobject_cast<QNetworkReply*>(sender());
     if (!reply) return;
 
-    // Safety check: if cancelled or reply doesn't match (stale signal from race condition)
     if (m_cancelled || reply != m_currentReply) {
         reply->deleteLater();
         return;
@@ -938,19 +884,15 @@ void DataMigrationClient::onSettingsReply()
     if (reply->error() != QNetworkReply::NoError) {
         DIAG_WARN(STORAGE, "DataMigrationClient") << "Failed to import settings:" << reply->errorString();
         setErrorIfFirst(tr("The settings could not be fetched from the other device."));
-        // Continue with next import
     } else {
         QByteArray data = reply->readAll();
         m_receivedBytes += data.size();
 
         QJsonDocument doc = QJsonDocument::fromJson(data);
         if (doc.isObject() && m_settings) {
-            // The /api/backup/settings response omits all raw credential values
-            // (the endpoint forces includeSensitive=false), so API keys, passwords,
-            // and the visualizer/MQTT usernames are not transferred and must be
-            // re-entered on the target device. Only non-credential settings transfer.
-            // We additionally drop machine-specific flow calibration and defensively
-            // re-exclude any mqttPassword key on import.
+            // The endpoint forces includeSensitive=false, so credentials must be
+            // re-entered on this device. Flow calibration is machine-specific;
+            // mqttPassword is re-excluded defensively.
             if (SettingsSerializer::importFromJson(m_settings, doc.object(), {"flowCalibration", "mqttPassword"})) {
                 m_settingsImported = 1;
                 DIAG_DEBUG(STORAGE, "DataMigrationClient") << "Settings imported successfully";
@@ -966,9 +908,7 @@ void DataMigrationClient::onSettingsReply()
 
     reply->deleteLater();
     m_currentReply = nullptr;
-    // Chain the extra-settings fetch (shot-map location, accessibility,
-    // language) so LAN migration reaches parity with the full archive — the
-    // gap this closes. It advances the queue itself when done.
+    // Advances the queue itself when done.
     doImportExtraSettings();
 }
 
@@ -1085,7 +1025,6 @@ void DataMigrationClient::doImportProfiles()
 {
     setCurrentOperation(tr("Fetching profile list..."));
 
-    // First fetch the list of profiles
     QUrl url(m_serverUrl + "/api/backup/profiles");
     QNetworkRequest request(url);
     addSessionCookie(request);
@@ -1100,7 +1039,6 @@ void DataMigrationClient::onProfileListReply()
     QNetworkReply* reply = qobject_cast<QNetworkReply*>(sender());
     if (!reply) return;
 
-    // Safety check: if cancelled or reply doesn't match (stale signal from race condition)
     if (m_cancelled || reply != m_currentReply) {
         reply->deleteLater();
         return;
@@ -1127,7 +1065,6 @@ void DataMigrationClient::onProfileListReply()
         return;
     }
 
-    // Build list of profiles to download
     m_pendingProfiles.clear();
     QJsonArray profiles = doc.array();
     for (const QJsonValue& val : profiles) {
@@ -1160,7 +1097,6 @@ void DataMigrationClient::downloadNextProfile()
     ProfileDownload pd = m_pendingProfiles.takeFirst();
     setCurrentOperation(tr("Importing profile: %1").arg(pd.filename));
 
-    // URL encode the filename
     QString encodedFilename = QUrl::toPercentEncoding(pd.filename);
     QUrl url(m_serverUrl + "/api/backup/profile/" + pd.category + "/" + encodedFilename);
     QNetworkRequest request(url);
@@ -1179,7 +1115,6 @@ void DataMigrationClient::onProfileFileReply()
     QNetworkReply* reply = qobject_cast<QNetworkReply*>(sender());
     if (!reply) return;
 
-    // Safety check: if cancelled or reply doesn't match (stale signal from race condition)
     if (m_cancelled || reply != m_currentReply) {
         reply->deleteLater();
         return;
@@ -1195,8 +1130,7 @@ void DataMigrationClient::onProfileFileReply()
         QByteArray content = reply->readAll();
         m_receivedBytes += content.size();
 
-        // Save to external storage if available, otherwise fallback
-        // (the category just tells us where it came FROM, not where to save)
+        // The category says where it came FROM, not where to save.
         Q_UNUSED(category)
         QString basePath = m_profileStorage->externalProfilesPath();
         if (basePath.isEmpty()) {
@@ -1206,7 +1140,7 @@ void DataMigrationClient::onProfileFileReply()
         QDir().mkpath(basePath);
         QString targetPath = basePath + "/" + filename;
 
-        // Load the profile to clean it (strips "*" prefix) and check for duplicates
+        // Loading strips the "*" prefix.
         Profile incomingProfile = Profile::loadFromJsonString(QString::fromUtf8(content));
 
         if (!incomingProfile.isValid()) {
@@ -1218,31 +1152,25 @@ void DataMigrationClient::onProfileFileReply()
             return;
         }
 
-        // Check if incoming profile would shadow a built-in profile
         bool shouldSkip = false;
         QString builtinPath = QStringLiteral(":/profiles/") + filename;
         if (QFile::exists(builtinPath)) {
             Profile builtIn = Profile::loadFromFile(builtinPath);
             if (builtIn.isValid() && ProfileSaveHelper::compareProfiles(incomingProfile, builtIn)) {
-                // Identical to built-in — skip entirely
                 DIAG_DEBUG(STORAGE, "DataMigrationClient") << "Skipping profile identical to built-in:" << filename;
                 shouldSkip = true;
             }
-            // Different from built-in — force unique filename below
         }
 
-        // Check if file already exists at target path
         if (!shouldSkip && QFile::exists(targetPath)) {
             Profile existingProfile = Profile::loadFromFile(targetPath);
 
             if (existingProfile.isValid() &&
                 ProfileSaveHelper::compareProfiles(existingProfile, incomingProfile)) {
-                // True duplicate — skip import
                 DIAG_DEBUG(STORAGE, "DataMigrationClient") << "Skipping duplicate profile:" << filename;
                 shouldSkip = true;
             }
 
-            // If not a true duplicate, append _imported suffix
             if (!shouldSkip) {
                 QString baseName = QFileInfo(targetPath).completeBaseName();
                 QString suffix = QFileInfo(targetPath).suffix();
@@ -1257,14 +1185,9 @@ void DataMigrationClient::onProfileFileReply()
             }
         }
 
-        // Save the cleaned profile (with "*" stripped and any other normalization)
         if (!shouldSkip) {
-            // A profile that failed to parse yields a default-constructed Profile
-            // (title "Default", zero frames). Writing that produced a `"steps": []`
-            // file — which stricter readers in the ecosystem reject outright — while
-            // incrementing the success counter and logging "Imported profile:
-            // Default", so a device-to-device migration reported success for a
-            // profile nobody can open. Refuse it loudly instead.
+            // A profile that failed to parse is default-constructed (zero frames),
+            // and a `"steps": []` file is rejected by stricter readers.
             if (!incomingProfile.isValid()) {
                 DIAG_WARN(STORAGE, "DataMigrationClient") << "Refusing to import invalid profile"
                            << incomingProfile.title() << "->" << targetPath
@@ -1310,7 +1233,6 @@ void DataMigrationClient::onShotsReply()
     QNetworkReply* reply = qobject_cast<QNetworkReply*>(sender());
     if (!reply) return;
 
-    // Safety check: if cancelled or reply doesn't match (stale signal from race condition)
     if (m_cancelled || reply != m_currentReply) {
         reply->deleteLater();
         return;
@@ -1383,8 +1305,8 @@ void DataMigrationClient::onShotsReply()
             auto* self = guard.data();
             self->m_shotImportInFlight = false;
             self->m_shotImportCancelled.reset();
-            // A started DB transaction cannot be undone by Cancel. Refresh what
-            // actually landed, then suppress every retired workflow continuation.
+            // Cancel cannot undo a started DB transaction, so refresh what landed
+            // before the stale-run check below.
             if (success && self->m_shotHistory) {
                 self->m_shotHistory->refreshTotalShots();
                 emit self->m_shotHistory->importedDatabaseChanged();
@@ -1392,8 +1314,7 @@ void DataMigrationClient::onShotsReply()
             emit self->isImportingChanged();
             if (self->m_importGeneration != generation || self->m_cancelled) return;
             self->m_shotImport = shotImport;
-            // An unreported source whose database did not import was never
-            // confirmed to be at the floor, so nothing else from it is applied.
+            // As failShotsStep.
             if (!success && (shotImport.sourceTooOld || !self->m_sourceSchemaReported))
                 self->m_importQueue.clear();
             if (!saved) {
@@ -1476,7 +1397,6 @@ void DataMigrationClient::doImportMedia()
 {
     setCurrentOperation(tr("Fetching media list..."));
 
-    // First fetch the list of media files
     QUrl url(m_serverUrl + "/api/backup/media");
     QNetworkRequest request(url);
     addSessionCookie(request);
@@ -1491,7 +1411,6 @@ void DataMigrationClient::onMediaListReply()
     QNetworkReply* reply = qobject_cast<QNetworkReply*>(sender());
     if (!reply) return;
 
-    // Safety check: if cancelled or reply doesn't match (stale signal from race condition)
     if (m_cancelled || reply != m_currentReply) {
         reply->deleteLater();
         return;
@@ -1518,7 +1437,6 @@ void DataMigrationClient::onMediaListReply()
         return;
     }
 
-    // Build list of media files to download
     m_pendingMedia.clear();
     QJsonArray mediaFiles = doc.array();
     for (const QJsonValue& val : mediaFiles) {
@@ -1550,7 +1468,6 @@ void DataMigrationClient::downloadNextMedia()
     MediaDownload md = m_pendingMedia.takeFirst();
     setCurrentOperation(tr("Importing media: %1").arg(md.filename));
 
-    // URL encode the filename
     QString encodedFilename = QUrl::toPercentEncoding(md.filename);
     QUrl url(m_serverUrl + "/api/backup/media/" + encodedFilename);
     QNetworkRequest request(url);
@@ -1568,7 +1485,6 @@ void DataMigrationClient::onMediaFileReply()
     QNetworkReply* reply = qobject_cast<QNetworkReply*>(sender());
     if (!reply) return;
 
-    // Safety check: if cancelled or reply doesn't match (stale signal from race condition)
     if (m_cancelled || reply != m_currentReply) {
         reply->deleteLater();
         return;
@@ -1583,7 +1499,6 @@ void DataMigrationClient::onMediaFileReply()
         QByteArray content = reply->readAll();
         m_receivedBytes += content.size();
 
-        // Save to temp file first, then add via manager
         delete m_tempDir;
         m_tempDir = new QTemporaryDir();
         QString tempPath = m_tempDir->path() + "/" + filename;
@@ -1593,7 +1508,6 @@ void DataMigrationClient::onMediaFileReply()
             const bool written = outFile.write(content) == content.size() && outFile.flush();
             outFile.close();
 
-            // Add to personal media (handles duplicates internally)
             if (!written) {
                 setErrorIfFirst(tr("A media file could not be saved."));
             } else if (!m_screensaver->hasPersonalMediaWithName(filename)) {
@@ -1620,7 +1534,6 @@ void DataMigrationClient::cancel()
     if (m_shotImportCancelled)
         m_shotImportCancelled->store(true, std::memory_order_relaxed);
 
-    // Tear down any in-flight reachability probe.
     if (m_probeTimer) {
         m_probeTimer->stop();
     }
@@ -1629,12 +1542,10 @@ void DataMigrationClient::cancel()
     m_probeIndex = 0;
 
     if (m_currentReply) {
-        // Store pointer locally and clear member FIRST
-        // This ensures any queued signal handlers will see reply != m_currentReply
+        // Clear the member FIRST so queued handlers see reply != m_currentReply.
         QNetworkReply* reply = m_currentReply;
         m_currentReply = nullptr;
 
-        // Now disconnect and abort
         reply->disconnect(this);
         reply->abort();
         reply->deleteLater();
@@ -1663,7 +1574,7 @@ void DataMigrationClient::onDownloadProgress(qint64 received, qint64 total)
 
     if (m_totalBytes > 0) {
         double progress = static_cast<double>(m_receivedBytes + received) / m_totalBytes;
-        setProgress(qMin(progress, 0.99));  // Cap at 99% until complete
+        setProgress(qMin(progress, 0.99));
     }
 }
 
@@ -1699,13 +1610,9 @@ void DataMigrationClient::setError(const QString& error)
 
 void DataMigrationClient::setErrorIfFirst(const QString& error)
 {
-    // The dialog shows ONE errorMessage, and the steps run in a fixed order with
-    // ai_conversations last (importAll). An unconditional write therefore lets a
-    // late, minor failure replace an early, serious one: a refused shot history
-    // — the message that names which counts disagreed and says the existing
-    // shots are intact — was being overwritten by "the conversations list was
-    // not usable", so the user never learned their history had been refused.
-    // First failure wins; every failure is still logged by its own call site.
+    // ai_conversations runs last, so a late, minor failure would otherwise hide an
+    // early, serious one (a refused shot history behind "the conversations list
+    // was not usable").
     if (!m_errorMessage.isEmpty()) {
         DIAG_WARN(STORAGE, "DataMigrationClient") << "additional failure (not shown, an earlier one "
                       "is already displayed) -" << error;
@@ -1732,14 +1639,12 @@ void DataMigrationClient::startDiscovery()
 
     setCurrentOperation(tr("Searching for devices..."));
 
-    // Create UDP socket for discovery
     if (m_discoverySocket) {
         m_discoverySocket->close();
         delete m_discoverySocket;
     }
     m_discoverySocket = new QUdpSocket(this);
 
-    // Bind to receive responses (random port)
     if (!m_discoverySocket->bind(QHostAddress::Any, 0)) {
         DIAG_WARN(STORAGE, "DataMigrationClient") << "Failed to bind discovery socket:" << m_discoverySocket->errorString();
         stopDiscovery();
@@ -1748,8 +1653,6 @@ void DataMigrationClient::startDiscovery()
 
     connect(m_discoverySocket, &QUdpSocket::readyRead, this, &DataMigrationClient::onDiscoveryDatagram);
 
-    // Send the first broadcast burst immediately, then retransmit a few times
-    // during the discovery window to cover UDP packet loss.
     m_discoveryRetransmitIndex = 0;
     sendDiscoveryBroadcasts();
     m_discoveryRetransmitIndex = 1;
@@ -1764,7 +1667,6 @@ void DataMigrationClient::startDiscovery()
         m_discoveryRetransmitTimer->start(DISCOVERY_RETRANSMIT_SCHEDULE_MS[m_discoveryRetransmitIndex]);
     }
 
-    // Set up overall timeout timer
     if (!m_discoveryTimer) {
         m_discoveryTimer = new QTimer(this);
         m_discoveryTimer->setSingleShot(true);
@@ -1782,7 +1684,6 @@ void DataMigrationClient::sendDiscoveryBroadcasts()
     QByteArray discoveryMessage = "DECENZA_DISCOVER";
     const int burst = m_discoveryRetransmitIndex;
 
-    // Send to global broadcast address
     qint64 sent = m_discoverySocket->writeDatagram(discoveryMessage, QHostAddress::Broadcast, DISCOVERY_PORT);
     if (sent == -1) {
         DIAG_WARN(STORAGE, "DataMigrationClient") << "Failed to send broadcast (burst" << burst << "):" << m_discoverySocket->errorString();
@@ -1792,8 +1693,7 @@ void DataMigrationClient::sendDiscoveryBroadcasts()
                  << "port" << DISCOVERY_PORT << "(burst" << burst << "," << sent << "bytes)";
     }
 
-    // Also send to directed subnet broadcast addresses for every up interface —
-    // 255.255.255.255 is filtered on many networks, but 192.168.x.255 usually gets through.
+    // 255.255.255.255 is filtered on many networks; 192.168.x.255 usually gets through.
     int interfaceCount = 0;
     for (const QNetworkInterface& interface : QNetworkInterface::allInterfaces()) {
         if (!(interface.flags() & QNetworkInterface::IsUp) ||
@@ -1881,7 +1781,6 @@ void DataMigrationClient::onDiscoveryDatagram()
 
         m_discoverySocket->readDatagram(datagram.data(), datagram.size(), &senderAddress);
 
-        // Parse response JSON
         QJsonDocument doc = QJsonDocument::fromJson(datagram);
         if (!doc.isObject()) {
             continue;
@@ -1892,9 +1791,7 @@ void DataMigrationClient::onDiscoveryDatagram()
             continue;
         }
 
-        // Filter out our own device by checking if sender IP is one of our local IPs
         QString senderIp = senderAddress.toString();
-        // Remove IPv6 prefix if present (e.g., "::ffff:192.168.1.100" -> "192.168.1.100")
         if (senderIp.startsWith("::ffff:")) {
             senderIp = senderIp.mid(7);
         }
@@ -1913,7 +1810,6 @@ void DataMigrationClient::onDiscoveryDatagram()
             continue;
         }
 
-        // Check if we already have this server (by URL)
         QString serverUrl = obj["serverUrl"].toString();
         bool alreadyFound = false;
         for (const QVariant& device : m_discoveredDevices) {

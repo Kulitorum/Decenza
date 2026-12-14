@@ -135,7 +135,6 @@ QString sqlList(const Column<Row> (&cols)[N])
     return names.join(QStringLiteral(", "));
 }
 
-// The writable columns by camelCase key, for a field-by-field update.
 template<class Row, std::size_t N>
 QHash<QString, const Column<Row>*> writableByKey(const Column<Row> (&cols)[N])
 {
@@ -154,7 +153,6 @@ void readRow(Row& row, const QSqlQuery& query, const Column<Row> (&cols)[N])
         cols[i].read(row, query.value(static_cast<int>(i)));
 }
 
-// Prepares an INSERT of row's writable columns into table.
 template<class Row, std::size_t N>
 void prepareInsert(QSqlQuery& query, const QString& table, const Row& row, const Column<Row> (&cols)[N])
 {

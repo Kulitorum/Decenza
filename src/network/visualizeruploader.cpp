@@ -438,7 +438,6 @@ bool VisualizerUploader::updateShotOnVisualizer(const QString& visualizerId, con
         return false;
     }
 
-    // Check credentials
     QString username = m_settings->value("visualizer/username", "").toString();
     QString password = m_settings->value("visualizer/password", "").toString();
 
@@ -618,7 +617,6 @@ void VisualizerUploader::onUploadFinished(QNetworkReply* reply)
         reply->deleteLater();
         return endAttempt(diagnosticShotId, Outcome::NothingToSend);
     }
-    // Save response to debug file
     int statusCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     QByteArray response = reply->readAll();
 
@@ -640,9 +638,6 @@ void VisualizerUploader::onUploadFinished(QNetworkReply* reply)
             const QString shotUrl = QString::fromLatin1(VISUALIZER_BASE_URL) + QStringLiteral("/shots/") + shotId;
             m_lastUploadStatus = tr_("visualizer.status.uploadSuccess", "Upload successful");
             emit lastUploadStatusChanged();
-            // Authoritative C++ writeback path: carry the originating
-            // local shots.id so MainController can persist the link
-            // regardless of which (if any) UI page is alive.
             emit uploadSucceededForShot(diagnosticShotId, shotId, shotUrl, m_jobDirtySeq, valuesId);
             DIAG_INFO(VISUALIZER, "VisualizerUploader") << "Upload successful: shotTimestamp=" << diagnosticShotTimestamp
                      << "shotId=" << diagnosticShotId << "visualizerId=" << DecenzaLog::field(shotId);
@@ -650,12 +645,9 @@ void VisualizerUploader::onUploadFinished(QNetworkReply* reply)
             // upload; read that link back and enrich the bag's descriptive fields.
             if (isActive()) syncCoffeeBagAfterUpload(sent, shotId, valuesId);
         } else {
-            // A 200 with no parseable shot id is a failure, not a success: the
-            // local shot row never gets its visualizer_id and the bag sync
-            // chain never runs. Surface it so the user sees an error and a
-            // retry path, instead of a benign-looking "completed" status.
-            // The row stays unlinked and the bag sync never runs, so it is retried;
-            // if Visualizer did store it, a retry may duplicate it.
+            // A 200 with no parseable shot id is a failure: the row stays unlinked
+            // and the bag sync never runs, so it is retried. If Visualizer did
+            // store it, a retry may duplicate it.
             outcome = Outcome::Transient;
             const QString message = tr_("visualizer.error.noShotIdReturned", "Upload returned no shot id (unexpected response)");
             const QString line = QStringLiteral("Upload failed: reason=missingShotId shotId=%1 httpStatus=%2")
@@ -691,17 +683,15 @@ void VisualizerUploader::repairShotBeans(const QVector<BeanRepair>& repairs)
     // announce a finished pass, or a listener re-drains against a queue that is
     // still being written.
     if (m_beanRepairRunning) {
-        // The DB flags are the durable state, so nothing is lost — this snapshot
-        // is simply older than the one already draining. Recording that one was
-        // dropped is what lets the caller re-drain when the pass ends, so a bag
-        // unlinked mid-pass is not stranded until the next launch.
+        // The DB flags keep the shots. Recording the drop lets the caller re-drain
+        // when the pass ends, so a bag unlinked mid-pass is not stranded until the
+        // next launch.
         m_beanRepairMissedWork = true;
         DIAG_DEBUG(VISUALIZER, "VisualizerUploader") << "bean repair already running - ignoring re-entry";
         return;
     }
-    // Cleared for ANY snapshot we accept, empty included: this one supersedes
-    // whatever was dropped, so the flag must not survive into the next pass and
-    // trigger a re-drain that has nothing to find.
+    // Cleared for ANY snapshot we accept, empty included: it supersedes whatever
+    // was dropped, so no re-drain follows with nothing to find.
     m_beanRepairMissedWork = false;
     if (repairs.isEmpty()) {
         // Deliberately silent. Emitting beanRepairFinished here would let the
@@ -731,21 +721,17 @@ void VisualizerUploader::sendNextBeanRepair()
     }
     const BeanRepair repair = m_beanRepairQueue.takeFirst();
     if (repair.visualizerId.isEmpty() || repair.shotId <= 0) {
-        // The producer's SQL makes this unreachable; if it ever becomes
-        // reachable, an empty id addresses the COLLECTION endpoint and a shotId
-        // of 0 can never be settled, so refuse rather than send.
+        // Unreachable by the producer's SQL. An empty id addresses the COLLECTION
+        // endpoint and a shotId of 0 can never be settled, so refuse rather than send.
         DIAG_WARN(VISUALIZER, "VisualizerUploader") << "skipping malformed bean-repair entry (shot"
                    << repair.shotId << "id" << repair.visualizerId << ")";
         m_beanRepairFailed = true;
         scheduleNextBeanRepair();
         return;
     }
-    // Read the shot BEFORE deciding anything. The paged list cannot answer this
-    // (it carries no bean fields at all), and a repair that writes without
-    // reading has nothing to compare against. `essentials` drops the shot's
-    // chart data from the response (shots_controller.rb:24 —
-    // `with_data: !params[:essentials].presence`); this pass only ever
-    // reads two string fields.
+    // Read the shot BEFORE deciding anything; the paged list carries no bean
+    // fields. `essentials` drops the shot's chart data from the response
+    // (shots_controller.rb:24 — `with_data: !params[:essentials].presence`).
     QNetworkRequest request = shotMetadataRequest(repair.visualizerId);
     QNetworkReply* reply = m_networkManager->get(request);
     connect(reply, &QNetworkReply::finished, this, [this, reply, repair]() {
@@ -770,15 +756,12 @@ void VisualizerUploader::sendNextBeanRepair()
             return;
         }
         if (status == 403) {
-            // NOT an ownership verdict, however much it looks like one. `show`
-            // does not run load_users_shot — that before_action is
-            // `only: %i[update destroy]` (shots_controller.rb:8) — and `with_shot`
-            // carries no authorize!, so Rails returns 200 here even for another
-            // account's shot. A 403 on this GET therefore comes from something in
-            // front of the app (WAF, bot challenge, proxy), which is account- or
-            // IP-wide: settling shots against it would clear every flag in the
-            // queue, irreversibly, for a condition that has nothing to do with
-            // any individual shot.
+            // NOT an ownership verdict. `show` does not run load_users_shot (that
+            // before_action is `only: %i[update destroy]`, shots_controller.rb:8)
+            // and `with_shot` carries no authorize!, so Rails returns 200 even for
+            // another account's shot. A 403 here comes from something in front of
+            // the app (WAF, bot challenge, proxy), account- or IP-wide: settling
+            // shots against it would irreversibly clear every flag in the queue.
             abandonBeanRepairPass(status);
             return;
         }
@@ -790,11 +773,10 @@ void VisualizerUploader::sendNextBeanRepair()
             return;
         }
 
-        // A body we cannot read is NOT "the server holds blank names". Parsed
-        // loosely, a captive portal page, a proxy error or a 204 all yield an
-        // empty object, which compares as a disagreement — and in live mode that
-        // would PATCH empty bean names onto the user's shot and settle it as
-        // done. Same shape as reconcileShotBag's read-back guard below.
+        // A body we cannot read is NOT "the server holds blank names": a captive
+        // portal page, a proxy error or a 204 parse to an empty object, which would
+        // PATCH empty bean names onto the user's shot and settle it. Same shape as
+        // reconcileShotBag's read-back guard below.
         QJsonParseError parseError{};
         const QJsonObject remote = QJsonDocument::fromJson(body, &parseError).object();
         if (parseError.error != QJsonParseError::NoError
@@ -870,10 +852,7 @@ VisualizerUploader::RemoteBagState
 VisualizerUploader::remoteCoffeeBagState(const QJsonObject& remote)
 {
     // shot/jsonable.rb:76–86 ends in attributes.compact, so a nil is stripped and the key is
-    // ABSENT rather than null. An earlier version of this code claimed the key
-    // was always present and tested `!isNull()`, which is true for an absent key
-    // too (QJsonValue::Undefined is not Null) — the answer was right only
-    // because a second clause happened to carry it.
+    // ABSENT rather than null (QJsonValue::Undefined, which is not Null).
     const QJsonValue value = remote.value(QStringLiteral("coffee_bag_id"));
     if (value.isUndefined() || value.isNull())
         return RemoteBagState::Absent;
@@ -895,10 +874,8 @@ VisualizerUploader::BeanRepairPlan VisualizerUploader::planBeanRepair(
     // bean_brand, bean_type AND canonical_coffee_bag_id from that bag
     // (shot.rb:64-75) — so nothing this pass sends to the shot can survive, and
     // the attempt is not free: the callback fires on any id change and
-    // re-renders roast_date into the user's date format. Measured on a live
-    // account. This used to gate only the canonical clear, which left the same
-    // futile write reachable through the names arm whenever local and server had
-    // drifted — and drift is the cohort this pass exists for, not the exception.
+    // re-renders roast_date into the user's date format (measured on a live
+    // account).
     if (remoteHasCoffeeBag)
         return BeanRepairPlan::NothingToDo;
 
@@ -935,15 +912,14 @@ VisualizerUploader::BeanRepairAction VisualizerUploader::decideBeanRepair(
 bool VisualizerUploader::isBeanRepairFatalStatus(int status)
 {
     // Statuses that cannot differ per shot: retrying the rest of the queue
-    // against them is guaranteed waste. 429 is the measured one — the first live
-    // version walked 349 shots collecting them — and a revoked or rotated
-    // password (401) behaves identically, one failure per shot per boot, forever.
+    // against them is guaranteed waste. 429 is the measured one (a pass walked
+    // 349 shots collecting them); a revoked password (401) fails once per shot
+    // per boot, forever.
     //
-    // 403 is NOT one of these, though it reads like it. It comes from
-    // `authorize! @shot` (shots_controller.rb:98-102), so it is an ownership
-    // verdict on one shot; treating it as fatal let a single mis-recorded
-    // visualizer_id abandon the pass at the same position on every boot and
-    // strand every shot behind it. It is handled per shot instead.
+    // 403 is NOT one: it comes from `authorize! @shot` (shots_controller.rb:98-102),
+    // an ownership verdict on one shot. As fatal, one mis-recorded visualizer_id
+    // would abandon the pass at the same position every boot and strand every
+    // shot behind it.
     return status == 429 || status == 401;
 }
 
@@ -956,26 +932,16 @@ void VisualizerUploader::sendBeanRepairPatch(const BeanRepair& repair)
         // it changes: refresh_coffee_bag_fields fires on the id change and, with
         // neither a coffee_bag nor a canonical bag, leaves the fields alone
         // (shot.rb:64-75 — the canonical assignment is the `elsif` branch).
-        //
-        // A shot that DOES have a server-side coffee_bag (Coffee Management)
-        // takes the FIRST branch and re-derives both fields from that bag,
-        // discarding what we send — verified live: the PATCH returns 200 and its
-        // own body comes back holding the bag's names, not ours. That costs
-        // nothing, because such a shot was never renamed in the first place: the
-        // canonical assignment is the `elsif`, so with a coffee_bag present the
-        // names have always come from coffee_bag.roaster.name / coffee_bag.name
-        // and this pass finds it AlreadyCorrect and never PATCHes at all. The
-        // read-back below is what keeps that claim honest — it fires only when
-        // the server bag and the local bag have drifted apart. (Note the callback
-        // is CONDITIONAL: if the shot's canonical id is already null and we send
-        // null, nothing changed, it never fires, and our names are saved.)
+        // A shot with a server-side coffee_bag takes the FIRST branch and
+        // re-derives both fields from that bag (verified live: a 200 whose body
+        // holds the bag's names), which is why planBeanRepair declines those
+        // before any PATCH; the read-back below catches one that slips through.
+        // The callback is CONDITIONAL: null sent over null never fires it.
         {QStringLiteral("canonical_coffee_bag_id"),
          repair.canonicalId.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(repair.canonicalId)},
     };
-    // `essentials` for the same reason as the GET: `update` renders through the
-    // same `with_data: !params[:essentials].presence`
-    // (shots_controller.rb:93), so without it every repaired shot drags its whole
-    // pressure/flow/temperature series back over a rate-limited connection. The
+    // `essentials` as for the GET: `update` renders through the same
+    // `with_data: !params[:essentials].presence` (shots_controller.rb:93). The
     // bean fields the read-back needs are in Jsonable::ALLOWED_ATTRIBUTES either way.
     QNetworkRequest request = shotMetadataRequest(repair.visualizerId);
     QNetworkReply* reply = m_networkManager->sendCustomRequest(
@@ -992,10 +958,9 @@ void VisualizerUploader::sendBeanRepairPatch(const BeanRepair& repair)
             const QJsonObject saved = QJsonDocument::fromJson(body, &patchParse).object();
             if (patchParse.error != QJsonParseError::NoError
                 || !saved.contains(QStringLiteral("bean_brand"))) {
-                // Same rule as the GET: a body we cannot read is not evidence of
-                // anything. Counting it as a repair and clearing the flag would
-                // lose the shot permanently on a captive portal, a proxy error
-                // page served as 200, or a truncated response.
+                // Same rule as the GET: an unreadable body is not evidence. Settling
+                // it would lose the shot on a captive portal, a proxy error page
+                // served as 200, or a truncated response.
                 m_beanRepairFailed = true;
                 DIAG_WARN(VISUALIZER, "VisualizerUploader") << "bean repair PATCH result unreadable for shot"
                            << repair.visualizerId << "-" << patchParse.errorString()
@@ -1013,11 +978,8 @@ void VisualizerUploader::sendBeanRepairPatch(const BeanRepair& repair)
                     << BagJoin::beanLabel(saved.value(QStringLiteral("bean_brand")).toString(),
                                           saved.value(QStringLiteral("bean_type")).toString())
                     << "(its coffee_bag outranks the shot; the bag re-push is what corrects it)";
-                // Settled but NOT repaired. Deliberately does NOT set
-                // m_beanRepairFailed: that flag drives "resumes next boot", and
-                // this shot's flag is gone, so it will not. The warning above is
-                // the record; claiming a retry that cannot happen is worse than
-                // saying nothing.
+                // Settled but NOT repaired, and not m_beanRepairFailed: that flag
+                // claims "resumes next boot", and this shot's flag is gone.
                 m_beanRepairDeclined++;
             } else {
                 m_beanRepairDone++;
@@ -1027,14 +989,11 @@ void VisualizerUploader::sendBeanRepairPatch(const BeanRepair& repair)
             abandonBeanRepairPass(status);
             return;
         } else if (status == 403 || status == 404) {
-            // THIS is where an ownership verdict lands: `update` does run
-            // load_users_shot (shots_controller.rb:8), so 403 is
-            // `authorize! @shot` refusing a shot this account does not own and
-            // 404 is its find_by missing. Neither changes on a retry, so the
-            // flag must go — leaving it set re-sends the same refusal every
-            // boot, at two requests per shot, forever. A shot can reach here
-            // with someone else's id after a device-to-device transfer, which
-            // the GET cannot detect because `show` authorizes nothing.
+            // Here 403 IS an ownership verdict: `update` runs load_users_shot
+            // (shots_controller.rb:8), so 403 is `authorize! @shot` refusing another
+            // account's shot and 404 its find_by missing. Neither changes on retry,
+            // so the flag goes. A device-to-device transfer can bring someone else's
+            // id here; the GET cannot tell, because `show` authorizes nothing.
             DIAG_WARN(VISUALIZER, "VisualizerUploader") << "bean repair abandoned for shot" << repair.visualizerId
                        << "- HTTP" << status
                        << (status == 403 ? "(not this account's shot)" : "(gone)")
@@ -1091,8 +1050,6 @@ void VisualizerUploader::sendCanonicalClearOnly(const BeanRepair& repair)
 
 void VisualizerUploader::abandonBeanRepairPass(int status)
 {
-    // Abandon rather than walking the queue collecting the same refusal — the
-    // first live version did exactly that and burned 349 requests for nothing.
     // Everything still flagged is retried on a later boot.
     m_beanRepairFailed = true;
     m_beanRepairQueue.clear();
@@ -1110,10 +1067,6 @@ void VisualizerUploader::scheduleNextBeanRepair()
 
 void VisualizerUploader::scheduleBeanRepairRequest(std::function<void()> send)
 {
-    // Every REQUEST goes through here, not every shot. That distinction is the
-    // whole point: the interval used to gate only the next shot, while a shot
-    // that needed repairing fired its GET and then its PATCH back to back, so
-    // the real rate was double the documented one.
     paceApiRequest(this, std::move(send));
 }
 
@@ -1139,7 +1092,7 @@ QJsonObject VisualizerUploader::buildProfileSettings(const Profile* profile)
         s["profile_notes"] = profile->profileNotes();
     s["settings_profile_type"] = profile->profileType();
 
-    // Temperature settings (as strings, matching de1app convention)
+    // Strings, matching de1app.
     s["espresso_temperature"] = ProfileJson::enc(profile->espressoTemperature(), ProfileJson::Temperature);
     const auto presets = profile->temperaturePresets();
     for (qsizetype i = 0; i < presets.size() && i < 4; ++i)
@@ -1173,7 +1126,6 @@ QJsonObject VisualizerUploader::buildProfileSettings(const Profile* profile)
     s["maximum_flow_range_default"] = QString::number(profile->maximumFlowRangeDefault(), 'f', 1);
     s["maximum_pressure_range_default"] = QString::number(profile->maximumPressureRangeDefault(), 'f', 1);
 
-    // Advanced shot frames as TCL list
     QStringList frameTclParts;
     for (const auto& step : profile->steps())
         frameTclParts << step.toTclList();
@@ -1186,14 +1138,12 @@ QByteArray VisualizerUploader::buildMultipartData(const QByteArray& jsonData, co
 {
     QByteArray data;
 
-    // File part
     data.append("--" + boundary.toUtf8() + "\r\n");
     data.append("Content-Disposition: form-data; name=\"file\"; filename=\"shot.json\"\r\n");
     data.append("Content-Type: application/json\r\n\r\n");
     data.append(jsonData);
     data.append("\r\n");
 
-    // End boundary
     data.append("--" + boundary.toUtf8() + "--\r\n");
 
     return data;
@@ -1260,7 +1210,6 @@ bool VisualizerUploader::validateUpload(const ShotProjection& shot)
         return false;
     }
 
-    // Check credentials
     QString username = m_settings->value("visualizer/username", "").toString();
     QString password = m_settings->value("visualizer/password", "").toString();
     if (username.isEmpty() || password.isEmpty()) {
@@ -1288,7 +1237,6 @@ bool VisualizerUploader::validateUpload(const ShotProjection& shot)
 
 void VisualizerUploader::sendUpload(const QByteArray& jsonData)
 {
-    // Save JSON to file for debugging
     QString debugFile = uploadDebugFilePath(QStringLiteral("last_upload.json"));
     QFile file(debugFile);
     if (file.open(QIODevice::WriteOnly)) {
@@ -1299,11 +1247,9 @@ void VisualizerUploader::sendUpload(const QByteArray& jsonData)
         DIAG_WARN(VISUALIZER, "VisualizerUploader") << "Failed to save debug JSON to" << debugFile;
     }
 
-    // Build multipart form data
     QString boundary = QUuid::createUuid().toString(QUuid::WithoutBraces);
     QByteArray multipartData = buildMultipartData(jsonData, boundary);
 
-    // Create request
     QUrl url(QString::fromLatin1(VISUALIZER_BASE_URL) + QStringLiteral("/api/shots/upload"));
     QNetworkRequest request(url);
 
@@ -1321,7 +1267,6 @@ void VisualizerUploader::sendUpload(const QByteArray& jsonData)
         DIAG_WARN(VISUALIZER, "VisualizerUploader") << "could not delete" << staleAuthFile;
     }
 
-    // Send request
     QNetworkReply* reply = m_networkManager->post(request, multipartData);
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         onUploadFinished(reply);
@@ -1343,12 +1288,10 @@ QByteArray VisualizerUploader::buildHistoryShotJson(const ShotProjection& shotDa
     if (shotData.drinkTdsTempC > 0) root["decenza_drink_tds_temp_c"] = shotData.drinkTdsTempC;
     root["version"] = 2;
 
-    // Use original timestamp from the shot
     root["clock"] = shotData.timestamp;
     root["timestamp"] = shotData.timestamp;
     root["date"] = QDateTime::fromSecsSinceEpoch(shotData.timestamp).toString(Qt::ISODate);
 
-    // Helper to convert QVariantList of {x,y} points to QVector<QPointF>
     auto toPointVector = [](const QVariantList& points) -> QVector<QPointF> {
         QVector<QPointF> result;
         result.reserve(points.size());
@@ -1359,7 +1302,6 @@ QByteArray VisualizerUploader::buildHistoryShotJson(const ShotProjection& shotDa
         return result;
     };
 
-    // Helper to extract just the values from a point vector
     auto extractValues = [](const QVector<QPointF>& points) -> QJsonArray {
         QJsonArray values;
         for (const auto& pt : points) {
@@ -1368,7 +1310,6 @@ QByteArray VisualizerUploader::buildHistoryShotJson(const ShotProjection& shotDa
         return values;
     };
 
-    // Helper to extract elapsed times
     auto extractTimes = [](const QVector<QPointF>& points) -> QJsonArray {
         QJsonArray times;
         for (const auto& pt : points) {
@@ -1377,7 +1318,6 @@ QByteArray VisualizerUploader::buildHistoryShotJson(const ShotProjection& shotDa
         return times;
     };
 
-    // Convert to point vectors for interpolation
     QVector<QPointF> pressureData = toPointVector(shotData.pressure);
     QVector<QPointF> flowData = toPointVector(shotData.flow);
     QVector<QPointF> tempData = toPointVector(shotData.temperature);
@@ -1390,16 +1330,14 @@ QByteArray VisualizerUploader::buildHistoryShotJson(const ShotProjection& shotDa
     QVector<QPointF> weightFlowRateData = toPointVector(shotData.weightFlowRate);
     QVector<QPointF> weightFlowRateRawData = toPointVector(shotData.weightFlowRateRaw);
 
-    // Elapsed time array (from pressure data - the master timeline)
+    // Pressure data is the master timeline.
     root["elapsed"] = extractTimes(pressureData);
 
-    // Pressure object
     QJsonObject pressure;
     pressure["pressure"] = extractValues(pressureData);
     pressure["goal"] = interpolateGoalData(pressureGoalData, pressureData);
     root["pressure"] = pressure;
 
-    // Flow object
     QJsonObject flow;
     flow["flow"] = extractValues(flowData);
     flow["goal"] = interpolateGoalData(flowGoalData, pressureData);
@@ -1411,7 +1349,6 @@ QByteArray VisualizerUploader::buildHistoryShotJson(const ShotProjection& shotDa
         flow["by_weight_raw"] = interpolateGoalData(weightFlowRateRawData, pressureData);
     root["flow"] = flow;
 
-    // Temperature object
     QJsonObject temperature;
     temperature["basket"] = extractValues(tempData);
     temperature["goal"] = interpolateGoalData(tempGoalData, pressureData);
@@ -1424,7 +1361,6 @@ QByteArray VisualizerUploader::buildHistoryShotJson(const ShotProjection& shotDa
     }
     root["temperature"] = temperature;
 
-    // Totals object
     QJsonObject totals;
     if (!weightData.isEmpty()) {
         totals["weight"] = interpolateGoalData(weightData, pressureData);
@@ -1464,7 +1400,7 @@ QByteArray VisualizerUploader::buildHistoryShotJson(const ShotProjection& shotDa
             root["resistance"] = resistance;
     }
 
-    // Scale object: raw weight series at native sample times. Only emit if there is scale data.
+    // Raw weight series at native sample times.
     if (!weightData.isEmpty() || !histWeightFlowData.isEmpty()) {
         QJsonObject scale;
         scale["espresso_start"] = static_cast<double>(shotData.timestamp);
@@ -1511,10 +1447,8 @@ QByteArray VisualizerUploader::buildHistoryShotJson(const ShotProjection& shotDa
         root["state_change"] = stateChange;
     }
 
-    // Meta object
     QJsonObject meta;
 
-    // Bean info
     QJsonObject bean;
     if (!shotData.beanBrand.isEmpty()) bean["brand"] = shotData.beanBrand;
     if (!shotData.beanType.isEmpty()) bean["type"] = shotData.beanType;
@@ -1522,7 +1456,6 @@ QByteArray VisualizerUploader::buildHistoryShotJson(const ShotProjection& shotDa
     if (!shotData.roastLevel.isEmpty()) bean["roast_level"] = shotData.roastLevel;
     meta["bean"] = bean;
 
-    // Shot info
     QJsonObject shot;
     if (shotData.enjoyment0to100 > 0) shot["enjoyment"] = shotData.enjoyment0to100;
     if (!shotData.espressoNotes.isEmpty()) shot["notes"] = shotData.espressoNotes;
@@ -1530,7 +1463,7 @@ QByteArray VisualizerUploader::buildHistoryShotJson(const ShotProjection& shotDa
     if (shotData.drinkEyPct > 0) shot["ey"] = shotData.drinkEyPct;
     meta["shot"] = shot;
 
-    // Grinder info (combine brand+model for visualizer compatibility)
+    // Brand and model combined, as Visualizer expects.
     QJsonObject grinder;
     QString grinderDisplay2 = grinderDisplayName(shotData.grinderBrand, shotData.grinderModel);
     if (!grinderDisplay2.isEmpty()) grinder["model"] = grinderDisplay2;
@@ -1538,18 +1471,17 @@ QByteArray VisualizerUploader::buildHistoryShotJson(const ShotProjection& shotDa
       if (!gs.isEmpty()) grinder["setting"] = gs; }
     meta["grinder"] = grinder;
 
-    // Weights: use stored final weight from history; fall back to flow-integrated volume if missing
+    // No stored final weight: fall back to the dispensed volume.
     double finalWeight = shotData.finalWeightG;
     if (finalWeight <= 0 && !waterDispensedData.isEmpty())
         finalWeight = waterDispensedData.last().y();  // actual ml (normalized at import)
     if (shotData.doseWeightG > 0) meta["in"] = shotData.doseWeightG;
     if (finalWeight > 0) meta["out"] = finalWeight;
-    // The last sample's time.
     if (!pressureData.isEmpty()) meta["time"] = pressureData.last().x();
 
     root["meta"] = meta;
 
-    // App info (with settings sub-object for Visualizer metadata extraction)
+    // Visualizer extracts metadata from app.data.settings.
     QJsonObject app = buildAppInfoJson();
 
     QJsonObject settings;
@@ -1574,18 +1506,16 @@ QByteArray VisualizerUploader::buildHistoryShotJson(const ShotProjection& shotDa
     // (Parsers::Base#build_shot); a `barista` key there is ignored.
     if (!shotData.barista.isEmpty()) settings["my_name"] = shotData.barista;
 
-    // Parse profile JSON and merge profile fields for Visualizer TCL extraction
+    // Profile fields, for Visualizer's TCL extraction.
     QJsonObject profileJsonObj;
     if (!shotData.profileJson.isEmpty()) {
         QJsonDocument profileDoc = QJsonDocument::fromJson(shotData.profileJson.toUtf8());
         if (!profileDoc.isNull()) {
-            // Upload the STORED snapshot verbatim. Do not re-serialize it through
-            // Profile::fromJson/toJsonObject: fromJson is not a pure decoder — it
-            // fills defaults for absent keys and rewrites espresso_temperature via
-            // the leaked-default repair, so round-tripping would make a historical
-            // shot claim values it never ran (Visualizer-imported profiles omit
-            // espresso_temperature entirely). The snapshot is a record, not a
-            // profile we own; new shots are already stored in canonical form.
+            // Upload the STORED snapshot verbatim, not round-tripped through
+            // Profile::fromJson/toJsonObject: fromJson fills defaults for absent keys
+            // and rewrites espresso_temperature via the leaked-default repair, so a
+            // historical shot would claim values it never ran (Visualizer-imported
+            // profiles omit espresso_temperature entirely).
             profileJsonObj = profileDoc.object();
             Profile profile = Profile::fromJson(profileDoc);
             if (profile.isValid()) {
@@ -1596,7 +1526,7 @@ QByteArray VisualizerUploader::buildHistoryShotJson(const ShotProjection& shotDa
         }
     }
 
-    // Also set profile_title from shot data (may differ from profile's own title)
+    // May differ from the profile's own title.
     if (!shotData.profileName.isEmpty())
         settings["profile_title"] = shotData.profileName;
 
@@ -1728,21 +1658,16 @@ void VisualizerUploader::reconcileShotBag(qint64 dbShotId, const QString& visual
 
     if (serverBagId.isEmpty()) {
         // No bag linked though we sent bean tags — usually Coffee Management is
-        // off. But an empty coffee_bag_id is NOT a definitive signal (a server
-        // that returned the shot before its bag link was visible looks the
-        // same), so we must not cache a session-long negative or wipe the
-        // stored id off it. Leave the state Unknown and retry next upload; the
-        // per-upload read-back is cheap and self-corrects. (The only negative
-        // we cache is the definitive 403 in enrichRemoteBag.)
+        // off. Not definitive (a shot returned before its bag link was visible
+        // looks the same), so the state stays Unknown and the next upload's
+        // read-back retries. The only negative cached is a bag or roaster
+        // CRUD 403.
         //
-        // The canonical link is NOT Coffee-Management-gated, so a known coffee
-        // still attaches in canonical-only mode: PATCH the shot's canonical
-        // when our bag carries one. With no coffee_bag on the shot the server
-        // keeps it (its refresh_coffee_bag_fields only overrides canonical when
-        // a bag is linked). Idempotent, so re-PATCHing each upload is harmless.
-        //
-        // Same identity guard as the metadata PATCH: a canonical record
-        // that names a different coffee would rename the shot server-side.
+        // The canonical link is NOT CM-gated, so a known coffee still attaches
+        // in canonical-only mode; with no coffee_bag the server keeps it
+        // (refresh_coffee_bag_fields overrides canonical only when a bag is
+        // linked). Idempotent. Same identity guard as the metadata PATCH: a
+        // canonical record naming a different coffee would rename the shot.
         const QString canonicalId = bag.value("beanBaseId").toString();
         const bool conflicts = BeanBaseBlob::canonicalIdentityConflicts(
             bag.value("beanBaseData").toString(),
@@ -2139,11 +2064,9 @@ void VisualizerUploader::linkShotCanonical(qint64 dbShotId, qint64 localBagId, c
                                            const QString& canonicalId)
 {
     whenShotStillOnBag(dbShotId, localBagId, [this, visualizerShotId, canonicalId]() {
-        // PATCH the shot's canonical_coffee_bag_id (permitted regardless of Coffee
-        // Management). The DYE-metadata PATCH (updateShotOnVisualizer) also carries
-        // the canonical, but only goes out when the shot is edited — so this
-        // guarantees a known coffee links even on a shot nobody edits. Same value as
-        // that path, so a double-send is idempotent.
+        // updateShotOnVisualizer also carries the canonical, but only on an edit;
+        // this links a known coffee on a shot nobody edits. Same value, so a
+        // double-send is idempotent.
         QJsonObject shotObj{{QStringLiteral("canonical_coffee_bag_id"), canonicalId}};
         QJsonObject root{{QStringLiteral("shot"), shotObj}};
         QNetworkRequest request = shotMetadataRequest(visualizerShotId);
@@ -2155,8 +2078,7 @@ void VisualizerUploader::linkShotCanonical(qint64 dbShotId, qint64 localBagId, c
             if (status == 200) {
                 DIAG_DEBUG(VISUALIZER, "VisualizerUploader") << "Visualizer CM: linked shot" << visualizerShotId << "to canonical" << canonicalId;
             } else {
-                // status is 0 on a transport error (no HTTP response) — surface the
-                // network error string then, matching the sibling read-back handlers.
+                // status is 0 on a transport error, so the error string is logged too.
                 DIAG_DEBUG(VISUALIZER, "VisualizerUploader") << "Visualizer CM: shot canonical link failed (HTTP" << status
                          << reply->errorString() << ") - retry next upload";
             }
@@ -2167,11 +2089,8 @@ void VisualizerUploader::linkShotCanonical(qint64 dbShotId, qint64 localBagId, c
 // static
 QJsonObject VisualizerUploader::buildBagEnrichBody(const QJsonObject& remoteBag, const QVariantMap& bag)
 {
-    // The PATCH body of descriptive fields to fill on the server bag: only fields
-    // we hold locally AND the server explicitly left blank (null or whitespace). The
-    // server-managed name/roast_date/roast_level are deliberately excluded. Pure
-    // (no I/O) so the fill-blanks contract and the blob→API field mapping are
-    // unit-tested directly (tst_coffeebags).
+    // Blank means null or whitespace. The server-managed name/roast_date/roast_level
+    // are excluded. Unit-tested in tst_coffeebags.
     QJsonObject body;
     auto fillBlank = [&](const char* apiKey, const QString& localValue) {
         if (localValue.isEmpty())
@@ -2369,8 +2288,7 @@ void VisualizerUploader::resolveRoasterId(const QString& roasterName, const QStr
             ownedOnResolved(QString());
             return;
         }
-        // Create the roaster; carry the canonical roaster UUID when present
-        // (verified-badge linking on visualizer.coffee).
+        // The canonical roaster UUID links the verified badge on visualizer.coffee.
         QJsonObject body;
         body["name"] = roasterName;
         if (!canonicalRoasterId.isEmpty())
@@ -2553,10 +2471,8 @@ void VisualizerUploader::patchRemoteBag(const QVariantMap& bag, const QString& r
             DIAG_DEBUG(VISUALIZER, "VisualizerUploader") << "Visualizer CM: bag update 404 - remote bag" << bagUuid << "gone";
         } else if (status == 422) {
             // The server rejected the values (name+roast_date uniqueness,
-            // defrost-before-frozen). Retrying the same body cannot succeed —
-            // keep the local edit, surface the server's message once. The
-            // toast names the bag: a 422 can fire from the retry drain hours
-            // after the edit, when "the bag update" identifies nothing.
+            // defrost-before-frozen). Retrying the same body cannot succeed:
+            // keep the local edit and surface the server's message once.
             finishBagPush(localBagId, bagUuid);
             const QJsonObject err = QJsonDocument::fromJson(reply->readAll()).object();
             QString message = err.value(QStringLiteral("error")).toString();
@@ -2608,9 +2524,6 @@ void VisualizerUploader::finishBagPush(qint64 id, const QString& expectedId, con
 
 void VisualizerUploader::retrySyncPendingBags()
 {
-    // Re-push bags whose edit-time push never completed (any failure after the
-    // park-first set). Called from the upload read-back and at the end of each
-    // VisualizerShotSync pass.
     // Each re-push runs the full park-first cycle, so this self-drains on
     // success/definitive outcomes and re-parks on repeat failure.
     if (!m_storage || !isActive() || m_localDbPath.isEmpty() || !bagEditPushAllowed(m_cmState))

@@ -112,8 +112,6 @@ ProfileParams ProfileAnalyzer::prepAFlow(const Profile& profile, bool* derived) 
     params.pourPressure    = rampUp.pressure;
     params.pourTemperature = rampUp.temperature;
 
-    // The toggles. Each is a property of the frames, which is why an A-Flow
-    // profile needs no stored state to round-trip.
     params.rampDownEnabled  = rampDown.seconds > 0;
     params.flowExtractionUp = pouring.flow > params.pourFlow;  // vs the ROUNDED value
     params.secondFillEnabled = nine && steps[iPause].seconds > 0;
@@ -132,35 +130,28 @@ ProfileParams ProfileAnalyzer::extractProfileParams(const Profile& profile, bool
     }
 
     // A profile the plugins own is read by the plugins' own rule. Everything
-    // below this point is pattern detection for profiles that have no plugin —
-    // useful for converting an arbitrary profile into params mode, and exactly
-    // wrong for one of these (it is a three-frame D-Flow shape detector, and
-    // pointing it at a nine-frame A-Flow profile is findings AF-1..AF-5).
+    // below is pattern detection for profiles with no plugin — a three-frame
+    // D-Flow shape detector, wrong for a nine-frame A-Flow (findings AF-1..AF-5).
     const QString et = profile.editorType();
     if (et == QLatin1String("dflow")) return prepDFlow(profile, derived);
     if (et == QLatin1String("aflow")) return prepAFlow(profile, derived);
 
-    // Extract targets from profile
     params.targetWeight = profile.targetWeight();
     params.targetVolume = profile.targetVolume();
 
-    // Default temperatures from profile
     double profileTemp = profile.espressoTemperature();
     params.fillTemperature = profileTemp;
     params.pourTemperature = profileTemp;
 
-    // Find frame indices
     int fillIndex = 0;
     int infuseIndex = -1;
     int rampIndex = -1;
     int pourIndex = -1;
 
-    // First frame is fill
     if (isFillFrame(steps[0])) {
         fillIndex = 0;
     }
 
-    // Find pour frame (last frame)
     for (int i = static_cast<int>(steps.size()) - 1; i >= 1; i--) {
         if (isPourFrame(steps[i])) {
             pourIndex = i;
@@ -168,7 +159,6 @@ ProfileParams ProfileAnalyzer::extractProfileParams(const Profile& profile, bool
         }
     }
 
-    // Find infuse and ramp frames (between fill and pour)
     for (int i = fillIndex + 1; i < pourIndex; i++) {
         if (isRampFrame(steps[i])) {
             rampIndex = i;
@@ -177,30 +167,25 @@ ProfileParams ProfileAnalyzer::extractProfileParams(const Profile& profile, bool
         }
     }
 
-    // Extract fill parameters
     if (fillIndex >= 0 && fillIndex < steps.size()) {
         const auto& fillFrame = steps[fillIndex];
-        // Use fill frame temperature
         if (fillFrame.temperature > 0) {
             params.fillTemperature = fillFrame.temperature;
         }
     }
 
-    // Extract infuse parameters
     if (infuseIndex >= 0 && infuseIndex < steps.size()) {
         const auto& infuseFrame = steps[infuseIndex];
         params.infusePressure = extractInfusePressure(infuseFrame);
         params.infuseTime = extractInfuseTime(infuseFrame);
         params.infuseVolume = infuseFrame.volume > 0 ? infuseFrame.volume : 100.0;
-        params.infuseWeight = infuseFrame.exitWeight;  // App-side weight exit (0 = no weight exit)
+        params.infuseWeight = infuseFrame.exitWeight;
     }
 
-    // Extract ramp time
     if (rampIndex >= 0 && rampIndex < steps.size()) {
         params.rampTime = steps[rampIndex].seconds;
     }
 
-    // Extract pour parameters
     if (pourIndex >= 0 && pourIndex < steps.size()) {
         const auto& pourFrame = steps[pourIndex];
 
@@ -214,7 +199,6 @@ ProfileParams ProfileAnalyzer::extractProfileParams(const Profile& profile, bool
             params.pourFlow = flowLimit > 0 ? flowLimit : 2.0;
         }
 
-        // Use pour frame temperature
         if (pourFrame.temperature > 0) {
             params.pourTemperature = pourFrame.temperature;
         }
@@ -230,24 +214,18 @@ bool ProfileAnalyzer::framesFitEditorLayout(const Profile& profile) {
     // requires n >= (nine ? 9 : 6), which reduces to n >= 6.
     if (et == QLatin1String("dflow")) return n >= 3;
     if (et == QLatin1String("aflow")) return n >= 6;
-    return true;   // no positional layout to fit
+    return true;
 }
 
 // === Frame Pattern Detection ===
 
 bool ProfileAnalyzer::isFillFrame(const ProfileFrame& frame) {
-    // Fill frame characteristics:
-    // - Usually named "Fill" or "Filling"
-    // - Low pressure (1-6 bar)
-    // - Has exit condition (pressure_over) to detect puck saturation
-    // - Usually flow or pressure pump mode
-
     QString nameLower = frame.name.toLower();
     if (nameLower.contains("fill")) {
         return true;
     }
 
-    // Heuristic: first frame with low pressure and pressure_over exit
+    // A pressure_over exit detects puck saturation
     if (frame.pressure <= 6.0 && frame.exitIf && frame.exitType == "pressure_over") {
         return true;
     }
@@ -256,18 +234,11 @@ bool ProfileAnalyzer::isFillFrame(const ProfileFrame& frame) {
 }
 
 bool ProfileAnalyzer::isRampFrame(const ProfileFrame& frame) {
-    // Ramp frame characteristics:
-    // - Usually named "Ramp"
-    // - Smooth transition
-    // - Short duration (2-10s)
-    // - Between infuse and pour
-
     QString nameLower = frame.name.toLower();
     if (nameLower.contains("ramp") && !nameLower.contains("down")) {
         return true;
     }
 
-    // Heuristic: smooth transition with short duration
     if (frame.transition == "smooth" && frame.seconds > 0 && frame.seconds <= 15) {
         return true;
     }
@@ -276,19 +247,12 @@ bool ProfileAnalyzer::isRampFrame(const ProfileFrame& frame) {
 }
 
 bool ProfileAnalyzer::isInfuseFrame(const ProfileFrame& frame) {
-    // Infuse frame characteristics:
-    // - Usually named "Infuse", "Infusing", "Soak", "Preinfusion"
-    // - Low-medium pressure (2-6 bar)
-    // - Pressure pump mode
-    // - Often no exit condition (time-based)
-
     QString nameLower = frame.name.toLower();
     if (nameLower.contains("infus") || nameLower.contains("soak") ||
         nameLower.contains("preinf")) {
         return true;
     }
 
-    // Heuristic: pressure mode, low pressure, time-based
     if (frame.pump == "pressure" && frame.pressure <= 6.0 &&
         frame.seconds > 0 && frame.seconds <= 60) {
         return true;
@@ -298,18 +262,12 @@ bool ProfileAnalyzer::isInfuseFrame(const ProfileFrame& frame) {
 }
 
 bool ProfileAnalyzer::isPourFrame(const ProfileFrame& frame) {
-    // Pour frame characteristics:
-    // - Usually named "Pour", "Pouring", "Extraction", "Hold"
-    // - Higher pressure (6-12 bar) or flow mode
-    // - Long duration or until weight stops it
-
     QString nameLower = frame.name.toLower();
     if (nameLower.contains("pour") || nameLower.contains("extract") ||
         nameLower.contains("hold")) {
         return true;
     }
 
-    // Heuristic: higher pressure or flow mode with long duration
     if ((frame.pressure >= 6.0 || frame.pump == "flow") && frame.seconds >= 30) {
         return true;
     }
@@ -336,7 +294,6 @@ double ProfileAnalyzer::extractPourFlow(const ProfileFrame& frame) {
 }
 
 double ProfileAnalyzer::extractFlowLimit(const ProfileFrame& frame) {
-    // Flow limit is stored in maxFlowOrPressure when in pressure mode
     if (frame.pump == "pressure" && frame.maxFlowOrPressure > 0) {
         return frame.maxFlowOrPressure;
     }
@@ -344,7 +301,6 @@ double ProfileAnalyzer::extractFlowLimit(const ProfileFrame& frame) {
 }
 
 double ProfileAnalyzer::extractPressureLimit(const ProfileFrame& frame) {
-    // Pressure limit is stored in maxFlowOrPressure when in flow mode
     if (frame.pump == "flow" && frame.maxFlowOrPressure > 0) {
         return frame.maxFlowOrPressure;
     }

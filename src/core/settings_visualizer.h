@@ -4,7 +4,6 @@
 #include "appsettings.h"
 #include <QString>
 
-// Visualizer (visualizer.coffee) upload settings.
 class SettingsVisualizer : public QObject {
     Q_OBJECT
 

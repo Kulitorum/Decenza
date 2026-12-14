@@ -18,9 +18,8 @@
 // and tests share one definition without link-time coupling.
 namespace BeanBaseBlob {
 
-// True iff the blob parses to a non-empty JSON object carrying a non-empty
-// `id` — the single definition of "this string represents a linked bean".
-// "" (unlinked, the common case) is simply not linked, not corrupt.
+// The single definition of "this string represents a linked bean". "" (the
+// common case) is unlinked, not corrupt.
 inline bool isLinked(const QString& blob)
 {
     if (blob.isEmpty())
@@ -69,14 +68,12 @@ inline QString canonicalId(const QString& blob)
         .object().value(QStringLiteral("visualizerCanonicalId")).toString();
 }
 
-// The user-editable working keys (add-bag-detail-editing): identity display
-// names, roast degree, and the descriptive detail fields. Everything else in
-// the blob (link ids, `canonical` snapshot, description, legacy image) is
-// preserved untouched by mergeBeanDetails. farm/qualityScore/placeOfPurchase
-// exist only as user input — the canonical DB has no such columns. The tea
-// vocabulary (add-recipe-wizard-tea: teaType…steepTime) is user/extraction
-// input on tea bags only — coffee edits carry them empty, which is a no-op
-// removal of keys coffee blobs never have.
+// Blob keys not listed (link ids, `canonical` snapshot, description, legacy
+// image) are preserved untouched by mergeBeanDetails (add-bag-detail-editing).
+// farm/qualityScore/placeOfPurchase exist only as user input — the canonical DB
+// has no such columns. The tea vocabulary (add-recipe-wizard-tea:
+// teaType…steepTime) is user/extraction input on tea bags only — coffee edits
+// carry them empty, which is a no-op removal of keys coffee blobs never have.
 inline const QStringList& editableKeys()
 {
     static const QStringList keys{
@@ -96,9 +93,8 @@ inline const QStringList& editableKeys()
     return keys;
 }
 
-// Copy the current non-empty editable values into a `canonical` sub-object —
-// the pristine snapshot Revert restores. Captured on the FIRST edit-merge of
-// a linked blob (values are pristine until then by construction, including
+// `canonical` is the pristine snapshot Revert restores. Captured on the FIRST
+// edit-merge of a linked blob (values are pristine until then by construction, including
 // blobs linked before this feature existed); edits never touch it after.
 inline void captureCanonicalIfNeeded(QJsonObject& obj)
 {
@@ -115,9 +111,6 @@ inline void captureCanonicalIfNeeded(QJsonObject& obj)
     obj[QStringLiteral("canonical")] = snapshot;
 }
 
-// Every corrupt-blob refusal, said once. These were five bare qWarnings that a
-// [BeanBase] grep could not see — the same split the marker was registered to
-// end, one file over. `action` names what was refused ("merge into", "revert of").
 inline QString refuseCorruptBlob(const QString& blob, const char* action)
 {
     BEANBASE_WARN_STDERR("Blob", QStringLiteral("Refusing %1 corrupt blob (kept unchanged)")
@@ -125,8 +118,7 @@ inline QString refuseCorruptBlob(const QString& blob, const char* action)
     return blob;
 }
 
-// True when the string is non-empty but does not parse to a JSON object —
-// merging into (or reverting) such a blob would silently REBUILD it, throwing
+// Merging into (or reverting) a corrupt blob would silently REBUILD it, throwing
 // away the canonical link, snapshot, and description. Corrupt machine-written
 // JSON is rare, which is exactly why it must be loud and non-destructive.
 inline bool isCorruptBlob(const QString& blob)
@@ -138,48 +130,35 @@ inline bool isCorruptBlob(const QString& blob)
     return parseError.error != QJsonParseError::NoError || !doc.isObject();
 }
 
-// True when the canonical record behind this blob names a DIFFERENT coffee than
-// the one stored locally (`identity` = the bag's or shot's own names).
-//
-// This is a guard on EXPORT, not on the link. visualizer.coffee treats a shot's
-// canonical_coffee_bag_id as authoritative for identity — Shot#refresh_coffee_
-// bag_fields (miharekar/visualizer, app/models/shot.rb:64-75, upstream/main) is a
-// before_validation on `coffee_bag_id_changed? || canonical_coffee_bag_id_changed?`,
-// and its `elsif canonical_coffee_bag` branch sets bean_brand =
-// canonical_roaster.name and bean_type = canonical_coffee_bag.name — so uploading
-// the link for a borrowed record silently RENAMES the user's shot on the server.
-// That branch is reached only when the shot has no server-side coffee_bag; a
-// Coffee Management shot takes the first branch and keeps the user's own bag
-// roaster, which is why CM users saw this less than everyone else. Borrowing is legitimate and expected: the bag
-// editor keeps identity editable while linked (the canonical link is a badge,
-// not a lock), which is exactly how a Stavanger Kaffebrenneri bag ends up
-// carrying Coava Coffee Roasters' canonical record for the same coffee.
-//
-// Compares the PRISTINE canonical names — roasterName/roastName are user-
-// editable working keys, so the `canonical` snapshot wins where it exists. An
-// empty name on either side proves nothing (legacy blobs stored no names), so
-// only a populated disagreement conflicts: unknown must not block a link that
-// works today.
-// The bag's own identity: what the USER says this coffee is. Bundled rather
-// than passed as two loose QStrings because every consumer of this header takes
-// both together, and an argument list of interchangeable strings is a silent
-// transposition waiting to happen. Brace-init order is the residual hazard —
-// `{coffee, roaster}` still compiles — but that swap makes the predicate
-// disagree for essentially every real bag, so it over-unlinks rather than
-// under-unlinks and the "a consistent bag keeps its link" tests catch it.
+// The bag's own identity: what the USER says this coffee is. A struct, not two
+// interchangeable QStrings, so the arguments cannot be silently transposed. A
+// swapped brace-init `{coffee, roaster}` still compiles, but disagrees for nearly
+// every real bag, so it over-unlinks and the "a consistent bag keeps its link"
+// tests catch it.
 struct BagIdentity {
     QString roaster;
     QString coffee;
 };
 
+// True when the canonical record behind this blob names a DIFFERENT coffee than
+// the one stored locally (`identity` = the bag's or shot's own names).
+//
+// A guard on EXPORT, not on the link. visualizer.coffee treats a shot's
+// canonical_coffee_bag_id as authoritative for identity: when the shot has no
+// server-side coffee_bag, Shot#refresh_coffee_bag_fields (miharekar/visualizer,
+// app/models/shot.rb:64-75) sets bean_brand/bean_type from the canonical record,
+// so uploading the link for a borrowed record silently RENAMES the user's shot.
+// A Coffee Management shot keeps its own bag's roaster. Borrowing is legitimate:
+// identity stays editable while linked, which is how a Stavanger Kaffebrenneri bag
+// ends up carrying Coava Coffee Roasters' canonical record for the same coffee.
+//
+// Compares the PRISTINE canonical names: the `canonical` snapshot wins where it
+// exists. An empty name on either side proves nothing (legacy blobs stored no
+// names), so only a populated disagreement conflicts.
 inline bool canonicalIdentityConflicts(const QString& blob, const BagIdentity& identity)
 {
-    // A blob we cannot read is not a blob we can vouch for. Returning "no
-    // conflict" here is the PERMISSIVE answer — it exports the canonical id and
-    // lets the server rename the shot, which is the defect this function exists
-    // to prevent. Every other mutator in this header refuses a corrupt blob;
-    // this one, whose wrong answer reaches the user's cloud account, fails
-    // closed instead: withhold the claim we cannot verify.
+    // Fails closed, unlike the mutators here: "no conflict" on an unreadable blob
+    // would export the canonical id and let the server rename the shot.
     if (isCorruptBlob(blob)) {
         BEANBASE_WARN_STDERR("Blob", QStringLiteral("Corrupt blob - treating the canonical link as conflicted"));
         return true;
@@ -200,15 +179,11 @@ inline bool canonicalIdentityConflicts(const QString& blob, const BagIdentity& i
            || disagrees(pristine("roastName"), identity.coffee.trimmed());
 }
 
-// A bag's canonical link: the stored id and the blob that carries its keys.
-// They are only ever read together and only ever mutated together — dropping
-// the link clears the id AND strips the blob, and doing one without the other
-// leaves a half-linked bag. That co-mutation used to be a comment; as a struct
-// it is the shape of the code. It also removes the transposition that mattered:
-// two adjacent `QString*` out-params could be swapped silently, which sent the
-// UUID through isCorruptBlob — non-empty and not JSON, so "corrupt" — and the
-// function then returned false, i.e. NO conflict, for every bag. The guard
-// became a no-op at a call site that discards the return value.
+// A bag's canonical link: the stored id and the blob that carries its keys,
+// always read and mutated together — dropping the link clears the id AND strips
+// the blob, and doing one without the other leaves a half-linked bag. A struct
+// also stops the two strings being swapped, which would send the UUID through
+// isCorruptBlob and make the conflict guard a silent no-op.
 struct CanonicalLink {
     QString id;
     QString blob;
@@ -236,11 +211,6 @@ inline QString stripCanonicalLink(const QString& blob)
     return QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact));
 }
 
-// Write `link` (empty removes it), dropping the marks that describe the URL
-// being replaced. `linkChecked`/`linkDead` are verdicts about ONE URL, and
-// `link` is an editable key while they are not — so "Revert to Bean Base data"
-// restored the canonical URL over marks that survived it, leaving a bag holding
-// a URL nothing would ever probe.
 // The write itself, with no opinion about the marks. Only setBlobLink and the
 // verdict writers below call it, which is what keeps `obj["link"] =` to one site.
 inline void writeLinkValue(QJsonObject& obj, const QString& link)
@@ -252,6 +222,9 @@ inline void writeLinkValue(QJsonObject& obj, const QString& link)
         obj[QStringLiteral("link")] = next;
 }
 
+// Drops the marks that describe the URL being replaced: `linkChecked`/`linkDead` are verdicts about ONE URL, and
+// `link` is an editable key while they are not, so a revert that restored the
+// canonical URL would otherwise leave a URL nothing would ever probe.
 inline void setBlobLink(QJsonObject& obj, const QString& link)
 {
     const QString next = link.trimmed();
@@ -272,13 +245,9 @@ inline void markLinkChecked(QJsonObject& obj, const QString& link)
     obj.remove(QStringLiteral("linkDead"));
 }
 
-// The URL is KEPT. `linkDead` names it as not resolving, and linkIsUsable
-// already answers false for it, so nothing downstream needs the key gone —
-// deleting it was how "unusable" was said before there was a word for it, and
-// on a manual bag it destroyed the only record of where the bag came from.
-// Retaining it is also what lets a later run ask the archive again: the URL to
-// retry is the bag's own, so a manual bag can recover, which it never could
-// while the retry had to read `canonical.link`.
+// The URL is KEPT: linkIsUsable already answers false for a `linkDead` URL, on a
+// manual bag it is the only record of where the bag came from, and keeping it
+// lets a later run ask the archive again.
 inline void markLinkDead(QJsonObject& obj, const QString& link)
 {
     writeLinkValue(obj, link);
@@ -286,8 +255,6 @@ inline void markLinkDead(QJsonObject& obj, const QString& link)
     obj[QStringLiteral("linkDead")] = true;
 }
 
-// Serialize a mutated blob back, collapsing an emptied one to "" — the tail
-// every mutator here shares.
 inline QString serializeBlob(const QJsonObject& obj)
 {
     if (obj.isEmpty())
@@ -295,8 +262,8 @@ inline QString serializeBlob(const QJsonObject& obj)
     return QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact));
 }
 
-// Apply one editable key. `link` carries write semantics of its own, so the
-// loops that edit a blob route through here rather than each remembering it.
+// `link` carries write semantics of its own, so every loop that edits a blob
+// routes through here.
 inline void applyEditableKey(QJsonObject& obj, const QString& key, const QString& value)
 {
     if (key == QLatin1String("link")) {
@@ -309,7 +276,6 @@ inline void applyEditableKey(QJsonObject& obj, const QString& key, const QString
         obj[key] = value;
 }
 
-// Write `link`, dropping the marks that described whatever it replaces.
 inline QString blobWithLink(const QString& blob, const QString& link)
 {
     if (isCorruptBlob(blob))
@@ -319,8 +285,6 @@ inline QString blobWithLink(const QString& blob, const QString& link)
     return serializeBlob(obj);
 }
 
-// Record the link check's verdict. `dead` buries the URL; otherwise it stands
-// as checked and alive.
 inline QString blobWithLinkVerdict(const QString& blob, const QString& link, bool dead)
 {
     if (isCorruptBlob(blob))
@@ -337,9 +301,7 @@ inline QString blobWithLinkVerdict(const QString& blob, const QString& link, boo
 //
 // ONE definition, read by the bag editor, the /beans page and the MCP tool. It
 // decides both whether Get info reads a page and whether the product-page
-// search is offered instead — as separate `isEmpty()` tests, a DEAD URL
-// satisfied "extract from it" AND "do not search", so the user got the action
-// that could not succeed and no route to the one that could. Not a probe: this
+// search is offered instead, so a dead URL gets the search. Not a probe: this
 // is read from bindings and request handlers.
 inline bool linkIsUsable(const QString& blob, const QString& link)
 {
@@ -355,15 +317,11 @@ inline bool linkIsUsable(const QString& blob, const QString& link)
     return obj.value(QStringLiteral("link")).toString().trimmed() != candidate;
 }
 
-// Merge user edits into the blob's working keys. Only editableKeys() entries
-// in `edits` apply; an empty value REMOVES the key (absent-not-empty keeps the
-// details popup's zero-footprint-per-field rule working). Returns the compact
-// blob, or "" when the result carries no keys at all (a manual bag whose last
-// detail was cleared goes back to a truly empty blob). A corrupt input blob
-// is returned unchanged (edits refused) rather than destructively rebuilt.
-// Shared by the bag editor (via the QML bridge) and MCP bag action=update so both
-// paths have identical merge semantics (the callers assemble their own edit
-// maps: the editor always sends every detail key, MCP only provided params).
+// Only editableKeys() entries in `edits` apply; an empty value REMOVES the key
+// (absent-not-empty keeps the details popup's zero-footprint-per-field rule
+// working). "" when nothing is left: a manual bag whose last detail was cleared
+// goes back to a truly empty blob. The bag editor sends every detail key, MCP
+// bag action=update only the provided params.
 inline QString mergeBeanDetails(const QString& blob, const QVariantMap& edits)
 {
     if (isCorruptBlob(blob)) {
@@ -381,11 +339,9 @@ inline QString mergeBeanDetails(const QString& blob, const QVariantMap& edits)
     return QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact));
 }
 
-// A bag editor's save: its detail fields (every one, an empty value removes the
-// key) merged into `blob`. The identity working keys follow the bag's own fields,
-// but only when a blob exists or a detail was entered — a plain rename of a
-// detail-less manual bag must not conjure a blob. The app's and web's editors
-// both go through here.
+// The app's and web's bag editors both save through here. The identity working
+// keys follow the bag's own fields only when a blob exists or a detail was
+// entered: a plain rename of a detail-less manual bag must not conjure a blob.
 inline QString mergeEditorDetails(const QString& blob, QVariantMap details,
                                   const QString& roasterName, const QString& coffeeName,
                                   const QString& roastLevel)
@@ -417,16 +373,13 @@ inline QString mergeEditorDetails(const QString& blob, QVariantMap details,
 //                                   does not, and discarding that silently is
 //                                   worse than leaving a field stale
 //
-// captureCanonicalIfNeeded runs first, so a linked blob that has never been
-// edited gets its snapshot BEFORE anything is corrected — which is what keeps
-// "Revert to Bean Base data" able to undo a correction. The snapshot itself is
-// never modified here.
+// captureCanonicalIfNeeded runs first, so a never-edited linked blob gets its
+// snapshot BEFORE anything is corrected, which keeps "Revert to Bean Base data"
+// able to undo a correction. The snapshot itself is never modified here.
 //
-// Returns {"blob": <merged>, "corrections": [{field, from, to}, ...]}. The
-// corrections list is what the caller reports to the user; an empty list means
-// nothing was overwritten (fills are not corrections).
+// `corrections` is what the caller reports to the user; fills are not corrections.
 struct ExtractionApplication {
-    QString blob;          // the merged blob
+    QString blob;
     QVariantMap applied;   // key -> new value, for a caller holding form fields
     QVariantList corrections;  // {field, from, to} for each value REPLACED
 };
@@ -440,9 +393,8 @@ inline ExtractionApplication applyExtraction(const QString& blob, const QVariant
     if (isCorruptBlob(blob)) {
         return {refuseCorruptBlob(blob, "extraction into"), {}, {}};
     }
-    // The extraction prompt's one name that is not a blob key. Aliased HERE so
-    // that every caller of THIS function shares it rather than repeating it;
-    // the MCP bag-update path maps the same pair for its own arguments
+    // The extraction prompt's one name that is not a blob key. The MCP
+    // bag-update path maps the same pair for its own arguments
     // (mcptools_write.cpp) and does not come through here.
     QVariantMap extracted = raw;
     if (raw.contains(QStringLiteral("roastLevel")) && !raw.contains(QStringLiteral("degree")))
@@ -488,10 +440,8 @@ inline ExtractionApplication applyExtraction(const QString& blob, const QVariant
             corrections};
 }
 
-// Restore the pristine canonical values: every editable key returns to the
-// snapshot's value, and working keys the canonical entry lacked (e.g. a
-// user-added link) are removed. No-op without a link or snapshot, and on a
-// corrupt blob (same non-destructive rule as mergeBeanDetails).
+// Working keys the canonical entry lacked (e.g. a user-added link) are
+// removed. No-op without a link or snapshot.
 inline QString revertToCanonical(const QString& blob)
 {
     if (isCorruptBlob(blob)) {
@@ -508,8 +458,7 @@ inline QString revertToCanonical(const QString& blob)
     return QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact));
 }
 
-// True when the blob is linked, has a snapshot, and any editable working key
-// differs from it — drives the Revert affordance's visibility.
+// Drives the Revert affordance's visibility.
 inline bool differsFromCanonical(const QString& blob)
 {
     const QJsonObject obj = QJsonDocument::fromJson(blob.toUtf8()).object();

@@ -4,9 +4,8 @@
 #include <QVariantList>
 #include <QtQmlIntegration/qqmlintegration.h>
 
-// Small QML adapter over the same PORTAL sample validation and bounds types used
-// by ShotDataModel. Shared saved-shot graphs use this without importing the
-// native live-capture singleton.
+// Lets shared saved-shot graphs use ShotDataModel's PORTAL validation without
+// importing the native live-capture singleton.
 class PortalSampleTools : public QObject
 {
     Q_OBJECT

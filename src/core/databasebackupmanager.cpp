@@ -70,16 +70,8 @@ QString DatabaseBackupManager::joinErrors(const QVector<QPair<QString, QString>>
     QStringList out;
     out.reserve(errs.size());
     for (const auto& e : errs) {
-        // An EMPTY key means the second element is already-final text, not a
-        // fallback to be translated — used for machine-generated detail (which
-        // counts disagreed, which query failed) that has no fixed wording to
-        // translate.
-        //
-        // TranslationManager::translateString already returns the fallback
-        // unchanged for an empty key, so this branch does not change today's
-        // output. It is here so the pass-through is guaranteed by this file
-        // rather than inherited from a lookup path that has no reason to keep
-        // treating an empty key as a special case.
+        // An EMPTY key marks already-final machine-generated text. Guaranteed here
+        // rather than inherited from TranslationManager::translateString's empty-key behaviour.
         if (e.first.isEmpty())
             out << e.second;
         else
@@ -92,8 +84,7 @@ DatabaseBackupManager::~DatabaseBackupManager()
 {
     m_checkTimer->stop();
     *m_destroyed = true;
-    // Wait indefinitely for background threads — they captured `this` in
-    // their lambdas, so we must not destruct until they finish.
+    // Wait indefinitely: worker lambdas captured `this`.
     for (QThread* thread : m_activeThreads) {
         if (thread && thread->isRunning()) {
             thread->wait();
@@ -115,13 +106,11 @@ void DatabaseBackupManager::start()
         return;
     }
 
-    // Populate the cached backup list so QML can bind immediately
     refreshBackupList();
 
-    // Check immediately on startup (in case we missed a backup)
+    // In case a backup was missed while the app was closed.
     onTimerFired();
 
-    // Then check every hour
     scheduleNextCheck();
 }
 
@@ -144,15 +133,13 @@ void DatabaseBackupManager::stop()
 
 void DatabaseBackupManager::scheduleNextCheck()
 {
-    // Check every 60 minutes
-    m_checkTimer->start(3600000);  // 60 * 60 * 1000 ms
+    m_checkTimer->start(3600000);  // hourly
 }
 
 bool DatabaseBackupManager::shouldBackupNow() const
 {
     int backupHour = m_settings->app()->dailyBackupHour();
 
-    // Backups disabled
     if (backupHour < 0) {
         return false;
     }
@@ -161,12 +148,10 @@ bool DatabaseBackupManager::shouldBackupNow() const
     QDate today = now.date();
     int currentHour = now.time().hour();
 
-    // Already backed up today
     if (m_lastBackupDate == today) {
         return false;
     }
 
-    // Current time is past the backup hour
     if (currentHour >= backupHour) {
         return true;
     }
@@ -183,8 +168,6 @@ QString DatabaseBackupManager::getBackupDirectory() const
     QString backupDir;
 
 #ifdef Q_OS_ANDROID
-    // On Android, use the Java StorageHelper to get the proper Documents directory path
-    // This handles different devices and Android versions correctly
     QJniObject javaPath = QJniObject::callStaticObjectMethod(
         "io/github/kulitorum/decenza_de1/StorageHelper",
         "getBackupsPath",
@@ -197,11 +180,9 @@ QString DatabaseBackupManager::getBackupDirectory() const
         return QString();
     }
 #elif defined(Q_OS_IOS)
-    // On iOS, use the app's Documents directory which is visible in Files app
-    // This is automatically accessible via Files app under "On My iPhone/iPad"
+    // Visible in the Files app under "On My iPhone/iPad".
     backupDir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + "/Decenza Backups";
 #else
-    // Desktop platforms (Windows, macOS, Linux) - use user's Documents folder
     backupDir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + "/Decenza Backups";
 #endif
 
@@ -210,16 +191,14 @@ QString DatabaseBackupManager::getBackupDirectory() const
         return QString();
     }
 
-    // Ensure directory exists
     QDir dir(backupDir);
     if (!dir.exists()) {
 #ifdef Q_OS_ANDROID
-        // On Android, Java's mkdirs() should have created it — missing means permission issue
+        // Java's mkdirs() should have created it: missing means a permission issue.
         DIAG_WARN(STORAGE, "DatabaseBackupManager") << "Backup directory does not exist:" << backupDir;
         DIAG_WARN(STORAGE, "DatabaseBackupManager") << "This may be due to missing storage permissions";
         return QString();
 #else
-        // On desktop/iOS, create the directory
         if (!dir.mkpath(".")) {
             DIAG_WARN(STORAGE, "DatabaseBackupManager") << "Failed to create backup directory:" << backupDir;
             return QString();
@@ -296,7 +275,6 @@ bool DatabaseBackupManager::extractZip(const QString& zipPath, const QString& de
 
 bool DatabaseBackupManager::createBackup(bool force)
 {
-    // Prevent concurrent backups or backup during restore
     if (m_backupInProgress) {
         DIAG_WARN(STORAGE, "DatabaseBackupManager") << "Backup already in progress";
         return false;
@@ -316,7 +294,7 @@ bool DatabaseBackupManager::createBackup(bool force)
     m_backupInProgress = true;
 
 #ifdef Q_OS_ANDROID
-    // Check storage permissions on Android (must be on main thread)
+    // Main thread only.
     if (!hasStoragePermission()) {
         QString error = tr_("backup.error.storagePermission", "Storage permission not granted. Please enable storage access in Settings.");
         DIAG_WARN(STORAGE, "DatabaseBackupManager") << error;
@@ -336,19 +314,15 @@ bool DatabaseBackupManager::createBackup(bool force)
         return false;
     }
 
-    // Generate backup filename with date
     QString dateStr = QDate::currentDate().toString("yyyyMMdd");
     QString zipPath = backupDir + "/shots_backup_" + dateStr + ".zip";
 
-    // Snapshot settings and AI conversations on main thread (reads QSettings which
-    // may use platform APIs that aren't thread-safe)
+    // On the main thread: QSettings may use platform APIs that aren't thread-safe.
     QJsonObject settingsJson;
     if (m_settings) {
         settingsJson = SettingsSerializer::exportToJson(m_settings, /*includeSensitive=*/false);
 
-        // Add AI conversations. Serialized by the importer's own producer, so
-        // the archive cannot carry a different set of fields than a restore
-        // reads back — see AIConversation::exportConversationsStatic.
+        // The importer's own producer, so the archive carries exactly the fields a restore reads back.
         AppSettings qsettings;
         const QJsonArray conversations = AIConversation::exportConversationsStatic(qsettings);
         if (!conversations.isEmpty())
@@ -359,13 +333,12 @@ bool DatabaseBackupManager::createBackup(bool force)
     const auto languageSnapshot = hasLanguageSnapshot ? m_translationManager->captureFileSnapshot()
                                                       : TranslationManager::FileSnapshot{};
 
-    // Collect paths on main thread (some accessors may use JNI/platform APIs)
+    // On the main thread: some accessors may use JNI/platform APIs.
     const QStringList profileRoots = m_profileStorage ? m_profileStorage->backupRoots() : QStringList();
     QString personalMediaDir = m_screensaverManager ? m_screensaverManager->personalMediaDirectory() : QString();
     QString dbPath = m_storage->databasePath();
 
-    // Validate and write on the worker. An existing ZIP stays in place until
-    // its replacement has been completely written and committed.
+    // An existing ZIP stays in place until its replacement is fully written and committed.
     QThread* thread = QThread::create(
         [this, force, dateStr, zipPath, backupDir, settingsJson, dbPath, hasLanguageSnapshot, languageSnapshot,
          profileRoots, personalMediaDir, destroyed = m_destroyed]() {
@@ -393,7 +366,6 @@ bool DatabaseBackupManager::createBackup(bool force)
             }
         }
 
-        // Deliver result back to main thread
         QMetaObject::invokeMethod(this, [this, zipPath, backupDir, reuse, destroyed]() {
             if (*destroyed) return;
             m_lastBackupDate = QDate::currentDate();
@@ -434,33 +406,27 @@ void DatabaseBackupManager::checkFirstRunRestore()
     }
 
 #ifdef Q_OS_ANDROID
-    // On Android, check storage permission first (no DB involved)
     if (!hasStoragePermission()) {
         emit firstRunRestoreResult(false);
         return;
     }
 #endif
 
-    // Run DB query on background thread to avoid blocking the main thread
     QString dbPath = m_storage->databasePath();
     QThread* thread = QThread::create([this, dbPath, destroyed = m_destroyed]() {
         int shotCount = ShotHistoryStorage::getShotCountStatic(dbPath);
 
         QMetaObject::invokeMethod(this, [this, shotCount, destroyed]() {
             if (*destroyed) return;
-            // If DB couldn't be opened (shotCount == -1), don't offer restore —
-            // the database may actually have data but be temporarily locked
+            // -1 (could not open) may be a locked database that has data.
             if (shotCount != 0) {
                 emit firstRunRestoreResult(false);
                 return;
             }
 
-            // Check if backups exist (filesystem only, safe on main thread)
             QStringList backups = getAvailableBackups();
             if (!backups.isEmpty()) {
-                // Refresh the cached list so QML sees backups immediately
-                // (the initial refreshBackupList() at startup ran before
-                // storage permission was granted, so the cache is empty)
+                // The startup refresh ran before storage permission was granted.
                 refreshBackupList();
             }
             emit firstRunRestoreResult(!backups.isEmpty());
@@ -510,12 +476,11 @@ QStringList DatabaseBackupManager::getAvailableBackups() const
         return QStringList();
     }
 
-    // Get all backup files, sorted newest first (QDir::Time default)
+    // QDir::Time sorts newest first.
     QFileInfoList backups = dir.entryInfoList({BackupFilePolicy::catalogFilter()}, QDir::Files, QDir::Time);
 
     QStringList result;
     for (const QFileInfo& fileInfo : backups) {
-        // Extract date from filename for display
         QString fileName = fileInfo.fileName();
         if (BackupFilePolicy::safeBackupFilename(fileName)) {
             QString dateStr = fileName.mid(13, 8);  // Extract YYYYMMDD
@@ -577,7 +542,7 @@ bool DatabaseBackupManager::restoreBackupFile(const QString& path, bool merge,
     const QString filename = zipInfo.fileName();
     const QString zipPath = path;
 
-    // Collect restore target paths on main thread (some accessors may use JNI/platform APIs)
+    // On the main thread: some accessors may use JNI/platform APIs.
     const QStringList roots = m_profileStorage ? m_profileStorage->backupRoots() : QStringList();
     const QString profileRoot = roots.value(0);
     const QString userProfilesPath = roots.isEmpty() ? QString() : roots.last() + "/user";
@@ -594,8 +559,7 @@ bool DatabaseBackupManager::restoreBackupFile(const QString& path, bool merge,
     const auto languageSnapshot = translations ? translations->captureFileSnapshot()
                                                : TranslationManager::FileSnapshot{};
 
-    // Run heavy I/O on background thread. The optional lease is retained even
-    // when the requester drops its transfer owner during the restore.
+    // The lease is retained even if the requester drops its transfer owner mid-restore.
     QThread* thread = QThread::create(
         [this, filename, zipPath, merge, restoreShots, restoreSettings, restoreProfiles, restoreMedia,
          profileRoot, userProfilesPath, downloadedProfilesPath, personalMediaDir, dbPath, tempLocation,
@@ -603,13 +567,11 @@ bool DatabaseBackupManager::restoreBackupFile(const QString& path, bool merge,
          translations, hasTranslationManager, languageSnapshot,
          inputLease, destroyed = m_destroyed]() {
         Q_UNUSED(inputLease)
-        // Create temp directory for extraction
         QString tempDir = tempLocation + "/decenza_restore_temp";
         QDir(tempDir).removeRecursively();
         QDir().mkpath(tempDir);
 
-        // (translation key, English fallback) pairs — accumulated on this worker
-        // thread: translated on main thread by joinErrors().
+        // (key, English fallback) pairs, translated on the main thread by joinErrors().
         QVector<QPair<QString, QString>> errors;
         bool shotsImported = false;
         ShotHistoryStorage::ImportResult shotImport;

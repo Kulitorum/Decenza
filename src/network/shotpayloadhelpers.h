@@ -45,7 +45,6 @@ inline UploadIneligible uploadIneligibility(const ShotProjection& shot, double m
     return uploadIneligibility(uploadBeverageType(shot), shot.durationSec, minDurationSec);
 }
 
-// Brand and model as one name ("Niche Zero"), or whichever is set.
 inline QString grinderDisplayName(const QString& brand, const QString& model) {
     if (brand.isEmpty()) return model;
     if (model.isEmpty()) return brand;
@@ -59,59 +58,46 @@ inline QJsonArray interpolateGoalData(const QVector<QPointF>& goalData, const QV
     QJsonArray result;
 
     if (goalData.isEmpty() || masterData.isEmpty()) {
-        // Return zeros for all timestamps if no goal data
         for (qsizetype i = 0; i < masterData.size(); ++i) {
             result.append(0.0);
         }
         return result;
     }
 
-    // Gap threshold: if consecutive goal points are more than 0.5s apart, treat as a gap
     constexpr double GAP_THRESHOLD = 0.5;
 
     qsizetype goalIdx = 0;
     for (const auto& masterPt : masterData) {
         double t = masterPt.x();
 
-        // Find the goal data points surrounding this timestamp
         while (goalIdx < goalData.size() - 1 && goalData[goalIdx + 1].x() <= t) {
             goalIdx++;
         }
 
         if (goalIdx == 0 && t < goalData[0].x()) {
-            // Before first goal point - use 0
             result.append(0.0);
         } else if (goalIdx >= goalData.size() - 1) {
-            // At or past last point
             double timeSinceLast = t - goalData.last().x();
             if (timeSinceLast > GAP_THRESHOLD) {
-                // Far past the last goal point - probably in a different mode
                 result.append(0.0);
             } else {
                 result.append(goalData.last().y());
             }
         } else {
-            // Between goalData[goalIdx] and goalData[goalIdx+1]
             double t0 = goalData[goalIdx].x();
             double t1 = goalData[goalIdx + 1].x();
             double v0 = goalData[goalIdx].y();
             double v1 = goalData[goalIdx + 1].y();
 
-            // Check for gap between goal points
             if (t1 - t0 > GAP_THRESHOLD) {
-                // Gap detected - check which side of the gap we're on
                 if (t - t0 < GAP_THRESHOLD) {
-                    // Close to the earlier point - use its value
                     result.append(v0);
                 } else if (t1 - t < GAP_THRESHOLD) {
-                    // Close to the later point - use its value
                     result.append(v1);
                 } else {
-                    // In the middle of the gap - return 0
                     result.append(0.0);
                 }
             } else if (t1 - t0 > 0.001) {
-                // Normal case - interpolate
                 double ratio = (t - t0) / (t1 - t0);
                 result.append(v0 + ratio * (v1 - v0));
             } else {

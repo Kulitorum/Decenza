@@ -5,9 +5,7 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-// ============================================================================
-// PipeCylinderGeometry - Cylinder with configurable sides
-// ============================================================================
+// --- PipeCylinderGeometry ---
 
 PipeCylinderGeometry::PipeCylinderGeometry(QQuick3DObject *parent)
     : QQuick3DGeometry(parent)
@@ -49,7 +47,7 @@ void PipeCylinderGeometry::updateGeometry()
     const int vertexCount = m_sides * 2;
     const int indexCount = m_sides * 6;  // 2 triangles per quad
 
-    // Stride: position (3 floats) + normal (3 floats) = 24 bytes
+    // position (3 floats) + normal (3 floats)
     const int stride = 6 * sizeof(float);
 
     QByteArray vertexData;
@@ -62,7 +60,6 @@ void PipeCylinderGeometry::updateGeometry()
 
     const float halfLength = m_length / 2.0f;
 
-    // Generate vertices (normals point outward from cylinder axis)
     for (int j = 0; j < m_sides; ++j) {
         float phi = (float(j) / m_sides) * 2.0f * M_PI;
         float cosPhi = std::cos(phi);
@@ -73,21 +70,20 @@ void PipeCylinderGeometry::updateGeometry()
         vp[idx + 0] = m_radius * cosPhi;   // x
         vp[idx + 1] = -halfLength;          // y
         vp[idx + 2] = m_radius * sinPhi;   // z
-        vp[idx + 3] = cosPhi;               // nx (outward)
+        vp[idx + 3] = cosPhi;               // nx
         vp[idx + 4] = 0.0f;                 // ny
-        vp[idx + 5] = sinPhi;               // nz (outward)
+        vp[idx + 5] = sinPhi;               // nz
 
         // Top vertex
         idx = (m_sides + j) * 6;
         vp[idx + 0] = m_radius * cosPhi;
         vp[idx + 1] = halfLength;
         vp[idx + 2] = m_radius * sinPhi;
-        vp[idx + 3] = cosPhi;               // nx (outward)
-        vp[idx + 4] = 0.0f;                 // ny
-        vp[idx + 5] = sinPhi;               // nz (outward)
+        vp[idx + 3] = cosPhi;
+        vp[idx + 4] = 0.0f;
+        vp[idx + 5] = sinPhi;
     }
 
-    // Generate indices
     int ti = 0;
     for (int j = 0; j < m_sides; ++j) {
         int bottom = j;
@@ -121,9 +117,7 @@ void PipeCylinderGeometry::updateGeometry()
     update();
 }
 
-// ============================================================================
-// PipeSphereGeometry - Sphere with configurable resolution
-// ============================================================================
+// --- PipeSphereGeometry ---
 
 PipeSphereGeometry::PipeSphereGeometry(QQuick3DObject *parent)
     : QQuick3DGeometry(parent)
@@ -153,9 +147,8 @@ void PipeSphereGeometry::updateGeometry()
 {
     clear();
 
-    // Use same number of segments for latitude and longitude
-    const int latSegments = m_sides / 2;  // Poles to equator
-    const int lonSegments = m_sides;       // Around the equator
+    const int latSegments = m_sides / 2;
+    const int lonSegments = m_sides;
 
     const int vertexCount = (latSegments + 1) * (lonSegments + 1);
     const int indexCount = latSegments * lonSegments * 6;
@@ -170,7 +163,6 @@ void PipeSphereGeometry::updateGeometry()
     indexData.resize(indexCount * sizeof(quint16));
     quint16 *ip = reinterpret_cast<quint16 *>(indexData.data());
 
-    // Generate vertices
     int vi = 0;
     for (int lat = 0; lat <= latSegments; ++lat) {
         float theta = (float(lat) / latSegments) * M_PI;  // 0 to PI (pole to pole)
@@ -182,12 +174,10 @@ void PipeSphereGeometry::updateGeometry()
             float sinPhi = std::sin(phi);
             float cosPhi = std::cos(phi);
 
-            // Position on sphere
             float x = m_radius * sinTheta * cosPhi;
             float y = m_radius * cosTheta;
             float z = m_radius * sinTheta * sinPhi;
 
-            // Normal (outward from center)
             float nx = sinTheta * cosPhi;
             float ny = cosTheta;
             float nz = sinTheta * sinPhi;
@@ -204,7 +194,7 @@ void PipeSphereGeometry::updateGeometry()
         }
     }
 
-    // Generate indices (correct winding for outward-facing normals)
+    // Winding chosen for outward-facing normals
     int ti = 0;
     for (int lat = 0; lat < latSegments; ++lat) {
         for (int lon = 0; lon < lonSegments; ++lon) {
@@ -213,7 +203,6 @@ void PipeSphereGeometry::updateGeometry()
             int below = (lat + 1) * (lonSegments + 1) + lon;
             int belowNext = below + 1;
 
-            // Two triangles per quad - swapped winding order
             ip[ti++] = curr;
             ip[ti++] = next;
             ip[ti++] = below;

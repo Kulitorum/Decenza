@@ -54,12 +54,10 @@ private:
     void handleCommand(const QString& commandId, const QString& command);
     void pushStatus();
     QJsonObject buildStatusJson() const;
-    // Restart the inactivity watchdog whenever the phone sends any traffic.
-    // The tablet uses a time-based fallback here because the AWS relay proxy
-    // keeps the tablet↔AWS socket alive (5-min ping) after the phone dies, so
-    // onDisconnected() never fires for the phone's disconnection. The correct
-    // long-term fix is a relay-server peer_disconnected event; until that
-    // exists, the watchdog timer is the only available signal.
+    // Restarts the inactivity watchdog on any phone traffic. A timer, because
+    // the AWS relay keeps the tablet's socket alive (5-min ping) after the phone
+    // dies, so onDisconnected() never fires for it. A relay peer_disconnected
+    // event would replace it.
     void noteRemoteActivity();
     void onControllerCount(int count);
 

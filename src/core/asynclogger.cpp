@@ -14,9 +14,6 @@ void AsyncLogger::install()
     s_instance->m_running = true;
     s_instance->m_writerThread.start();
 
-    // Install as message handler — saves whoever was before us (Qt default on first call).
-    // Handlers installed AFTER us (CrashHandler, WebDebugLogger, ShotDebugLogger) will
-    // call through to us, and we enqueue for background I/O instead of blocking.
     s_previousHandler = qInstallMessageHandler(messageHandler);
 }
 
@@ -24,14 +21,12 @@ void AsyncLogger::uninstall()
 {
     if (!s_instance) return;
 
-    // Restore previous handler so new qDebug() calls bypass us
     qInstallMessageHandler(s_previousHandler);
     s_previousHandler = nullptr;
 
-    // Signal writer thread to drain remaining messages and exit
     s_instance->m_running = false;
     s_instance->m_condition.wakeOne();
-    s_instance->m_writerThread.wait(2000);  // Allow up to 2s for drain
+    s_instance->m_writerThread.wait(2000);
 
     delete s_instance;
     s_instance = nullptr;
@@ -47,7 +42,6 @@ void AsyncLogger::messageHandler(QtMsgType type, const QMessageLogContext& conte
         return;
 
     if (!s_instance) {
-        // Fallback: write directly if instance was destroyed
         if (s_previousHandler) s_previousHandler(type, context, msg);
         return;
     }
@@ -65,23 +59,21 @@ void AsyncLogger::messageHandler(QtMsgType type, const QMessageLogContext& conte
 
 void AsyncLogger::WriterThread::run()
 {
-    // Drain loop: runs until m_running is false AND buffer is empty
     while (m_logger->m_running || m_logger->m_count > 0) {
         LogEntry entry;
         {
             QMutexLocker lock(&m_logger->m_mutex);
             while (m_logger->m_count == 0) {
-                if (!m_logger->m_running) return;  // Shutdown and buffer empty
+                if (!m_logger->m_running) return;
                 m_logger->m_condition.wait(&m_logger->m_mutex, 100);
             }
 
-            // Move entry out of buffer (frees the QString memory in the slot)
+            // Moved out so the slot's QString memory is freed.
             entry = std::move(m_logger->m_buffer[m_logger->m_readPos]);
             m_logger->m_readPos = (m_logger->m_readPos + 1) % BUFFER_SIZE;
             m_logger->m_count--;
         }
 
-        // Platform output — this is the slow blocking I/O we moved off the main thread
 #ifdef Q_OS_ANDROID
         int prio;
         switch (entry.type) {

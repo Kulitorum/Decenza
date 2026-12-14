@@ -43,8 +43,7 @@ public:
     bool isConnecting() const override;
 
 protected:
-    // Drops the "which read is outstanding" key on every release path. See the
-    // base declaration for the stale-key hazard it closes.
+    // Drops the "which read is outstanding" key on every release path.
     void onGattSlotReleased() override;
 
 private:

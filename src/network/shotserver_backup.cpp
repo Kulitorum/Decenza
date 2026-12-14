@@ -53,11 +53,9 @@ void ShotServer::handleBackupManifest(QTcpSocket* socket)
 {
     QJsonObject manifest;
 
-    // Device and app info
     QString deviceName = QSysInfo::machineHostName();
     if (deviceName.isEmpty() || deviceName == "localhost") {
-        // Android devices often don't have a proper hostname
-        // Use a more descriptive name
+        // Android devices often have no proper hostname
         QString productName = QSysInfo::prettyProductName();
         if (!productName.isEmpty()) {
             deviceName = productName;
@@ -70,10 +68,8 @@ void ShotServer::handleBackupManifest(QTcpSocket* socket)
     manifest["appVersion"] = QString(VERSION_STRING);
     manifest["hasLanguageTranslations"] = !m_translationManager.isNull();
 
-    // Settings info
     if (m_settings) {
         manifest["hasSettings"] = true;
-        // Estimate settings size (serialized JSON)
         QJsonObject settingsJson = SettingsSerializer::exportToJson(m_settings, false);
         QByteArray settingsData = QJsonDocument(settingsJson).toJson(QJsonDocument::Compact);
         manifest["settingsSize"] = settingsData.size();
@@ -82,8 +78,6 @@ void ShotServer::handleBackupManifest(QTcpSocket* socket)
         manifest["settingsSize"] = 0;
     }
 
-    // Profiles info
-    // Profiles can be in root, user/, or downloaded/ subdirectories
     if (m_profileStorage) {
         QString extPath = m_profileStorage->externalProfilesPath();
         QString fallbackPath = m_profileStorage->fallbackPath();
@@ -94,9 +88,8 @@ void ShotServer::handleBackupManifest(QTcpSocket* socket)
 
         int profileCount = 0;
         qint64 profilesSize = 0;
-        QSet<QString> seenFiles;  // Avoid counting duplicates (keyed by subdir/filename)
+        QSet<QString> seenFiles;
 
-        // Helper to count profiles in a directory
         auto countProfiles = [&](const QString& basePath, const QString& subdir) {
             QString dirPath = subdir.isEmpty() ? basePath : basePath + "/" + subdir;
             QDir dir(dirPath);
@@ -114,14 +107,12 @@ void ShotServer::handleBackupManifest(QTcpSocket* socket)
             }
         };
 
-        // Check external storage (root, user/, downloaded/)
         if (!extPath.isEmpty()) {
             countProfiles(extPath, "");
             countProfiles(extPath, "user");
             countProfiles(extPath, "downloaded");
         }
 
-        // Check fallback path (root, user/, downloaded/)
         countProfiles(fallbackPath, "");
         countProfiles(fallbackPath, "user");
         countProfiles(fallbackPath, "downloaded");
@@ -135,7 +126,6 @@ void ShotServer::handleBackupManifest(QTcpSocket* socket)
         manifest["profilesSize"] = 0;
     }
 
-    // Shots info
     if (m_storage) {
         manifest["shotCount"] = m_storage->totalShots();
         // Lets a receiving build check the upgrade floor before importing anything.
@@ -147,10 +137,8 @@ void ShotServer::handleBackupManifest(QTcpSocket* socket)
         QFileInfo dbInfo(dbPath);
         manifest["shotsSize"] = dbInfo.exists() ? dbInfo.size() : 0;
 
-        // Recipes / bags / equipment ride inside shots.db and transfer with the
-        // Shots import — advertise their counts so the migration UI isn't
-        // silent about them (finish-recipes-first-class). One quick read; the
-        // tables may not exist on very old source DBs (COUNT then fails → 0).
+        // Recipes, bags and equipment transfer inside shots.db; advertise their counts for the
+        // migration UI (finish-recipes-first-class). On very old DBs the tables are absent → 0.
         int recipeCount = 0, bagCount = 0, equipmentCount = 0;
         withTempDb(dbPath, "manifest_counts", [&](QSqlDatabase& db) {
             QSqlQuery q(db);
@@ -169,11 +157,9 @@ void ShotServer::handleBackupManifest(QTcpSocket* socket)
         manifest["equipmentCount"] = 0;
     }
 
-    // AI conversations info
     if (m_aiManager) {
         qsizetype convCount = m_aiManager->conversationIndex().size();
         manifest["aiConversationCount"] = convCount;
-        // Estimate size: read messages JSON for each conversation
         qint64 aiSize = 0;
         AppSettings settings;
         for (const auto& entry : m_aiManager->conversationIndex()) {
@@ -185,7 +171,6 @@ void ShotServer::handleBackupManifest(QTcpSocket* socket)
         manifest["aiConversationsSize"] = 0;
     }
 
-    // Personal media info
     if (m_screensaverManager) {
         manifest["mediaCount"] = m_screensaverManager->personalMediaCount();
         QString mediaDir = m_screensaverManager->personalMediaDirectory();
@@ -215,24 +200,16 @@ void ShotServer::handleBackupSettings(QTcpSocket* socket, bool includeSensitive)
         return;
     }
 
-    // Privacy: never emit raw credential VALUES (API keys, passwords, and the
-    // visualizer/MQTT usernames) over the LAN web server, even when
-    // includeSensitive=true is requested. This endpoint is UNauthenticated when
-    // webSecurityEnabled is off (the default), so the parameter is ignored and
-    // exportToJson is always called with includeSensitive=false. Trade-off: a settings
-    // backup/restore or device migration taken via the web endpoint carries only
-    // non-credential settings; all credentials (keys, passwords, usernames) must be
-    // re-entered on the target. (The native on-device backup path is likewise
-    // credential-free today — it also passes includeSensitive=false.)
+    // Never emit credentials (API keys, passwords, visualizer/MQTT usernames), whatever
+    // includeSensitive says: this endpoint is unauthenticated while webSecurityEnabled is off
+    // (the default). A web migration therefore needs credentials re-entered on the target.
     Q_UNUSED(includeSensitive);
     QJsonObject settingsJson = SettingsSerializer::exportToJson(m_settings, /*includeSensitive=*/false);
     sendJson(socket, QJsonDocument(settingsJson).toJson(QJsonDocument::Compact));
 }
 
-// Extra QSettings not covered by SettingsSerializer: shot-map location,
-// accessibility preferences, and language. Shared by the full-archive backup
-// (extra_settings.json) and the /api/backup/extra-settings LAN endpoint so the
-// two transfer paths stay in parity (finish-recipes-first-class).
+// Shared by the full archive (extra_settings.json) and /api/backup/extra-settings, so the two
+// transfer paths stay in parity (finish-recipes-first-class).
 QJsonObject ShotServer::buildExtraSettingsObject()
 {
     AppSettings settings;
@@ -292,9 +269,8 @@ void ShotServer::handleBackupProfilesList(QTcpSocket* socket)
     }
 
     QJsonArray profiles;
-    QSet<QString> seenFiles;  // Keyed by subdir/filename to avoid duplicates
+    QSet<QString> seenFiles;
 
-    // Helper to add profiles from a directory
     auto addProfiles = [&](const QString& basePath, const QString& category, const QString& subdir) {
         QString dirPath = subdir.isEmpty() ? basePath : basePath + "/" + subdir;
         QDir dir(dirPath);
@@ -316,7 +292,6 @@ void ShotServer::handleBackupProfilesList(QTcpSocket* socket)
         }
     };
 
-    // Add profiles from external storage (root, user/, downloaded/)
     QString extPath = m_profileStorage->externalProfilesPath();
     if (!extPath.isEmpty()) {
         addProfiles(extPath, "external", "");
@@ -324,7 +299,6 @@ void ShotServer::handleBackupProfilesList(QTcpSocket* socket)
         addProfiles(extPath, "external", "downloaded");
     }
 
-    // Add profiles from fallback path (root, user/, downloaded/)
     QString fallbackPath = m_profileStorage->fallbackPath();
     addProfiles(fallbackPath, "fallback", "");
     addProfiles(fallbackPath, "fallback", "user");
@@ -341,8 +315,6 @@ void ShotServer::handleBackupProfileFile(QTcpSocket* socket, const QString& cate
         return;
     }
 
-    // Category can be "external", "fallback", "external/user", "external/downloaded",
-    // "fallback/user", or "fallback/downloaded"
     QString basePath;
     QString storageType = category.section('/', 0, 0);  // "external" or "fallback"
     QString subdir = category.section('/', 1);           // "", "user", or "downloaded"
@@ -356,7 +328,6 @@ void ShotServer::handleBackupProfileFile(QTcpSocket* socket, const QString& cate
         return;
     }
 
-    // Only allow known subdirectories
     if (!subdir.isEmpty() && subdir != "user" && subdir != "downloaded") {
         sendResponse(socket, 400, "application/json", R"({"error":"Invalid category"})");
         return;
@@ -366,7 +337,7 @@ void ShotServer::handleBackupProfileFile(QTcpSocket* socket, const QString& cate
     QString filePath = dirPath + "/" + filename;
     QFileInfo fi(filePath);
 
-    // Security check: ensure file is within expected directory
+    // Path-traversal guard
     if (!fi.absoluteFilePath().startsWith(dirPath) || !fi.exists()) {
         sendResponse(socket, 404, "application/json", R"({"error":"Profile not found"})");
         return;
@@ -412,13 +383,12 @@ void ShotServer::handleBackupMediaFile(QTcpSocket* socket, const QString& filena
     QString filePath = mediaDir + "/" + filename;
     QFileInfo fi(filePath);
 
-    // Security check: ensure file is within expected directory
+    // Path-traversal guard
     if (!fi.absoluteFilePath().startsWith(mediaDir) || !fi.exists()) {
         sendResponse(socket, 404, "application/json", R"({"error":"Media file not found"})");
         return;
     }
 
-    // Determine content type based on extension
     QString ext = fi.suffix().toLower();
     QString contentType = "application/octet-stream";
     if (ext == "jpg" || ext == "jpeg") contentType = "image/jpeg";
@@ -436,9 +406,8 @@ QJsonArray ShotServer::serializeAIConversations() const
     if (!m_aiManager)
         return QJsonArray();
 
-    // One producer, shared with the archive writer and matched field-for-field
-    // by the importer. It reads the same `ai/conversations/index` AIManager
-    // holds in memory, and AIManager persists that index on every change.
+    // Shared with the archive writer and matched field-for-field by the importer. Reads the
+    // `ai/conversations/index` AIManager persists on every change.
     AppSettings settings;
     return AIConversation::exportConversationsStatic(settings);
 }
@@ -450,7 +419,7 @@ void ShotServer::handleBackupAIConversations(QTcpSocket* socket)
 }
 
 // ============================================================================
-// Full Backup Download/Restore
+// Full Backup Download
 // ============================================================================
 
 void ShotServer::handleBackupFull(QTcpSocket* socket)
@@ -469,14 +438,12 @@ void ShotServer::handleBackupFull(QTcpSocket* socket)
     // Phase 1: Collect data that requires QObject access on the main thread
     QList<Entry> mainThreadEntries;
 
-    // 1. Settings (requires m_settings QObject)
     if (m_settings) {
         QJsonObject settingsJson = SettingsSerializer::exportToJson(m_settings, false);
         QByteArray settingsData = QJsonDocument(settingsJson).toJson(QJsonDocument::Indented);
         mainThreadEntries.append({"settings.json", settingsData});
     }
 
-    // 2. AI conversations (requires m_aiManager QObject)
     {
         QJsonArray conversations = serializeAIConversations();
         if (!conversations.isEmpty()) {
@@ -485,14 +452,11 @@ void ShotServer::handleBackupFull(QTcpSocket* socket)
         }
     }
 
-    // 3. Extra QSettings data (not in Settings class) — shared with the
-    // /api/backup/extra-settings LAN endpoint via buildExtraSettingsObject().
     {
         QByteArray extraData = QJsonDocument(buildExtraSettingsObject()).toJson(QJsonDocument::Compact);
         mainThreadEntries.append({"extra_settings.json", extraData});
     }
 
-    // Capture file paths for background-thread I/O
     QString dbPath = m_storage ? m_storage->databasePath() : QString();
     const QStringList profileRoots = m_profileStorage ? m_profileStorage->backupRoots() : QStringList();
     QString mediaDir = m_screensaverManager ? m_screensaverManager->personalMediaDirectory() : QString();
@@ -531,7 +495,6 @@ void ShotServer::handleBackupFull(QTcpSocket* socket)
             }
         }
 
-        // 2. Shots database (checkpoint via temporary connection, then read file)
         if (!dbPath.isEmpty()) {
             withTempDb(dbPath, "shs_backup", [&](QSqlDatabase& db) {
                 QSqlQuery walQuery(db);
@@ -563,7 +526,6 @@ void ShotServer::handleBackupFull(QTcpSocket* socket)
             return;
         }
 
-        // 4. Media files
         if (!mediaDir.isEmpty()) {
             QDir dir(mediaDir);
             if (dir.exists()) {
@@ -579,7 +541,6 @@ void ShotServer::handleBackupFull(QTcpSocket* socket)
             }
         }
 
-        // Build binary archive
         QByteArray archiveData;
         QBuffer buffer(&archiveData);
         buffer.open(QIODevice::WriteOnly);
@@ -603,10 +564,9 @@ void ShotServer::handleBackupFull(QTcpSocket* socket)
         DIAG_DEBUG(NETWORK, "ShotServer") << "Created backup archive with" << entries.size() << "entries,"
                  << archiveData.size() << "bytes";
 
-        // Send response on main thread
         QMetaObject::invokeMethod(this, [this, socketGuard, destroyed,
                                          ownedArchiveData = std::move(archiveData), backupDate]() {
-            m_backupFullInProgress = false;  // Always reset before destroyed check
+            m_backupFullInProgress = false;  // before the destroyed check
             if (*destroyed) {
                 DIAG_DEBUG(NETWORK, "ShotServer") << "Backup response dropped (server destroyed)";
                 return;

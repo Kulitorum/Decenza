@@ -14,8 +14,7 @@ class QSqlDatabase;
 // autocomplete, and distinct coffees from the local shot history. Stateless;
 // NativeBeanSearchServiceSource owns the queries and the link probes.
 //
-// Ranked by the Tier enum below (lower = better). Manual entry is a static
-// QML row, not a result row.
+// Manual entry is a static QML row, not a result row.
 //
 // Merge rules: a history/canonical result matching an inventory bag (on
 // beanBaseId or case-insensitive roaster+name) is absorbed into the bag's
@@ -44,9 +43,8 @@ public:
     static QVariantList queryHistoryStatic(QSqlDatabase& db, const QString& filter, int limit = 50,
                                            const QString& kind = QString());
 
-    // Pure merge of the three lanes into the ranked result list. Each entry is
-    // a QVariantMap with the CoffeeBag-shaped keys plus tier, sources, bagId
-    // and detail.
+    // Each entry has the CoffeeBag-shaped keys plus tier, sources, bagId and
+    // detail.
     static QVariantList mergeLanes(const QVariantList& inventoryBags,
                                    const QVariantList& canonicalResults,
                                    const QVariantList& historyEntries,
@@ -63,7 +61,6 @@ public:
     static QVariantList orderByLinkState(const QVariantList& rows,
                                          const QHash<QString, QString>& stateByUrl);
 
-    // The product URL carried in a row's beanBaseData blob; empty when it has
-    // none.
+    // From the row's beanBaseData blob.
     static QString rowLink(const QVariantMap& row);
 };

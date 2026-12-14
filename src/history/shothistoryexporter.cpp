@@ -49,9 +49,7 @@ ShotHistoryExporter::ShotHistoryExporter(Settings* settings,
     connect(m_storage, &ShotHistoryStorage::shotDeleted,
             this, &ShotHistoryExporter::onShotDeleted);
 
-    // If the toggle was already on from a previous session, re-export on
-    // startup so files are self-healed even if the user cleared the folder
-    // while the app was closed.
+    // Self-heals a folder the user cleared while the app was closed.
     if (m_settings->network()->exportShotsToFile()) {
         startBulkExport();
     }
@@ -111,8 +109,6 @@ QString exportedFilePath(const QString& historyDir, qint64 timestamp, qint64 sho
         .arg(shotId);
 }
 
-// Returns true if the exported file is present and was written after the
-// shot's last DB update (so its contents are known to be current).
 bool exportedFileIsFresh(const QString& historyDir, const ShotRefreshInfo& info)
 {
     const QFileInfo fi(exportedFilePath(historyDir, info.timestamp, info.id));
@@ -165,9 +161,8 @@ void ShotHistoryExporter::startBulkExport()
     const QString historyDir = m_profileStorage->userHistoryPath();
     auto destroyed = m_destroyed;
 
-    // Counts this thread for isExportWorkIdle(), so the shutdown drain can wait
-    // for it. Increment on construction, decrement when the last copy of the
-    // lambda dies — which covers the thread never entering its body at all.
+    // Decrements when the last copy of the lambda dies, which covers the thread
+    // never entering its body at all.
     auto inFlight = std::shared_ptr<void>(nullptr, [c = m_exportThreads](void*) {
         c->fetch_sub(1, std::memory_order_release);
     });
@@ -209,10 +204,7 @@ void ShotHistoryExporter::startBulkExport()
             else failed++;
         }
 
-        // Catch-up pass: shots saved after the initial SELECT but before we
-        // flip m_bulkRunning to false are ignored by onShotSaved (which
-        // early-returns while bulk is running). Re-query and process any
-        // that landed during this run so they still end up on disk.
+        // Catch-up pass: onShotSaved ignores shots saved while bulk is running.
         QList<ShotRefreshInfo> latest;
         selectAllShots(latest);
         for (const ShotRefreshInfo& info : latest) {
@@ -258,8 +250,7 @@ void ShotHistoryExporter::exportSingleShot(qint64 shotId)
 
 void ShotHistoryExporter::deleteExportedShot(qint64 shotId)
 {
-    // Skip entirely if the feature was never used — avoids creating an empty
-    // history folder as a side effect of a deletion.
+    // Avoids creating an empty history folder as a side effect of a deletion.
     const QString historyDir = m_profileStorage->userHistoryPathIfExists();
     if (historyDir.isEmpty()) return;
     auto destroyed = m_destroyed;

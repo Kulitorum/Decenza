@@ -39,9 +39,8 @@ QString AIProvider::tr_(const char* key, const char* fallback) const {
 
 QString AIProvider::truncatedResponseError() const
 {
-    // Deliberately does NOT say "ask a more specific question": analyzeUrl() is
-    // the recipe-wizard URL extraction, where there is no question to narrow —
-    // the user pasted a link. Keep the remedy true on every path.
+    // Deliberately not "ask a more specific question": analyzeUrl() has no
+    // question to narrow (the user pasted a link).
     return tr_("ai.error.truncated",
                "The AI's reply was cut off before it finished. Please try again.");
 }
@@ -57,7 +56,7 @@ bool AIProvider::dispatchTruncatedOrEmpty(const QString& text, bool truncated,
                                           const QString& emptyMessage)
 {
     if (!truncated && !text.isEmpty())
-        return false;  // ordinary reply — caller emits it
+        return false;
 
     if (truncated && !text.isEmpty() && m_truncationPolicy == TruncationPolicy::ShowPartial) {
         emit analysisComplete(text + truncationNotice());
@@ -70,8 +69,7 @@ bool AIProvider::dispatchTruncatedOrEmpty(const QString& text, bool truncated,
 QString AIProvider::logSafeErrorBody(const QByteArray& body)
 {
     // Even error.type/code and HTML prefixes are remote text and may echo a
-    // prompt or credentials. Shape + byte count are sufficient beside HTTP and
-    // QNetworkReply's numeric status, captured on the operation itself.
+    // prompt or credentials. Numeric statuses are captured on the operation.
     return QStringLiteral("bodyFormat=%1 bodyBytes=%2 contentOmitted")
         .arg(QJsonDocument::fromJson(body).isObject() ? QStringLiteral("json") : QStringLiteral("other"))
         .arg(body.size());
@@ -207,10 +205,8 @@ void CloudAIProvider::reportConnectionTest(QNetworkReply* reply, const QString& 
 
 bool AIProvider::isRetryableHttpStatus(int httpStatus, int retryCount)
 {
-    // Primary transient codes: retry up to MAX_RETRIES times
     if (httpStatus == 429 || httpStatus == 502 || httpStatus == 503 || httpStatus == 504)
         return retryCount < MAX_RETRIES;
-    // Other 5xx (e.g. 500 internal server error): retry once only
     if (httpStatus >= 500 && httpStatus < 600)
         return retryCount < 1;
     return false;
@@ -228,7 +224,7 @@ int AIProvider::computeRetryDelayMs(int retryCount, QNetworkReply* reply)
                 return qMin(seconds * 1000, 30000);
         }
     }
-    return 1000 << (retryCount - 1);  // 1s, 2s, 4s for retries 1, 2, 3
+    return 1000 << (retryCount - 1);
 }
 
 bool AIProvider::tryScheduleRetry(QNetworkReply* reply)
@@ -245,10 +241,8 @@ bool AIProvider::tryScheduleRetry(QNetworkReply* reply)
     PROVIDER_DEBUG("Retry") << "HTTP" << status << "- retry" << m_retryCount
                << "in" << delay << "ms"
                << (body.isEmpty() ? QString() : QStringLiteral("- ") + logSafeErrorBody(body));
-    // QTimer::singleShot is intentional: the server signalled a transient error and we must
-    // wait before retrying (rate-limit or overload backoff). This is a server-driven delay,
-    // not a heuristic guard. The generation counter prevents stale timers from firing if a
-    // new analyze() call arrives before this one fires.
+    // A server-driven backoff, not a heuristic guard. The generation counter
+    // stops a stale timer firing after a new analyze() call.
     const int gen = m_reqGen;
     QTimer::singleShot(delay, this, [this, gen]() {
         if (gen != m_reqGen) return;
@@ -353,7 +347,6 @@ void AIProvider::selectCatalogModel(QString& model, const QString& modelId)
     PROVIDER_WARN("AIProvider") << name() << "ignoring unknown model id:" << modelId;
 }
 
-
 // ============================================================================
 // OpenAI Provider
 // ============================================================================
@@ -405,10 +398,8 @@ void OpenAIProvider::sendChat(const QJsonArray& messages)
     QJsonObject requestBody;
     requestBody["model"] = m_model;
     requestBody["messages"] = messages;
-    // gpt-5-family reasoning models REJECT the legacy max_tokens parameter on
-    // chat/completions ("Unsupported parameter") — max_completion_tokens is
-    // the accepted cap. Live-caught July 2026: stage-1 extraction and the
-    // advisor both 400'd on gpt-5.4/gpt-5.4-mini.
+    // gpt-5-family reasoning models REJECT max_tokens on chat/completions
+    // ("Unsupported parameter"): HTTP 400 on gpt-5.4/gpt-5.4-mini, July 2026.
     requestBody["max_completion_tokens"] = MAX_OUTPUT_TOKENS;
     // Advisor settings use Terra low and Luna medium, separate from translation.
     AIRequestShape::setOpenAIAdvisorReasoning(requestBody, m_model);
@@ -433,9 +424,8 @@ void OpenAIProvider::analyzeUrl(const QString& systemPrompt, const QString& user
 {
     if (!beginAnalysis(TruncationPolicy::Fail)) return;
 
-    // The web_search tool lives on the Responses API, not chat/completions.
-    // Its open_page action lets the model retrieve the specific URL named in
-    // the user prompt (add-recipe-wizard-tea stage-2 extraction).
+    // web_search lives on the Responses API; its open_page action retrieves
+    // the URL named in the user prompt (add-recipe-wizard-tea).
     QJsonObject requestBody;
     requestBody["model"] = m_model;
     requestBody["instructions"] = systemPrompt;
@@ -445,10 +435,8 @@ void OpenAIProvider::analyzeUrl(const QString& systemPrompt, const QString& user
     requestBody["tools"] = QJsonArray{searchTool};
     // Reasoning "low": the lowest value every catalog entry accepts here
     // (gpt-6.1-sol rejects "none"; Sol/Luna verified with web_search at
-    // "low", 2026-10-05; Terra 6.1 on 2026-10-30).
-    // max_output_tokens covers reasoning + the JSON answer.
-    // Unlike analyze(), effort is no nextShot-block risk: this path extracts
-    // bag-details JSON from a URL and never emits that block.
+    // "low", 2026-10-05; Terra 6.1 on 2026-10-30). max_output_tokens covers
+    // reasoning + the JSON answer; this path never emits a nextShot block.
     QJsonObject reasoning;
     reasoning["effort"] = QString("low");
     requestBody["reasoning"] = reasoning;
@@ -460,19 +448,16 @@ void OpenAIProvider::analyzeUrl(const QString& systemPrompt, const QString& user
 
 void OpenAIProvider::searchWeb(const QString& systemPrompt, const QString& userPrompt)
 {
-    // OpenAI is the one provider whose single Responses `web_search` tool both
-    // searches and opens a page, so this request is analyzeUrl's request. An
-    // alias, not a copy: two bodies that must stay identical are two bodies
-    // free to drift.
+    // OpenAI's one `web_search` tool both searches and opens a page, so this
+    // is analyzeUrl's request.
     analyzeUrl(systemPrompt, userPrompt);
 }
 
 void OpenAIProvider::onResponsesReply(const QJsonObject& root)
 {
-    // The Responses output array interleaves reasoning/web_search_call items
-    // with message items; the answer is the message items' output_text parts.
-    // Collect the part types too: when the answer is missing, WHAT came back
-    // instead is the whole diagnosis (#1691's lesson — log shape, not content).
+    // The output array interleaves reasoning/web_search_call items with message
+    // items. Part types are collected because when the answer is missing, WHAT
+    // came back is the diagnosis (#1691: log shape, not content).
     QString text;
     QString refusal;
     QStringList partTypes;
@@ -503,8 +488,7 @@ void OpenAIProvider::onResponsesReply(const QJsonObject& root)
         PROVIDER_DEBUG("AIProvider") << "OpenAI Responses: model" << diagnosticModel() << "status" << diagnosticCode(status)
                    << "incomplete_reason" << diagnosticCode(incompleteReason)
                    << "part count" << partTypes.size() << "text chars" << text.size();
-        // A refusal explains itself; surfacing it beats the generic message,
-        // which is the failure #1691 took three days to place.
+        // A refusal explains itself; the generic message took #1691 three days to place.
         if (text.isEmpty() && !refusal.isEmpty()) {
             emit analysisFailed(tr_("ai.openai.refused", "OpenAI declined the request: %1").arg(refusal));
             return;
@@ -649,10 +633,8 @@ void AnthropicProvider::analyzeUrl(const QString& systemPrompt, const QString& u
     if (!beginAnalysis(TruncationPolicy::Fail)) return;
 
     QJsonObject body = requestBody(systemPrompt, QJsonArray{userMessage(userPrompt)}, false);
-    // The web_fetch server tool (add-recipe-wizard-tea stage-2 extraction):
-    // the API fetches the URL named in the user prompt during the request.
-    // max_uses 2 allows one retry; max_content_tokens bounds the token cost
-    // of a huge page (fetched content is billed as input tokens).
+    // max_uses 2 allows one retry; max_content_tokens bounds the cost of a
+    // huge page (fetched content is billed as input tokens).
     QJsonObject fetchTool;
     fetchTool["type"] = QString("web_fetch_20250910");
     fetchTool["name"] = QString("web_fetch");
@@ -661,8 +643,7 @@ void AnthropicProvider::analyzeUrl(const QString& systemPrompt, const QString& u
     body["tools"] = QJsonArray{fetchTool};
 
     // web_fetch is a BETA tool: without the opt-in header the API rejects the
-    // request outright, so stage-2 extraction on Anthropic could never have
-    // worked. (web_search, used by searchWeb, is GA and needs no header.)
+    // request. (web_search, used by searchWeb, is GA.)
     sendRequest(body, QByteArrayLiteral("web-fetch-2025-09-10"));
 }
 
@@ -671,9 +652,7 @@ void AnthropicProvider::searchWeb(const QString& systemPrompt, const QString& us
     if (!beginAnalysis(TruncationPolicy::Fail)) return;
 
     QJsonObject body = requestBody(systemPrompt, QJsonArray{userMessage(userPrompt)}, false);
-    // web_search, NOT web_fetch: this path has no URL to fetch — finding one is
-    // the whole question. web_fetch validates that the URL appears in the
-    // message, so it cannot serve a search at all.
+    // web_search, NOT web_fetch, which requires the URL to appear in the message.
     QJsonObject searchTool;
     searchTool["type"] = QString("web_search_20250305");
     searchTool["name"] = QString("web_search");
@@ -704,11 +683,9 @@ static QJsonObject ephemeralCache()
 
 QJsonArray AnthropicProvider::messagesWithCachedFirstUser(const QJsonArray& messages)
 {
-    // The first user message carries the per-shot context, which follow-up
-    // turns resend: cache it so they read it at 0.1x.
-    //
-    // No-op when messages[0] isn't a plain-string user message (caller
-    // pre-wrapped, or first message isn't from user) — preserves input.
+    // The first user message carries the per-shot context that follow-up
+    // turns resend, so they read it at 0.1x. No-op unless messages[0] is a
+    // plain-string user message.
     if (messages.isEmpty()) return messages;
     QJsonObject first = messages[0].toObject();
     if (first.value("role").toString() != "user") return messages;
@@ -745,10 +722,8 @@ QJsonArray AnthropicProvider::buildCachedSystemPrompt(const QString& systemPromp
 
 void AnthropicProvider::onAnalysisReply(const QJsonObject& root)
 {
-    // Read stop_reason BEFORE any content gate. An early return above it makes
-    // the truncation branch unreachable for exactly the case that matters —
-    // the reply that stopped with nothing to show. That ordering bug shipped
-    // in this file's Gemini handler and is fixed there too.
+    // Read stop_reason BEFORE any content gate, or the truncation branch is
+    // unreachable for a reply that stopped with nothing to show.
     const QString stopReason = root["stop_reason"].toString();
 
     QJsonArray content = root["content"].toArray();
@@ -760,32 +735,24 @@ void AnthropicProvider::onAnalysisReply(const QJsonObject& root)
         return;
     }
 
-    // Join every text block: plain replies have exactly one, but a server-
-    // tool response (analyzeUrl's web_fetch) interleaves server_tool_use and
-    // web_fetch_tool_result blocks with the text — content[0] alone would
-    // miss the answer.
+    // A server-tool response (web_fetch) interleaves server_tool_use and
+    // web_fetch_tool_result blocks with the text, so content[0] can miss it.
     QString text;
     for (const QJsonValue& block : content) {
         const QJsonObject obj = block.toObject();
         if (obj["type"].toString() == QLatin1String("text"))
             text += obj["text"].toString();
     }
-    // Treat anything that is not a natural end as an unfinished turn, rather
-    // than listing the bad reasons. "pause_turn" is the one that forced this:
-    // it means the API paused a long-running server-tool turn and the response
-    // must be fed back to continue, so its text is partial by definition — and
-    // analyzeUrl() attaches the web_fetch server tool, so this path can reach
-    // it. "refusal" and "model_context_window_exceeded" are likewise not
-    // answers. Allow-listing the two good reasons fails safe as Anthropic adds
-    // more; enumerating the bad ones does not.
+    // Allow-list the two natural ends, which fails safe as Anthropic adds
+    // reasons. "pause_turn" (a paused server-tool turn, reachable via
+    // analyzeUrl's web_fetch) is partial by definition; "refusal" and
+    // "model_context_window_exceeded" are not answers either.
     const bool unfinished = stopReason != QLatin1String("end_turn")
                          && stopReason != QLatin1String("stop_sequence");
     if (text.isEmpty() || unfinished) {
-        // Log the block types on any text-less reply: content can be non-empty
-        // while carrying no text block at all (a thinking-only reply — #1691),
-        // and the generic message alone made that indistinguishable from a
-        // refusal. The model matters too: the #1691 root cause was that the
-        // thinking default differs BETWEEN models.
+        // Content can be non-empty with no text block (a thinking-only reply,
+        // #1691), indistinguishable from a refusal without the block types.
+        // The model matters too: the thinking default differs BETWEEN models.
         QStringList blockTypes;
         for (const QJsonValue& block : content)
             blockTypes << block.toObject()["type"].toString();
@@ -801,11 +768,9 @@ void AnthropicProvider::onAnalysisReply(const QJsonObject& root)
 
 void AnthropicProvider::testConnection()
 {
-    // Send a minimal request to test the API key. Thinking off for the same
-    // reason as the analysis paths — with thinking on, a 10-token budget
-    // produces a reply with no text block. This check only looks for an error,
-    // so it PASSED while every real request failed (#1691): the user's key
-    // tested fine and the advisor was unusable.
+    // Thinking off: with it on, a 10-token budget yields no text block. This
+    // check only looks for an error, so it passed while every real request
+    // failed (#1691).
     QJsonObject body;
     body["model"] = m_model;
     body["max_tokens"] = 10;
@@ -820,7 +785,6 @@ void AnthropicProvider::testConnection()
 // Gemini Provider
 // ============================================================================
 
-// Gemini's shape for a system instruction (no role) and for a turn.
 static QJsonObject geminiText(const QString& text, const QString& role = {})
 {
     QJsonObject content{{"parts", QJsonArray{QJsonObject{{"text", text}}}}};
@@ -893,8 +857,6 @@ void GeminiProvider::analyzeUrl(const QString& systemPrompt, const QString& user
 {
     if (!beginAnalysis(TruncationPolicy::Fail)) return;
 
-    // The url_context server tool: the API fetches the URL named in the user
-    // prompt during generateContent (add-recipe-wizard-tea stage-2 extraction).
     QJsonObject body = oneShotBody(systemPrompt, userPrompt);
     QJsonObject urlContextTool;
     urlContextTool["url_context"] = QJsonObject{};
@@ -908,9 +870,7 @@ void GeminiProvider::searchWeb(const QString& systemPrompt, const QString& userP
     if (!beginAnalysis(TruncationPolicy::Fail)) return;
 
     QJsonObject body = oneShotBody(systemPrompt, userPrompt);
-    // google_search grounding, NOT url_context: url_context only fetches URLs
-    // the prompt already names, so asked to FIND a page the model answers from
-    // memory — a hallucinated URL wearing a tool's credibility.
+    // google_search, NOT url_context: see AIProvider::supportsWebSearch().
     QJsonObject searchTool;
     searchTool["google_search"] = QJsonObject{};
     body["tools"] = QJsonArray{searchTool};
@@ -922,7 +882,6 @@ void GeminiProvider::analyzeConversation(const QString& systemPrompt, const QJso
 {
     if (!beginAnalysis(TruncationPolicy::ShowPartial)) return;
 
-    // contents — map from OpenAI roles to Gemini roles
     QJsonArray contents;
     for (const auto& msg : messages) {
         QJsonObject m = msg.toObject();
@@ -952,8 +911,7 @@ void GeminiProvider::onAnalysisReply(const QJsonObject& root)
     QJsonArray candidates = root["candidates"].toArray();
     if (candidates.isEmpty()) {
         // A prompt-level block returns promptFeedback.blockReason and no
-        // candidates. That reason IS the explanation; discarding it left the
-        // user with five generic words and the log with nothing.
+        // candidates; that reason IS the explanation.
         const QString blockReason = root["promptFeedback"].toObject()["blockReason"].toString();
         PROVIDER_DEBUG("Gemini") << "model" << diagnosticModel() << "no candidates, blockReason" << diagnosticCode(blockReason);
         emit analysisFailed(blockReason.isEmpty()
@@ -962,20 +920,15 @@ void GeminiProvider::onAnalysisReply(const QJsonObject& root)
         return;
     }
 
-    // Read finishReason BEFORE the parts gate. When Gemini stops on MAX_TOKENS
-    // *while still thinking* — and the catalog runs thinkingLevel "low",
-    // which is on, not off — the candidate comes back carrying a
-    // finishReason and NO content key at all. Reading it after an
-    // `parts.isEmpty()` early return made this branch unreachable for exactly
-    // the #1691-shaped failure it exists to catch: budget eaten by hidden
-    // reasoning, no text, opaque error. SAFETY/RECITATION/PROHIBITED_CONTENT
-    // arrive the same way.
+    // Read finishReason BEFORE the parts gate. Stopping on MAX_TOKENS while
+    // still thinking (thinkingLevel "low" is on, not off) returns a
+    // finishReason and NO content key: the #1691 shape. SAFETY/RECITATION/
+    // PROHIBITED_CONTENT arrive the same way.
     const QString finishReason = candidates[0].toObject()["finishReason"].toString();
     const bool truncated = finishReason == QLatin1String("MAX_TOKENS");
 
-    // Join every non-thought text part: plain replies have exactly one, but
-    // a url_context response (analyzeUrl) may split the answer across parts;
-    // thought parts are hidden reasoning and must not leak into the answer.
+    // A url_context response may split the answer across parts; thought parts
+    // are hidden reasoning and must not leak into it.
     const QJsonArray parts = candidates[0].toObject()["content"].toObject()["parts"].toArray();
     QString text;
     for (const QJsonValue& partVal : parts) {
@@ -986,16 +939,11 @@ void GeminiProvider::onAnalysisReply(const QJsonObject& root)
     }
 
     if (text.isEmpty() || truncated) {
-        // thoughtsTokenCount is the field that names a thinking-ate-the-budget
-        // failure on sight, so log it next to the reason rather than only in
-        // the usage line above.
+        // thoughtsTokenCount names a thinking-ate-the-budget failure on sight.
         PROVIDER_DEBUG("Gemini") << "model" << diagnosticModel() << "finishReason" << diagnosticCode(finishReason)
                    << "parts" << parts.size() << "text chars" << text.size()
                    << "thought tokens" << usage["thoughtsTokenCount"].toInt()
                    << "output tokens" << usage["candidatesTokenCount"].toInt();
-        // One message for both empty cases. There used to be two strings one
-        // word apart ("empty content" vs "empty response content"), only one of
-        // which logged — a user reporting either could not say which they hit.
         if (dispatchTruncatedOrEmpty(text, truncated,
                 tr_("ai.gemini.emptyContent", "Gemini returned empty response content")))
             return;
@@ -1073,7 +1021,6 @@ QNetworkRequest OpenRouterProvider::request(int timeoutMs) const
 
 void OpenRouterProvider::sendChat(const QJsonArray& messages)
 {
-    // OpenRouter uses OpenAI-compatible format
     QJsonObject requestBody;
     requestBody["model"] = m_model;
     requestBody["messages"] = messages;
@@ -1118,9 +1065,7 @@ void OpenRouterProvider::onAnalysisReply(const QJsonObject& root)
         return;
     }
 
-    // finish_reason "length" = the answer hit max_tokens, e.g. when hidden
-    // reasoning tokens eat the cap the way #1691's did. "content_filter" and
-    // "error" likewise mean the text in hand is not the whole answer.
+    // "length" = hit max_tokens, e.g. hidden reasoning eating the cap (#1691).
     const QString finishReason = choice["finish_reason"].toString();
     const QJsonObject message = choice["message"].toObject();
     QString content = message["content"].toString();
@@ -1145,7 +1090,6 @@ void OpenRouterProvider::onAnalysisReply(const QJsonObject& root)
 
 void OpenRouterProvider::testConnection()
 {
-    // Send a minimal request to test the API key and model
     QJsonObject body;
     body["model"] = m_model;
     body["messages"] = QJsonArray{userMessage(QStringLiteral("Hi"))};
@@ -1210,7 +1154,6 @@ void OllamaProvider::analyzeConversation(const QString& systemPrompt, const QJso
 {
     if (!beginAnalysis(TruncationPolicy::ShowPartial)) return;
 
-    // Use /api/chat which supports messages array natively
     QJsonObject requestBody;
     requestBody["model"] = m_model;
     requestBody["stream"] = false;
@@ -1225,29 +1168,21 @@ void OllamaProvider::onAnalysisReply(const QJsonObject& root)
     QString response = message["content"].toString();
     if (response.isEmpty()) {
         response = root["response"].toString();
-        // Warn, not qDebug: taking the /api/generate shape off what may have
-        // been an /api/chat request means one of the two assumptions is wrong,
-        // and this fallback otherwise masks a legitimately-empty chat reply
+        // Warn: this fallback can mask a legitimately-empty chat reply
         // (truncation, refusal, thinking-only) behind a shape probe.
         if (!response.isEmpty())
             PROVIDER_WARN("OllamaProvider") << "/api/chat message.content was empty; "
                           "fell back to the /api/generate response field";
     }
 
-    // This app sets no token cap for Ollama, but that is not the same as "it
-    // cannot truncate": num_predict and num_ctx live in the USER's Modelfile
-    // and server config, and Ollama reports done_reason "length" when either
-    // one stops generation. Without this check a locally-truncated reply was
-    // emitted as complete — the same defect this change fixes on the four
-    // cloud providers, on the fifth.
+    // No token cap is set here, but num_predict and num_ctx in the USER's
+    // Modelfile and server config can stop generation (done_reason "length").
     const QString doneReason = root["done_reason"].toString();
     const bool truncated = doneReason == QLatin1String("length");
 
     if (response.isEmpty() || truncated) {
         // Thinking models (deepseek-r1, qwen3) return reasoning in
-        // message.thinking with a possibly-empty message.content — literally
-        // #1691's shape, on a local model. Say so rather than logging nothing,
-        // which is what this branch did.
+        // message.thinking with a possibly-empty content: #1691's shape, locally.
         PROVIDER_DEBUG("Ollama") << "model" << diagnosticModel() << "done_reason" << diagnosticCode(doneReason)
                    << "content chars" << response.size()
                    << "thinking chars" << message["thinking"].toString().size()
@@ -1267,7 +1202,6 @@ void OllamaProvider::testConnection()
         return;
     }
 
-    // Test by listing models
     refreshModels();
 }
 

@@ -6,10 +6,8 @@
 
 class QObject;
 
-// Narrow host-owned catalogue contract shared by theme settings and the
-// screensaver manager. Public rows carry opaque IDs and presentation metadata,
-// including portable references for official images. Local paths are included
-// only when the native in-process caller explicitly requests them.
+// Rows carry opaque IDs; local paths are included only when a native
+// in-process caller explicitly requests them.
 class BackgroundImageCatalog
 {
 public:

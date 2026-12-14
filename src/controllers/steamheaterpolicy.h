@@ -12,10 +12,8 @@ class Settings;
 struct SteamTarget {
     // Build through these, not by aggregate init. `on` and `temperatureC` are
     // read INDEPENDENTLY — steamHeaterOn reads the flag, the send paths read the
-    // derived value — so {on: true, temperatureC: 0} is a split brain: the UI
-    // says warm while the wire says off (the DE1 reads a target of 0 as off).
-    // Unreachable today because resolve() is the only construction site; the
-    // factories make it unreachable by construction instead of by inspection.
+    // derived value — so {on: true, temperatureC: 0} would show warm while the
+    // wire says off. The factories make that state unconstructible.
     static SteamTarget off() { return {}; }
     static SteamTarget heating(double tempC) {
         return tempC > 0.0 ? SteamTarget{true, tempC} : SteamTarget{};
@@ -30,15 +28,9 @@ struct SteamTarget {
 // THE single derivation of the steam-heater target.
 //
 // Every path that writes ShotSettings to the machine, and every path that
-// reports heater state, resolves through this class. There must not be a second
-// derivation anywhere: `ProfileManager::uploadCurrentProfile()` used to hand-roll
-// its own copy that knew only two of the five inputs, so every profile upload
-// re-sent steam = 0 for a user with `keepSteamHeaterOn` off — silently undoing
-// the heater state a recipe activation had just applied, because the upload it
-// triggered was deferred behind `m_uploadInFlight` and landed afterwards. The
-// user-visible symptom was "picking a milk recipe does not warm the steam
-// heater". Centralising is the fix; keeping it centralised is what stops it
-// coming back.
+// reports heater state, resolves through this class. A second derivation that
+// misses an input re-sends steam = 0 on a deferred profile upload and undoes the
+// heater state a recipe activation just applied.
 //
 // Read the current pitcher directly so activation, wake and profile uploads agree.
 class SteamHeaterPolicy : public QObject {
@@ -49,7 +41,6 @@ public:
 
     SteamTarget resolve() const;
 
-    // Convenience for the call sites that only need the wire value.
     double commandedTemperatureC() const { return resolve().commandedTemperatureC(); }
 
     // An empty recipe means manual selection, distinct from a recipe
