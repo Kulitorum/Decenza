@@ -1705,6 +1705,7 @@ set(QML_FILES
     qml/components/layout/LayoutWidgetItem.qml
     qml/components/layout/PresetWidgetItem.qml
     qml/components/layout/PillPager.qml
+    qml/components/layout/PresetInventory.qml
     qml/components/PresetPillRow.qml
     qml/components/SteamPitcherPicker.qml
     qml/components/PromptPulse.qml
@@ -1854,6 +1855,8 @@ set(QML_FILES
     qml/components/Tr.qml
     qml/components/ProfileEditorSection.qml
     qml/components/ProfileEditorSession.qml
+    qml/components/ProfileEditorBottomBar.qml
+    qml/components/ParamsProfileEditorPage.qml
     qml/components/RecipeDrinkCard.qml
     qml/components/RecipeDrinkCardView.qml
     qml/components/RecipeDrinkCardStyle.qml
@@ -1993,6 +1996,7 @@ set(QML_FILES
     qml/components/layout/items/LastShotItem.qml
     qml/components/layout/items/MachineStatusItem.qml
     qml/components/layout/items/BatteryLevelItem.qml
+    qml/components/layout/items/BatteryWidgetItem.qml
     qml/components/layout/items/ScaleBatteryItem.qml
     qml/components/layout/items/MiniGHCItem.qml
     qml/components/layout/items/ClockItem.qml

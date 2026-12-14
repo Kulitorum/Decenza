@@ -12,18 +12,18 @@ QtObject {
     property int pageIndex: 0
 
     // advanceWidth(), not a mutated TextMetrics, so measuring in a binding cannot loop.
-    // The font is PresetPillRow's pill font.
     readonly property FontMetrics _metrics: FontMetrics {
-        font.pixelSize: Theme.scaled(16)
+        font.pixelSize: Theme.scaled(PillFit.fontSize)
         font.bold: true
     }
     readonly property var sizes: {
         var widths = pills.map(p => PillFit.pillWidth(_metrics.advanceWidth((p && p.name) || ""), p, Theme.scale))
-        var packed = PillFit.packPageSizes(widths, Theme.scaled(12), availWidth, 2)
+        var packed = PillFit.packPageSizes(widths, Theme.scaled(PillFit.spacing), availWidth, 2)
         if (packed.length <= 1)
             return packed
         // Paging shows arrows: repack without their gutters (PresetPillRow.pillsAvailableWidth).
-        return PillFit.packPageSizes(widths, Theme.scaled(12), Math.max(0, availWidth - 2 * Theme.scaled(48)), 2)
+        return PillFit.packPageSizes(widths, Theme.scaled(PillFit.spacing),
+                                     Math.max(0, availWidth - 2 * Theme.scaled(PillFit.arrowGutter)), 2)
     }
     readonly property int pageCount: Math.max(1, sizes.length)
     readonly property int _page: Math.max(0, Math.min(pageIndex, sizes.length - 1))
@@ -39,6 +39,11 @@ QtObject {
         if (!list || list.length === 0)
             return []
         return list.slice(pageStart, pageStart + (sizes[_page] || 0))
+    }
+    // An absolute index's position on the current page, or -1 when it is elsewhere.
+    function onPage(index: int): int {
+        var rel = index - pageStart
+        return index >= 0 && rel >= 0 && rel < (sizes[_page] || 0) ? rel : -1
     }
     function turn(delta: int): void {
         pageIndex = Math.max(0, Math.min(pageIndex + delta, pageCount - 1))

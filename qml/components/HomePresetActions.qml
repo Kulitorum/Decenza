@@ -110,6 +110,34 @@ QtObject {
                  dimmed: stale,
                  stateHint: stale ? TranslationManager.translate("recipes.pill.bagFinished", "bag finished") : "" }
     }
+    // The favourite profiles as pills. The selected one is measured with the modified
+    // marker PresetPillRow adds to it ("*" or " (modified)").
+    readonly property var favoritePills: ProfileService.favoriteProfiles.map((f, i) => {
+        var name = (f && f.name) || ""
+        if (ProfileService.profileModified && i === actions.selectedFavoriteIndex)
+            name = ProfileService.isCurrentProfileReadOnly
+                ? name + " " + TranslationManager.translate("presets.modified", "(modified)")
+                : "*" + name
+        return { name: name }
+    })
+    // A package's name, or its grinder when it has none.
+    function equipmentName(pkg: var): string {
+        if (!pkg) return ""
+        if (pkg.name && String(pkg.name).length > 0) return String(pkg.name)
+        return [pkg.grinderBrand || "", pkg.grinderModel || ""].filter(s => s.length > 0).join(" ")
+    }
+    function equipmentPill(pkg: var): var {
+        return { name: equipmentName(pkg) }
+    }
+    // Announces a pill list as it opens: "3 bags: A, B, C. B is selected".
+    function announcePills(names: var, selectedName: string, noun: string): void {
+        if (!AccessibilityManager.enabled || names.length === 0)
+            return
+        var text = names.length + " " + noun + ": " + names.join(", ")
+        if (selectedName !== "")
+            text += ". " + selectedName + " " + TranslationManager.translate("idle.accessible.isSelected", "is selected")
+        AccessibilityManager.announce(text)
+    }
     function bagPill(bag: var): var {
         return { name: BagName.shortName(bag),
                  photo: bagPhoto(bag.id || 0, bag.beanBaseId ? String(bag.beanBaseId) : "") }

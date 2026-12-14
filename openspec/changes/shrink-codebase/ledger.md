@@ -664,6 +664,15 @@ Tests +52/−990 across 19 files. Removed: 24 test functions (with their `_data`
 - Net: `src` and CMake +440/−759; tests +153/−474. Build clean; QML gate 382/382; full suite 202/202.
 - Left for the QML pull request: the two editor pages, the battery items, and the preset widget leftovers listed under 4.1.
 
+### QML clusters (task 4.6, 2026-12-14)
+
+- The D-Flow/A-Flow and flow/pressure editors are `ParamsProfileEditorPage` (session, header, graph and notes, section scrolling, bottom bar); each page keeps its own sections, titles and frame-to-section mapping. All three editors share `ProfileEditorBottomBar`.
+- The tablet and scale battery widgets are `BatteryWidgetItem`.
+- The preset leftovers listed under 4.1: the MRU "keep order while open" block is `PresetInventory` (three widgets and `IdlePage.qml`); the favourite pills with their modified marker, the equipment name and the pill-list announcement are in `HomePresetActions`; the pill font, spacing, arrow gutter and selection ring are one set of constants in `PillFit.js`; `PillPager.onPage()` replaces the page-relative selection arithmetic written eleven times.
+- Behaviour: the tablet battery widget's icon is now tinted on a light theme in full mode, as the scale battery's was (it was white on white). The flow and pressure editors' bar shows a volume target as the other two do, and all three share one set of bar strings and the advanced editor's colours (the stop target in the weight or volume colour, "Modified" in the modified-indicator colour, where the others used neutral and warning). `IdlePage` announces beans, equipment and recipes rows with the widgets' nouns ("bags", "equipment packages", "recipes") rather than "presets", and now announces the steam row, whose case built a selection and never spoke it. The profiles widget announces its list on open, as the other widgets did.
+- Clone survey: no QML pair above 40 shared lines remains. At or below 40 and left: `ConversationOverlay`/`SettingsAITab` 36, `AccessibleMouseArea`/`AccessibleTapHandler` 31, `DescalingPage`/`TransportPage` 30, `FlushPage`/`HotWaterPage` 27.
+- Net: `qml` +1,182/−1,804. Build clean; QML gate 386/386; full suite 202/202.
+
 ## Totals and order (task 1.6)
 
 What the survey found, against 380,272 lines in `src/` and `qml/`:

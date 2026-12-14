@@ -60,6 +60,12 @@ function packPageSizes(widths, spacing, availWidth, maxRows) {
 // bold); `preset` may carry `icon` (drink-type glyph) and/or `photo` (bag photo
 // URL). `scale` is Theme.scale; rounding matches Theme.scaled().
 var pillPadding = 40
+// PresetPillRow's label font (bold), the gap between pills, the page-arrow gutter
+// and the selected-pill ring, all unscaled.
+var fontSize = 16
+var spacing = 12
+var arrowGutter = 48
+var selectionRing = 3
 var iconSize = 20
 var photoSize = 34
 var contentGap = 6

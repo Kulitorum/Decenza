@@ -29,7 +29,7 @@ PresetWidgetItem {
         var presets = SteamService.state.steamPitcherPresets
         // Resolve the selection through the helper, not by position: the built-in
         // "Heater off" pitcher is stored as a sentinel, which a `>= 0` index test misses.
-        announce(presets.map(p => SteamLabels.pitcherName(p)),
+        HomePresetActions.announcePills(presets.map(p => SteamLabels.pitcherName(p)),
                  SteamLabels.pitcherName(SteamService.getSteamPitcherPreset(SteamService.state.selectedSteamPitcher)),
                  TranslationManager.translate("idle.accessible.presets", "presets"))
     }

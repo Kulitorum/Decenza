@@ -509,6 +509,8 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/components/ProfileDialInDiffBlock.qml` | 18 / 26 | native + Wasm | presentation; `PostShotReviewPage.qml` (26.3) |
 | `qml/components/ProfileEditorSection.qml` | 18 / 26 | native + Wasm | presentation; `DFlowEditorPage.qml` (18) |
 | `qml/components/ProfileEditorSession.qml` | 18 / 26 | native + Wasm | shared load/save/exit flow and dialogs of the three profile editors (18) |
+| `qml/components/ProfileEditorBottomBar.qml` | 18 / 26 | native + Wasm | presentation; bottom bar of the three profile editors (18) |
+| `qml/components/ParamsProfileEditorPage.qml` | 18 / 26 | native + Wasm | shared page of the D-Flow, flow and pressure editors (18) |
 | `qml/components/ProfileFavoritesOrderDialog.qml` | 18 / 26 | native + Wasm | presentation; `ProfileSelectorPage.qml` (18) |
 | `qml/components/ProfileGraph.qml` | 18 / 26 | native + Wasm | presentation; `DFlowEditorPage.qml` (18) |
 | `qml/components/ProfileInfoButton.qml` | 18 / 26 | native + Wasm | presentation; `IdlePage.qml` (14/17) |
@@ -640,6 +642,7 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/components/layout/LayoutWidgetItem.qml` | 22 | native + Wasm | presentation; `IdlePage.qml` (14) |
 | `qml/components/layout/PillFit.js` | 22 | native + Wasm | shared pill packing/order policy; Recipe/Beans selectors (22.3) |
 | `qml/components/layout/PillPager.qml` | 22 | native + Wasm | shared pill paging over PillFit.js; idle preset widgets and `IdlePage.qml` (14) |
+| `qml/components/layout/PresetInventory.qml` | 22 | native + Wasm | shared MRU pill order of the bag, equipment and recipe rows (14) |
 | `qml/components/layout/PresetWidgetItem.qml` | 22 | native + Wasm | presentation; base of the idle preset widgets |
 | `qml/components/layout/ReadoutOptionsPopup.qml` | 22 | native + Wasm | presentation; `SettingsLayoutTab.qml` (22) |
 | `qml/components/layout/ScreensaverEditorPopup.qml` | 22 | native + Wasm | presentation; `SettingsLayoutTab.qml` (22) |
@@ -650,6 +653,7 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/components/layout/ZoneOptionsPopup.qml` | 22 | native + Wasm | presentation; `SettingsLayoutTab.qml` (22) |
 | `qml/components/layout/items/AutoFavoritesItem.qml` | 14 / 22 | native + Wasm | presentation; `AutoFavoritesItem.qml` (22.3) |
 | `qml/components/layout/items/BatteryLevelItem.qml` | 14 / 22 | native + Wasm | presentation; `BatteryLevelItem.qml` (22.3) |
+| `qml/components/layout/items/BatteryWidgetItem.qml` | 14 / 22 | native + Wasm | presentation; base of the tablet and scale battery widgets (22.3) |
 | `qml/components/layout/items/BeansItem.qml` | 14 / 22 | native + Wasm | presentation; `BeansItem.qml` (22.3) |
 | `qml/components/layout/items/ClockItem.qml` | 14 / 22 | native + Wasm | presentation; `ClockItem.qml` (22.3) |
 | `qml/components/layout/items/CustomItem.qml` | 14 / 22 | native + Wasm | presentation; `CustomItem.qml` (22.3) |

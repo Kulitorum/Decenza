@@ -54,16 +54,6 @@ LayoutWidgetItem {
     implicitWidth: compactContent.implicitWidth
     implicitHeight: compactContent.implicitHeight
 
-    // The full-mode row is announced by IdlePage.onActivePresetFunctionChanged; this
-    // popup bypasses that path, so it announces its own list.
-    function announce(names: var, selectedName: string, noun: string): void {
-        if (!AccessibilityManager.enabled || names.length === 0)
-            return
-        var text = names.length + " " + noun + ": " + names.join(", ")
-        if (selectedName !== "")
-            text += ". " + selectedName + " " + TranslationManager.translate("idle.accessible.isSelected", "is selected")
-        AccessibilityManager.announce(text)
-    }
 
     Item {
         id: compactContent
