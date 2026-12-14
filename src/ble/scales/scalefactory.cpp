@@ -60,6 +60,8 @@ ScaleType ScaleFactory::detectScaleType(const QBluetoothDeviceInfo& device) {
     if (isAtomheartEclair(name)) return ScaleType::AtomheartEclair;
     if (isVariaAku(name)) return ScaleType::VariaAku;
     if (isTimemoreScale(name)) return ScaleType::Timemore;
+    // Last, so a scale matched by name above is never taken for a Dot.
+    if (isTimemoreDot(name, device.serviceUuids())) return ScaleType::Timemore;
 
     return ScaleType::Unknown;
 }

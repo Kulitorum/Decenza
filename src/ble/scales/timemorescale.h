@@ -30,13 +30,15 @@ private slots:
     void onServicesDiscoveryFinished();
     void onCharacteristicsDiscoveryFinished(const QBluetoothUuid& serviceUuid);
     void onCharacteristicChanged(const QBluetoothUuid& characteristicUuid, const QByteArray& value);
+    void onNotificationsIssued(const QBluetoothUuid& characteristicUuid);
 
 private:
     void sendCommand(const QByteArray& cmd);
-    void sendInitSequence();
+    void handleFrame(const QByteArray& frame);
 
     ScaleBleTransport* m_transport = nullptr;
     QString m_name = "Timemore";
     bool m_serviceFound = false;
     bool m_characteristicsReady = false;
+    QByteArray m_buffer;  // bytes of a frame still arriving
 };

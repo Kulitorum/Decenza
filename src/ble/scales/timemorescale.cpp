@@ -1,30 +1,32 @@
 #include "timemorescale.h"
 #include "../protocol/de1characteristics.h"
 #include "scalelogging.h"
-#include <QTimer>
+#include <QtEndian>
 
 #define TIMEMORE_LOG(msg)  SCALE_LOG("TimemoreScale", msg)
 #define TIMEMORE_WARN(msg) SCALE_WARN("TimemoreScale", msg)
 
-// Timemore Dot/Duo, from an HCI snoop of the official app. Commands carry a trailing
-// checksum; the init sequence enables hardware tare/timer.
+// Timemore's published protocol, "Black Mirror SCALE BLE Protocol" v1.0.3
+// (github.com/TIMEMORE-COFFEE/open-scale-protocol), in which the Dot is device type 01.
+// Frame: A5 5A, opcode, cmd, big-endian payload length, payload, CRC-16 (init
+// 0xFFFF, reflected polynomial 0xA001, high byte first).
 namespace {
-    // The official app sends these twice.
-    const QByteArray CMD_INIT[] = {
-        QByteArray::fromHex("A55A02130000000000"),
-        QByteArray::fromHex("A55A02080000000000"),
-        QByteArray::fromHex("A55A02050000000000"),
-        QByteArray::fromHex("A55A02020000000000"),
-        QByteArray::fromHex("A55A02060000000000"),
-        QByteArray::fromHex("A55A020C0000000000"),
-    };
-    const QByteArray CMD_TARE = QByteArray::fromHex("A55A030D000200000071");
-    const QByteArray CMD_TIMER_START = QByteArray::fromHex("A55A03020001010020");
-    const QByteArray CMD_TIMER_STOP  = QByteArray::fromHex("A55A030200010200FFD0");
-    const QByteArray CMD_TIMER_RESET = QByteArray::fromHex("A55A030200010300FF81");
-    // The official app polls every ~10-15s.
-    const QByteArray CMD_POLL_1 = QByteArray::fromHex("A55A02080000000000");
-    const QByteArray CMD_POLL_2 = QByteArray::fromHex("A55A0308000201000025");
+    constexpr qsizetype kHeaderSize = 6;
+    constexpr qsizetype kCrcSize = 2;
+    constexpr qsizetype kMaxPayload = 64;  // the longest documented payload is 16 bytes
+
+    constexpr uint8_t kCmdWeight = 0x01;
+    constexpr uint8_t kCmdBattery = 0x05;
+
+    const QByteArray CMD_TARE         = QByteArray::fromHex("A55A030D000064D1");
+    const QByteArray CMD_TIMER_START  = QByteArray::fromHex("A55A03020001011867");
+    const QByteArray CMD_TIMER_STOP   = QByteArray::fromHex("A55A03020001021927");
+    const QByteArray CMD_TIMER_RESET  = QByteArray::fromHex("A55A0302000103D9E6");
+    const QByteArray CMD_UNIT_GRAMS   = QByteArray::fromHex("A55A0306000100E8A7");
+    const QByteArray CMD_READ_BATTERY = QByteArray::fromHex("A55A020500005A51");
+    // Cmd 0x08 is not in the published table. Timemore's own app writes it (HCI
+    // snoop) and the Dot accepts it (Sofronio/decaid-timemore-dot, on hardware).
+    const QByteArray CMD_MODE_STANDARD = QByteArray::fromHex("A55A030800020100EB31");
 }
 
 TimemoreScale::TimemoreScale(ScaleBleTransport* transport, QObject* parent)
@@ -48,6 +50,8 @@ TimemoreScale::TimemoreScale(ScaleBleTransport* transport, QObject* parent)
                 this, &TimemoreScale::onCharacteristicsDiscoveryFinished);
         connect(m_transport, &ScaleBleTransport::characteristicChanged,
                 this, &TimemoreScale::onCharacteristicChanged);
+        connect(m_transport, &ScaleBleTransport::notificationsIssued,
+                this, &TimemoreScale::onNotificationsIssued);
     }
 }
 
@@ -66,6 +70,7 @@ void TimemoreScale::connectToDevice(const QBluetoothDeviceInfo& device) {
     m_name = device.name();
     m_serviceFound = false;
     m_characteristicsReady = false;
+    m_buffer.clear();
 
     TIMEMORE_LOG(QString("Connecting to %1 (%2)")
                  .arg(device.name())
@@ -113,36 +118,57 @@ void TimemoreScale::onCharacteristicsDiscoveryFinished(const QBluetoothUuid& ser
         return;
     }
 
-    TIMEMORE_LOG("Characteristics discovered");
+    TIMEMORE_LOG("Characteristics discovered, enabling notifications");
     m_characteristicsReady = true;
     setConnected(true);
+    m_transport->enableNotifications(Scale::Generic::SERVICE, Scale::Generic::STATUS);
+}
 
-    TIMEMORE_LOG(DECENZA_BLE_MSG_NOTIFY_SCHEDULED(200));
-    QTimer::singleShot(200, this, [this]() {
-        if (!m_transport || !m_characteristicsReady) return;
-        TIMEMORE_LOG("Enabling notifications (200ms)");
-        m_transport->enableNotifications(Scale::Generic::SERVICE, Scale::Generic::STATUS);
-
-        QTimer::singleShot(300, this, [this]() {
-            sendInitSequence();
-        });
-    });
+void TimemoreScale::onNotificationsIssued(const QBluetoothUuid& characteristicUuid) {
+    if (characteristicUuid != Scale::Generic::STATUS) return;
+    TIMEMORE_LOG("Sending init (grams, standard mode, battery read)");
+    sendCommand(CMD_UNIT_GRAMS);  // handleFrame() reads the weight field as grams
+    sendCommand(CMD_MODE_STANDARD);
+    sendCommand(CMD_READ_BATTERY);
 }
 
 void TimemoreScale::onCharacteristicChanged(const QBluetoothUuid& characteristicUuid,
                                             const QByteArray& value) {
     if (characteristicUuid != Scale::Generic::STATUS) return;
 
-    if (value.size() < 10) return;
+    // The link is a UART pass-through, so a notification is not a frame: carry a
+    // partial frame over and take every complete one.
+    m_buffer.append(value);
+    while (m_buffer.size() >= kHeaderSize) {
+        const auto* d = reinterpret_cast<const uint8_t*>(m_buffer.constData());
+        const qsizetype payloadSize = (d[4] << 8) | d[5];
+        if (d[0] != 0xA5 || d[1] != 0x5A || payloadSize > kMaxPayload) {
+            m_buffer.remove(0, 1);  // resync on the next header
+            continue;
+        }
+        const qsizetype frameSize = kHeaderSize + payloadSize + kCrcSize;
+        if (m_buffer.size() < frameSize) return;
 
-    const uint8_t* d = reinterpret_cast<const uint8_t*>(value.constData());
+        // Detached first: setWeight() emits, and a slot may reach back into this driver.
+        const QByteArray frame = m_buffer.left(frameSize);
+        m_buffer.remove(0, frameSize);
+        handleFrame(frame);
+    }
+}
 
-    if (d[0] != 0xA5 || d[1] != 0x5A) return;
+// The CRC is not checked: the Dot sends 00 00 there on notifications
+// (Sofronio/decaid-timemore-dot, observed on hardware).
+void TimemoreScale::handleFrame(const QByteArray& frame) {
+    const auto* d = reinterpret_cast<const uint8_t*>(frame.constData());
+    const uint8_t* payload = d + kHeaderSize;
+    const qsizetype payloadSize = frame.size() - kHeaderSize - kCrcSize;
 
-    if (d[2] == 0x01) {
-        int16_t weightRaw = static_cast<int16_t>((d[8] << 8) | d[9]);
-        double weight = weightRaw / 10.0;
-        setWeight(weight);
+    // By cmd alone: battery comes as a notify and as a read reply, and neither cmd has a write.
+    if (d[3] == kCmdWeight && payloadSize >= 4) {
+        const qint32 tenthsOfGram = qFromBigEndian<qint32>(payload);
+        setWeight(tenthsOfGram / 10.0);
+    } else if (d[3] == kCmdBattery && payloadSize >= 2 && payload[1] <= 100) {
+        setBatteryLevel(payload[1]);  // payload[0] is the bar count
     }
 }
 
@@ -152,35 +178,8 @@ void TimemoreScale::sendCommand(const QByteArray& cmd) {
                                      ScaleBleTransport::WriteType::WithoutResponse);
 }
 
-void TimemoreScale::sendInitSequence() {
-    if (!m_transport || !m_characteristicsReady) return;
-    TIMEMORE_LOG("Sending init sequence (6 commands × 2 rounds)");
-
-    int delay = 0;
-    for (int round = 0; round < 2; ++round) {
-        for (int i = 0; i < 6; ++i) {
-            QByteArray cmd = CMD_INIT[i];
-            QTimer::singleShot(delay, this, [this, cmd]() {
-                if (!m_transport || !m_characteristicsReady) return;
-                sendCommand(cmd);
-            });
-            delay += 150;
-        }
-        delay += 300;
-    }
-
-    QTimer::singleShot(delay + 200, this, [this]() {
-        sendKeepAlive();
-        TIMEMORE_LOG("Init sequence complete — HW tare/timer should be available");
-    });
-}
-
 void TimemoreScale::sendKeepAlive() {
-    // As the official app does: keeps the link alive and HW commands enabled.
-    sendCommand(CMD_POLL_1);
-    QTimer::singleShot(100, this, [this]() {
-        sendCommand(CMD_POLL_2);
-    });
+    sendCommand(CMD_READ_BATTERY);  // weight streams unpolled; this only refreshes the level
 }
 
 void TimemoreScale::tare() {
