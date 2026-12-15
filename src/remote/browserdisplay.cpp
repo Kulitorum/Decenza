@@ -1,11 +1,15 @@
 #include "browserdisplay.h"
 
 #include <QCoreApplication>
+#include <QGuiApplication>
+#include <QInputMethodQueryEvent>
+#include <QKeyEvent>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QWheelEvent>
+#include <QWindow>
 
 #ifdef Q_OS_WASM
 #include <emscripten.h>
@@ -73,8 +77,39 @@ BrowserDisplay::~BrowserDisplay()
 #endif
 }
 
+// QTBUG-153578: Qt Wasm discards the browser's next input event after any key event
+// Qt accepts (qtbase/src/plugins/platforms/wasm/qwasmwindow.cpp:677-682,
+// qwasminputcontext.cpp:47-50, 6.12.1). A key release or a lone modifier never
+// produces one, and a Popup accepts both (qtdeclarative/src/quicktemplates/
+// qquickpopup.cpp:3264-3293), so the first paste into a dialog's field was lost.
+// Deliver those keys as usual, then report them unhandled.
+bool BrowserDisplay::reportInputlessKeyUnhandled(QObject* watched, QKeyEvent* event)
+{
+    if (m_redeliveringKey || !qobject_cast<QWindow*>(watched))
+        return false;
+    const int key = event->key();
+    const bool modifierOnly = key == Qt::Key_Shift || key == Qt::Key_Control
+        || key == Qt::Key_Meta || key == Qt::Key_Alt || key == Qt::Key_AltGr;
+    if (event->type() == QEvent::KeyPress && !modifierOnly)
+        return false;
+    QObject* focus = QGuiApplication::focusObject();
+    if (!focus)
+        return false;
+    QInputMethodQueryEvent query(Qt::ImEnabled);
+    QCoreApplication::sendEvent(focus, &query);
+    if (!query.value(Qt::ImEnabled).toBool())
+        return false;
+    m_redeliveringKey = true;
+    QCoreApplication::sendEvent(watched, event);
+    m_redeliveringKey = false;
+    event->ignore();
+    return true;
+}
+
 bool BrowserDisplay::eventFilter(QObject* watched, QEvent* event)
 {
+    if (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)
+        return reportInputlessKeyUnhandled(watched, static_cast<QKeyEvent*>(event));
     if (event->type() != QEvent::Wheel)
         return false;
     auto* wheel = static_cast<QWheelEvent*>(event);

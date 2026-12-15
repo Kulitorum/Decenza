@@ -13,6 +13,7 @@ Last checked against Qt 6.12.1 (2026-11-23); the bugs we filed, and their fixes,
 | `resources/webclient/index.html` (`touch-action`) | Wasm: `.qt-screen div { touch-action: none }` blocks browser pinch-zoom, with no opt-out | None: feature request, not filed | |
 | `resources/webclient/index.html` (16px inputs) | Wasm: shadow inputs use a small default font, so iPhone Safari zooms on focus | None: not filed (Qt's own page disables zoom; confirm on iPhone first) | |
 | `resources/webclient/qt-dialog-accessibility.js` | Wasm: `<dialog>` is never `open`, so its content is hidden from assistive technology | QTBUG-144330 | In Progress |
+| `src/remote/browserdisplay.cpp` (`reportInputlessKeyUnhandled`) | Wasm: an accepted key release or lone modifier arms `m_ignoreNextInput`, so the first paste into a Popup's text field is dropped | QTBUG-153578 | Reported |
 | `src/webclient/main.cpp`, `src/remote/browserdisplay.cpp` (wheel) | Wasm: pixel deltas also sent as angle deltas, with no scroll phases | QTBUG-141540 | In Review |
 | `qml/pages/ScreensaverPage.qml` (`emptied` filter) | Wasm: `emptied` reported as EndOfMedia on load | QTBUG-151769 | Fixed (6.13). The 6.12 pick (Gerrit 783944) has conflicts |
 | `qml/pages/ScreensaverPage.qml` (mute order) | Wasm: `AudioOutput.muted` set before the video element is attached is lost | QTBUG-152549 | Reported |
