@@ -77,7 +77,7 @@ BrowserDisplay::~BrowserDisplay()
 #endif
 }
 
-// QTBUG-153578: Qt Wasm discards the browser's next input event after any key event
+// QTBUG-153576: Qt Wasm discards the browser's next input event after any key event
 // Qt accepts (qtbase/src/plugins/platforms/wasm/qwasmwindow.cpp:677-682,
 // qwasminputcontext.cpp:47-50, 6.12.1). A key release or a lone modifier never
 // produces one, and a Popup accepts both (qtdeclarative/src/quicktemplates/
