@@ -5,7 +5,7 @@
 #include "ble/scales/scalelogging.h"
 
 #ifdef Q_OS_ANDROID
-#include "usb/androidusbscalehelper.h"
+#include "usb/androidusbbridge.h"
 #endif
 
 #include <QDebug>
@@ -71,14 +71,26 @@ void UsbScaleManager::connectToScale()
     }
 
 #ifdef Q_OS_ANDROID
-    // The JNI side still holds the probe-opened connection.
-    if (!AndroidUsbScaleHelper::hasDevice()) {
+    if (!androidUsbScale.hasDevice()) {
         warn(QStringLiteral("connectToScale(): device no longer present"));
         setScaleAvailable(false);
         return;
     }
-    if (!AndroidUsbScaleHelper::hasPermission()) {
+    if (!androidUsbScale.hasPermission()) {
         warn(QStringLiteral("connectToScale(): no USB permission"));
+        return;
+    }
+
+    // Open from the probe, unless disconnectScale() closed it on a switch away.
+    if (!androidUsbScale.isOpen() && androidUsbScale.peerHasDeviceOpen()) {
+        log(QStringLiteral("DE1 side holds the device — connecting once it lets go"));
+        m_waitingForPeer = true;
+        m_connectWhenReleased = true;
+        return;
+    }
+    if (!androidUsbScale.isOpen() && !androidUsbScale.open()) {
+        warn(QStringLiteral("connectToScale(): reopen failed: %1").arg(androidUsbScale.lastError()));
+        setScaleAvailable(false);
         return;
     }
 
@@ -106,7 +118,7 @@ void UsbScaleManager::connectToScale()
         m_scale->deleteLater();
         m_scale = nullptr;
 #ifdef Q_OS_ANDROID
-        AndroidUsbScaleHelper::close();
+        androidUsbScale.close();
 #else
         m_knownPorts.remove(m_confirmedPortName);
         m_confirmedPortName.clear();
@@ -148,7 +160,7 @@ bool UsbScaleManager::teardownConnectedScale()
 #ifdef Q_OS_ANDROID
     m_androidPermissionRequested = false;
     // UsbDecentScale::close() deliberately leaves this to us.
-    AndroidUsbScaleHelper::close();
+    androidUsbScale.close();
 #else
     m_confirmedPortName.clear();
 #endif
@@ -161,6 +173,9 @@ bool UsbScaleManager::teardownConnectedScale()
 
 void UsbScaleManager::disconnectScale()
 {
+#ifdef Q_OS_ANDROID
+    m_connectWhenReleased = false;  // switched elsewhere before the DE1 probe let go
+#endif
     if (!m_scale) return;
 
     info(QStringLiteral("Disconnected (switched to another scale)"));
@@ -174,7 +189,7 @@ void UsbScaleManager::disconnectScale()
 
 #ifdef Q_OS_ANDROID
     // The device stays enumerated, so m_scaleAvailable is left as is.
-    AndroidUsbScaleHelper::close();
+    androidUsbScale.close();
 #endif
 
     emit scaleConnectedChanged();
@@ -201,10 +216,24 @@ void UsbScaleManager::onPermissionResult()
 {
     onHotplugEvent();
 #ifdef Q_OS_ANDROID
-    if (!m_scale && !AndroidUsbScaleHelper::hasPermission()) {
+    if (!m_scale && !androidUsbScale.hasPermission()) {
         warn(QStringLiteral("USB permission was not granted — the scale cannot be used. "
                             "Unplug and reconnect it to be asked again."));
     }
+#endif
+}
+
+void UsbScaleManager::onPeerReleasedDevice()
+{
+#ifdef Q_OS_ANDROID
+    if (!m_waitingForPeer) return;
+    m_waitingForPeer = false;
+    if (m_connectWhenReleased) {
+        m_connectWhenReleased = false;
+        connectToScale();
+        return;
+    }
+    onPollTimerTick();
 #endif
 }
 
@@ -259,7 +288,9 @@ void UsbScaleManager::stopPolling()
 {
     m_pollTimer.stop();
 #ifdef Q_OS_ANDROID
-    cleanupAndroidProbe(true);
+    // Only a probe: the bridge may be holding a connected device.
+    if (m_androidProbing)
+        cleanupAndroidProbe(true);
 #else
     cleanupProbe();
 #endif
@@ -278,11 +309,11 @@ void UsbScaleManager::onPollTimerTick()
 
 void UsbScaleManager::onPollTimerTickAndroid()
 {
-    bool devicePresent = AndroidUsbScaleHelper::hasDevice();
+    bool devicePresent = androidUsbScale.hasDevice();
 
     if (!m_hasLoggedInitialPorts && devicePresent) {
         m_hasLoggedInitialPorts = true;
-        QString deviceInfo = AndroidUsbScaleHelper::deviceInfo();
+        QString deviceInfo = androidUsbScale.deviceInfo();
         info(QStringLiteral("Device found: %1").arg(deviceInfo));
     }
 
@@ -295,7 +326,7 @@ void UsbScaleManager::onPollTimerTickAndroid()
     // The JNI connection has been held open since the probe confirmed.
     if (!m_scale && m_scaleAvailable && !devicePresent) {
         info(QStringLiteral("Scale unplugged before connect"));
-        AndroidUsbScaleHelper::close();
+        androidUsbScale.close();
         m_androidPermissionRequested = false;
         m_hasLoggedInitialPorts = false;
         setScaleAvailable(false);
@@ -317,12 +348,19 @@ void UsbScaleManager::onPollTimerTickAndroid()
         return;
     }
 
-    if (!AndroidUsbScaleHelper::hasPermission()) {
+    if (!androidUsbScale.hasPermission()) {
         if (!m_androidPermissionRequested) {
             m_androidPermissionRequested = true;
             info(QStringLiteral("Requesting USB permission..."));
-            AndroidUsbScaleHelper::requestPermission();
+            androidUsbScale.requestPermission();
         }
+        return;
+    }
+
+    if (androidUsbScale.peerHasDeviceOpen()) {
+        if (!m_waitingForPeer)
+            log(QStringLiteral("DE1 side holds the device — probing once it lets go"));
+        m_waitingForPeer = true;
         return;
     }
 
@@ -334,11 +372,11 @@ void UsbScaleManager::probeAndroid()
     m_androidProbing = true;
     m_probeBuffer.clear();
 
-    QString info = AndroidUsbScaleHelper::deviceInfo();
+    QString info = androidUsbScale.deviceInfo();
     log(QStringLiteral("Probing: %1").arg(info));
 
-    if (!AndroidUsbScaleHelper::open()) {
-        QString err = AndroidUsbScaleHelper::lastError();
+    if (!androidUsbScale.open()) {
+        QString err = androidUsbScale.lastError();
         warn(QStringLiteral("Failed to open: %1").arg(err));
         m_androidProbing = false;
         return;
@@ -353,7 +391,7 @@ void UsbScaleManager::probeAndroid()
     for (int i = 0; i < 6; i++) xorVal ^= static_cast<uint8_t>(initCmd[i]);
     initCmd[6] = static_cast<char>(xorVal);
 
-    AndroidUsbScaleHelper::write(initCmd);
+    androidUsbScale.write(initCmd);
     log(QStringLiteral("Sent init command"));
 
     m_androidProbeTimer = new QTimer(this);
@@ -371,7 +409,7 @@ void UsbScaleManager::probeAndroid()
 
 void UsbScaleManager::onAndroidProbeRead()
 {
-    QByteArray data = AndroidUsbScaleHelper::readAvailable();
+    QByteArray data = androidUsbScale.readAvailable();
     if (data.isEmpty()) return;
 
     m_probeBuffer.append(data);
@@ -413,7 +451,8 @@ void UsbScaleManager::cleanupAndroidProbe(bool closeConnection)
     }
 
     if (closeConnection) {
-        AndroidUsbScaleHelper::close();
+        androidUsbScale.close();
+        emit androidDeviceReleased();
     }
 
     m_probeBuffer.clear();

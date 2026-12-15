@@ -275,7 +275,7 @@ Removed:
 - `BeanBaseClient`: the unused `Settings*` constructor parameter (61 call sites), and with it the same parameter on `NativeBeanSearchServiceSource` and its `BeanSearchQuery`, whose only use was passing it on (main.cpp and seven test sites); the drain-loop guard, and the search handler's two `wasActive` conditionals, now one early return.
 - `linkStateRank` is file-local and `bagIdInvariantHolds` is inlined into its one assertion.
 - Eleven file-local `*_INFO` macros nothing used, fourteen unread QML properties and seven `Theme.qml` properties. The two `Theme[name]` lookups take their names from `ThemeManagementService.activeColors` (`main.qml`) and `SettingsThemesTab.colorDefinitions`; neither holds any of the seven.
-- `DECENZA_BLE_MSG_NOTIFY_SCHEDULED` was unused because eight scale drivers typed the message by hand, in four wordings. It stays, without its "(de1app timing)" claim, and all eight use it.
+- `DECENZA_BLE_MSG_NOTIFY_SCHEDULED` was unused because eight scale drivers typed the message by hand, in four wordings. It went with the start-up delays in item 1 of 7.2, which left nothing to announce.
 - `FirmwareAssetCache`: `clearCache` and `ensureCacheDir`, whose `AppDataLocation` default no path reached; the cache root is only ever a test override.
 - The unused includes and forward declaration listed above, including the iOS-only `Foundation` import in `profileimporter.cpp`, which nothing in the file used.
 
@@ -774,3 +774,100 @@ Order, and the reason for each place. Superseded for the remaining work by the d
 4. **Named clusters (4.1 to 4.4)** in the order listed, then the generation token (4.8), the retry shapes (4.9) and the stale-APK blocks (4.10). 4.5 stays held for an Android build.
 5. **The improbable list (5.2)** goes to the maintainer once, as one list: the tables in this file, plus `survey/findings/defensive-sites.md` for the short ones. Nothing in it is removed before that. The unreachable reads (5.1) and the stacked-retry reads (5.5) come first, since they move rows on or off that list.
 6. **The HTTP spike (6.1)** is independent and can run at any point.
+
+## HTTP server spike (task 6.1, 2026-12-14)
+
+Could `QHttpServer` (Qt 6.12.1) replace ShotServer's own transport? **Not now.** It would net about 650 lines of about 5,100, users would gain nothing, and Qt's documentation disclaims the internet-facing setup Remote Web Access ships (`qthttpserver/src/httpserver/doc/index.qdoc:53-59`). Reopen it if a new feature would otherwise mean hand-writing HTTP/2 or chunked bodies.
+
+- **Platforms.** The module has no OS conditions and builds on all five (`qthttpserver/CMakeLists.txt:24-27`). It is installed in none of the local kits, and `.github/qt-modules.txt` does not list it.
+- **Covered:** TLS through `bind(QSslServer*)`, WebSocket upgrade, streamed and chunked responses, async handlers (a movable responder or `QFuture`).
+- **Needs an adapter (about 250 new lines):**
+  - TLS and plain HTTP on one port: Qt's accept loop drops a non-TLS socket (`qabstracthttpserver.cpp:78-85`);
+  - Range requests: none in Qt;
+  - adopting the socket RemoteAccess hands over: there is no API for it, and buffered bytes are not read (`http1protocolhandler.cpp:277-281`);
+  - MCP SSE disconnect detection: by polling only.
+- **Behaviour that would change:**
+  - checks would run after the body instead of at headers-complete;
+  - one connection cap answering 429, where today LAN and remote have separate caps and get an explanatory 503;
+  - keep-alive 15 s, checked only between requests;
+  - no settable WebSocket handshake timeout.
+- **Lines.** About 1,224 lines of transport plumbing go (in `shotserver.cpp`, `shotserver.h`, `remotesessionserver.cpp`, `remoteaccess.cpp`, `mcpserver.cpp` and three smaller files). About 300 of those live on inside handlers, and the adapters add about 250, for a net of about 650. On top of that come 164 response call sites and 5,513 lines across four transport test files to rework.
+
+Found in passing:
+
+- **`ShotServer::sendFile` blocks the main thread.** `waitForBytesWritten(5000)` is a blocking wait, not an event loop (`qabstractsocket.cpp:2255`, Qt 6.12.1). A backup or media download over a slow link can stall the main thread for up to 5 s per chunk, during a shot too. That broke the main-thread rule; #2443 streams it from `bytesWritten` instead.
+- **Uploads over 1 MiB stream to a temp file** (`shotserver.cpp:557-646`), though no current route takes a body that large. They are not removable as they stand, because it is the only size bound there is: without it a large body would sit in memory. Replacing it means choosing a cap.
+
+## Timer decisions (task 7.2, 2026-12-14)
+
+Each timer in `survey/findings/timers.md` was compared with decaid (at `4b68a365`) and de1app. The maintainer decided by group, then asked for every change to be made now rather than filed. They landed together in #2441.
+
+**Done:**
+
+1. **BLE scale start-up delays.** decaid waits for the previous GATT operation, never a fixed time, and `BleGattQueue` already gives Decenza that order (`src/ble/transport/qtscalebletransport.cpp:715-726`). Atomheart Eclair, Bookoo, DiFluid scale, DiFluid R1 and R2, Eureka Precisa, Felicita, Hiroia, SmartChef and Varia Aku enable notifications at `characteristicsDiscoveryFinished`; Decent Scale sends heartbeat, LCD, enable and a second LCD-on in queue order, the second as de1app does. Kept as device timing, since both apps wait: Acaia's post-subscribe and ident-to-config gaps and its triple tare, and Skale's 1 s steps. Timemore was done in #2438.
+2. **Hot-water weight capture.** The 1.5 s wait ends when the scale reads steady, using the auto-tare settle window; the simulated scale finishes at once, since its feed stops with the pour.
+3. **Hot-water tare.** Sent once at flow start instead of 200 ms later. The re-send was dropped in review: a late one could land mid-pour and make the stop late.
+4. **Firmware verify.** Starts once every chunk is acknowledged instead of 1.5 s later, as decaid and de1app do.
+5. **QML coalescers.** `PresetPillRow` uses `Qt.callLater`; `ShotHistoryPage`'s load-more timer is gone; `ScaleWeightItem` uses `AccessibleMouseArea`, so its first tap in accessibility mode announces like other widgets.
+
+The #2441 audit also found two older bugs, fixed in #2444: the Eclair and Varia Aku weight watchdogs started before their enable was sent, and `AccessibleMouseArea` and `AccessibleTapHandler` acted on a press that slid off.
+
+Device checks ride the next beta: the scale start-up (Felicita in particular, and Bookoo on iOS), the settle window on a 10 Hz scale, and a real firmware flash.
+
+**Declined until a user reports a problem:** polling the firmware map characteristic as the erase-complete fallback, as decaid does every 250 ms. The 10 s fallback stays.
+
+**Declined, kept as they are:**
+
+- the 4 s pause before the next drink step (a deliberate drip pause);
+- the 500 ms settle after a profile upload (decaid uses the same 500 ms);
+- the 6 s no-AC filter (#1893; there is no event to wait on);
+- the 10 Hz weight and flow-rate trailing emits (rate limits);
+- Bean Base's 350 ms search debounce (decaid debounces search too);
+- the double-tap windows in `AccessibleMouseArea`, `AccessibleTapHandler` and `SharedAccessibleTapArea`;
+- the 300 ms heater-tweak write debounce (no gain a user would notice).
+
+The rest of the findings file's OTHER rows (reconnect ladders, retry backoff, rate limits, idle expiry, schedules) are periodic or time-based by nature and were not in question.
+
+## Final counts (task 7.1, 2026-12-14)
+
+The baseline scripts re-run on the branch carrying the last code removals (3.7, 4.5), against `main` at `6d6e62b43` (2026-12-10).
+
+| Area | Baseline | Now | Change |
+|---|---|---|---|
+| `src/` and `qml/`, all lines | 380,272 | 341,610 | −38,662 (−10.2%) |
+| Comment-only lines | 63,634 | 33,808 | −29,826 (−46.9%) |
+| Code lines | 281,204 | 273,545 | −7,659 (−2.7%) |
+| Blank lines | 35,434 | 34,257 | −1,177 |
+
+| Repeated windows | Baseline | Now |
+|---|---|---|
+| C++, 8 lines, exact | 5,603 (2.3%), 1,340 cross-file | 4,421 (1.9%), 962 cross-file |
+| C++, 12 lines, identifiers abstracted | 7,358 (3.0%), 3,381 cross-file | 6,273 (2.6%), 2,710 cross-file |
+| QML, 8 lines, exact | 2,096 (2.5%), 1,683 cross-file | 1,200 (1.5%), 824 cross-file |
+
+The survey estimated about 16,000 lines without a decision and up to 22,000 with every approval. The result is larger because the second comment pass cut what restates the code, which the first estimate counted as passing.
+
+### Removal (tasks 3.7 and 4.5)
+
+- 3.7: `StorageHelper.copyFile` (no caller); the Android `FileProvider` and `file_paths.xml`; `ios/SafariViewHelper` with `SettingsNetwork::dismissDiscussOverlay`, its screensaver call and the `SafariServices` link. Nothing opens the in-app Safari view since 3.4, so there was nothing to dismiss. Qt's `openUrl` uses an app FileProvider for a `file://` URL (`qandroidplatformservices.cpp`, Qt 6.12.1); every open in the app is http(s) or a settings URL, so only a `file://` link typed into the screensaver link or a custom discuss URL is affected, and the provider covered only the cache and `Documents/Decenza` before.
+- 4.5: `AndroidUsbHelper` and `AndroidUsbScaleHelper` are one `AndroidUsbBridge` holding the Java class name, with `androidUsbSerial` and `androidUsbScale` instances. The scale's extra exception check after `hasDevice` was unreachable: `QJniObject` clears a pending exception before returning (`qjniobject.h:146-149`), so its warning never printed. Its "context invalid" warning goes with it. The two Java classes differ in 310 of about 440 lines and stay separate.
+- Both: 22 files, +131/−479. The macOS build compiles the stub half and every caller; the JNI half and the iOS removals compile only on Android and iOS.
+
+
+## Launch check (task 3.9, 2026-12-14)
+
+Build 3709 on macOS: `main` at `24b21e003` plus this change's last commit. Opened through the web client: the home screen's shot plan, the recipe wizard (drink and bean steps, nothing saved) and the Settings Layout tab's widget library. Neither the app's log (session from 15:50 MT) nor the browser console has a QML warning or error.
+
+## Device builds (tasks 3.7, 3.10 and 4.5, 2026-12-14)
+
+`release.yml` run 49414181300 on `5a61f2876`, `platforms=android,ios`: both builds succeeded. That compiles 3.7's removals and 4.5's JNI half, and, with no reference to `SettingsNetwork::openDiscussUrl` or `ShotHistoryStorage::performDatabaseCopy` left, is the iOS and Android compile 3.10 waited for.
+
+On the DE1 tablet (that build, log session 16) a Half Decent Scale plugged into USB exercised both bridge instances: `androidUsbSerial` probed it, got no DE1 answer and closed it; `androidUsbScale` confirmed it and connected, firmware 3.1.2.
+
+The same session found three older Android USB bugs, fixed in this pull request:
+
+- Switching from the USB scale to another scale and back did not reconnect until a replug: `disconnectScale()` closes the bridge and `connectToScale()` assumed the probe's connection was still open. It now reopens it, after the DE1 probe lets go if one holds the device.
+- Turning off "Scan for USB devices" closed the bridge under a connected scale or DE1. `stopPolling()` now ends only a running probe.
+- Both probes opened the shared `0x1A86:0x55D3` device at once on every HDS plug-in, and the DE1 probe logged "too many consecutive errors". A manager now waits while the other holds the device.
+
+Held: these three fixes have not run on a tablet. Jeff checks the USB → Bluetooth → USB switch and a clean plug-in on the next beta.

@@ -4,7 +4,7 @@
 #include "usb/serialstall.h"
 
 #ifdef Q_OS_ANDROID
-#include "usb/androidusbhelper.h"
+#include "usb/androidusbbridge.h"
 #endif
 
 #include <QDebug>
@@ -41,7 +41,7 @@ SerialTransport::~SerialTransport()
 {
 #ifdef Q_OS_ANDROID
     m_readTimer.stop();
-    // Don't close AndroidUsbHelper here — USBManager manages the connection lifecycle
+    // Don't close androidUsbSerial here — USBManager manages the connection lifecycle
 #else
     if (m_port && m_port->isOpen()) {
         m_port->close();
@@ -144,7 +144,7 @@ void SerialTransport::disconnect()
 {
 #ifdef Q_OS_ANDROID
     m_readTimer.stop();
-    AndroidUsbHelper::close();
+    androidUsbSerial.close();
 #else
     if (m_port && m_port->isOpen()) {
         m_port->close();
@@ -191,7 +191,7 @@ void SerialTransport::open()
 
 #ifdef Q_OS_ANDROID
     // USBManager's probe already opened it.
-    if (!AndroidUsbHelper::isOpen()) {
+    if (!androidUsbSerial.isOpen()) {
         SERIAL_WARN(QStringLiteral("Android USB connection not open — connect aborted"));
         return;
     }
@@ -257,7 +257,7 @@ void SerialTransport::open()
 
 void SerialTransport::onAndroidReadTimer()
 {
-    if (!AndroidUsbHelper::isOpen()) {
+    if (!androidUsbSerial.isOpen()) {
         // Log-only: the cable came out, and the machineStatus widget already shows
         // the DE1 offline. (#1658)
         SERIAL_WARN(QStringLiteral("Android USB connection lost"));
@@ -265,7 +265,7 @@ void SerialTransport::onAndroidReadTimer()
         return;
     }
 
-    QByteArray data = AndroidUsbHelper::readAvailable();
+    QByteArray data = androidUsbSerial.readAvailable();
     if (data.isEmpty()) return;
 
     m_buffer.append(data);
@@ -310,7 +310,7 @@ void SerialTransport::onErrorOccurred(QSerialPort::SerialPortError error)
 void SerialTransport::writeRaw(const QByteArray& data)
 {
 #ifdef Q_OS_ANDROID
-    int written = AndroidUsbHelper::write(data);
+    int written = androidUsbSerial.write(data);
     if (written < 0) {
         SERIAL_WARN(QStringLiteral("Android USB write failed"));
     }

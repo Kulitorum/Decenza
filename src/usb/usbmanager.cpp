@@ -3,7 +3,7 @@
 #include "usb/serialtransport.h"
 
 #ifdef Q_OS_ANDROID
-#include "usb/androidusbhelper.h"
+#include "usb/androidusbbridge.h"
 #endif
 
 #include <QDebug>
@@ -48,7 +48,7 @@ void USBManager::discardUnopenedTransport(SerialTransport* transport, const QStr
     // The probe deliberately left the JNI connection open for the transport to
     // adopt (cleanupAndroidProbe(false)). Nobody adopted it, so release it or
     // the next probe finds it already open and re-probes against a stale handle.
-    AndroidUsbHelper::close();
+    androidUsbSerial.close();
 #else
     // Otherwise the still-plugged-in DE1 is never re-probed.
     m_knownPorts.remove(portLabel);
@@ -88,10 +88,19 @@ void USBManager::onPermissionResult()
 {
     onHotplugEvent();
 #ifdef Q_OS_ANDROID
-    if (!AndroidUsbHelper::hasPermission()) {
+    if (!androidUsbSerial.hasPermission()) {
         USB_WARN(QStringLiteral("USB permission was not granted — the DE1 cannot be used "
                                 "over USB. Unplug and reconnect it to be asked again."));
     }
+#endif
+}
+
+void USBManager::onPeerReleasedDevice()
+{
+#ifdef Q_OS_ANDROID
+    if (!m_waitingForPeer) return;
+    m_waitingForPeer = false;
+    onPollTimerTick();
 #endif
 }
 
@@ -99,7 +108,9 @@ void USBManager::stopPolling()
 {
     m_pollTimer.stop();
 #ifdef Q_OS_ANDROID
-    cleanupAndroidProbe(true);
+    // Only a probe: the bridge may be holding a connected device.
+    if (m_androidProbing)
+        cleanupAndroidProbe(true);
 #else
     cleanupProbe();
 #endif
@@ -139,11 +150,11 @@ void USBManager::onPollTimerTick()
 
 void USBManager::onPollTimerTickAndroid()
 {
-    bool devicePresent = AndroidUsbHelper::hasDevice();
+    bool devicePresent = androidUsbSerial.hasDevice();
 
     if (!m_hasLoggedInitialPorts && devicePresent) {
         m_hasLoggedInitialPorts = true;
-        QString info = AndroidUsbHelper::deviceInfo();
+        QString info = androidUsbSerial.deviceInfo();
         USB_INFO(QStringLiteral("Android USB device found: %1").arg(info));
     }
 
@@ -186,12 +197,19 @@ void USBManager::onPollTimerTickAndroid()
         return;
     }
 
-    if (!AndroidUsbHelper::hasPermission()) {
+    if (!androidUsbSerial.hasPermission()) {
         if (!m_androidPermissionRequested) {
             m_androidPermissionRequested = true;
             USB_INFO(QStringLiteral("Requesting Android USB permission..."));
-            AndroidUsbHelper::requestPermission();
+            androidUsbSerial.requestPermission();
         }
+        return;
+    }
+
+    if (androidUsbSerial.peerHasDeviceOpen()) {
+        if (!m_waitingForPeer)
+            USB_LOG(QStringLiteral("USB scale side holds the device — probing once it lets go"));
+        m_waitingForPeer = true;
         return;
     }
 
@@ -203,11 +221,11 @@ void USBManager::probeAndroid()
     m_androidProbing = true;
     m_probeBuffer.clear();
 
-    QString info = AndroidUsbHelper::deviceInfo();
+    QString info = androidUsbSerial.deviceInfo();
     USB_LOG(QStringLiteral("Probing Android USB device: %1").arg(info));
 
-    if (!AndroidUsbHelper::open()) {
-        QString err = AndroidUsbHelper::lastError();
+    if (!androidUsbSerial.open()) {
+        QString err = androidUsbSerial.lastError();
         USB_WARN(QStringLiteral("Failed to open Android USB: %1").arg(err));
         m_androidProbing = false;
         return;
@@ -215,7 +233,7 @@ void USBManager::probeAndroid()
 
     // A DE1 answers a shot-sample subscribe with [M] data.
     QByteArray probeCmd = QByteArrayLiteral("<+M>\n");
-    int written = AndroidUsbHelper::write(probeCmd);
+    int written = androidUsbSerial.write(probeCmd);
     USB_LOG(QStringLiteral("Sent probe <+M>, wrote %1 bytes").arg(written));
 
     m_androidProbeTimer = new QTimer(this);
@@ -233,7 +251,7 @@ void USBManager::probeAndroid()
 
 void USBManager::onAndroidProbeRead()
 {
-    QByteArray data = AndroidUsbHelper::readAvailable();
+    QByteArray data = androidUsbSerial.readAvailable();
     if (data.isEmpty()) return;
 
     m_probeBuffer.append(data);
@@ -246,7 +264,7 @@ void USBManager::onAndroidProbeRead()
                 .arg(QString::fromLatin1(m_probeBuffer.toHex(' '))));
 
     if (m_probeBuffer.contains("[M]")) {
-        QString info = AndroidUsbHelper::deviceInfo();
+        QString info = androidUsbSerial.deviceInfo();
         QStringList parts = info.split(QLatin1Char(':'));
         QString sn = (parts.size() > 2) ? parts[2] : QString();
 
@@ -305,7 +323,8 @@ void USBManager::cleanupAndroidProbe(bool closeConnection)
     }
 
     if (closeConnection) {
-        AndroidUsbHelper::close();
+        androidUsbSerial.close();
+        emit androidDeviceReleased();
     }
 
     m_probeBuffer.clear();

@@ -1723,12 +1723,17 @@ int main(int argc, char *argv[])
 
     // Outside the setting: an idle receiver costs nothing.
     UsbHotplug::start(&usbScaleManager, &usbManager);
+    QObject::connect(&usbScaleManager, &UsbScaleManager::androidDeviceReleased,
+                     &usbManager, &USBManager::onPeerReleasedDevice);
+    QObject::connect(&usbManager, &USBManager::androidDeviceReleased,
+                     &usbScaleManager, &UsbScaleManager::onPeerReleasedDevice);
 
     // Hotplug only reports devices attached WHILE the app runs, so one plugged in
     // before launch is otherwise invisible until a replug or a Scan. Ungated: the
     // setting bounds a per-tick cost, and this is one hasDevice() per launch.
-    usbScaleManager.onHotplugEvent();
+    // DE1 first, as in UsbHotplug: on the shared id the second waits for the first.
     usbManager.onHotplugEvent();
+    usbScaleManager.onHotplugEvent();
     QObject::connect(&app, &QCoreApplication::aboutToQuit, []() { UsbHotplug::stop(); });
 #endif
 
@@ -2602,8 +2607,9 @@ int main(int argc, char *argv[])
                                 &mainController, &MainController::onScaleWeightChanged);
             QObject::disconnect(usbScaleManager.scale(), &ScaleDevice::weightSampleReceived,
                                 &weightProcessor, &WeightProcessor::processWeight);
-            usbScaleManager.disconnectScale();
         }
+        // Unconditional: also cancels a USB connect waiting on the DE1 probe.
+        usbScaleManager.disconnectScale();
 #endif
         // Single-scale invariant: at most one physical scale is connected at a
         // time. This caps concurrent forced-HIGH BLE links at two — DE1 + scale —

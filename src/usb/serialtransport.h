@@ -12,7 +12,7 @@
 #endif
 
 /**
- * On Android, I/O goes through AndroidUsbHelper, because QSerialPort cannot
+ * On Android, I/O goes through androidUsbSerial, because QSerialPort cannot
  * access USB serial devices there.
  *
  * Protocol summary (from Decaid firmware analysis):

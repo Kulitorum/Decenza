@@ -1047,8 +1047,7 @@ if(NOT IOS)
     list(APPEND SOURCES
         src/usb/serialtransport.cpp
         src/usb/usbmanager.cpp
-        src/usb/androidusbhelper.cpp
-        src/usb/androidusbscalehelper.cpp
+        src/usb/androidusbbridge.cpp
         src/usb/usbdecentscale.cpp
         src/usb/usbscalemanager.cpp
         src/usb/usbhotplug.cpp
@@ -1091,9 +1090,7 @@ else()
     list(APPEND SOURCES src/core/screenreaderprobe.cpp)
 endif()
 
-# iOS-only: SFSafariViewController bridge for opening URLs without universal-link interception
 if(IOS)
-    list(APPEND SOURCES ios/SafariViewHelper.mm)
     list(APPEND SOURCES ios/MachineStatusWidgetBridge.mm)
 endif()
 
@@ -1310,8 +1307,7 @@ if(NOT IOS)
     list(APPEND HEADERS
         src/usb/serialtransport.h
         src/usb/usbmanager.h
-        src/usb/androidusbhelper.h
-        src/usb/androidusbscalehelper.h
+        src/usb/androidusbbridge.h
         src/usb/usbdecentscale.h
         src/usb/usbscalemanager.h
         src/usb/usbhotplug.h
@@ -2541,10 +2537,6 @@ if(IOS)
     # Link Security.framework for self-signed TLS certificate generation
     target_link_libraries(Decenza PRIVATE
         "-framework Security"
-    )
-    # SFSafariViewController for opening URLs without universal-link interception
-    target_link_libraries(Decenza PRIVATE
-        "-framework SafariServices"
     )
     # NOTE: the app target does NOT link WidgetKit. The widget-snapshot
     # bridge only writes App Group UserDefaults; WidgetKit (WidgetCenter) is

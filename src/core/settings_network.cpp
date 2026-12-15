@@ -16,7 +16,6 @@
 
 #ifdef Q_OS_IOS
 #include "../screensaver/iosbrightness.h"
-#include "SafariViewHelper.h"
 #endif
 
 SettingsNetwork::SettingsNetwork(QObject* parent)
@@ -324,12 +323,6 @@ QString SettingsNetwork::discussShotUrl() const {
     if (app == discussAppClaudeDesktop()) return claudeRcSessionUrl();
     if (app >= 0 && app < urls.size()) return urls[app];
     return urls[0];
-}
-
-void SettingsNetwork::dismissDiscussOverlay() {
-#ifdef Q_OS_IOS
-    dismissSafariView();
-#endif
 }
 
 // Layout configuration
