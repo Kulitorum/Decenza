@@ -2607,8 +2607,9 @@ int main(int argc, char *argv[])
                                 &mainController, &MainController::onScaleWeightChanged);
             QObject::disconnect(usbScaleManager.scale(), &ScaleDevice::weightSampleReceived,
                                 &weightProcessor, &WeightProcessor::processWeight);
-            usbScaleManager.disconnectScale();
         }
+        // Unconditional: also cancels a USB connect waiting on the DE1 probe.
+        usbScaleManager.disconnectScale();
 #endif
         // Single-scale invariant: at most one physical scale is connected at a
         // time. This caps concurrent forced-HIGH BLE links at two — DE1 + scale —

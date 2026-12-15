@@ -104,6 +104,7 @@ private:
 
     bool m_androidProbing = false;
     bool m_waitingForPeer = false;  // skipped a probe while the other manager held the device
+    bool m_connectWhenReleased = false;
     bool m_androidPermissionRequested = false;
     QByteArray m_probeBuffer;
     QTimer* m_androidProbeTimer = nullptr;

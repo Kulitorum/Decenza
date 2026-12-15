@@ -82,6 +82,12 @@ void UsbScaleManager::connectToScale()
     }
 
     // Open from the probe, unless disconnectScale() closed it on a switch away.
+    if (!androidUsbScale.isOpen() && androidUsbScale.peerHasDeviceOpen()) {
+        log(QStringLiteral("DE1 side holds the device — connecting once it lets go"));
+        m_waitingForPeer = true;
+        m_connectWhenReleased = true;
+        return;
+    }
     if (!androidUsbScale.isOpen() && !androidUsbScale.open()) {
         warn(QStringLiteral("connectToScale(): reopen failed: %1").arg(androidUsbScale.lastError()));
         setScaleAvailable(false);
@@ -167,6 +173,9 @@ bool UsbScaleManager::teardownConnectedScale()
 
 void UsbScaleManager::disconnectScale()
 {
+#ifdef Q_OS_ANDROID
+    m_connectWhenReleased = false;  // switched elsewhere before the DE1 probe let go
+#endif
     if (!m_scale) return;
 
     info(QStringLiteral("Disconnected (switched to another scale)"));
@@ -219,6 +228,11 @@ void UsbScaleManager::onPeerReleasedDevice()
 #ifdef Q_OS_ANDROID
     if (!m_waitingForPeer) return;
     m_waitingForPeer = false;
+    if (m_connectWhenReleased) {
+        m_connectWhenReleased = false;
+        connectToScale();
+        return;
+    }
     onPollTimerTick();
 #endif
 }
