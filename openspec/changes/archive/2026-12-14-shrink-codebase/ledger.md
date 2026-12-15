@@ -866,7 +866,7 @@ On the DE1 tablet (that build, log session 16) a Half Decent Scale plugged into 
 
 The same session found three older Android USB bugs, fixed in this pull request:
 
-- Switching from the USB scale to another scale and back did not reconnect until a replug: `disconnectScale()` closes the bridge and `connectToScale()` assumed the probe's connection was still open. It now reopens it.
+- Switching from the USB scale to another scale and back did not reconnect until a replug: `disconnectScale()` closes the bridge and `connectToScale()` assumed the probe's connection was still open. It now reopens it, after the DE1 probe lets go if one holds the device.
 - Turning off "Scan for USB devices" closed the bridge under a connected scale or DE1. `stopPolling()` now ends only a running probe.
 - Both probes opened the shared `0x1A86:0x55D3` device at once on every HDS plug-in, and the DE1 probe logged "too many consecutive errors". A manager now waits while the other holds the device.
 
