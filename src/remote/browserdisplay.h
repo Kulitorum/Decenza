@@ -6,6 +6,7 @@
 #include <QPointF>
 #include <QtQmlIntegration/qqmlintegration.h>
 
+class QKeyEvent;
 class QPointingDevice;
 
 // Local browser presentation and input; never changes the native host's window.
@@ -46,6 +47,8 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    bool reportInputlessKeyUnhandled(QObject* watched, QKeyEvent* event);
+    bool m_redeliveringKey = false;
     bool sendPixelWheel(Qt::ScrollPhase phase, const QPoint& delta);
     // Windows the wheel observers were created for, recorded even if creation failed.
     QList<QPointer<QObject>> m_wheelObserverWindows;
