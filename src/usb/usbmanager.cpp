@@ -258,10 +258,12 @@ void USBManager::onAndroidProbeRead()
 
     // toHex, matching the two sibling probe lines: DE1 responses are \n-terminated,
     // and the macro's .noquote() would let a raw newline split the line and leave
-    // the continuation with no [DE1] marker.
+    // the continuation with no [DE1] marker. Only the new chunk: a non-DE1 on the
+    // shared id (an HDS) streams for the whole timeout, and the timeout line logs
+    // the full buffer once.
     USB_LOG(QStringLiteral("Probe received %1 bytes, total: %2 data: %3")
                 .arg(data.size()).arg(m_probeBuffer.size())
-                .arg(QString::fromLatin1(m_probeBuffer.toHex(' '))));
+                .arg(QString::fromLatin1(data.toHex(' '))));
 
     if (m_probeBuffer.contains("[M]")) {
         QString info = androidUsbSerial.deviceInfo();
