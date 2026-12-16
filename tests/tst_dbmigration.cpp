@@ -1192,6 +1192,7 @@ private slots:
         SyncFixture f(freshDbPath());
         f.a.coffeeName = "Love  Tester";
         f.a.visualizerBagId.clear();
+        f.a.inInventory = scenario != "spaces";
         f.seed();
         const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
         const auto r = f.a.visualizerRoasterId;
@@ -1202,6 +1203,8 @@ private slots:
                                         {"data",QJsonArray{QJsonObject{{"id",id},{"archived_at",QJsonValue::Null}}}}})});
         f.network.responses.append({json(detail)});
         f.network.responses.append({json({{"id",r},{"name","Original"}})});
+        if (scenario == "spaces")
+            f.network.responses.append({json({{"id",id},{"name","Love Tester"},{"archived_at","2026-12-15T00:00:00Z"}})});
         if (scenario == "assigned") {
             bool done = false;
             f.sync.ensureBag(id, [&](auto) { done = true; });
@@ -1214,7 +1217,8 @@ private slots:
             QSqlQuery q(db);
             QVERIFY(q.exec("SELECT count(*) FROM coffee_bags") && q.next());
             QCOMPARE(q.value(0).toInt(), scenario == "assigned" ? 3 : 2);
-            QVERIFY(CoffeeBagStorage::loadBagStatic(db, f.localA).visualizerBagId.isEmpty());
+            QCOMPARE(CoffeeBagStorage::loadBagStatic(db, f.localA).visualizerBagId,
+                     scenario == "spaces" ? id : QString());
             if (scenario == "assigned") {
                 q.prepare("SELECT in_inventory FROM coffee_bags WHERE visualizer_bag_id=?");
                 q.addBindValue(id);
@@ -1222,6 +1226,13 @@ private slots:
                 QVERIFY(!q.value(0).toBool());
             }
         });
+        if (scenario == "spaces") {
+            // The linked bag is pushed, and its finished state archives it there.
+            QTRY_COMPARE(f.network.requests.size(), 4);
+            QVERIFY(f.network.requests.last().url().path().endsWith(id));
+            QVERIFY(QJsonDocument::fromJson(f.network.requestBodies.last()).object().value("archived_at").isString());
+            QTRY_VERIFY(f.network.findChildren<QNetworkReply*>().isEmpty() && f.shots.isDbWorkIdle());
+        }
     }
 
     void visualizerRoasterFailure_data() { scenarios({"list", "create"}); }
@@ -1744,6 +1755,75 @@ private slots:
             QCOMPARE(q.value(0).toInt(), 65);
             QCOMPARE(q.value(1).toLongLong(), snapshot);
             q.finish();
+        });
+    }
+
+    // A Visualizer bag of the same roast as a bag here with no Visualizer bag
+    // links that bag rather than being refused on every pass, and the bag's
+    // finished state here is what the next push sends.
+    void visualizerBag_adoptsUnlinkedTwin()
+    {
+        const QString path = freshDbPath();
+        { ShotHistoryStorage s; initAndClose(path, s); }
+        withRawDb(path, "viz_twin", [&](QSqlDatabase& db) {
+            using Result = CoffeeBagStorage::LinkResult;
+            CoffeeBag local;
+            local.roasterName = "Roaster";
+            local.coffeeName = "Blend";
+            local.roastDate = "2026-08-10";
+            local.inInventory = false;
+            const qint64 localId = CoffeeBagStorage::insertBagStatic(db, local);
+            QVERIFY(localId > 0);
+            const QString brand = "ee000000-0000-4000-8000-000000000005";
+            const QJsonObject roaster{{"id", brand}, {"name", "Roaster"}};
+            auto detailFor = [&](const QString& id) {
+                return QJsonObject{{"id", id}, {"roaster_id", brand}, {"name", "Blend"},
+                                   {"roast_date", "2026-08-10"}, {"archived_at", QJsonValue::Null}};
+            };
+            auto fieldsFor = [&](const QString& id) { return VisualizerSync::importedBag(detailFor(id), roaster); };
+            auto adoptAs = [&](const QString& id) {
+                return [detail = detailFor(id), brand](QSqlDatabase& tx, const CoffeeBag& twin) {
+                    return VisualizerUploader::adoptBagInTransaction(tx, twin.toVariantMap(), detail, brand);
+                };
+            };
+            const QString remote = "dd000000-0000-4000-8000-000000000004";
+            QCOMPARE(CoffeeBagStorage::resolveVisualizerBagStatic(db, remote, fieldsFor(remote)), Result::Conflict);
+            qint64 linked = 0;
+            QCOMPARE(CoffeeBagStorage::resolveVisualizerBagStatic(db, remote, fieldsFor(remote), &linked, adoptAs(remote)),
+                     Result::Adopted);
+            QCOMPARE(linked, localId);
+            QCOMPARE(CoffeeBagStorage::resolveVisualizerBagStatic(db, remote, {}, &linked), Result::Linked);
+            QCOMPARE(linked, localId);
+            QVERIFY(CoffeeBagStorage::loadBagStatic(db, localId).visualizerSyncPending);
+
+            // A second Visualizer bag of that roast is a duplicate there: the
+            // bag here keeps its link.
+            const QString other = "ff000000-0000-4000-8000-000000000006";
+            QCOMPARE(CoffeeBagStorage::resolveVisualizerBagStatic(db, other, fieldsFor(other), &linked, adoptAs(other)),
+                     Result::Conflict);
+            QCOMPARE(CoffeeBagStorage::loadBagStatic(db, localId).visualizerBagId, remote);
+
+            // With several bags of that roast here, an unlinked one is taken
+            // before a linked one even when only the linked one is open...
+            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, localId, {{"inInventory", true}}));
+            const qint64 finishedId = CoffeeBagStorage::insertBagStatic(db, local);
+            const QString third = "ab000000-0000-4000-8000-000000000007";
+            QCOMPARE(CoffeeBagStorage::resolveVisualizerBagStatic(db, third, fieldsFor(third), &linked, adoptAs(third)),
+                     Result::Adopted);
+            QCOMPARE(linked, finishedId);
+            // ...and among unlinked ones, an open bag before a newer finished one.
+            CoffeeBag open = local;
+            open.inInventory = true;
+            const qint64 openId = CoffeeBagStorage::insertBagStatic(db, open);
+            QVERIFY(CoffeeBagStorage::insertBagStatic(db, local) > openId);
+            const QString fourth = "ac000000-0000-4000-8000-000000000008";
+            QCOMPARE(CoffeeBagStorage::resolveVisualizerBagStatic(db, fourth, fieldsFor(fourth), &linked, adoptAs(fourth)),
+                     Result::Adopted);
+            QCOMPARE(linked, openId);
+            QSqlQuery q(db);
+            QVERIFY(q.exec("SELECT COUNT(*) FROM coffee_bags"));
+            QVERIFY(q.next());
+            QCOMPARE(q.value(0).toInt(), 4);
         });
     }
 

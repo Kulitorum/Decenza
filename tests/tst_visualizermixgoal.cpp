@@ -229,6 +229,18 @@ private slots:
         QVariantMap sent;
         QVERIFY(!VS::bagPushBody(bag, &sent).contains("name"));
 
+        // Only values both sides hold are seen: a value set only there is not
+        // cleared, one set here and differing is sent, and notes that read the
+        // same are not rewritten.
+        QVariantMap adopting{{"roasterName", "Onyx"}, {"coffeeName", "Peru Honey V2"}, {"frozenDate", "2026-11-16"},
+                             {"notes", "Fruity roaster"}};
+        const QJsonObject there{{"name", "Peru Honey V2"}, {"roast_level", "Light"}, {"frozen_date", "2026-11-01"},
+                                {"notes", "<p>Fruity roaster</p>"}, {"archived_at", QJsonValue::Null}};
+        adopting["visualizerSeen"] = QString::fromUtf8(
+            QJsonDocument(QJsonObject::fromVariantMap(VisualizerUploader::adoptedBagSeen(there, adopting))).toJson());
+        const QJsonObject push = VS::bagPushBody(adopting, &sent);
+        QCOMPARE(push.keys(), QStringList{"frozen_date"});
+
         // A legacy display date naming the day Visualizer holds is no edit; sent
         // raw, Visualizer would cast it to nil and clear every linked shot's date.
         bag["roastDate"] = QStringLiteral("12.15.2025");

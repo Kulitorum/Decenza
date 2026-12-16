@@ -279,7 +279,9 @@ public:
     static int sameBeanMatch(const CoffeeBag& a, const CoffeeBag& b);
     // The bag holding the same bean as `probe`, Bean Base id matches first.
     // NewestFirst orders by id (roll-on-finish); OpenThenRecent prefers open
-    // bags, then last_used (the recipe upgrade). With `roastDate`, only bags
+    // bags, then last_used (the recipe upgrade). VisualizerCollision matches
+    // as Visualizer does (roaster, name, roast day) and prefers a bag with no
+    // Visualizer bag, then as OpenThenRecent. With `roastDate`, only bags
     // whose roast date names the same day (RoastDate::dayKey). 0 when none, -1
     // when the query fails.
     enum class SameBeanOrder { NewestFirst, OpenThenRecent, VisualizerCollision };
@@ -333,12 +335,16 @@ public:
     static QVariantMap bagFieldsFromShotFields(const QVariantMap& shotFields);
 
     // Empty fields probe the link. A second call after the network read
-    // checks again under the write lock before inserting a missing bag.
-    enum class LinkResult { Missing, Linked, Imported, Conflict, Failed };
+    // checks again under the write lock before inserting a missing bag. A bag
+    // here of the same roast that has no Visualizer bag is not imported again:
+    // `adopt` links it in the same transaction (Adopted). Without `adopt`, or
+    // when that bag already has another Visualizer bag, the result is Conflict.
+    enum class LinkResult { Missing, Linked, Imported, Adopted, Conflict, Failed };
+    using AdoptTwin = std::function<bool(QSqlDatabase&, const CoffeeBag&)>;
     static LinkResult resolveVisualizerBagStatic(QSqlDatabase& db, const QString& id, const QVariantMap& fields,
-                                                 qint64* linkedId = nullptr);
+                                                 qint64* linkedId = nullptr, const AdoptTwin& adopt = {});
     void requestResolveVisualizerBag(const QString& id, const QVariantMap& fields,
-                                     std::function<void(LinkResult, qint64)> done);
+                                     std::function<void(LinkResult, qint64)> done, AdoptTwin adopt = {});
 
     // Also inserts its current bean_values row, holding `beanNotes`.
     static qint64 insertBagStatic(QSqlDatabase& db, const CoffeeBag& bag, const QString& beanNotes = {});

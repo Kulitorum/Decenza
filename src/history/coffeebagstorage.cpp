@@ -900,7 +900,7 @@ void CoffeeBagStorage::requestUpdateBeanBaseDataIfCurrent(
 }
 
 CoffeeBagStorage::LinkResult CoffeeBagStorage::resolveVisualizerBagStatic(
-    QSqlDatabase& db, const QString& id, const QVariantMap& fields, qint64* linkedId)
+    QSqlDatabase& db, const QString& id, const QVariantMap& fields, qint64* linkedId, const AdoptTwin& adopt)
 {
     if (VisualizerSync::remoteId(id).isEmpty())
         return LinkResult::Conflict;
@@ -930,13 +930,25 @@ CoffeeBagStorage::LinkResult CoffeeBagStorage::resolveVisualizerBagStatic(
     if (bag.visualizerBagId != id || bag.coffeeName.isEmpty() || bag.roasterName.isEmpty()
         || !CoffeeBag::writeError({}, fields, QDate::currentDate()).isEmpty())
         return LinkResult::Conflict;
-    // A manually created bag of this roast might already be waiting
-    // for upload. Do not take over its link or create a duplicate.
+    // A bag of this roast made here, before sync or while waiting for upload,
+    // is the same bag: link it rather than import a duplicate.
     const qint64 match = findSameBeanBagStatic(db, bag, 0, false, SameBeanOrder::VisualizerCollision);
     if (match < 0)
         return LinkResult::Failed;
-    if (match > 0)
-        return LinkResult::Conflict;
+    if (match > 0) {
+        if (!adopt)
+            return LinkResult::Conflict;
+        QString readError;
+        const CoffeeBag twin = loadBagStatic(db, match, &readError);
+        if (!readError.isEmpty())
+            return LinkResult::Failed;
+        if (!twin.isValid() || !twin.visualizerBagId.isEmpty())
+            return LinkResult::Conflict;
+        if (!adopt(db, twin) || !txn->commit())
+            return LinkResult::Failed;
+        if (linkedId) *linkedId = match;
+        return LinkResult::Adopted;
+    }
     const qint64 inserted = insertBagStatic(db, bag);
     if (inserted <= 0 || !txn->commit())
         return LinkResult::Failed;
@@ -945,17 +957,17 @@ CoffeeBagStorage::LinkResult CoffeeBagStorage::resolveVisualizerBagStatic(
 }
 
 void CoffeeBagStorage::requestResolveVisualizerBag(const QString& id, const QVariantMap& fields,
-                                                  std::function<void(LinkResult, qint64)> done)
+                                                  std::function<void(LinkResult, qint64)> done, AdoptTwin adopt)
 {
     if (m_dbPath.isEmpty()) {
         done(LinkResult::Failed, 0);
         return;
     }
     auto result = std::make_shared<std::pair<LinkResult, qint64>>(LinkResult::Failed, 0);
-    runAsync("bags_visualizer_import", [id, fields, result](QSqlDatabase& db) {
-        result->first = resolveVisualizerBagStatic(db, id, fields, &result->second);
+    runAsync("bags_visualizer_import", [id, fields, result, ownedAdopt = std::move(adopt)](QSqlDatabase& db) {
+        result->first = resolveVisualizerBagStatic(db, id, fields, &result->second, ownedAdopt);
     }, [this, result, ownedDone = std::move(done)](bool) {
-        if (result->first == LinkResult::Imported)
+        if (result->first == LinkResult::Imported || result->first == LinkResult::Adopted)
             emit bagsChanged(); // no local create signal, recipe relink or upload
         ownedDone(result->first, result->second);
     });
@@ -1330,7 +1342,7 @@ qint64 CoffeeBagStorage::findSameBeanBagStatic(QSqlDatabase& db, const CoffeeBag
 {
     QSqlQuery query(db);
     query.prepare(QStringLiteral("SELECT b.id, v.beanbase_id, v.roaster_name, v.coffee_name, b.kind, b.in_inventory, "
-                                 "COALESCE(b.last_used, 0), v.roast_date") + kBagFrom
+                                 "COALESCE(b.last_used, 0), v.roast_date, IFNULL(b.visualizer_bag_id, '')") + kBagFrom
                   + QStringLiteral("WHERE b.id <> :self")
                   + (openOnly ? QStringLiteral(" AND b.in_inventory = 1") : QString()));
     query.bindValue(":self", excludeId);
@@ -1351,7 +1363,8 @@ qint64 CoffeeBagStorage::findSameBeanBagStatic(QSqlDatabase& db, const CoffeeBag
             if (probe.kind == bag.kind && VisualizerSync::sameVisualizerBag(
                     probe.roasterName, probe.coffeeName, probe.roastDate,
                     bag.roasterName, bag.coffeeName, query.value(7).toString()))
-                return query.value(0).toLongLong();
+                matches.append({query.value(0).toLongLong(), query.value(8).toString().isEmpty() ? 1 : 0,
+                                query.value(5).toBool(), query.value(6).toLongLong()});
             continue;
         }
         const int match = sameBeanMatch(probe, bag);
@@ -1368,7 +1381,7 @@ qint64 CoffeeBagStorage::findSameBeanBagStatic(QSqlDatabase& db, const CoffeeBag
     std::sort(matches.begin(), matches.end(), [order](const Candidate& x, const Candidate& y) {
         if (x.match != y.match)
             return x.match > y.match;
-        if (order == SameBeanOrder::OpenThenRecent) {
+        if (order != SameBeanOrder::NewestFirst) {
             if (x.open != y.open)
                 return x.open;
             if (x.lastUsed != y.lastUsed)

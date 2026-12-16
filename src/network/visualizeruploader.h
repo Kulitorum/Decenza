@@ -347,11 +347,21 @@ public:
     // blanks without replacing the user's existing details.
     static QVariantMap firstLinkFields(const QVariantMap& bag, const QString& visualizerBagId,
                                        const QString& visualizerRoasterId);
-    // What a found bag is recorded as holding when a bag adopts it. The name
-    // matched the way Visualizer matches, so it is seen as the bag's own:
-    // pushing a case or spacing difference would rename that bag and rewrite
-    // every shot linked to it (coffee_bag.rb:27).
+    // What a found bag is recorded as holding when a bag adopts it: only the
+    // values both sides agree on, and its archive state. So the push sends what
+    // is set here and differs, and moves the archive state to match the bag
+    // here, but never clears a value only Visualizer holds; a pull fills that in
+    // here while the bag is in use on both sides. The name matched the way
+    // Visualizer matches, so it is seen as the bag's own: pushing a case or
+    // spacing difference would rename that bag and rewrite every shot linked
+    // to it (coffee_bag.rb:27).
     static QVariantMap adoptedBagSeen(const QJsonObject& remote, const QVariantMap& bag);
+    // Links `bag` to `remote`, the Visualizer bag found matching it, inside a
+    // transaction the caller owns (CoffeeBagStorage::AdoptTwin). The bag is left
+    // push-pending for retrySyncPendingBags to send.
+    static bool adoptBagInTransaction(QSqlDatabase& db, const QVariantMap& bag, const QJsonObject& remote,
+                                      const QString& roasterId);
+    static void logBagAdopted(qint64 bagId, const QString& visualizerBagId);
     // The coffee_bag object that creates a bag's Visualizer bag: its roast day
     // as Visualizer reads it, and archived when the bag is finished.
     static QJsonObject buildBagCreateBody(const QVariantMap& bag, const QString& roasterId, const QDateTime& now);
@@ -360,6 +370,9 @@ public:
     // unlinked while the bag had none follows it on its next update.
     static bool persistBagFieldsStatic(QSqlDatabase& db, qint64 localBagId, const QVariantMap& fields,
                                        qint64 linkedShotId);
+    // persistBagFieldsStatic's write, inside a transaction the caller owns.
+    static bool writeBagFieldsInTransaction(QSqlDatabase& db, qint64 localBagId, const QVariantMap& fields,
+                                            qint64 linkedShotId);
     // Whether a reconciliation PATCH may still link the shot to `bagId`'s
     // Visualizer bag: the user may have moved the shot to another bag since, and
     // that update carries the shot's link. Moved too when the shot is gone.
