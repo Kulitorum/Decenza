@@ -2418,13 +2418,13 @@ private slots:
         QVERIFY(rig.controller.signInRequired());
         QVERIFY2(rig.nam.requests.isEmpty(), "no update check without a sign-in");
 
-        // A refused sign-in shows DiFluid's message and keeps nothing.
+        // A refused sign-in is reported as refused, not in DiFluid's words, and keeps nothing.
         rig.nam.responses.append({cloudReply(QJsonValue(), 500, QStringLiteral("Incorrect password"))});
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("user/login: HTTP 200, code 500"));
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("DiFluid sign-in failed: result code 500"));
         rig.controller.signIn(QStringLiteral("jeff@example.com"), kPassword, false);
         QTRY_VERIFY(!rig.controller.signingIn());
-        QCOMPARE(rig.controller.signInError(), QStringLiteral("Incorrect password"));
+        QCOMPARE(rig.controller.signInFailure(), QStringLiteral("refused"));
         QVERIFY(rig.controller.signInRequired());
 
         // A JWT whose claims say it lasts 30 days from its issue time.

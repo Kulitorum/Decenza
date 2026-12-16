@@ -401,7 +401,7 @@ void NativeSettingsConnectionsServiceSource::refreshSnapshot()
             {QStringLiteral("deviceReady"), update->deviceReady()},
             {QStringLiteral("signInRequired"), update->signInRequired()},
             {QStringLiteral("signingIn"), update->signingIn()},
-            {QStringLiteral("signInError"), update->signInError()},
+            {QStringLiteral("signInFailure"), update->signInFailure()},
             {QStringLiteral("remembersSignIn"), update->remembersSignIn()},
             {QStringLiteral("upToDate"), update->upToDate()},
             {QStringLiteral("checking"), update->checking()},
