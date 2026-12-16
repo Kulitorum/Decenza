@@ -709,7 +709,7 @@ void VisualizerShotSync::ensureBag(const QString& id, Resolved done, bool forSho
                     return;
                 }
                 self->fetchRoaster(roaster, user,
-                    [self, id, roaster, detail, finish, resolved, remember](const QJsonObject& brand, bool retryBrand) {
+                    [self, user, id, roaster, detail, finish, resolved, remember](const QJsonObject& brand, bool retryBrand) {
                         if (!self) return;
                         const QVariantMap fields = VisualizerSync::importedBag(detail, brand);
                         if (fields.isEmpty()) {
@@ -722,13 +722,14 @@ void VisualizerShotSync::ensureBag(const QString& id, Resolved done, bool forSho
                             return VisualizerUploader::adoptBagInTransaction(db, twin.toVariantMap(), detail, roaster);
                         };
                         self->m_bags->requestResolveVisualizerBag(id, fields,
-                            [self, id, remember, resolved](Result r, qint64 bagId) {
+                            [self, user, id, remember, resolved](Result r, qint64 bagId) {
                                 if (r == Result::Imported) {
                                     remember(bagId);
                                 } else if (r == Result::Adopted && self) {
                                     VisualizerUploader::logBagAdopted(bagId, id);
-                                    self->m_uploader->paceApiRequest(self, [self, bagId] {
-                                        if (self) self->m_uploader->updateBagOnVisualizer(bagId);
+                                    self->paced([self, user, bagId] {
+                                        if (self && self->current(user))
+                                            self->m_uploader->updateBagOnVisualizer(bagId);
                                     });
                                 }
                                 resolved(r, bagId);

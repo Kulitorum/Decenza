@@ -1794,10 +1794,7 @@ private slots:
             QCOMPARE(linked, localId);
             QCOMPARE(CoffeeBagStorage::resolveVisualizerBagStatic(db, remote, {}, &linked), Result::Linked);
             QCOMPARE(linked, localId);
-            QJsonValue archivedAt;
-            QVERIFY(VisualizerSync::bagArchiveForPush(CoffeeBagStorage::loadBagStatic(db, localId).toVariantMap(),
-                                                      QDateTime::currentDateTimeUtc(), &archivedAt));
-            QVERIFY(archivedAt.isString());
+            QVERIFY(CoffeeBagStorage::loadBagStatic(db, localId).visualizerSyncPending);
 
             // A second Visualizer bag of that roast is a duplicate there: the
             // bag here keeps its link.
@@ -1806,20 +1803,27 @@ private slots:
                      Result::Conflict);
             QCOMPARE(CoffeeBagStorage::loadBagStatic(db, localId).visualizerBagId, remote);
 
-            // With several bags of that roast here, a linked one is passed over
-            // and the open one is taken before an older or newer finished one.
+            // With several bags of that roast here, an unlinked one is taken
+            // before a linked one even when only the linked one is open...
+            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, localId, {{"inInventory", true}}));
+            const qint64 finishedId = CoffeeBagStorage::insertBagStatic(db, local);
+            const QString third = "ab000000-0000-4000-8000-000000000007";
+            QCOMPARE(CoffeeBagStorage::resolveVisualizerBagStatic(db, third, fieldsFor(third), &linked, adoptAs(third)),
+                     Result::Adopted);
+            QCOMPARE(linked, finishedId);
+            // ...and among unlinked ones, an open bag before a newer finished one.
             CoffeeBag open = local;
             open.inInventory = true;
             const qint64 openId = CoffeeBagStorage::insertBagStatic(db, open);
             QVERIFY(CoffeeBagStorage::insertBagStatic(db, local) > openId);
-            const QString third = "ab000000-0000-4000-8000-000000000007";
-            QCOMPARE(CoffeeBagStorage::resolveVisualizerBagStatic(db, third, fieldsFor(third), &linked, adoptAs(third)),
+            const QString fourth = "ac000000-0000-4000-8000-000000000008";
+            QCOMPARE(CoffeeBagStorage::resolveVisualizerBagStatic(db, fourth, fieldsFor(fourth), &linked, adoptAs(fourth)),
                      Result::Adopted);
             QCOMPARE(linked, openId);
             QSqlQuery q(db);
             QVERIFY(q.exec("SELECT COUNT(*) FROM coffee_bags"));
             QVERIFY(q.next());
-            QCOMPARE(q.value(0).toInt(), 3);
+            QCOMPARE(q.value(0).toInt(), 4);
         });
     }
 

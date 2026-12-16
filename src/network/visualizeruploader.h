@@ -349,14 +349,16 @@ public:
                                        const QString& visualizerRoasterId);
     // What a found bag is recorded as holding when a bag adopts it: only the
     // values both sides agree on, and its archive state. So the push sends what
-    // is set here and differs, and never clears a value only Visualizer holds,
-    // which the next pull fills in here instead. The name matched the way
+    // is set here and differs, and moves the archive state to match the bag
+    // here, but never clears a value only Visualizer holds; a pull fills that in
+    // here while the bag is in use on both sides. The name matched the way
     // Visualizer matches, so it is seen as the bag's own: pushing a case or
     // spacing difference would rename that bag and rewrite every shot linked
     // to it (coffee_bag.rb:27).
     static QVariantMap adoptedBagSeen(const QJsonObject& remote, const QVariantMap& bag);
     // Links `bag` to `remote`, the Visualizer bag found matching it, inside a
-    // transaction the caller owns (CoffeeBagStorage::AdoptTwin).
+    // transaction the caller owns (CoffeeBagStorage::AdoptTwin). The bag is left
+    // push-pending, so retrySyncPendingBags sends it if the caller's push never runs.
     static bool adoptBagInTransaction(QSqlDatabase& db, const QVariantMap& bag, const QJsonObject& remote,
                                       const QString& roasterId);
     static void logBagAdopted(qint64 bagId, const QString& visualizerBagId);

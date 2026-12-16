@@ -2004,8 +2004,9 @@ bool VisualizerUploader::adoptBagInTransaction(QSqlDatabase& db, const QVariantM
                                                const QString& roasterId)
 {
     const QVariantMap seen = adoptedBagSeen(remote, bag);
-    return writeBagFieldsInTransaction(db, bag.value(QStringLiteral("id")).toLongLong(),
-                                       bagSyncFields(remote.value(QStringLiteral("id")).toString(), roasterId, &seen), 0);
+    QVariantMap fields = bagSyncFields(remote.value(QStringLiteral("id")).toString(), roasterId, &seen);
+    fields.insert(QStringLiteral("visualizerSyncPending"), true);
+    return writeBagFieldsInTransaction(db, bag.value(QStringLiteral("id")).toLongLong(), fields, 0);
 }
 
 // static
