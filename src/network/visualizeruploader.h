@@ -358,7 +358,7 @@ public:
     static QVariantMap adoptedBagSeen(const QJsonObject& remote, const QVariantMap& bag);
     // Links `bag` to `remote`, the Visualizer bag found matching it, inside a
     // transaction the caller owns (CoffeeBagStorage::AdoptTwin). The bag is left
-    // push-pending, so retrySyncPendingBags sends it if the caller's push never runs.
+    // push-pending for retrySyncPendingBags to send.
     static bool adoptBagInTransaction(QSqlDatabase& db, const QVariantMap& bag, const QJsonObject& remote,
                                       const QString& roasterId);
     static void logBagAdopted(qint64 bagId, const QString& visualizerBagId);

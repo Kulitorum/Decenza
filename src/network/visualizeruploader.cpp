@@ -2576,8 +2576,12 @@ void VisualizerUploader::retrySyncPendingBags()
             if (!self || self->account() != user || pendingIds.isEmpty())
                 return;
             DIAG_DEBUG(VISUALIZER, "VisualizerUploader") << "Visualizer CM: re-pushing" << pendingIds.size() << "sync-pending bag(s)";
+            // Background work, which a sync link can make a whole pass's worth of.
             for (qint64 bagId : pendingIds)
-                if (!self->m_pushingBags.contains(bagId)) self->updateBagOnVisualizer(bagId);
+                self->paceApiRequest(self, [self, bagId, user] {
+                    if (self && self->account() == user && !self->m_pushingBags.contains(bagId))
+                        self->updateBagOnVisualizer(bagId);
+                });
         }, Qt::QueuedConnection);
     });
 }

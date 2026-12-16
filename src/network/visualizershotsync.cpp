@@ -709,29 +709,25 @@ void VisualizerShotSync::ensureBag(const QString& id, Resolved done, bool forSho
                     return;
                 }
                 self->fetchRoaster(roaster, user,
-                    [self, user, id, roaster, detail, finish, resolved, remember](const QJsonObject& brand, bool retryBrand) {
+                    [self, id, roaster, detail, finish, resolved, remember](const QJsonObject& brand, bool retryBrand) {
                         if (!self) return;
                         const QVariantMap fields = VisualizerSync::importedBag(detail, brand);
                         if (fields.isEmpty()) {
                             finish(retryBrand ? Resolution::Retry : Resolution::Conflict);
                             return;
                         }
-                        // The adopted bag is then pushed, so a value set here wins:
-                        // a bag finished here is archived there.
+                        // The adopted bag is left push-pending, and endPass's retry
+                        // pushes it: a value set here wins, and a bag finished here
+                        // is archived there.
                         auto adopt = [detail, roaster](QSqlDatabase& db, const CoffeeBag& twin) {
                             return VisualizerUploader::adoptBagInTransaction(db, twin.toVariantMap(), detail, roaster);
                         };
                         self->m_bags->requestResolveVisualizerBag(id, fields,
-                            [self, user, id, remember, resolved](Result r, qint64 bagId) {
-                                if (r == Result::Imported) {
+                            [id, remember, resolved](Result r, qint64 bagId) {
+                                if (r == Result::Imported)
                                     remember(bagId);
-                                } else if (r == Result::Adopted && self) {
+                                else if (r == Result::Adopted)
                                     VisualizerUploader::logBagAdopted(bagId, id);
-                                    self->paced([self, user, bagId] {
-                                        if (self && self->current(user))
-                                            self->m_uploader->updateBagOnVisualizer(bagId);
-                                    });
-                                }
                                 resolved(r, bagId);
                             }, adopt);
                     });
