@@ -483,12 +483,14 @@ void DiFluidFirmwareUpdateController::signIn(const QString& email, const QString
         return;
     }
     m_signingIn = true;
-    m_signInError.clear();
+    m_signInFailure.clear();
     emit changed();
     const QString trimmed = email.trimmed();
-    postSignIn(trimmed, password, [this, trimmed, password, remember](const QString& error, bool) {
+    postSignIn(trimmed, password, [this, trimmed, password, remember](const QString& error, bool refused) {
         m_signingIn = false;
-        m_signInError = error;
+        m_signInFailure = error.isEmpty() ? QString()
+                          : refused       ? QStringLiteral("refused")
+                                          : QStringLiteral("unreachable");
         if (error.isEmpty()) {
             if (remember) {
                 m_store.setValue(kEmailKey, trimmed);

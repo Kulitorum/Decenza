@@ -58,7 +58,9 @@ public:
     QString serverMessage() const { return m_serverMessage; }
     bool signInRequired() const;
     bool signingIn() const { return m_signingIn; }
-    QString signInError() const { return m_signInError; }
+    // "refused" (DiFluid turned the account down), "unreachable", or empty. DiFluid's
+    // own text, often Chinese, goes only to the log.
+    QString signInFailure() const { return m_signInFailure; }
     bool upToDate() const;
     bool deviceReady() const;
     bool checking() const;
@@ -115,7 +117,7 @@ private:
     // The token came from a silent renewal; if DiFluid refuses it, the owner signs in
     // rather than renewing again, so a refused fresh token cannot loop.
     bool m_tokenFromRenewal = false;
-    QString m_signInError;
+    QString m_signInFailure;
     QPointer<QNetworkReply> m_signInReply;
     QPointer<RefractometerProxy> m_refractometer;
     QPointer<DiFluidUpdateLink> m_link;

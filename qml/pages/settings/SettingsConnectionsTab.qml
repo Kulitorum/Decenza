@@ -63,7 +63,7 @@ Item {
     readonly property var refractometerFirmware: connectionSnapshot.difluidFirmware || ({
         updateAvailable: false, installedVersion: "", availableVersion: "", releaseNotes: "",
         state: "idle", failure: "", serverMessage: "", deviceReady: false,
-        signInRequired: false, signingIn: false, signInError: "", upToDate: false, remembersSignIn: false,
+        signInRequired: false, signingIn: false, signInFailure: "", upToDate: false, remembersSignIn: false,
         checking: false, checkFailed: false
     })
     readonly property bool usbAvailable: usbState.available === true
@@ -1121,9 +1121,11 @@ Item {
         }
         readonly property string signInStatus: update.signingIn
             ? TranslationManager.translate("connections.difluidSigningIn", "Signing in to DiFluid…")
-            : (update.signInError
-               ? TranslationManager.translate("connections.difluidSignInFailed", "DiFluid sign-in failed: %1").arg(update.signInError)
-               : "")
+            : update.signInFailure === "refused"
+              ? TranslationManager.translate("connections.difluidSignInRefused", "DiFluid did not accept that email and password.")
+              : update.signInFailure
+                ? TranslationManager.translate("connections.difluidSignInUnreachable", "Could not reach DiFluid. Check the connection and try again.")
+                : ""
         readonly property string checkResultText: {
             if (signInStep || updateStep || update.deviceReady !== true) return ""
             if (update.upToDate === true)
@@ -1280,7 +1282,7 @@ Item {
                         visible: refractometerUpdateDialog.signInStatus !== ""
                         text: refractometerUpdateDialog.signInStatus
                         textFormat: Text.PlainText
-                        color: refractometerUpdateDialog.update.signInError ? Theme.errorColor : Theme.textColor
+                        color: refractometerUpdateDialog.update.signInFailure ? Theme.errorColor : Theme.textColor
                         wrapMode: Text.Wrap
                         Accessible.ignored: true
                     }
