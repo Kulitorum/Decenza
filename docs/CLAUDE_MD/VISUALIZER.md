@@ -133,8 +133,10 @@ shots — come back to Decenza. `src/network/visualizershotsync.{h,cpp}`, rules 
 - **Coffee bags**:
   - **Discovery**: the account list supplies active personal bags even without a local shot.
     For unknown IDs, read the bag and its account roaster through the shared pacer. Check both IDs,
-    archive state, and duplicate links before inserting. A same-roast collision is left for
-    reconciliation. An archived bag is imported only to resolve an explicit shot assignment.
+    archive state, and duplicate links before inserting. A same-roast bag here with no Visualizer
+    bag is linked instead, then pushed, so its values and finished state win; one linked to another
+    Visualizer bag means a duplicate there, which is not imported. An archived bag is imported only
+    to resolve an explicit shot assignment.
     Import emits `bagsChanged` without selecting the bag or changing a recipe.
   - **Archive, both ways** (API since visualizer `0668577`, our
     [miharekar/visualizer#262](https://github.com/miharekar/visualizer/issues/262)): `archived_at` is a key of

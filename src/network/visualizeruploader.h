@@ -360,6 +360,9 @@ public:
     // unlinked while the bag had none follows it on its next update.
     static bool persistBagFieldsStatic(QSqlDatabase& db, qint64 localBagId, const QVariantMap& fields,
                                        qint64 linkedShotId);
+    // persistBagFieldsStatic's write, inside a transaction the caller owns.
+    static bool writeBagFieldsInTransaction(QSqlDatabase& db, qint64 localBagId, const QVariantMap& fields,
+                                            qint64 linkedShotId);
     // Whether a reconciliation PATCH may still link the shot to `bagId`'s
     // Visualizer bag: the user may have moved the shot to another bag since, and
     // that update carries the shot's link. Moved too when the shot is gone.

@@ -662,7 +662,9 @@ void VisualizerShotSync::ensureBag(const QString& id, Resolved done, bool forSho
         if (!self) return;
         if (result == Result::Imported && self->m_running)
             ++self->m_imported;
-        if (result == Result::Linked || result == Result::Imported)
+        if (result == Result::Adopted && self->m_running)
+            ++self->m_linked;
+        if (result == Result::Linked || result == Result::Imported || result == Result::Adopted)
             finish(Resolution::Ready);
         else
             finish(result == Result::Failed ? Resolution::Retry : Resolution::Conflict);
@@ -707,18 +709,27 @@ void VisualizerShotSync::ensureBag(const QString& id, Resolved done, bool forSho
                     return;
                 }
                 self->fetchRoaster(roaster, user,
-                    [self, id, detail, finish, resolved, remember](const QJsonObject& brand, bool retryBrand) {
+                    [self, id, roaster, detail, finish, resolved, remember](const QJsonObject& brand, bool retryBrand) {
                         if (!self) return;
                         const QVariantMap fields = VisualizerSync::importedBag(detail, brand);
                         if (fields.isEmpty()) {
                             finish(retryBrand ? Resolution::Retry : Resolution::Conflict);
                             return;
                         }
-                        self->m_bags->requestResolveVisualizerBag(id, fields, [remember, resolved](Result r, qint64 inserted) {
-                            if (r == Result::Imported)
-                                remember(inserted);
-                            resolved(r, inserted);
-                        });
+                        // The adopted bag is then pushed, so its values here win:
+                        // a bag finished here is archived there.
+                        auto adopt = [id, roaster](QSqlDatabase& db, const CoffeeBag& twin) {
+                            return VisualizerUploader::writeBagFieldsInTransaction(
+                                db, twin.id, VisualizerUploader::firstLinkFields(twin.toVariantMap(), id, roaster), 0);
+                        };
+                        self->m_bags->requestResolveVisualizerBag(id, fields,
+                            [self, remember, resolved](Result r, qint64 bagId) {
+                                if (r == Result::Imported)
+                                    remember(bagId);
+                                else if (r == Result::Adopted && self)
+                                    self->m_uploader->updateBagOnVisualizer(bagId);
+                                resolved(r, bagId);
+                            }, adopt);
                     });
             });
     });
@@ -921,10 +932,10 @@ void VisualizerShotSync::noteIdentity(const QString& example)
 
 void VisualizerShotSync::endPass()
 {
-    if (m_imported || m_moved || m_skipped || m_renamed)
-        DIAG_DEBUG(VISUALIZER, "VisualizerShotSync") << "bag sync: imported" << m_imported
+    if (m_imported || m_linked || m_moved || m_skipped || m_renamed)
+        DIAG_DEBUG(VISUALIZER, "VisualizerShotSync") << "bag sync: imported" << m_imported << "linked" << m_linked
             << "renamed" << m_renamed << "reassigned" << m_moved << "skipped" << m_skipped << m_example;
-    m_renamed = m_imported = m_moved = m_skipped = 0;
+    m_renamed = m_imported = m_linked = m_moved = m_skipped = 0;
     m_example.clear();
     m_reportedRecipeMatch = false;
     m_resolvedThisPass.clear();

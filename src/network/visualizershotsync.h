@@ -101,6 +101,7 @@ private:
     int m_moved = 0;
     int m_skipped = 0;
     int m_imported = 0;
+    int m_linked = 0;
     QElapsedTimer m_lastAssignmentLog;
     QString m_example;
     QString m_lastRecipeMatch;

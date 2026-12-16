@@ -2336,14 +2336,19 @@ bool VisualizerUploader::persistBagFieldsStatic(QSqlDatabase& db, qint64 localBa
         if (check != ShotLinkCheck::Send)
             return check == ShotLinkCheck::Moved;
     }
+    return writeBagFieldsInTransaction(db, localBagId, fields, linkedShotId) && txn.commit();
+}
+
+// static
+bool VisualizerUploader::writeBagFieldsInTransaction(QSqlDatabase& db, qint64 localBagId, const QVariantMap& fields,
+                                                     qint64 linkedShotId)
+{
     const QString link = fields.value(QStringLiteral("visualizerBagId")).toString();
     const bool newLink = !link.isEmpty() && CoffeeBagStorage::loadBagStatic(db, localBagId).visualizerBagId != link;
     if (!CoffeeBagStorage::updateBagFieldsInTransaction(db, localBagId, fields))
         return false;
-    if (newLink && ShotHistoryStorage::markBagShotsVisualizerDirtyStatic(
-                       db, localBagId, VisualizerSync::CoffeeBag, linkedShotId) < 0)
-        return false;
-    return txn.commit();
+    return !newLink || ShotHistoryStorage::markBagShotsVisualizerDirtyStatic(
+                           db, localBagId, VisualizerSync::CoffeeBag, linkedShotId) >= 0;
 }
 
 void VisualizerUploader::persistBagFields(qint64 localBagId, const QVariantMap& fields, qint64 linkedShotId)
