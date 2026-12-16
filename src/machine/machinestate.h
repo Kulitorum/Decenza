@@ -220,6 +220,9 @@ private:
     // Logged on every exit: the settle interval is an estimate from one reported episode,
     // and only field logs can say whether it is right.
     QElapsedTimer m_noAcEpisode;
+    // Running from leaving Sleep until the first Ready; invalid otherwise.
+    QElapsedTimer m_warmup;
+    bool m_warmupHeated = false;  // the current warm-up has passed through Heating
 
     QTimer* m_shotTimer = nullptr;
     qint64 m_shotStartTime = 0;
