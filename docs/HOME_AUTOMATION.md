@@ -148,7 +148,7 @@ The server also provides these existing endpoints:
 
 | Endpoint | Description |
 |----------|-------------|
-| `GET /api/power/status` | Power state (legacy, use /api/state) |
+| `GET /api/power/status` | Power state: `connected`, `awake`, `state`, `substate`, `phase`, and `temperature` / `averageWarmupSec` when known. Also served over Remote Web Access, for Pocket's widgets |
 | `POST /api/power/wake` | Wake machine (legacy; GET answers 405) |
 | `POST /api/power/sleep` | Sleep machine (legacy; GET answers 405) |
 | `GET /api/shots` | List all shots |

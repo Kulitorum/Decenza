@@ -12,6 +12,7 @@
 #include "../core/settings_calibration.h"  // currentScaleType()/setServingScale() — settings.h
                                            // only forward-declares the domain sub-objects
 #include "../core/settings_brew.h"
+#include "../core/settings_autowake.h"
 #include "../controllers/shottimingcontroller.h"
 #include <algorithm>
 #include <QDateTime>
@@ -381,6 +382,7 @@ void MachineState::updatePhase() {
             if (m_shotTimer->isActive() || wasInEspresso)
                 stopShotAndScaleTimers("DE1 disconnected");
             m_phase = Phase::Disconnected;
+            m_warmup.invalidate();
             m_lastEmittedPhase = m_phase;
             emit phaseChanged();
             if (wasInEspresso)
@@ -565,6 +567,22 @@ void MachineState::updatePhase() {
     }
 
     if (m_phase != oldPhase) {
+        if (m_phase == Phase::Sleep) {
+            m_warmup.invalidate();
+        } else if (oldPhase == Phase::Sleep) {
+            m_warmup.start();
+            m_warmupHeated = false;
+        }
+        if (m_phase == Phase::Heating)
+            m_warmupHeated = true;
+        // Only a wake that heated is a warm-up: a machine still hot, or the simulator, goes
+        // from Sleep to Ready directly and would pull the median towards zero.
+        if (m_phase == Phase::Ready && m_warmup.isValid()) {
+            if (m_settings && m_warmupHeated)
+                m_settings->autoWake()->recordWarmupSeconds(int(m_warmup.elapsed() / 1000));
+            m_warmup.invalidate();
+        }
+
         bool wasInEspresso = (oldPhase == Phase::EspressoPreheating ||
                               oldPhase == Phase::Preinfusion ||
                               oldPhase == Phase::Pouring ||

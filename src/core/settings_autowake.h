@@ -3,6 +3,8 @@
 #include <QObject>
 #include "appsettings.h"
 #include <QVariantList>
+#include <QList>
+#include <optional>
 
 class SettingsAutoWake : public QObject {
     Q_OBJECT
@@ -26,6 +28,15 @@ public:
 
     int autoWakeStayAwakeMinutes() const;
     void setAutoWakeStayAwakeMinutes(int minutes);
+
+    // Full warm-ups (leaving Sleep, through Heating, to the first Ready), oldest first, at
+    // most kWarmupHistorySize. /api/power/status reports their median.
+    static constexpr qsizetype kWarmupHistorySize = 10;
+    static constexpr const char* kWarmupKey = "autoWake/warmupSeconds";
+    QList<int> warmupHistorySeconds() const;
+    void recordWarmupSeconds(int seconds);
+    // Median, so one abandoned or unusual warm-up cannot drag it; empty with no history.
+    std::optional<int> averageWarmupSeconds() const;
 
 signals:
     void autoWakeEnabledChanged();

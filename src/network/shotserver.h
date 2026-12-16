@@ -129,6 +129,9 @@ public:
     // Settings.mcp holds the persisted config; this owns the running state,
     // composed connector URL and Tailscale login URL.
     void setRemoteMcpAccess(class RemoteAccess* access) { m_remoteMcpAccess = access; }
+    // Wake (true) or sleep (false) through the machine-control source, so the REST
+    // power API does what the web interface does.
+    void setPowerHandler(std::function<void(bool wake)> handler) { m_powerHandler = std::move(handler); }
 
     // RemoteWebHost, implemented in shotserver_remoteweb.cpp.
     bool remoteWebServing() const override { return isRunning(); }
@@ -165,6 +168,8 @@ private:
     LogCollapse m_requestLog{LogCollapse::kChangesOnly};
 
     void handleRequest(QTcpSocket* socket, const QByteArray& request);
+    // Wake or sleep through m_powerHandler, and the JSON reply under replyKey.
+    void respondToPower(QTcpSocket* socket, bool wake, const char* replyKey);
     bool tryUpgradeSessionWebSocket(QTcpSocket* socket);
     void handleRemoteSessionConnectionClosed(QTcpSocket* socketIdentity);
     QJsonObject sessionStateSnapshot() const;
@@ -285,6 +290,7 @@ private:
     class RemoteAccess* m_remoteMcpAccess = nullptr;
     BatteryManager* m_batteryManager = nullptr;
     McpServer* m_mcpServer = nullptr;
+    std::function<void(bool wake)> m_powerHandler;
     class RelayClient* m_relayClient = nullptr;
     // The ONE way a socket leaves this class: clears every container in this class that can
     // hold it, then closes and deletes it.

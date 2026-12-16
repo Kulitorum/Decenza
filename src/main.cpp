@@ -1837,6 +1837,12 @@ int main(int argc, char *argv[])
         mainController, settings, machineState, de1Device,
         bleManager, batteryManager, scaleProxy);
     machineControlServiceSource.setScreensaverManager(&screensaverManager);
+    mainController.shotServer()->setPowerHandler([&machineControlServiceSource](bool wake) {
+        if (wake)
+            machineControlServiceSource.wakeMachine();
+        else
+            (void)machineControlServiceSource.sleepMachine();  // REST reports the request, not delivery
+    });
     NativeEquipmentServiceSource equipmentServiceSource(
         *mainController.equipmentStorage(), *settings.dye(), mainController.shotHistory());
     equipmentServiceSource.setProfileKbResolver(
