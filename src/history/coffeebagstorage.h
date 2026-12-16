@@ -279,7 +279,9 @@ public:
     static int sameBeanMatch(const CoffeeBag& a, const CoffeeBag& b);
     // The bag holding the same bean as `probe`, Bean Base id matches first.
     // NewestFirst orders by id (roll-on-finish); OpenThenRecent prefers open
-    // bags, then last_used (the recipe upgrade). With `roastDate`, only bags
+    // bags, then last_used (the recipe upgrade). VisualizerCollision matches
+    // as Visualizer does (roaster, name, roast day) and prefers a bag with no
+    // Visualizer bag, then as OpenThenRecent. With `roastDate`, only bags
     // whose roast date names the same day (RoastDate::dayKey). 0 when none, -1
     // when the query fails.
     enum class SameBeanOrder { NewestFirst, OpenThenRecent, VisualizerCollision };

@@ -716,18 +716,21 @@ void VisualizerShotSync::ensureBag(const QString& id, Resolved done, bool forSho
                             finish(retryBrand ? Resolution::Retry : Resolution::Conflict);
                             return;
                         }
-                        // The adopted bag is then pushed, so its values here win:
+                        // The adopted bag is then pushed, so a value set here wins:
                         // a bag finished here is archived there.
-                        auto adopt = [id, roaster](QSqlDatabase& db, const CoffeeBag& twin) {
-                            return VisualizerUploader::writeBagFieldsInTransaction(
-                                db, twin.id, VisualizerUploader::firstLinkFields(twin.toVariantMap(), id, roaster), 0);
+                        auto adopt = [detail, roaster](QSqlDatabase& db, const CoffeeBag& twin) {
+                            return VisualizerUploader::adoptBagInTransaction(db, twin.toVariantMap(), detail, roaster);
                         };
                         self->m_bags->requestResolveVisualizerBag(id, fields,
-                            [self, remember, resolved](Result r, qint64 bagId) {
-                                if (r == Result::Imported)
+                            [self, id, remember, resolved](Result r, qint64 bagId) {
+                                if (r == Result::Imported) {
                                     remember(bagId);
-                                else if (r == Result::Adopted && self)
-                                    self->m_uploader->updateBagOnVisualizer(bagId);
+                                } else if (r == Result::Adopted && self) {
+                                    VisualizerUploader::logBagAdopted(bagId, id);
+                                    self->m_uploader->paceApiRequest(self, [self, bagId] {
+                                        if (self) self->m_uploader->updateBagOnVisualizer(bagId);
+                                    });
+                                }
                                 resolved(r, bagId);
                             }, adopt);
                     });
@@ -935,9 +938,6 @@ void VisualizerShotSync::endPass()
     if (m_imported || m_linked || m_moved || m_skipped || m_renamed)
         DIAG_DEBUG(VISUALIZER, "VisualizerShotSync") << "bag sync: imported" << m_imported << "linked" << m_linked
             << "renamed" << m_renamed << "reassigned" << m_moved << "skipped" << m_skipped << m_example;
-    if (m_linked)
-        DIAG_INFO(VISUALIZER, "VisualizerShotSync") << "bag sync: linked" << m_linked
-            << "bags here to their matching Visualizer bags; finished ones are archived there";
     m_renamed = m_imported = m_linked = m_moved = m_skipped = 0;
     m_example.clear();
     m_reportedRecipeMatch = false;

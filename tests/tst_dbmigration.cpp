@@ -1776,15 +1776,14 @@ private slots:
             QVERIFY(localId > 0);
             const QString brand = "ee000000-0000-4000-8000-000000000005";
             const QJsonObject roaster{{"id", brand}, {"name", "Roaster"}};
-            auto fieldsFor = [&](const QString& id) {
-                return VisualizerSync::importedBag(QJsonObject{{"id", id}, {"roaster_id", brand}, {"name", "Blend"},
-                                                               {"roast_date", "2026-08-10"},
-                                                               {"archived_at", QJsonValue::Null}}, roaster);
+            auto detailFor = [&](const QString& id) {
+                return QJsonObject{{"id", id}, {"roaster_id", brand}, {"name", "Blend"},
+                                   {"roast_date", "2026-08-10"}, {"archived_at", QJsonValue::Null}};
             };
+            auto fieldsFor = [&](const QString& id) { return VisualizerSync::importedBag(detailFor(id), roaster); };
             auto adoptAs = [&](const QString& id) {
-                return [id, brand](QSqlDatabase& tx, const CoffeeBag& twin) {
-                    return VisualizerUploader::writeBagFieldsInTransaction(
-                        tx, twin.id, VisualizerUploader::firstLinkFields(twin.toVariantMap(), id, brand), 0);
+                return [detail = detailFor(id), brand](QSqlDatabase& tx, const CoffeeBag& twin) {
+                    return VisualizerUploader::adoptBagInTransaction(tx, twin.toVariantMap(), detail, brand);
                 };
             };
             const QString remote = "dd000000-0000-4000-8000-000000000004";
@@ -1806,10 +1805,21 @@ private slots:
             QCOMPARE(CoffeeBagStorage::resolveVisualizerBagStatic(db, other, fieldsFor(other), &linked, adoptAs(other)),
                      Result::Conflict);
             QCOMPARE(CoffeeBagStorage::loadBagStatic(db, localId).visualizerBagId, remote);
+
+            // With several bags of that roast here, a linked one is passed over
+            // and the open one is taken before an older or newer finished one.
+            CoffeeBag open = local;
+            open.inInventory = true;
+            const qint64 openId = CoffeeBagStorage::insertBagStatic(db, open);
+            QVERIFY(CoffeeBagStorage::insertBagStatic(db, local) > openId);
+            const QString third = "ab000000-0000-4000-8000-000000000007";
+            QCOMPARE(CoffeeBagStorage::resolveVisualizerBagStatic(db, third, fieldsFor(third), &linked, adoptAs(third)),
+                     Result::Adopted);
+            QCOMPARE(linked, openId);
             QSqlQuery q(db);
             QVERIFY(q.exec("SELECT COUNT(*) FROM coffee_bags"));
             QVERIFY(q.next());
-            QCOMPARE(q.value(0).toInt(), 1);
+            QCOMPARE(q.value(0).toInt(), 3);
         });
     }
 

@@ -1982,12 +1982,37 @@ void VisualizerUploader::checkBagCandidates(const QVariantMap& bag, const QStrin
 // static
 QVariantMap VisualizerUploader::adoptedBagSeen(const QJsonObject& remote, const QVariantMap& bag)
 {
-    QVariantMap seen = seenFromRemoteBag(remote, bag);
-    const QString name = VisualizerSync::bagLocalValues(bag).value(QStringLiteral("name"));
-    if (VisualizerSync::visualizerNameKey(seen.value(QStringLiteral("name")).toString())
+    const QMap<QString, QString> held = VisualizerSync::bagRemoteValues(remote);
+    const QMap<QString, QString> local = VisualizerSync::bagLocalValues(bag);
+    QVariantMap seen{{QStringLiteral("roasterName"), bag.value(QStringLiteral("roasterName"))}};
+    for (auto it = local.cbegin(); it != local.cend(); ++it) {
+        const auto there = held.constFind(it.key());
+        if (there != held.cend() && VisualizerSync::sameBagValue(it.key(), it.value(), *there))
+            seen.insert(it.key(), *there);
+    }
+    if (held.contains(QStringLiteral("archived_at")))
+        seen.insert(QStringLiteral("archived_at"), held.value(QStringLiteral("archived_at")));
+    const QString name = local.value(QStringLiteral("name"));
+    if (VisualizerSync::visualizerNameKey(held.value(QStringLiteral("name")))
         == VisualizerSync::visualizerNameKey(name))
         seen.insert(QStringLiteral("name"), name);
     return seen;
+}
+
+// static
+bool VisualizerUploader::adoptBagInTransaction(QSqlDatabase& db, const QVariantMap& bag, const QJsonObject& remote,
+                                               const QString& roasterId)
+{
+    const QVariantMap seen = adoptedBagSeen(remote, bag);
+    return writeBagFieldsInTransaction(db, bag.value(QStringLiteral("id")).toLongLong(),
+                                       bagSyncFields(remote.value(QStringLiteral("id")).toString(), roasterId, &seen), 0);
+}
+
+// static
+void VisualizerUploader::logBagAdopted(qint64 bagId, const QString& visualizerBagId)
+{
+    DIAG_INFO(VISUALIZER, "VisualizerUploader") << "Visualizer CM: bag" << bagId
+        << "linked to its matching Visualizer bag" << visualizerBagId;
 }
 
 // static
@@ -2011,11 +2036,8 @@ QJsonObject VisualizerUploader::buildBagCreateBody(const QVariantMap& bag, const
 void VisualizerUploader::adoptVisualizerBag(qint64 dbShotId, const QString& visualizerShotId, const QVariantMap& bag,
                                             const QString& foundId, const QString& roasterId, const QJsonObject& remote)
 {
-    // What the found bag holds becomes what Visualizer was last seen holding, so
-    // the push below sends exactly the bag's values that differ from it.
     const QVariantMap seen = adoptedBagSeen(remote, bag);
-    DIAG_INFO(VISUALIZER, "VisualizerUploader") << "Visualizer CM: bag" << bag.value(QStringLiteral("id")).toLongLong()
-        << "linked to its matching Visualizer bag" << foundId;
+    logBagAdopted(bag.value(QStringLiteral("id")).toLongLong(), foundId);
     // Only a confirmed assignment may exempt the triggering shot from the
     // pending links. Adoption and creation both still need a shot PATCH.
     persistBagSyncIds(bag.value(QStringLiteral("id")).toLongLong(), foundId, roasterId, 0, &seen);

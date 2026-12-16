@@ -1342,7 +1342,7 @@ qint64 CoffeeBagStorage::findSameBeanBagStatic(QSqlDatabase& db, const CoffeeBag
 {
     QSqlQuery query(db);
     query.prepare(QStringLiteral("SELECT b.id, v.beanbase_id, v.roaster_name, v.coffee_name, b.kind, b.in_inventory, "
-                                 "COALESCE(b.last_used, 0), v.roast_date") + kBagFrom
+                                 "COALESCE(b.last_used, 0), v.roast_date, IFNULL(b.visualizer_bag_id, '')") + kBagFrom
                   + QStringLiteral("WHERE b.id <> :self")
                   + (openOnly ? QStringLiteral(" AND b.in_inventory = 1") : QString()));
     query.bindValue(":self", excludeId);
@@ -1363,7 +1363,8 @@ qint64 CoffeeBagStorage::findSameBeanBagStatic(QSqlDatabase& db, const CoffeeBag
             if (probe.kind == bag.kind && VisualizerSync::sameVisualizerBag(
                     probe.roasterName, probe.coffeeName, probe.roastDate,
                     bag.roasterName, bag.coffeeName, query.value(7).toString()))
-                return query.value(0).toLongLong();
+                matches.append({query.value(0).toLongLong(), query.value(8).toString().isEmpty() ? 1 : 0,
+                                query.value(5).toBool(), query.value(6).toLongLong()});
             continue;
         }
         const int match = sameBeanMatch(probe, bag);
@@ -1380,7 +1381,7 @@ qint64 CoffeeBagStorage::findSameBeanBagStatic(QSqlDatabase& db, const CoffeeBag
     std::sort(matches.begin(), matches.end(), [order](const Candidate& x, const Candidate& y) {
         if (x.match != y.match)
             return x.match > y.match;
-        if (order == SameBeanOrder::OpenThenRecent) {
+        if (order != SameBeanOrder::NewestFirst) {
             if (x.open != y.open)
                 return x.open;
             if (x.lastUsed != y.lastUsed)
