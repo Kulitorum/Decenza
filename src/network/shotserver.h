@@ -140,8 +140,6 @@ public:
     void adoptRemoteWebConnection(QTcpSocket* socket) override;
     void endRemoteWebSessions() override;
 
-    void setRelayClient(class RelayClient* client) { m_relayClient = client; }
-
     void setBatteryManager(BatteryManager* manager) { m_batteryManager = manager; }
 
 signals:
@@ -212,10 +210,6 @@ private:
 
     // Layout editor web UI
     void handleLayoutApi(QTcpSocket* socket, const QString& method, const QString& path);
-
-    // Pocket app pairing
-    void handlePocketPair(QTcpSocket* socket, const QByteArray& body);
-    void handlePocketStatus(QTcpSocket* socket);
 
     // HTTPS / TLS
     bool setupTls();
@@ -291,7 +285,6 @@ private:
     BatteryManager* m_batteryManager = nullptr;
     McpServer* m_mcpServer = nullptr;
     std::function<void(bool wake)> m_powerHandler;
-    class RelayClient* m_relayClient = nullptr;
     // The ONE way a socket leaves this class: clears every container in this class that can
     // hold it, then closes and deletes it.
     //
