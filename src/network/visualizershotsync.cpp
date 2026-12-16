@@ -716,8 +716,8 @@ void VisualizerShotSync::ensureBag(const QString& id, Resolved done, bool forSho
                             finish(retryBrand ? Resolution::Retry : Resolution::Conflict);
                             return;
                         }
-                        // The adopted bag is left push-pending, and endPass's retry
-                        // pushes it: a value set here wins, and a bag finished here
+                        // The adopted bag is left push-pending for the next retry of
+                        // pending bags: a value set here wins, and a bag finished here
                         // is archived there.
                         auto adopt = [detail, roaster](QSqlDatabase& db, const CoffeeBag& twin) {
                             return VisualizerUploader::adoptBagInTransaction(db, twin.toVariantMap(), detail, roaster);
@@ -944,8 +944,8 @@ void VisualizerShotSync::endPass()
     m_pageShots.clear();
     m_changedIds.clear();
     m_running = false;
-    // A bag edit parked by an earlier failure goes out now, rather than waiting
-    // for a shot upload that a desktop install may never make.
+    // Bags left push-pending, by a failed push or a link, are queued now rather
+    // than waiting for a shot upload that a desktop install may never make.
     m_uploader->retrySyncPendingBags();
 }
 
