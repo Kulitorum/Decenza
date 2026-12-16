@@ -1192,6 +1192,7 @@ private slots:
         SyncFixture f(freshDbPath());
         f.a.coffeeName = "Love  Tester";
         f.a.visualizerBagId.clear();
+        f.a.inInventory = scenario != "spaces";
         f.seed();
         const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
         const auto r = f.a.visualizerRoasterId;
@@ -1202,6 +1203,8 @@ private slots:
                                         {"data",QJsonArray{QJsonObject{{"id",id},{"archived_at",QJsonValue::Null}}}}})});
         f.network.responses.append({json(detail)});
         f.network.responses.append({json({{"id",r},{"name","Original"}})});
+        if (scenario == "spaces")
+            f.network.responses.append({json({{"id",id},{"name","Love Tester"},{"archived_at","2026-12-15T00:00:00Z"}})});
         if (scenario == "assigned") {
             bool done = false;
             f.sync.ensureBag(id, [&](auto) { done = true; });
@@ -1223,6 +1226,13 @@ private slots:
                 QVERIFY(!q.value(0).toBool());
             }
         });
+        if (scenario == "spaces") {
+            // The linked bag is pushed, and its finished state archives it there.
+            QTRY_COMPARE(f.network.requests.size(), 4);
+            QVERIFY(f.network.requests.last().url().path().endsWith(id));
+            QVERIFY(QJsonDocument::fromJson(f.network.requestBodies.last()).object().value("archived_at").isString());
+            QTRY_VERIFY(f.network.findChildren<QNetworkReply*>().isEmpty() && f.shots.isDbWorkIdle());
+        }
     }
 
     void visualizerRoasterFailure_data() { scenarios({"list", "create"}); }

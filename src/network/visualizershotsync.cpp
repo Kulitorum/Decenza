@@ -935,6 +935,9 @@ void VisualizerShotSync::endPass()
     if (m_imported || m_linked || m_moved || m_skipped || m_renamed)
         DIAG_DEBUG(VISUALIZER, "VisualizerShotSync") << "bag sync: imported" << m_imported << "linked" << m_linked
             << "renamed" << m_renamed << "reassigned" << m_moved << "skipped" << m_skipped << m_example;
+    if (m_linked)
+        DIAG_INFO(VISUALIZER, "VisualizerShotSync") << "bag sync: linked" << m_linked
+            << "bags here to their matching Visualizer bags; finished ones are archived there";
     m_renamed = m_imported = m_linked = m_moved = m_skipped = 0;
     m_example.clear();
     m_reportedRecipeMatch = false;
