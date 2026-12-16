@@ -2,7 +2,7 @@
 
 Every place Decenza works around a Qt defect or missing Qt feature, with the Qt issue that tracks it. CLAUDE.md's rule: no new row without a verified defect and a QTBUG (a missing feature or a build-speed workaround says why instead), and on each Qt upgrade check every issue's status and remove what the new release fixes. Line numbers drift; search for the cited QTBUG.
 
-Last checked against Qt 6.12.1 (2026-11-23); the bugs we filed, and their fixes, rechecked 2026-11-27. A report is filed when we are at least 75% sure it is a Qt bug rather than intended behaviour.
+Last checked against Qt 6.12.1 (2026-12-15); the bugs we filed, and their fixes, rechecked 2026-12-15. A report is filed when we are at least 75% sure it is a Qt bug rather than intended behaviour.
 
 ## Kept
 
@@ -25,11 +25,11 @@ Last checked against Qt 6.12.1 (2026-11-23); the bugs we filed, and their fixes,
 | `src/remote/remoteservice.h` | QtRO: an in-process replica never reaches `State::Valid` | QTBUG-152555 | Reported |
 | `src/remote/localfileselection.cpp` | Wasm: `weblocalfile:` QFile reads block the main thread (`suspendExclusive`) | None: feature request, not filed | |
 | `src/controllers/maincontroller.h` (QML_FOREIGN wrappers) | QML: `new T` is preferred over `T::create()` when T is default-constructible | QTBUG-119369 | Reported |
-| `tests/tst_qmlregistration.cpp` (`noRuntimeRegistrationIntoTheModule`) | QML: a `qmlRegister*` or `qmlTypeId` call into a plugin-less module before its first import drops every `QML_ELEMENT` type in it, silently | QTBUG-152559 | In Progress (6.13). Qt accepts the `qmlTypeId` half only; mixing registration styles stays unsupported, so the guard is permanent |
+| `tests/tst_qmlregistration.cpp` (`noRuntimeRegistrationIntoTheModule`) | QML: a `qmlRegister*` or `qmlTypeId` call into a plugin-less module before its first import drops every `QML_ELEMENT` type in it, silently | QTBUG-152559 | Fixed (6.12.2) for the `qmlTypeId` half only; mixing registration styles stays unsupported, so the guard is permanent |
 | `qml/components/OperationCompletionOverlay.qml` | qmlcachegen segfaults on the call inside the bool binding | QTBUG-152061 | Fixed (6.12.2) |
 | `qml/components/graphs/DecenzaGraphsTheme.qml` | Qt Graphs: no tick-length setting | QTBUG-151286 | Open |
-| `src/history/coffeebagstorage.cpp` | QSQLITE: `numRowsAffected()` reports the connection's latest statement | QTBUG-152551 | Open |
-| `src/network/screencaptureservice.cpp` (`isExposed()` guard) | Android, threaded render loop: `grabWindow()` on a window hidden after its first frame calls `beginFrame()` with a null swapchain and crashes. New in 6.12.1: qtbase `debe8a9a46` releases the swapchain on surface destruction | QTBUG-152982 | Reported |
+| `src/history/coffeebagstorage.cpp` | QSQLITE: `numRowsAffected()` reports the connection's latest statement | QTBUG-152551 | Fixed (6.12.2) |
+| `src/network/screencaptureservice.cpp` (`isExposed()` guard) | Android, threaded render loop: `grabWindow()` on a window hidden after its first frame calls `beginFrame()` with a null swapchain and crashes. New in 6.12.1: qtbase `debe8a9a46` releases the swapchain on surface destruction | QTBUG-152982 | In Review (Gerrit 798239) |
 | `qml/components/GrindPickerDialog.qml` (`wheelDelegate` implicitHeight) | Tumbler: rows created inside its own `currentIndex` assignment are never sized, so a delegate with no implicit height stays at 0 | QTBUG-152903 | Reported |
 | `qml/components/GrindPickerDialog.qml` (`_nudge`) | Tumbler: no accessible role, value or increase/decrease action, so a screen reader cannot turn the wheel | QTBUG-124263 | Reported. On a fix, drop the hand-set role, description and `_nudge` handlers |
 | `src/core/markdownrenderer.h` | Markdown import: an inline `<img>` without `/>` swallows the rest of the document | QTBUG-134796 | Reported |
