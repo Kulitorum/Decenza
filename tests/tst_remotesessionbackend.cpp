@@ -83,6 +83,14 @@ class tst_RemoteSessionBackend final : public QObject
 private slots:
     void initTestCase() { HostSessionTest::exportIdentity(); }
     void init() { QTest::failOnWarning(); }
+    // RemoteObjectConnection::close() retires its node through a queued call that
+    // then deleteLater()s it. A test that ends without spinning the event loop
+    // leaves both undelivered, and LSan reports the node's whole tree at exit.
+    void cleanup()
+    {
+        QCoreApplication::sendPostedEvents();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
 
     void appearanceUpdatesWithoutAdvancingTelemetry()
     {
