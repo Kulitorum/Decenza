@@ -4,6 +4,7 @@
 #include "shothistorystorage.h"
 #include "bagjoin.h"
 #include "equipmentjoin.h"
+#include "equipmentstorage.h"
 #include "shothistorystorage_internal.h"
 
 #include "core/dbutils.h"
@@ -1094,8 +1095,8 @@ void ShotHistoryStorage::requestLatestGrindForBeanRequest(const QString& request
 
 // Reads every shot.
 // Measured 2026-11-08 on a 2023 MacBook Pro, warm cache: 5 ms at 1,339 shots
-// (24 MB DB), 36 ms at 13,390 (140 MB). It runs on a DB thread when a bean is
-// picked, so nothing waits on it.
+// (24 MB DB), 36 ms at 13,390 (140 MB). It runs on a DB thread when a bean,
+// profile or equipment is picked, so nothing waits on it.
 QVariantMap ShotHistoryStorage::loadRecipeGrindDefaultStatic(QSqlDatabase& db,
                                                             const QString& beanBaseId,
                                                             const QString& beanBrand,
@@ -1136,13 +1137,7 @@ QVariantMap ShotHistoryStorage::loadRecipeGrindDefaultStatic(QSqlDatabase& db,
     // The recipe's package, plus every package with the same grinder model. An
     // unnamed grinder matches only its own package.
     QSet<qint64> packages{equipmentId};
-    QSqlQuery grinder(db);
-    grinder.prepare(QStringLiteral("SELECT IFNULL(model, '') FROM equipment_items "
-                                   "WHERE package_id = ? AND kind = 'grinder' ORDER BY id LIMIT 1"));
-    grinder.addBindValue(equipmentId);
-    if (!grinder.exec())
-        return failed("grinder", grinder);
-    const QString model = grinder.next() ? grinder.value(0).toString() : QString();
+    const QString model = EquipmentStorage::loadGrinderItemStatic(db, equipmentId).model;
     if (!model.trimmed().isEmpty()) {
         // grinderModelMatchSql filters a column named equipment_id.
         QSqlQuery same(db);

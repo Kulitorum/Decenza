@@ -1604,11 +1604,8 @@ T.Page {
     function refreshGrindDefault() {
         if (_grindUserEdited)
             return
-        fGrind = ""
-        fRpmPinned = 0
-        _grindDefaultContext = ""
-        _grindDefaultSource = ""
         requestRecipeGrindDefault()
+        applyGrindDefault()
     }
 
     // A new recipe's grind: this bean's own shot with this profile on this grinder,
@@ -1632,6 +1629,25 @@ T.Page {
             .filter(function(value) { return value && String(value).length > 0 }).join(" · ")
     }
     onGrindSuggestionChanged: applyGrindDefault()
+
+    function grindDefaultContextText(): string {
+        switch (_grindDefaultSource) {
+        case "ugs":
+            return TranslationManager.translate("recipes.wizard.grindHistoryUgs",
+                "Starting from the suggestion below.")
+        case "grinderProfile":
+            return TranslationManager.translate("recipes.wizard.grindHistoryGrinderProfile",
+                "No shots of this bean with this profile on this grinder yet. Starting from its last grind with this profile: %1")
+                .arg(_grindDefaultContext)
+        case "grinder":
+            return TranslationManager.translate("recipes.wizard.grindHistoryGrinder",
+                "No shots with this profile on this grinder yet. Starting from its last grind: %1")
+                .arg(_grindDefaultContext)
+        default:
+            return TranslationManager.translate("recipes.wizard.grindHistoryContext",
+                "Last used with: %1").arg(_grindDefaultContext)
+        }
+    }
 
     function requestLatestGrindForSelection() {
         _latestGrindRequestId = ""
@@ -3123,17 +3139,7 @@ T.Page {
                                 visible: wizardPage._grindDefaultContext !== ""
                                          || wizardPage._grindDefaultSource === "ugs"
                                 Layout.fillWidth: true
-                                text: wizardPage._grindDefaultSource === "ugs"
-                                      ? TranslationManager.translate("recipes.wizard.grindHistoryUgs",
-                                            "No shots of this bean with this profile on this grinder yet. Starting from the suggestion below.")
-                                      : (wizardPage._grindDefaultSource === "grinderProfile"
-                                       ? TranslationManager.translate("recipes.wizard.grindHistoryGrinderProfile",
-                                             "No shots of this bean with this profile on this grinder yet. Starting from its last grind with this profile: %1")
-                                       : wizardPage._grindDefaultSource === "grinder"
-                                       ? TranslationManager.translate("recipes.wizard.grindHistoryGrinder",
-                                             "No shots with this profile on this grinder yet. Starting from its last grind: %1")
-                                       : TranslationManager.translate("recipes.wizard.grindHistoryContext",
-                                             "Last used with: %1")).arg(wizardPage._grindDefaultContext)
+                                text: wizardPage.grindDefaultContextText()
                                 font: Theme.captionFont
                                 color: Theme.textSecondaryColor
                                 wrapMode: Text.WordWrap

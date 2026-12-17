@@ -114,6 +114,7 @@ private slots:
     void vesselEditorKeepsSubmittedValuesAndFixedOnlyContexts();
     void recipeWaterEditorPreservesLegacyValuesAndConvertsTea();
     void recipeGrindHistoryRespectsEditsAndResponseOrder();
+    void recipeEquipmentChangeRefreshesGrindDefault();
     void recipeDraftKeepsOptionalBlocksAndClonesSavedSettings();
     void recipeWaterPreviewPassesSelectedProfileRecommendation();
     void brewDialogOwnSaveRebasesOnlyAcknowledgedFields();
@@ -1482,6 +1483,46 @@ void TestCustomWidgetHtml::recipeGrindHistoryRespectsEditsAndResponseOrder()
         shotFirst && grindFirst && staleIgnored && clearPreserved && editPreserved
             && noHistory && ugsFirst && historyBack && ownWins;
     )JS").arg(applyShot, callback));
+    QVERIFY2(!result.isError(), qPrintable(result.toString()));
+    QVERIFY(result.toBool());
+}
+
+// A grind is only meaningful on its own grinder: picking other equipment drops the
+// old grinder's default and asks again for the new one.
+void TestCustomWidgetHtml::recipeEquipmentChangeRefreshesGrindDefault()
+{
+    const auto source = readSource(SrcPath::kRecipeWizard);
+    QString functions;
+    for (const char* name : {"function selectEquipment(", "function refreshGrindDefault(",
+                             "function requestRecipeGrindDefault(", "function applyGrindDefault("}) {
+        const auto lifted = liftFunction(source, QLatin1String(name));
+        QVERIFY2(!lifted.isEmpty(), name);
+        functions += lifted + QLatin1Char('\n');
+    }
+    QJSEngine engine;
+    const auto result = engine.evaluate(QStringLiteral(R"JS(
+        var mode = "create", promoteShotId = 0, _grindUserEdited = false, hasBean = true;
+        var activeTemplate = {grind: true}, visible = true;
+        var fBeanBaseId = "A", fRoaster = "R", fCoffee = "C", fProfileTitle = "P";
+        var fEquipmentId = 1, fEquipmentName = "", fEquipmentGrinderBrand = "", fEquipmentGrinderModel = "";
+        var _equipmentChoiceMade = false, _selectedPackage = {};
+        var _grindDefaultRequestId = "", _grindDefaultWaiting = false;
+        var _grindDefaultResult = {grinderSetting: "30", profileName: "P"};
+        var _grindDefaultSource = "", _grindDefaultContext = "P", _hasGrindSuggestion = false;
+        var grindSuggestion = {}, fGrind = "30", fRpmPinned = 900, sent = [];
+        var RecipeContext = {historyReady: true, newRequestId: function() { return "r" + sent.length; },
+                             requestHistory: function(id, op, fields) { sent.push(fields); }};
+        function equipmentName(pkg) { return pkg.name; }
+        function requestGrindHint() {}
+        %1
+        selectEquipment({id: 2, name: "Niche"});
+        var refreshed = fGrind === "" && fRpmPinned === 0 && _grindDefaultContext === ""
+            && sent.length === 1 && sent[0].equipmentId === 2 && sent[0].profileName === "P";
+        // No grinder, no grind, and nothing asked.
+        fGrind = "15";
+        selectEquipment({isNone: true});
+        refreshed && fGrind === "" && sent.length === 1;
+    )JS").arg(functions));
     QVERIFY2(!result.isError(), qPrintable(result.toString()));
     QVERIFY(result.toBool());
 }
