@@ -982,6 +982,15 @@ void NativeRecipeContextSource::requestHistory(QString requestId, QString operat
         return;
     }
     m_pendingRequestIds.insert(requestId, operation);
+    // A package id, -1 or 0 (none), as an integral number within JS's safe range.
+    const auto equipmentIdField = [&fields](qint64* out) {
+        double number = 0;
+        if (!finiteNumber(fields.value(QStringLiteral("equipmentId")), &number)
+            || std::floor(number) != number || number < -1 || number > 9007199254740991.0)
+            return false;
+        *out = static_cast<qint64>(number);
+        return true;
+    };
     if (operation == QLatin1String("grindContext")) {
         QString brand, model, current;
         bool windowOk = false;
@@ -1080,37 +1089,39 @@ void NativeRecipeContextSource::requestHistory(QString requestId, QString operat
         return;
     }
     if (operation == QLatin1String("recipeGrindDefault")) {
-        QString id, brand, bean;
+        QString id, brand, bean, profile;
+        qint64 equipmentId = 0;
         if (!ServiceValue::hasExactKeys(fields, {QStringLiteral("beanBaseId"),
                                                 QStringLiteral("beanBrand"),
-                                                QStringLiteral("beanType")})
+                                                QStringLiteral("beanType"),
+                                                QStringLiteral("equipmentId"),
+                                                QStringLiteral("profileName")})
             || !stringField(QStringLiteral("beanBaseId"), &id)
             || !stringField(QStringLiteral("beanBrand"), &brand)
-            || !stringField(QStringLiteral("beanType"), &bean)) {
+            || !stringField(QStringLiteral("beanType"), &bean)
+            || !stringField(QStringLiteral("profileName"), &profile)
+            || !equipmentIdField(&equipmentId)) {
             m_pendingRequestIds.remove(requestId);
             fail(QStringLiteral("invalidFields"));
             return;
         }
-        m_history->requestRecipeGrindDefault(requestId, id, brand, bean);
+        m_history->requestRecipeGrindDefault(requestId, id, brand, bean, equipmentId, profile);
         return;
     }
     if (operation == QLatin1String("latestGrindForBean")) {
         QString brand, bean, roast;
-        double equipmentNumber = 0;
+        qint64 equipmentId = 0;
         if (!ServiceValue::hasExactKeys(fields, {QStringLiteral("beanBrand"), QStringLiteral("beanType"),
                                 QStringLiteral("roastLevel"), QStringLiteral("equipmentId")})
             || !stringField(QStringLiteral("beanBrand"), &brand)
             || !stringField(QStringLiteral("beanType"), &bean)
             || !stringField(QStringLiteral("roastLevel"), &roast)
-            || !finiteNumber(fields.value(QStringLiteral("equipmentId")), &equipmentNumber)
-            || std::floor(equipmentNumber) != equipmentNumber
-            || equipmentNumber < -1 || equipmentNumber > 9007199254740991.0) {
+            || !equipmentIdField(&equipmentId)) {
             m_pendingRequestIds.remove(requestId);
             fail(QStringLiteral("invalidFields"));
             return;
         }
-        m_history->requestLatestGrindForBeanRequest(
-            requestId, brand, bean, roast, static_cast<qint64>(equipmentNumber));
+        m_history->requestLatestGrindForBeanRequest(requestId, brand, bean, roast, equipmentId);
         return;
     }
     m_pendingRequestIds.remove(requestId);

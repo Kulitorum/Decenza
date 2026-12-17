@@ -311,6 +311,12 @@ T.Page {
     property bool _grindDefaultWaiting: false
     property bool _grindUserEdited: false
     property string _grindDefaultContext: ""
+    // The history reply, kept so a later grind suggestion can be weighed against it.
+    property var _grindDefaultResult: ({})
+    // "" = this bean's own shot with this profile; "ugs" = the grind suggestion;
+    // "grinderProfile" = any bean's with this profile on this grinder; "grinder" =
+    // the grinder's last grind.
+    property string _grindDefaultSource: ""
 
     function requestPromotedShotWhenReady() {
         if (!_promoteShotWaitingForHistory || promoteShotId <= 0
@@ -1013,6 +1019,8 @@ T.Page {
                 _grindDefaultRequestId = ""
                 _grindDefaultWaiting = false
                 _grindDefaultContext = ""
+                _grindDefaultSource = ""
+                _grindDefaultResult = ({})
                 if (!_grindUserEdited) { fGrind = ""; fRpmPinned = 0 }
                 requestGrindHint()
             }
@@ -1031,6 +1039,7 @@ T.Page {
         _grindDefaultRequestId = ""
         _grindDefaultWaiting = false
         _grindDefaultContext = ""
+        _grindDefaultSource = ""
         if (!_grindUserEdited) {
             fGrind = ""
             fRpmPinned = 0
@@ -1096,6 +1105,7 @@ T.Page {
         // Tea temp is left to applyDetailsPrefill: pre-seeding it here would keep
         // that chain's `fTeaTempC <= 0` gate shut.
         suggestName()
+        refreshGrindDefault()
         stepDone("details")
         applyDetailsPrefill()
     }
@@ -1119,6 +1129,7 @@ T.Page {
             fEquipmentGrinderBrand = ""; fEquipmentGrinderModel = ""
             _selectedPackage = ({})
             requestGrindHint()
+            refreshGrindDefault()
             return
         }
         fEquipmentId = pkg.id
@@ -1127,6 +1138,7 @@ T.Page {
         fEquipmentGrinderModel = pkg.grinderModel || ""
         _selectedPackage = pkg
         requestGrindHint()
+        refreshGrindDefault()
     }
 
     // Scoped to the selected package (0 = unscoped); cleared first so a stale hint
@@ -1573,8 +1585,9 @@ T.Page {
     function requestRecipeGrindDefault() {
         _grindDefaultRequestId = ""
         _grindDefaultWaiting = false
+        _grindDefaultResult = ({})
         if (mode !== "create" || promoteShotId > 0 || _grindUserEdited
-                || !hasBean || !activeTemplate.grind)
+                || !hasBean || !activeTemplate.grind || fEquipmentId <= 0)
             return
         if (!visible || !RecipeContext.historyReady) {
             _grindDefaultWaiting = true
@@ -1582,7 +1595,58 @@ T.Page {
         }
         _grindDefaultRequestId = RecipeContext.newRequestId()
         RecipeContext.requestHistory(_grindDefaultRequestId, "recipeGrindDefault",
-            { beanBaseId: fBeanBaseId, beanBrand: fRoaster, beanType: fCoffee })
+            { beanBaseId: fBeanBaseId, beanBrand: fRoaster, beanType: fCoffee,
+              equipmentId: fEquipmentId, profileName: fProfileTitle })
+    }
+
+    // The default depends on the grinder (and, for its fallback, the profile),
+    // so one from the previous choice must go.
+    function refreshGrindDefault() {
+        if (_grindUserEdited)
+            return
+        requestRecipeGrindDefault()
+        applyGrindDefault()
+    }
+
+    // A new recipe's grind: this bean's own shot with this profile on this grinder,
+    // else the UGS-chart suggestion, else the grinder's history from other beans.
+    function applyGrindDefault() {
+        if (mode !== "create" || promoteShotId > 0 || _grindUserEdited)
+            return
+        const r = _grindDefaultResult || {}
+        const own = r.grinderSetting && !r.source
+        if (!own && _hasGrindSuggestion) {
+            fGrind = grindSuggestion.setting
+            fRpmPinned = Number(grindSuggestion.startRpm || 0)
+            _grindDefaultSource = "ugs"
+            _grindDefaultContext = ""
+            return
+        }
+        fGrind = r.grinderSetting ? String(r.grinderSetting) : ""
+        fRpmPinned = Number(r.rpm) || 0
+        _grindDefaultSource = String(r.source || "")
+        _grindDefaultContext = [r.source ? r.coffeeName : "", r.profileName, r.equipmentName]
+            .filter(function(value) { return value && String(value).length > 0 }).join(" · ")
+    }
+    onGrindSuggestionChanged: applyGrindDefault()
+
+    function grindDefaultContextText(): string {
+        switch (_grindDefaultSource) {
+        case "ugs":
+            return TranslationManager.translate("recipes.wizard.grindHistoryUgs",
+                "Starting from the suggestion below.")
+        case "grinderProfile":
+            return TranslationManager.translate("recipes.wizard.grindHistoryGrinderProfile",
+                "No shots of this bean with this profile on this grinder yet. Starting from its last grind with this profile: %1")
+                .arg(_grindDefaultContext)
+        case "grinder":
+            return TranslationManager.translate("recipes.wizard.grindHistoryGrinder",
+                "No shots with this profile on this grinder yet. Starting from its last grind: %1")
+                .arg(_grindDefaultContext)
+        default:
+            return TranslationManager.translate("recipes.wizard.grindHistoryContext",
+                "Last used with: %1").arg(_grindDefaultContext)
+        }
     }
 
     function requestLatestGrindForSelection() {
@@ -1743,12 +1807,10 @@ T.Page {
         function onHistoryCompleted(requestId, operation, success, result, reason) {
             if (operation === "recipeGrindDefault" && requestId === wizardPage._grindDefaultRequestId) {
                 wizardPage._grindDefaultRequestId = ""
-                if (success && !wizardPage._grindUserEdited && result && result.grinderSetting) {
-                    wizardPage.fGrind = String(result.grinderSetting)
-                    wizardPage.fRpmPinned = Number(result.rpm) || 0
-                    wizardPage._grindDefaultContext = [result.profileName, result.equipmentName]
-                        .filter(function(value) { return value && String(value).length > 0 }).join(" · ")
-                } else if (!success && !RecipeContext.historyReady) {
+                if (success) {
+                    wizardPage._grindDefaultResult = result || {}
+                    wizardPage.applyGrindDefault()
+                } else if (!RecipeContext.historyReady) {
                     wizardPage._grindDefaultWaiting = true
                 }
                 return
@@ -1893,6 +1955,7 @@ T.Page {
                 wizardPage.fEquipmentId = id
                 EquipmentService.requestInventory()
                 wizardPage.requestGrindHint()
+                wizardPage.refreshGrindDefault()
             }
         }
     }
@@ -3074,9 +3137,9 @@ T.Page {
                             }
                             Label {
                                 visible: wizardPage._grindDefaultContext !== ""
+                                         || wizardPage._grindDefaultSource === "ugs"
                                 Layout.fillWidth: true
-                                text: TranslationManager.translate("recipes.wizard.grindHistoryContext",
-                                      "Last used with: %1").arg(wizardPage._grindDefaultContext)
+                                text: wizardPage.grindDefaultContextText()
                                 font: Theme.captionFont
                                 color: Theme.textSecondaryColor
                                 wrapMode: Text.WordWrap
@@ -3114,8 +3177,8 @@ T.Page {
                                         Accessible.role: Accessible.StaticText
                                         Accessible.name: text
                                     }
-                                    // Tap to accept: an estimate can be wrong (#1223),
-                                    // so it never fills the field by itself.
+                                    // Tap to accept. It fills the field by itself only as a
+                                    // new recipe's default (applyGrindDefault).
                                     AccessibleButton {
                                         // Also when only the RPM differs: Use pins it too.
                                         visible: wizardPage._hasGrindSuggestion
@@ -3136,6 +3199,7 @@ T.Page {
                                             if (rpm > 0) wizardPage.fRpmPinned = rpm
                                             wizardPage._grindUserEdited = true
                                             wizardPage._grindDefaultContext = ""
+                                            wizardPage._grindDefaultSource = ""
                                             wizardPage._detailsUserEdited = true
                                         }
                                     }
@@ -3155,12 +3219,14 @@ T.Page {
                                     wizardPage.fGrind = v
                                     wizardPage._grindUserEdited = true
                                     wizardPage._grindDefaultContext = ""
+                                    wizardPage._grindDefaultSource = ""
                                     wizardPage._detailsUserEdited = true
                                 }
                                 onRpmCommitted: function(rpm) {
                                     wizardPage.fRpmPinned = rpm
                                     wizardPage._grindUserEdited = true
                                     wizardPage._grindDefaultContext = ""
+                                    wizardPage._grindDefaultSource = ""
                                     wizardPage._detailsUserEdited = true
                                 }
                             }
@@ -3172,6 +3238,7 @@ T.Page {
                                     wizardPage.fRpmPinned = 0
                                     wizardPage._grindUserEdited = true
                                     wizardPage._grindDefaultContext = ""
+                                    wizardPage._grindDefaultSource = ""
                                     wizardPage._detailsUserEdited = true
                                 }
                             }

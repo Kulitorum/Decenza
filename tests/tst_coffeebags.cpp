@@ -2315,67 +2315,110 @@ private slots:
     void recipeGrindDefaultMatchesBeanIdentity() {
         const QString path = freshDb();
         withRawDb(path, "recipe_grind_default", [&](QSqlDatabase& db) {
-            auto shot = [&](qint64 timestamp, const QString& id, const QString& grind, int rpm) {
-                const QVariant values = recordedRow(db, -1, "Roaster", "Coffee", {}, id);
+            const auto package = [&](const char* name, const QString& brand, const QString& model) {
+                EquipmentPackage equipment;
+                equipment.name = QLatin1String(name);
+                return EquipmentStorage::createPackageWithGrinderStatic(db, equipment, brand, model, "");
+            };
+            const qint64 niche = package("Kitchen grinder", "Niche", "Zero");
+            QVERIFY(niche > 0);
+            auto shot = [&](qint64 timestamp, const QString& id, const QString& grind, int rpm,
+                            qint64 equipmentId, const QString& profile = QStringLiteral("Profile"),
+                            const QString& coffee = QStringLiteral("Coffee")) {
+                const QVariant values = recordedRow(db, -1, "Roaster", coffee, {}, id);
                 QSqlQuery q(db);
                 q.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, "
-                          "bean_values_id, grinder_setting, rpm) "
-                          "VALUES (?, ?, 'Profile', 30, ?, ?, ?)");
+                          "bean_values_id, grinder_setting, rpm, equipment_id) "
+                          "VALUES (?, ?, ?, 30, ?, ?, ?, ?)");
                 q.addBindValue(QUuid::createUuid().toString(QUuid::WithoutBraces));
                 q.addBindValue(timestamp);
+                q.addBindValue(profile);
                 q.addBindValue(values);
                 q.addBindValue(grind);
                 q.addBindValue(rpm);
+                q.addBindValue(equipmentId);
                 QVERIFY(q.exec());
             };
-            shot(100, "A", "10", 800);
-            shot(200, "", "11", 900);
-            auto result = ShotHistoryStorage::loadRecipeGrindDefaultStatic(db, "A", " roaster ", "COFFEE");
+            const auto load = [&](const QString& id, const QString& brand, const QString& type,
+                                  qint64 equipmentId, const QString& profile = QStringLiteral("Profile")) {
+                return ShotHistoryStorage::loadRecipeGrindDefaultStatic(db, id, brand, type,
+                                                                        equipmentId, profile);
+            };
+            shot(100, "A", "10", 800, niche);
+            shot(200, "", "11", 900, niche);
+            auto result = load("A", " roaster ", "COFFEE", niche);
             QCOMPARE(result.value("grinderSetting").toString(), QString("11"));
             QCOMPARE(result.value("rpm").toInt(), 900);
+            QCOMPARE(result.value("equipmentName").toString(), QString("Kitchen grinder"));
+            QVERIFY(!result.contains("source"));
+            // No grinder, no grind.
+            QVERIFY(load("A", "Roaster", "Coffee", 0).isEmpty());
 
             // A conflicting identity excludes the nameless fallback, not the
             // explicit canonical match, even when the conflicting shot is newer.
-            shot(300, "B", "12", 1000);
-            result = ShotHistoryStorage::loadRecipeGrindDefaultStatic(db, "A", "Roaster", "Coffee");
-            QCOMPARE(result.value("grinderSetting").toString(), QString("10"));
-            QVERIFY(ShotHistoryStorage::loadRecipeGrindDefaultStatic(db, "", "Roaster", "Coffee").isEmpty());
-            QVERIFY(ShotHistoryStorage::loadRecipeGrindDefaultStatic(db, "", "Roaster", "").isEmpty());
+            shot(300, "B", "12", 1000, niche);
+            QCOMPARE(load("A", "Roaster", "Coffee", niche).value("grinderSetting").toString(), QString("10"));
+            QCOMPARE(load("", "Roaster", "Coffee", niche).value("source").toString(), QString("grinderProfile"));
+            QVERIFY(load("", "Roaster", "", niche).isEmpty());
 
             // Equal timestamps use the later shot ID; an empty grind is skipped.
-            shot(400, "A", "13", 1100);
-            shot(400, "A", "14", 1200);
-            shot(500, "A", "", 1300);
-            result = ShotHistoryStorage::loadRecipeGrindDefaultStatic(db, "A", "Roaster", "Coffee");
+            shot(400, "A", "13", 1100, niche);
+            shot(400, "A", "14", 1200, niche);
+            shot(500, "A", "", 1300, niche);
+            result = load("A", "Roaster", "Coffee", niche);
             QCOMPARE(result.value("grinderSetting").toString(), QString("14"));
             QCOMPARE(result.value("rpm").toInt(), 1200);
+            QCOMPARE(result.value("timestamp").toLongLong(), qint64(400));
 
-            EquipmentPackage equipment;
-            equipment.name = "Kitchen grinder";
-            const qint64 packageId = EquipmentStorage::createPackageWithGrinderStatic(
-                db, equipment, "Niche", "Zero", "");
-            QVERIFY(packageId > 0);
-            shot(600, "A", "15", 1400);
+            // The newest shot was on another grinder: a recipe on the Niche must
+            // not start from it. A second package with the same grinder model counts.
+            const qint64 philos = package("Office grinder", "Mazzer", "Philos");
+            const qint64 twin = package("Travel grinder", "Niche", " zero ");
+            QVERIFY(philos > 0 && twin > 0);
+            shot(700, "A", "30", 0, philos);
+            const auto grindOn = [&](qint64 equipmentId) {
+                return load("A", "Roaster", "Coffee", equipmentId).value("grinderSetting").toString();
+            };
+            QCOMPARE(grindOn(niche), QString("14"));
+            QCOMPARE(grindOn(twin), QString("14"));
+            QCOMPARE(grindOn(philos), QString("30"));
+            // This bean on this grinder with another profile is not this recipe's grind.
+            shot(750, "A", "99", 0, niche, "Turbo");
+            QCOMPARE(grindOn(niche), QString("14"));
+
+            // No shot of this bean with this profile on the grinder: the grinder's
+            // newest with this profile from any bean, else its newest of all.
+            const qint64 lagom = package("New grinder", "Lagom", "P64");
+            QVERIFY(lagom > 0);
+            QVERIFY(grindOn(lagom).isEmpty());
+            shot(800, "Z", "40", 0, lagom, "Profile", "Other Coffee");
+            shot(900, "Z", "50", 0, lagom, "Turbo", "Other Coffee");
+            shot(950, "A", "60", 0, lagom, "Turbo");
+            result = load("A", "Roaster", "Coffee", lagom);
+            QCOMPARE(result.value("grinderSetting").toString(), QString("40"));
+            QCOMPARE(result.value("source").toString(), QString("grinderProfile"));
+            QCOMPARE(result.value("coffeeName").toString(), QString("Other Coffee"));
+            result = load("A", "Roaster", "Coffee", lagom, "Blooming");
+            QCOMPARE(result.value("grinderSetting").toString(), QString("60"));
+            QCOMPARE(result.value("source").toString(), QString("grinder"));
+
             QSqlQuery context(db);
-            context.prepare("UPDATE shots SET equipment_id = ? WHERE timestamp = 600");
-            context.addBindValue(packageId);
-            QVERIFY(context.exec());
-            result = ShotHistoryStorage::loadRecipeGrindDefaultStatic(db, "A", "Roaster", "Coffee");
-            QCOMPARE(result.value("grinderSetting").toString(), QString("15"));
-            QCOMPARE(result.value("profileName").toString(), QString("Profile"));
-            QCOMPARE(result.value("equipmentName").toString(), QString("Kitchen grinder"));
-            QCOMPARE(result.value("timestamp").toLongLong(), qint64(600));
             QVERIFY(context.exec("DROP VIEW bags_current"));
             QString error;
             QTest::ignoreMessage(QtWarningMsg, QRegularExpression("recipe grind default: .* query failed"));
             QVERIFY(ShotHistoryStorage::loadRecipeGrindDefaultStatic(
-                db, "A", "Roaster", "Coffee", &error).isEmpty());
+                db, "A", "Roaster", "Coffee", niche, "Profile", &error).isEmpty());
             QCOMPARE(error, QStringLiteral("queryFailed"));
         });
 
         // Bags alone can make the names ambiguous: two bags of the same
         // roaster/coffee carry different Bean Base ids, and no shot says so.
         withRawDb(freshDb(), "recipe_grind_default_bags", [&](QSqlDatabase& db) {
+            EquipmentPackage equipment;
+            equipment.name = "Grinder";
+            const qint64 grinder = EquipmentStorage::createPackageWithGrinderStatic(
+                db, equipment, "Niche", "Zero", "");
+            QVERIFY(grinder > 0);
             QSqlQuery q(db);
             for (const char* id : {"X", "Y"}) {
                 CoffeeBag bag;
@@ -2388,22 +2431,27 @@ private slots:
                             const QString& id, const QString& grind) {
                 const QVariant values = recordedRow(db, -1, brand, type, {}, id);
                 q.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, "
-                          "bean_values_id, grinder_setting) "
-                          "VALUES (?, ?, 'Profile', 30, ?, ?)");
+                          "bean_values_id, grinder_setting, equipment_id) "
+                          "VALUES (?, ?, 'Profile', 30, ?, ?, ?)");
                 q.addBindValue(QUuid::createUuid().toString(QUuid::WithoutBraces));
                 q.addBindValue(timestamp);
                 q.addBindValue(values);
                 q.addBindValue(grind);
+                q.addBindValue(grinder);
                 QVERIFY(q.exec());
             };
             shot(100, "Roaster", "Coffee", "X", "20");
             shot(200, "Roaster", "Coffee", "", "21");
             shot(300, "", "", "", "22");
-            QVERIFY(ShotHistoryStorage::loadRecipeGrindDefaultStatic(db, "", "Roaster", "Coffee").isEmpty());
-            QCOMPARE(ShotHistoryStorage::loadRecipeGrindDefaultStatic(db, "X", "Roaster", "Coffee")
-                         .value("grinderSetting").toString(), QString("20"));
-            // Empty names never match a nameless shot.
-            QVERIFY(ShotHistoryStorage::loadRecipeGrindDefaultStatic(db, "A", "", "").isEmpty());
+            // Ambiguous names, or none, are never this bean: only the grinder's history.
+            QCOMPARE(ShotHistoryStorage::loadRecipeGrindDefaultStatic(db, "", "Roaster", "Coffee", grinder, "Profile")
+                         .value("source").toString(), QString("grinderProfile"));
+            const auto own = ShotHistoryStorage::loadRecipeGrindDefaultStatic(db, "X", "Roaster", "Coffee",
+                                                                              grinder, "Profile");
+            QCOMPARE(own.value("grinderSetting").toString(), QString("20"));
+            QVERIFY(!own.contains("source"));
+            QCOMPARE(ShotHistoryStorage::loadRecipeGrindDefaultStatic(db, "A", "", "", grinder, "Profile")
+                         .value("source").toString(), QString("grinderProfile"));
         });
     }
 
