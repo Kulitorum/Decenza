@@ -201,7 +201,8 @@ public:
                                          const QString& roastLevel,
                                          qint64 equipmentId = 0);
     void requestRecipeGrindDefault(const QString& requestId, const QString& beanBaseId,
-                                   const QString& beanBrand, const QString& beanType);
+                                   const QString& beanBrand, const QString& beanType,
+                                   qint64 equipmentId, const QString& profileName);
     void requestDistinctBeanBrandsForRequest(const QString& requestId);
     void requestDistinctBeanTypesForBrandForRequest(const QString& requestId,
                                                     const QString& beanBrand);
@@ -217,11 +218,15 @@ public:
                                                     const QString& beanType,
                                                     const QString& roastLevel,
                                                     qint64 equipmentId = 0);
-    // A shot matches by exact Bean Base id, or by brand+type when either side lacks an id
-    // (off when those names map to more than one canonical id). Newest match wins, ties by
-    // higher shot id; any profile or equipment. Scans shots: call on a DB thread.
+    // Only shots on equipmentId's package or one whose grinder model matches
+    // (grinderModelMatchSql); none without a package. Newest wins, ties by higher shot id:
+    // this bean's shot on profileName (exact Bean Base id, or brand+type when either side
+    // lacks an id and those names map to one canonical id); else any bean's on
+    // profileName, `source` "grinderProfile"; else any, `source` "grinder".
+    // Scans shots: call on a DB thread.
     static QVariantMap loadRecipeGrindDefaultStatic(QSqlDatabase& db, const QString& beanBaseId,
                                                      const QString& beanBrand, const QString& beanType,
+                                                     qint64 equipmentId, const QString& profileName,
                                                      QString* error = nullptr);
 
     enum class PortalCalibration { Include, Skip };

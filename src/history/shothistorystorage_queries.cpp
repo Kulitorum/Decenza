@@ -1100,6 +1100,8 @@ QVariantMap ShotHistoryStorage::loadRecipeGrindDefaultStatic(QSqlDatabase& db,
                                                             const QString& beanBaseId,
                                                             const QString& beanBrand,
                                                             const QString& beanType,
+                                                            qint64 equipmentId,
+                                                            const QString& profileName,
                                                             QString* error)
 {
     if (error) error->clear();
@@ -1111,7 +1113,8 @@ QVariantMap ShotHistoryStorage::loadRecipeGrindDefaultStatic(QSqlDatabase& db,
     };
     const QString id = beanBaseId.trimmed();
     const bool haveNames = !beanBrand.trimmed().isEmpty() && !beanType.trimmed().isEmpty();
-    if (id.isEmpty() && !haveNames)
+    // A grind setting means something only on the grinder it was dialed on.
+    if ((id.isEmpty() && !haveNames) || equipmentId <= 0)
         return {};
 
     auto namesMatch = [&](const QString& b, const QString& t) {
@@ -1130,6 +1133,29 @@ QVariantMap ShotHistoryStorage::loadRecipeGrindDefaultStatic(QSqlDatabase& db,
         if (bags.lastError().isValid()) return failed("bag", bags);
     }
 
+    // The recipe's package, plus every package with the same grinder model. An
+    // unnamed grinder matches only its own package.
+    QSet<qint64> packages{equipmentId};
+    QSqlQuery grinder(db);
+    grinder.prepare(QStringLiteral("SELECT IFNULL(model, '') FROM equipment_items "
+                                   "WHERE package_id = ? AND kind = 'grinder' ORDER BY id LIMIT 1"));
+    grinder.addBindValue(equipmentId);
+    if (!grinder.exec())
+        return failed("grinder", grinder);
+    const QString model = grinder.next() ? grinder.value(0).toString() : QString();
+    if (!model.trimmed().isEmpty()) {
+        // grinderModelMatchSql filters a column named equipment_id.
+        QSqlQuery same(db);
+        same.prepare(QStringLiteral("SELECT equipment_id FROM (SELECT id AS equipment_id "
+                                    "FROM equipment_packages) WHERE %1")
+                         .arg(grinderModelMatchSql(QStringLiteral("?"))));
+        same.addBindValue(model);
+        if (!same.exec())
+            return failed("grinder", same);
+        while (same.next())
+            packages.insert(same.value(0).toLongLong());
+    }
+
     QSqlQuery shots(db);
     if (!shots.exec(QStringLiteral("SELECT s.id, s.timestamp, %1, %2, %3, "
                                    "s.grinder_setting, s.rpm, s.profile_name, s.equipment_id FROM shots s %4 "
@@ -1137,18 +1163,25 @@ QVariantMap ShotHistoryStorage::loadRecipeGrindDefaultStatic(QSqlDatabase& db,
                         .arg(BagJoin::col(BagJoin::Field::Roaster), BagJoin::col(BagJoin::Field::Coffee),
                              BagJoin::col(BagJoin::Field::BeanBaseId), BagJoin::joins())))
         return failed("shot", shots);
-    QVariantMap exact, fallback;
+    // A bean never pulled on this grinder starts from the grinder's newest grind
+    // with this profile, else its newest grind of all.
+    QVariantMap exact, fallback, sameProfile, anyProfile;
     while (shots.next()) {
         const QString shotId = shots.value(4).toString().trimmed();
         const bool sameName = namesMatch(shots.value(2).toString(), shots.value(3).toString());
         if (sameName && !shotId.isEmpty())
             identities.insert(shotId);
         const QString grind = shots.value(5).toString().trimmed();
-        if (grind.isEmpty())
+        if (grind.isEmpty() || !packages.contains(shots.value(8).toLongLong()))
             continue;
-        const bool exactId = !id.isEmpty() && !shotId.isEmpty() && id == shotId;
-        const bool nameFallback = sameName && (id.isEmpty() || shotId.isEmpty());
-        if ((!exactId || !exact.isEmpty()) && (!nameFallback || !fallback.isEmpty()))
+        // The same bean on another profile can grind far apart.
+        const bool sameProfileShot = !profileName.isEmpty() && shots.value(7).toString() == profileName;
+        const bool exactId = sameProfileShot && !id.isEmpty() && !shotId.isEmpty() && id == shotId;
+        const bool nameFallback = sameProfileShot && sameName && (id.isEmpty() || shotId.isEmpty());
+        const bool profileFallback = sameProfile.isEmpty() && sameProfileShot;
+        const bool grinderFallback = anyProfile.isEmpty();
+        if ((!exactId || !exact.isEmpty()) && (!nameFallback || !fallback.isEmpty())
+            && !profileFallback && !grinderFallback)
             continue;
         QVariantMap candidate{{QStringLiteral("shotId"), shots.value(0)},
                               {QStringLiteral("timestamp"), shots.value(1)},
@@ -1159,6 +1192,15 @@ QVariantMap ShotHistoryStorage::loadRecipeGrindDefaultStatic(QSqlDatabase& db,
                               {QStringLiteral("equipmentId"), shots.value(8)}};
         if (exactId && exact.isEmpty()) exact = candidate;
         if (nameFallback && fallback.isEmpty()) fallback = candidate;
+        candidate.insert(QStringLiteral("coffeeName"), shots.value(3).toString().trimmed());
+        if (profileFallback) {
+            sameProfile = candidate;
+            sameProfile.insert(QStringLiteral("source"), QStringLiteral("grinderProfile"));
+        }
+        if (grinderFallback) {
+            anyProfile = candidate;
+            anyProfile.insert(QStringLiteral("source"), QStringLiteral("grinder"));
+        }
     }
     if (shots.lastError().isValid()) return failed("shot", shots);
     if (!id.isEmpty())
@@ -1171,6 +1213,8 @@ QVariantMap ShotHistoryStorage::loadRecipeGrindDefaultStatic(QSqlDatabase& db,
         || (fallback.value(QStringLiteral("timestamp")) == result.value(QStringLiteral("timestamp"))
             && fallback.value(QStringLiteral("shotId")).toLongLong() > result.value(QStringLiteral("shotId")).toLongLong())))
         result = fallback;
+    if (result.isEmpty())
+        result = sameProfile.isEmpty() ? anyProfile : sameProfile;
     if (!result.isEmpty() && result.value(QStringLiteral("equipmentId")).toLongLong() > 0) {
         QSqlQuery package(db);
         // The name is context only: the default stands without it.
@@ -1191,7 +1235,9 @@ QVariantMap ShotHistoryStorage::loadRecipeGrindDefaultStatic(QSqlDatabase& db,
 void ShotHistoryStorage::requestRecipeGrindDefault(const QString& requestId,
                                                     const QString& beanBaseId,
                                                     const QString& beanBrand,
-                                                    const QString& beanType)
+                                                    const QString& beanType,
+                                                    qint64 equipmentId,
+                                                    const QString& profileName)
 {
     if (!m_ready) {
         emit recipeGrindDefaultReady(requestId, {}, QStringLiteral("notReady"));
@@ -1199,11 +1245,13 @@ void ShotHistoryStorage::requestRecipeGrindDefault(const QString& requestId,
     }
     const QString dbPath = m_dbPath;
     auto destroyed = m_destroyed;
-    runDetachedDbThread([this, dbPath, requestId, beanBaseId, beanBrand, beanType, destroyed]() {
+    runDetachedDbThread([this, dbPath, requestId, beanBaseId, beanBrand, beanType, equipmentId,
+                         profileName, destroyed]() {
         QVariantMap result;
         QString reason;
         const bool opened = withTempDb(dbPath, "shs_recipe_grind_default", [&](QSqlDatabase& db) {
-            result = loadRecipeGrindDefaultStatic(db, beanBaseId, beanBrand, beanType, &reason);
+            result = loadRecipeGrindDefaultStatic(db, beanBaseId, beanBrand, beanType, equipmentId,
+                                                  profileName, &reason);
         });
         if (!opened && reason.isEmpty()) reason = QStringLiteral("unavailable");
         if (*destroyed) return;

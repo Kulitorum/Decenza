@@ -1421,9 +1421,12 @@ void TestCustomWidgetHtml::recipeGrindHistoryRespectsEditsAndResponseOrder()
     const auto source = readSource(SrcPath::kRecipeWizard);
     const auto callback = liftFunction(source, QStringLiteral("function onHistoryCompleted("));
     const auto applyShot = liftFunction(source, QStringLiteral("function applyLatestShot("));
+    const auto applyDefault = liftFunction(source, QStringLiteral("function applyGrindDefault("));
     QVERIFY(!callback.isEmpty());
     QVERIFY(!applyShot.isEmpty());
+    QVERIFY(!applyDefault.isEmpty());
     QJSEngine engine;
+    engine.globalObject().setProperty(QStringLiteral("applyGrindDefaultSource"), applyDefault);
     const auto result = engine.evaluate(QStringLiteral(R"JS(
         var fProfileTitle = "P", fRoaster = "R", fCoffee = "C", _detailsUserEdited = false;
         var _numbersSource = "", doseField = {text:""}, ratioField = {text:""}, yieldField = {text:""};
@@ -1431,9 +1434,13 @@ void TestCustomWidgetHtml::recipeGrindHistoryRespectsEditsAndResponseOrder()
         function syncDerivedYieldFields() {} function suggestName() {}
         var RecipeContext = {historyReady:true};
         var wizardPage = {_grindDefaultRequestId:"grind", _latestShotRequestId:"shot",
-            _grindUserEdited:false, fGrind:"", fRpmPinned:0, _grindDefaultContext:""};
+            _grindUserEdited:false, fGrind:"", fRpmPinned:0, _grindDefaultContext:"",
+            mode:"create", promoteShotId:0, _grindDefaultResult:{}, _grindDefaultSource:"",
+            _hasGrindSuggestion:false, grindSuggestion:{}};
         %1
         wizardPage.applyLatestShot = applyLatestShot;
+        // The page's members are bare names inside its functions.
+        with (wizardPage) { eval(applyGrindDefaultSource); wizardPage.applyGrindDefault = applyGrindDefault; }
         %2
         var shot = {profileName:"P", beanBrand:"R", beanType:"C", grinderSetting:"wrong", doseWeightG:18};
         var grind = {grinderSetting:"7", rpm:900, profileName:"Old", equipmentName:"Mill"};
@@ -1456,8 +1463,24 @@ void TestCustomWidgetHtml::recipeGrindHistoryRespectsEditsAndResponseOrder()
         wizardPage._grindUserEdited = false; wizardPage.fGrind = "";
         wizardPage._grindDefaultRequestId = "no-history";
         onHistoryCompleted("no-history", "recipeGrindDefault", true, {}, "");
+        var noHistory = wizardPage.fGrind === "";
+        // The UGS suggestion beats other beans' history, never this bean's own.
+        wizardPage._hasGrindSuggestion = true; wizardPage.grindSuggestion = {setting:"12", startRpm:700};
+        wizardPage._grindDefaultRequestId = "other-bean";
+        onHistoryCompleted("other-bean", "recipeGrindDefault", true,
+                           {grinderSetting:"40", source:"grinderProfile", coffeeName:"X"}, "");
+        var ugsFirst = wizardPage.fGrind === "12" && wizardPage.fRpmPinned === 700
+            && wizardPage._grindDefaultSource === "ugs";
+        wizardPage._hasGrindSuggestion = false; wizardPage.grindSuggestion = {};
+        wizardPage.applyGrindDefault();
+        var historyBack = wizardPage.fGrind === "40" && wizardPage._grindDefaultSource === "grinderProfile";
+        wizardPage._grindDefaultRequestId = "own";
+        onHistoryCompleted("own", "recipeGrindDefault", true, grind, "");
+        wizardPage._hasGrindSuggestion = true; wizardPage.grindSuggestion = {setting:"12"};
+        wizardPage.applyGrindDefault();
+        var ownWins = wizardPage.fGrind === "7" && wizardPage._grindDefaultSource === "";
         shotFirst && grindFirst && staleIgnored && clearPreserved && editPreserved
-            && wizardPage.fGrind === "";
+            && noHistory && ugsFirst && historyBack && ownWins;
     )JS").arg(applyShot, callback));
     QVERIFY2(!result.isError(), qPrintable(result.toString()));
     QVERIFY(result.toBool());
