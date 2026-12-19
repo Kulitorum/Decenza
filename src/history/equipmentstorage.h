@@ -210,6 +210,8 @@ public:
     static EquipmentItem loadBasketItemStatic(QSqlDatabase& db, qint64 packageId);
     // Invalid item (id == 0) when none.
     static EquipmentItem loadPuckPrepItemStatic(QSqlDatabase& db, qint64 packageId);
+    // The package with its items. An invalid package when it does not exist.
+    static EquipmentPackageView loadPackageViewStatic(QSqlDatabase& db, qint64 packageId);
     static QVector<EquipmentPackageView> loadInventoryStatic(QSqlDatabase& db);
     static QVector<EquipmentPackageView> loadArchivedStatic(QSqlDatabase& db);
     // Return an archived package to inventory; false with *failReason ("notArchived",

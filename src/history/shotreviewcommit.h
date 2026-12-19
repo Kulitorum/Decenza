@@ -5,6 +5,7 @@
 #include "recipestorage.h"
 #include "equipmentstorage.h"
 #include "core/dbutils.h"
+#include "core/diagnosticlogging.h"
 #include "core/shotreviewbaseline.h"
 
 #include <QSqlQuery>
@@ -169,8 +170,11 @@ inline QString stageShotReviewWrites(QSqlDatabase& db, const DbWriteTxn& transac
             return QStringLiteral("staleEquipment");
         const QVariantMap identity = EquipmentStorage::editableSnapshotStatic(db, equipmentId);
         const QVariantMap expected = plan.value(QStringLiteral("equipmentBefore")).toMap();
+        // As strings: the package view omits an empty puckPrepCanonical, and an
+        // empty QString never equals an absent QVariant (qvariant.cpp:2514-2521; #2458).
         for (auto field = identity.cbegin(); field != identity.cend(); ++field)
-            if (field.value() != expected.value(field.key())) return QStringLiteral("staleEquipment");
+            if (field.value().toString() != expected.value(field.key()).toString())
+                return QStringLiteral("staleEquipment");
     }
     if (!equipmentPatch.isEmpty() && !EquipmentStorage::updatePackageFieldsStatic(db, equipmentId, equipmentPatch))
         return QStringLiteral("equipmentWriteFailed");
@@ -207,8 +211,11 @@ QString commitShotReviewWrites(QSqlDatabase& db, qint64 shotId, const QVariantMa
     {
         auto transaction = DbWriteTxn::begin(db, "shot review apply");
         if (!transaction.ok()) return failed;
-        if (!stageShotReviewWrites(db, transaction, shotId, plan, patch, originalBag, originalRecipe).isEmpty())
+        const QString refused = stageShotReviewWrites(db, transaction, shotId, plan, patch, originalBag, originalRecipe);
+        if (!refused.isEmpty()) {
+            DIAG_WARN(SHOT, "shotreviewcommit") << "next-shot update refused:" << refused << "shot" << shotId;
             return failed;
+        }
         if (!stillCurrent()) return cancelled;
         const qint64 bagId = plan.value(QStringLiteral("bagId")).toLongLong();
         const qint64 recipeId = plan.value(QStringLiteral("recipeId")).toLongLong();
