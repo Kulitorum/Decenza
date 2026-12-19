@@ -306,15 +306,9 @@ void EquipmentStorage::requestPackageInternal(qint64 packageId, QObject* context
     auto result = std::make_shared<QVariantMap>();
     runAsync("equip_get",
         [packageId, result](QSqlDatabase& db) {
-            const EquipmentPackage pkg = loadPackageStatic(db, packageId);
-            if (pkg.isValid()) {
-                EquipmentPackageView view;
-                view.package = pkg;
-                view.grinder = loadGrinderItemStatic(db, packageId);
-                view.basket = loadBasketItemStatic(db, packageId);
-                view.puckPrep = loadPuckPrepItemStatic(db, packageId);
+            const EquipmentPackageView view = loadPackageViewStatic(db, packageId);
+            if (view.package.isValid())
                 *result = view.toVariantMap();
-            }
         },
         // An empty packageReady means a real not-found only: an open failure emits
         // nothing, so selection consumers keep their state.
@@ -362,12 +356,8 @@ qint64 EquipmentStorage::createPackageStatic(QSqlDatabase& db, const QVariantMap
         if (id <= 0 && failReason)
             *failReason = QStringLiteral("insertFailed");
     }
-    if (id > 0 && view) {
-        view->package = loadPackageStatic(db, id);
-        view->grinder = loadGrinderItemStatic(db, id);
-        view->basket = loadBasketItemStatic(db, id);
-        view->puckPrep = loadPuckPrepItemStatic(db, id);
-    }
+    if (id > 0 && view)
+        *view = loadPackageViewStatic(db, id);
     return id;
 }
 
@@ -993,6 +983,18 @@ EquipmentItem EquipmentStorage::loadPuckPrepItemStatic(QSqlDatabase& db, qint64 
     if (!query.exec() || !query.next())
         return EquipmentItem();
     return grinderItemFromQueryRow(query);  // generic item read
+}
+
+EquipmentPackageView EquipmentStorage::loadPackageViewStatic(QSqlDatabase& db, qint64 packageId)
+{
+    EquipmentPackageView view;
+    view.package = loadPackageStatic(db, packageId);
+    if (!view.package.isValid())
+        return view;
+    view.grinder = loadGrinderItemStatic(db, packageId);
+    view.basket = loadBasketItemStatic(db, packageId);
+    view.puckPrep = loadPuckPrepItemStatic(db, packageId);
+    return view;
 }
 
 bool EquipmentStorage::setPuckPrepItemStatic(QSqlDatabase& db, qint64 packageId,

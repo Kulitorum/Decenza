@@ -997,10 +997,9 @@ private slots:
             equipment.lastGrindSetting = QStringLiteral("10"); equipment.lastRpm = 600;
             const qint64 equipmentId = EquipmentStorage::createPackageWithGrinderStatic(db, equipment, "Niche", "Zero", "63mm");
             QVERIFY(equipmentId > 0);
-            QVariantMap originalEquipment = EquipmentStorage::loadPackageStatic(db, equipmentId).toVariantMap();
-            const QVariantMap identity = EquipmentStorage::editableSnapshotStatic(db, equipmentId);
-            for (auto field = identity.cbegin(); field != identity.cend(); ++field)
-                originalEquipment.insert(field.key(), field.value());
+            // As the preview reads it (requestPackageWithCompletion). No puck prep, so the
+            // map has no puckPrepCanonical (#2458).
+            const QVariantMap originalEquipment = EquipmentStorage::loadPackageViewStatic(db, equipmentId).toVariantMap();
             QVERIFY(oldId > 0 && newId > 0 && recipeId > 0);
             const qint64 shotId = insertShot(db, "R", "Old", 1000, {}, oldId);
             QVERIFY(shotId > 0);
@@ -1058,11 +1057,21 @@ private slots:
                          QStringLiteral("staleEquipment"));
             }
             QVERIFY(EquipmentStorage::updatePackageFieldsStatic(db, equipmentId, {{"lastRpm", 600}}));
+            // An item edit leaves the package row alone, so only the identity check sees it.
+            QVERIFY(EquipmentStorage::updateGrinderItemStatic(db, equipmentId, "Niche", "Zero", "SSP"));
+            {
+                auto txn = DbWriteTxn::begin(db, "test stale equipment identity");
+                QVERIFY(txn.ok());
+                QCOMPARE(stageShotReviewWrites(db, txn, shotId, plan, approvedPatch, originalBag, originalRecipe),
+                         QStringLiteral("staleEquipment"));
+            }
+            QVERIFY(EquipmentStorage::updateGrinderItemStatic(db, equipmentId, "Niche", "Zero", "63mm"));
             QSqlQuery trigger(db);
             QVERIFY(trigger.exec("CREATE TRIGGER review_fail BEFORE UPDATE ON recipes BEGIN SELECT RAISE(ABORT, 'injected'); END"));
             trigger.finish();
             int publications = 0;
             QTest::ignoreMessage(QtWarningMsg, QRegularExpression(".*update failed:.*injected.*"));
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression(".*next-shot update refused:.*recipeWriteFailed.*"));
             QVERIFY(!commitShotReviewWrites(db, shotId, plan, approvedPatch, originalBag, originalRecipe,
                 [] { return true; }, [&](const QVariantMap&, const QVariantMap&) {
                     ++publications;
