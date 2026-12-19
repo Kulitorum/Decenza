@@ -1057,6 +1057,15 @@ private slots:
                          QStringLiteral("staleEquipment"));
             }
             QVERIFY(EquipmentStorage::updatePackageFieldsStatic(db, equipmentId, {{"lastRpm", 600}}));
+            // An item edit leaves the package row alone, so only the identity check sees it.
+            QVERIFY(EquipmentStorage::updateGrinderItemStatic(db, equipmentId, "Niche", "Zero", "SSP"));
+            {
+                auto txn = DbWriteTxn::begin(db, "test stale equipment identity");
+                QVERIFY(txn.ok());
+                QCOMPARE(stageShotReviewWrites(db, txn, shotId, plan, approvedPatch, originalBag, originalRecipe),
+                         QStringLiteral("staleEquipment"));
+            }
+            QVERIFY(EquipmentStorage::updateGrinderItemStatic(db, equipmentId, "Niche", "Zero", "63mm"));
             QSqlQuery trigger(db);
             QVERIFY(trigger.exec("CREATE TRIGGER review_fail BEFORE UPDATE ON recipes BEGIN SELECT RAISE(ABORT, 'injected'); END"));
             trigger.finish();
