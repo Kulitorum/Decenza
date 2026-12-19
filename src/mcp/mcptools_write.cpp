@@ -2491,10 +2491,7 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 EquipmentPackageView view;
                 // Checked, or an unopenable database answers "Package not found".
                 const bool opened = withTempDb(dbPath, "mcp_equip_sel", [&](QSqlDatabase& db) {
-                    view.package = EquipmentStorage::loadPackageStatic(db, packageId);
-                    view.grinder = EquipmentStorage::loadGrinderItemStatic(db, packageId);
-                    view.basket = EquipmentStorage::loadBasketItemStatic(db, packageId);
-                    view.puckPrep = EquipmentStorage::loadPuckPrepItemStatic(db, packageId);
+                    view = EquipmentStorage::loadPackageViewStatic(db, packageId);
                 });
                 const bool found = view.package.isValid();
                 const QVariantMap pkgMap = view.toVariantMap();
@@ -2669,10 +2666,7 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                         }
                         ok = true;
                     }
-                    view.package = EquipmentStorage::loadPackageStatic(db, resultId);
-                    view.grinder = EquipmentStorage::loadGrinderItemStatic(db, resultId);
-                    view.basket = EquipmentStorage::loadBasketItemStatic(db, resultId);
-                    view.puckPrep = EquipmentStorage::loadPuckPrepItemStatic(db, resultId);
+                    view = EquipmentStorage::loadPackageViewStatic(db, resultId);
                     fillShotCount(db, resultId, view);
                 });
                 QMetaObject::invokeMethod(qApp, [ok, nameInUse, view, activeId, packageId, packageToJson, respond]() {
@@ -2713,10 +2707,7 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                     merge = EquipmentStorage::mergePackagesStatic(db, sourceId, targetId);
                     if (!merge.ok)
                         return;
-                    view.package = EquipmentStorage::loadPackageStatic(db, targetId);
-                    view.grinder = EquipmentStorage::loadGrinderItemStatic(db, targetId);
-                    view.basket = EquipmentStorage::loadBasketItemStatic(db, targetId);
-                    view.puckPrep = EquipmentStorage::loadPuckPrepItemStatic(db, targetId);
+                    view = EquipmentStorage::loadPackageViewStatic(db, targetId);
                     fillShotCount(db, targetId, view);
                 });
                 const QVariantMap pkgMap = view.toVariantMap();
