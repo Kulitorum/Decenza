@@ -4,16 +4,16 @@ Decenza lands in two PRs. The first adds what the new Pocket needs (groups 2 and
 
 ## 1. Decenza: remove the relay and screen mirroring (second PR)
 
-- [ ] 1.1 Delete `src/network/relayclient.*`, `src/network/screencaptureservice.*` and `tests/tst_relayclient.cpp`, and their entries in `CMakeLists.txt` and `tests/CMakeLists.txt`. Remove the `tst_RelayClient` friend from `de1device.h`. Verify that a grep for `RelayClient|ScreenCaptureService` over `src/ tests/` is empty.
-- [ ] 1.2 Remove the relay wiring from `src/main.cpp` (construction, the enable logic, the APK-install quieting, the window hand-off and the `aboutToQuit` shutdown) and remove `ShotServer::setRelayClient`/`m_relayClient`. Fix the `updatechecker.cpp` comment that names `RelayClient`. Verify the build succeeds.
-- [ ] 1.3 Remove `/api/pocket/pair`, `pocketPairingToken` and `screenCaptureEnabled`: the `SettingsApp` properties, their `settingspreferencesservicesource.cpp` plumbing, and the "Pocket Integration" card in `SettingsMachineTab.qml` along with its translation keys. Regenerate `SettingsSearchEntries.js`. Verify that the build, including the QML lint and settings-search gates, passes.
-- [ ] 1.4 Remove the relay entry from `PRIVACY.md`, and verify that no `ws.decenza.coffee` reference remains in the repo outside the archived OpenSpec changes.
+- [x] 1.1 Delete `src/network/relayclient.*`, `src/network/screencaptureservice.*` and `tests/tst_relayclient.cpp`, and their entries in `CMakeLists.txt` and `tests/CMakeLists.txt`. Remove the `tst_RelayClient` friend from `de1device.h`. Verify that a grep for `RelayClient|ScreenCaptureService` over `src/ tests/` is empty.
+- [x] 1.2 Remove the relay wiring from `src/main.cpp` (construction, the enable logic, the APK-install quieting, the window hand-off and the `aboutToQuit` shutdown) and remove `ShotServer::setRelayClient`/`m_relayClient`. Fix the `updatechecker.cpp` comment that names `RelayClient`. Verify the build succeeds.
+- [x] 1.3 Remove `/api/pocket/pair`, `pocketPairingToken` and `screenCaptureEnabled`: the `SettingsApp` properties, their `settingspreferencesservicesource.cpp` plumbing, and the "Pocket Integration" card in `SettingsMachineTab.qml` along with its translation keys. Regenerate `SettingsSearchEntries.js`. Verify that the build, including the QML lint and settings-search gates, passes.
+- [x] 1.4 Remove the relay entry from `PRIVACY.md`, and verify that no `ws.decenza.coffee` reference remains in the repo outside the archived OpenSpec changes.
 
 ## 2. Decenza: average warm-up time
 
 - [x] 2.1 Record full warm-ups (from leaving Sleep through Heating to the first Ready, with no sleep or disconnect in between) in the matching settings domain sub-object, keeping the last 10. Expose the median as `averageWarmupSec`, absent when there is none. Verify with test cases added to an existing machine-state or settings test: a full warm-up is recorded; an interrupted one, one that never heats and one cut by a disconnect are not; and the median ignores an outlier.
 - [ ] 2.2 Add `phase`, plus optional `temperature` (absent while the DE1 is disconnected) and `averageWarmupSec` (absent when none is recorded), to `GET /api/power/status`. Verify the fields in the response from a running app.
-- [ ] 2.3 Remove `GET /api/pocket/status` and its handler (second PR). Verify a grep for `pocket/status` over `src/` is empty.
+- [x] 2.3 Remove `GET /api/pocket/status` and its handler (second PR). Verify a grep for `pocket/status` over `src/` is empty.
 
 ## 3. Decenza: power endpoints on the remote route
 

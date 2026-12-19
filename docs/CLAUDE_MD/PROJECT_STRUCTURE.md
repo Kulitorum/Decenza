@@ -98,11 +98,9 @@ src/
 │   ├── visualizeruploader.*    # Upload shots to visualizer.coffee
 │   ├── visualizerimporter.*    # Import profiles from visualizer.coffee
 │   ├── mqttclient.*        # MQTT connectivity for remote monitoring
-│   ├── relayclient.*       # WebSocket relay for remote DE1 control
 │   ├── crashreporter.*     # Crash report submission to backend
 │   ├── shotreporter.*      # Automatic shot reporting / webhooks
 │   ├── locationprovider.*  # City + coordinates for shot metadata
-│   ├── screencaptureservice.* # Screenshot capture for sharing
 │   └── webdebuglogger.*    # Web-accessible debug log endpoint
 ├── profile/
 │   ├── profile.*           # Profile container, JSON/TCL formats
@@ -174,7 +172,6 @@ ScaleDevice     → signals → MachineState (stop-at-weight)
 MachineState    → signals → MainController → QML page navigation
 AIManager       → signals → QML AI panels (conversation responses)
 MqttClient      → signals → MainController (remote monitoring)
-RelayClient     ←→ DE1Device (remote control over WebSocket relay)
 MCPServer       → tool calls → MainController / ProfileManager / ShotHistoryStorage
 ```
 
