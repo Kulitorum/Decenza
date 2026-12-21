@@ -156,6 +156,37 @@ private slots:
         QVERIFY(rejected.first().contains(QStringLiteral("samples=1 windowMs=1000 ageMs=1000 range=90.0..90.0")));
     }
 
+    // #2462: a dose captured while the reading still moved, or measured from a stale
+    // zero, must show both in the log, as must a load the capture throws away.
+    void doseDiagnosticsRecordWindowZeroAndRejection()
+    {
+        Fixture f;
+        f.settings.brew()->setDoseCupTareWeight(100.0);
+        DiagnosticCapture capture({QStringLiteral("[Shot]")});
+        f.setWeight(118.0);
+        const auto placed = capture.lines().filter(QStringLiteral("Dose load placed"));
+        QCOMPARE(placed.size(), 1);
+        QVERIFY(placed.first().contains(QStringLiteral("zero=0.0 cup=100.0")));
+        f.advance(1000);
+        f.setWeight(118.4);
+        f.advance(1500);
+        const auto captured = capture.lines().filter(QStringLiteral("Dose captured"));
+        QCOMPARE(captured.size(), 1);
+        QVERIFY(captured.first().contains(QStringLiteral("Dose captured 18.4 g")));
+        QVERIFY(captured.first().contains(QStringLiteral("samples=2 windowMs=2500 ageMs=1500 range=118.0..118.4")));
+        f.setWeight(118.3);
+        f.setWeight(0.0);
+        const auto removed = capture.lines().filter(QStringLiteral("Dose load removed"));
+        QCOMPARE(removed.size(), 1);
+        QVERIFY(removed.first().contains(QStringLiteral("after net=18.3")));
+        f.advance(1000);
+        f.setWeight(20.0); // grounds weighed without the 100 g cup
+        f.advance(2500);
+        const auto rejected = capture.lines().filter(QStringLiteral("Dose load rejected"));
+        QCOMPARE(rejected.size(), 1);
+        QVERIFY(rejected.first().contains(QStringLiteral("net=-80.0 outside 5.0-45.0 g")));
+    }
+
     void modeSelectionDoesNotStartMachineAndOperatingRejectsChanges()
     {
         Fixture f;

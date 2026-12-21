@@ -7,6 +7,7 @@
 #include <QMetaObject>
 #include <QPointer>
 #include <QSet>
+#include <QStringList>
 #include <QTimer>
 
 #include <optional>
@@ -84,14 +85,31 @@ private:
     const char* milkSampleBlocker() const;
     // Why a milk weight would not scale the steam time, or nullptr when it would.
     const char* steamTimeBlocker() const;
+    // Last state of one detector written to the log, so only transitions are logged.
+    struct CaptureLog {
+        const char* label;   // "Milk" or "Dose", the first word of every line
+        const char* cupName; // what the subtracted container weight is called
+        bool gateLogged = false;
+        StableWeightCapture::Arming arming = StableWeightCapture::Arming::Off;
+        const char* reason = nullptr;
+        bool seeded = false;
+        bool load = false;
+        double zero = 0.0;
+        double loadedNet = 0.0;
+        quint64 baselineTareSequence = 0;
+    };
+    // Lines to log for this sample; the caller writes them under its own marker.
     // reason is a string literal (or nullptr when armed), compared by address.
-    void logMilkTransitions(const StableWeightCapture::Result& result,
-                            StableWeightCapture::Arming arming, const char* reason,
-                            double raw, double pitcher);
+    QStringList captureTransitions(CaptureLog& log, const StableWeightCapture::Result& result,
+                                   StableWeightCapture::Arming arming, const char* reason,
+                                   double raw, double cup);
     double selectedPitcherWeight() const;
-    void handleBeanResult(const StableWeightCapture::Result& result);
+    void handleBeanResult(const StableWeightCapture::Result& result, double rawWeight,
+                          double cupWeight);
     void handleMilkResult(const StableWeightCapture::Result& result, double rawWeight);
-    QString milkSampleDiagnostics(const StableWeightCapture::Result& result, double rawWeight) const;
+    QString sampleDiagnostics(const CaptureLog& log, const StableWeightCapture& capture,
+                              const StableWeightCapture::Result& result, double rawWeight,
+                              double cupWeight) const;
     qint64 monotonicNowMs() const;
     WeightCaptureSnapshot beanSnapshot(const StableWeightCapture::Result& result,
                                        bool active, double raw, double cup) const;
@@ -123,18 +141,13 @@ private:
     bool m_refreshing = false;
     bool m_refreshPending = false;
     bool m_resetPending = false;
-    // Last milk-capture state written to the log, so only transitions are logged.
-    bool m_milkGateLogged = false;
-    StableWeightCapture::Arming m_loggedMilkArming = StableWeightCapture::Arming::Off;
-    const char* m_loggedMilkReason = nullptr;
-    bool m_loggedMilkSeeded = false;
-    bool m_loggedMilkLoad = false;
-    double m_loggedMilkZero = 0.0;
-    struct MilkSample { qint64 timeMs; double weight; };
-    std::deque<MilkSample> m_milkSamples;
-    std::optional<MilkSample> m_lastMilkSample;
+    CaptureLog m_beanLog{"Dose", "cup"};
+    CaptureLog m_milkLog{"Milk", "pitcher"};
+    // Recent scale samples, kept for the longer of the two detectors' dwells.
+    struct ScaleSample { qint64 timeMs; double weight; };
+    std::deque<ScaleSample> m_scaleSamples;
+    std::optional<ScaleSample> m_lastScaleSample;
     quint64 m_tareSequence = 0;
-    quint64 m_milkBaselineTareSequence = 0;
     bool m_milkRemovalPending = false;
     bool m_milkAwaitingEmpty = false;
     std::optional<double> m_offerMilkG; // what the open offer has captured
