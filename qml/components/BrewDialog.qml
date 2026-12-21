@@ -431,7 +431,9 @@ DecenzaDialog {
                                    "hasTemperatureOverride", "temperatureC"],
             "profile-temperature": ["profileTemperatureC", "profileContentSha256",
                                      "hasTemperatureOverride", "temperatureC",
-                                     "profileLoadGeneration", "brewDialog.activeBaselineTemperatureC"]
+                                     "profileLoadGeneration", "brewDialog.activeBaselineTemperatureC"],
+            // A dose write also stamps the active recipe's and bag's dose rung.
+            "dose": ["doseG", "activeRecipeDoseG", "doseLadderResolved"]
         }[kind]
         if (!allowed)
             return false
@@ -494,6 +496,8 @@ DecenzaDialog {
                 && Math.abs(Number(dialog.activeBaselineTemperatureC)
                             - (profileTemperature > 0 ? profileTemperature + tempOffset : profileTemperature)) < 0.001
         }
+        if (kind === "dose")
+            return Math.abs(Number(next.doseG) - Number(expected.doseG)) < 0.001
         if (kind === "profile-temperature")
             return Math.abs(Number(next.profileTemperatureC) - Number(expected.valueC)) < 0.001
                 && next.hasTemperatureOverride === false
@@ -567,8 +571,13 @@ DecenzaDialog {
             const beanWeight = Number(RecipeContext.preferences.dyeBeanWeight || 0)
             if (beanWeight !== root._observedBeanWeight) {
                 root._observedBeanWeight = beanWeight
-                if (beanWeight > 0)
+                if (beanWeight > 0) {
                     root.doseValue = beanWeight
+                    // The dose is in the brew revision, so without a rebase OK reports a
+                    // conflict (#2463). A request in flight is left alone; a seed reads the new dose.
+                    if (!root._snapshotRequestId && !root.staleBrewSettings)
+                        root.requestBrewSnapshot(false, "dose", {doseG: beanWeight})
+                }
             }
         }
         function onPreferenceCompleted(requestId, name, success, currentPreferences, reason) {

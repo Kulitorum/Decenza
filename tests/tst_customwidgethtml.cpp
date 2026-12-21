@@ -2118,15 +2118,37 @@ void TestCustomWidgetHtml::brewDialogOwnSaveRebasesOnlyAcknowledgedFields()
             concurrentTemperatureWrite.doseG = 19;
             root.updateFromBrewSnapshot(concurrentTemperatureWrite, false,
                                         "recipe-temperature", {tempOffsetC: 2});
+            var rejectedTemperature = root.staleBrewSettings
+                                      && root.brewRevision === "own-temp-write"
+                                      && root.doseValue === 19.5;
+
+            // #2463: a dose captured while the dialog is open.
+            root.brewSnapshot = ownTemperatureWrite;
+            root.brewRevision = "own-temp-write";
+            root.staleBrewSettings = false;
+            var captured = JSON.parse(JSON.stringify(ownTemperatureWrite));
+            captured.revision = "captured-dose";
+            captured.doseG = 18.4;
+            captured.activeRecipeDoseG = 18.4;
+            captured.doseLadderResolved = true;
+            root.updateFromBrewSnapshot(captured, false, "dose", {doseG: 18.4});
+            var rebasedDose = !root.staleBrewSettings && root.brewRevision === "captured-dose";
+
+            var doseAndGrind = JSON.parse(JSON.stringify(captured));
+            doseAndGrind.revision = "dose-and-grind";
+            doseAndGrind.doseG = 18.6;
+            doseAndGrind.grindSetting = "5.0";
+            root.updateFromBrewSnapshot(doseAndGrind, false, "dose", {doseG: 18.6});
             return {
+                rebasedDose: rebasedDose,
+                doseWithOtherChangeRejected: root.staleBrewSettings
+                                             && root.brewRevision === "captured-dose",
                 rebasedOwnWrite: rebased,
                 unrelatedWriteRejected: unrelatedYieldWriteRejected
                                          && root.doseValue === 19.5,
                 unrelatedWriteError: root.recipeErrorText.length > 0,
                 rebasedTemperatureWrite: rebasedTemperature,
-                unrelatedTemperatureWriteRejected: root.staleBrewSettings
-                                                    && root.brewRevision === "own-temp-write"
-                                                    && root.doseValue === 19.5
+                unrelatedTemperatureWriteRejected: rejectedTemperature
             };
         })()
     )JS").arg(methods);
@@ -2137,6 +2159,8 @@ void TestCustomWidgetHtml::brewDialogOwnSaveRebasesOnlyAcknowledgedFields()
     QVERIFY(result.property(QStringLiteral("unrelatedWriteError")).toBool());
     QVERIFY(result.property(QStringLiteral("rebasedTemperatureWrite")).toBool());
     QVERIFY(result.property(QStringLiteral("unrelatedTemperatureWriteRejected")).toBool());
+    QVERIFY(result.property(QStringLiteral("rebasedDose")).toBool());
+    QVERIFY(result.property(QStringLiteral("doseWithOtherChangeRejected")).toBool());
 }
 
 void TestCustomWidgetHtml::hotWaterAndFlushInputsStayBoundToSharedDrafts()
