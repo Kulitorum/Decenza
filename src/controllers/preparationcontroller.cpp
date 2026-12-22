@@ -790,7 +790,7 @@ QStringList PreparationController::captureTransitions(CaptureLog& log,
 {
     // Runs on every scale sample; text is built only for a line that is written.
     QStringList lines;
-    const QString label = QLatin1String(log.label);
+    const QLatin1String label(log.label);
     const auto values = [&] {
         return QStringLiteral("raw=%1 zero=%2 %3=%4")
             .arg(formatGrams(raw),

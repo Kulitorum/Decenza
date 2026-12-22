@@ -2161,6 +2161,28 @@ void TestCustomWidgetHtml::brewDialogOwnSaveRebasesOnlyAcknowledgedFields()
     QVERIFY(result.property(QStringLiteral("unrelatedTemperatureWriteRejected")).toBool());
     QVERIFY(result.property(QStringLiteral("rebasedDose")).toBool());
     QVERIFY(result.property(QStringLiteral("doseWithOtherChangeRejected")).toBool());
+
+    // The handler that starts a dose rebase, and leaves an open-time seed alone.
+    const QString onPreferences = liftFunction(src, QStringLiteral("function onPreferencesChanged("));
+    QVERIFY2(!onPreferences.isEmpty(), "onPreferencesChanged missing from BrewDialog.qml");
+    QJSEngine triggerEngine;
+    const QJSValue trigger = triggerEngine.evaluate(QString::fromUtf8(R"JS(
+        var requests = [];
+        var RecipeContext = {preferences: {dyeBeanWeight: 18.4}};
+        var root = {visible: true, _observedBeanWeight: 18.0, doseValue: 18.0,
+                    _snapshotRequestId: "", staleBrewSettings: false,
+                    requestBrewSnapshot: function(seed, kind, expected) {
+                        requests.push([seed, kind, expected.doseG]);
+                    }};
+        %1
+        onPreferencesChanged();
+        root._snapshotRequestId = "seed";
+        RecipeContext.preferences.dyeBeanWeight = 18.6;
+        onPreferencesChanged();
+        JSON.stringify({requests: requests, dose: root.doseValue});
+    )JS").arg(onPreferences));
+    QVERIFY2(!trigger.isError(), qPrintable(trigger.toString()));
+    QCOMPARE(trigger.toString(), QStringLiteral(R"({"requests":[[false,"dose",18.4]],"dose":18.6})"));
 }
 
 void TestCustomWidgetHtml::hotWaterAndFlushInputsStayBoundToSharedDrafts()
