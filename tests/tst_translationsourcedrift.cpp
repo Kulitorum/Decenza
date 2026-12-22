@@ -788,6 +788,13 @@ private slots:
             "{\"type\":\"text\",\"text\":\"{\\\"Hello\\\": \\\"Hallo\\\"}\"}]}";
         QVERIFY2(tm.parseAutoTranslateResponse(thinkingFirst),
                  "a reply whose text follows a thinking block must be read");
+        settings.ai()->setAiProvider(QStringLiteral("gemini"));
+        settings.ai()->setGeminiApiKey(QStringLiteral("sk-test"));
+        const QByteArray splitAfterThought =
+            "{\"candidates\":[{\"content\":{\"parts\":[{\"thought\":true,\"text\":\"{hmm}\"},"
+            "{\"text\":\"{\\\"Hello\\\": \"},{\"text\":\"\\\"Hallo\\\"}\"}]}}]}";
+        QVERIFY2(tm.parseAutoTranslateResponse(splitAfterThought),
+                 "a reply split across parts must be joined, without its thought parts");
         settings.ai()->setAiProvider(QStringLiteral("openai"));
 
         tm.registerString(QStringLiteral("retranslate.hello"), QStringLiteral("Hello"));

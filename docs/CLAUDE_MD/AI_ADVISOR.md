@@ -81,7 +81,7 @@ Evidence: `tools/ai_model_eval/` replay of six tablet prompts (README findings l
 
 **Caching: 5 minutes, not 1 hour, on Anthropic.** On Sonnet 5.5's ~15.4K cached tokens: the input cost of those tokens for one analysis plus two quick follow-ups is $0.045 at 5m, $0.068 at 1h, $0.093 uncached; for a lone analysis $0.039 / $0.062 / $0.031. 1h only wins when the next question comes 5–60 minutes later (a 10-minute dial-in rhythm), judged the uncommon case. Each read restarts the TTL. Sonnet 5.5's tokenizer counts ~60% more tokens than OpenAI's for the same prompt (20.9K vs 13.1K).
 
-#### OpenAI pricing verification (2026-10-30)
+#### OpenAI pricing verification (2026-10-30, rechecked 2026-12-22)
 
 GPT-6.1 Terra is the third OpenAI option; Sol remains the default. The live
 request-shape probe accepted Terra's advisor `reasoning_effort: none`, translator
@@ -93,12 +93,11 @@ Standard USD per million tokens, for prompts up to 272K tokens, verified against
 
 | Model | Input | Output | Cached input | Cache write (30m / 12h) |
 |---|---|---|---|---|
-| GPT-6.1 Sol | $2.00 | $10.00 | $0.10 | $2.50 / $5.00 |
+| GPT-6.2 Sol | $2.00 | $10.00 | $0.10 | $2.50 / $5.00 |
 | GPT-6.1 Terra | $1.00 | $5.00 | $0.05 | $1.25 / $2.50 |
 | GPT-6 Luna | $0.10 | $0.50 | $0.01 | $0.125 / $0.25 |
 
-The existing Sol and Luna token rates remain correct. Per-shot hints are estimates
-for one analysis; follow-up turns, web tools, caching and reasoning can change the
+Per-shot hints are estimates for one analysis; follow-up turns, web tools, caching and reasoning can change the
 bill. Terra uses `low` reasoning for advisor analysis and conversations; translation
 keeps `none` with temperature 0.3. On the saved October 7 `captured_v4` prompts,
 reasoning off produced usable next-shot blocks on 13/16 tasted responses across
@@ -184,8 +183,8 @@ log. Qt Creator and local build/test validation remain on the maintainer's hold.
 
 The AI settings tab, the legacy AI settings page and the ShotServer settings page all show this per-model line. The lines are one table in `aiprovider.cpp`; an OpenRouter model prices as its direct counterpart unless it has its own line. From the tokens each model used in the 2026-10-05 replay of the trimmed prompt with compact shot data (cold cache), at published rates; monthly assumes 3 shots a day.
 
-Historical quality order from the 2026-10-05 replay; Luna's row uses the adopted
-medium-effort setting measured on 2026-10-30 (no new cross-model ranking):
+Each row gives the date of the replay it was measured in. The order is not a ranking
+across replays:
 
 | Model | Quality in replay | $/1M in / out | Tokens in / out | Per shot | Per month |
 |---|---|---|---|---|---|

@@ -553,7 +553,7 @@ void OpenAIProvider::testConnection()
 // ============================================================================
 
 // Shared with the bulk translator; see src/ai/airequestshape.h.
-using AIRequestShape::disableAnthropicThinking;
+using AIRequestShape::minimizeAnthropicThinking;
 using AIRequestShape::setAnthropicAdvisorThinking;
 
 AnthropicProvider::AnthropicProvider(QNetworkAccessManager* networkManager,
@@ -605,7 +605,7 @@ QJsonObject AnthropicProvider::requestBody(const QString& systemPrompt, const QJ
     if (advisorThinking)
         setAnthropicAdvisorThinking(body, m_model);
     else
-        disableAnthropicThinking(body, m_model);
+        minimizeAnthropicThinking(body, m_model);
     body["system"] = buildCachedSystemPrompt(systemPrompt);
     body["messages"] = messages;
     return body;
@@ -772,7 +772,7 @@ void AnthropicProvider::testConnection()
     QJsonObject body;
     body["model"] = m_model;
     body["max_tokens"] = 10;
-    disableAnthropicThinking(body, m_model);
+    minimizeAnthropicThinking(body, m_model);
     body["messages"] = QJsonArray{userMessage(QStringLiteral("Hi"))};
 
     sendConnectionTest(request(TEST_TIMEOUT_MS), body,
@@ -926,21 +926,12 @@ void GeminiProvider::onAnalysisReply(const QJsonObject& root)
     const QString finishReason = candidates[0].toObject()["finishReason"].toString();
     const bool truncated = finishReason == QLatin1String("MAX_TOKENS");
 
-    // A url_context response may split the answer across parts; thought parts
-    // are hidden reasoning and must not leak into it.
-    const QJsonArray parts = candidates[0].toObject()["content"].toObject()["parts"].toArray();
-    QString text;
-    for (const QJsonValue& partVal : parts) {
-        const QJsonObject part = partVal.toObject();
-        if (part["thought"].toBool())
-            continue;
-        text += part["text"].toString();
-    }
-
+    const QString text = AIRequestShape::geminiReplyText(root);
     if (text.isEmpty() || truncated) {
         // thoughtsTokenCount names a thinking-ate-the-budget failure on sight.
         PROVIDER_DEBUG("Gemini") << "model" << diagnosticModel() << "finishReason" << diagnosticCode(finishReason)
-                   << "parts" << parts.size() << "text chars" << text.size()
+                   << "parts" << candidates[0].toObject()["content"].toObject()["parts"].toArray().size()
+                   << "text chars" << text.size()
                    << "thought tokens" << usage["thoughtsTokenCount"].toInt()
                    << "output tokens" << usage["candidatesTokenCount"].toInt();
         if (dispatchTruncatedOrEmpty(text, truncated,

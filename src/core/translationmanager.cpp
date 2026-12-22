@@ -2257,8 +2257,7 @@ void TranslationManager::sendNextAutoTranslateBatch()
         msg["content"] = prompt;
         messages.append(msg);
         json["messages"] = messages;
-        // Same reasoning-off rule the advisor applies.
-        AIRequestShape::disableOpenAIReasoning(json, openaiModel);
+        AIRequestShape::minimizeOpenAIReasoning(json, openaiModel);
         postData = QJsonDocument(json).toJson();
 
     } else if (provider == "anthropic") {
@@ -2276,7 +2275,7 @@ void TranslationManager::sendNextAutoTranslateBatch()
         messages.append(msg);
         json["messages"] = messages;
         // Set explicitly: off, or the model's minimum (#1691); see airequestshape.h.
-        AIRequestShape::disableAnthropicThinking(json, anthropicModel);
+        AIRequestShape::minimizeAnthropicThinking(json, anthropicModel);
         postData = QJsonDocument(json).toJson();
 
     } else if (provider == "gemini") {
@@ -2539,13 +2538,7 @@ bool TranslationManager::parseAutoTranslateResponse(const QByteArray& data, cons
     } else if (provider == "anthropic") {
         content = AIRequestShape::anthropicReplyText(root);
     } else if (provider == "gemini") {
-        QJsonArray candidates = root["candidates"].toArray();
-        if (!candidates.isEmpty()) {
-            QJsonArray parts = candidates[0].toObject()["content"].toObject()["parts"].toArray();
-            if (!parts.isEmpty()) {
-                content = parts[0].toObject()["text"].toString();
-            }
-        }
+        content = AIRequestShape::geminiReplyText(root);
     } else if (provider == "ollama") {
         content = root["response"].toString();
     }

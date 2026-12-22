@@ -72,8 +72,8 @@ PRICES = {
     "gemini-2.5-flash":      (0.30, 2.50),
 }
 
-# The thinking knob the app sends per model (src/ai/airequestshape.h). Anthropic
-# and Gemini have no effort axis here: each model gets the one the app sends.
+# The thinking knob the app sends per model (src/ai/airequestshape.h). Used
+# unless model@effort pins one.
 def anthropic_thinking(model: str) -> dict:
     """The thinking fields for the body. Opus 5.5 cannot switch thinking off;
     adaptive at low effort is the closest it gets."""

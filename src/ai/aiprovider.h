@@ -175,7 +175,7 @@ protected:
     // Output cap for every analysis request, on every provider. 1024 was too
     // tight: a dial-in reply plus the `nextShot` block (#1054) lands at that
     // edge. #1691 was the acute form, on Anthropic (see
-    // disableAnthropicThinking() in airequestshape.h). The cap is a ceiling,
+    // minimizeAnthropicThinking() in airequestshape.h). The cap is a ceiling,
     // not a reservation: billing is on tokens produced.
     static constexpr int MAX_OUTPUT_TOKENS = AIRequestShape::kMaxOutputTokens;
 

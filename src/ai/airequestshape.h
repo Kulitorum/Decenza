@@ -42,7 +42,7 @@ inline void setAnthropicLowEffortThinking(QJsonObject& requestBody)
 
 // Off, or the least the model accepts: claude-sonnet-5-6 400s on "disabled" and
 // "between_tools". At low effort it still returned text at Test Connection's 10 tokens.
-inline void disableAnthropicThinking(QJsonObject& requestBody, const QString& model)
+inline void minimizeAnthropicThinking(QJsonObject& requestBody, const QString& model)
 {
     if (model == QLatin1String("claude-sonnet-5-6"))
         setAnthropicLowEffortThinking(requestBody);
@@ -54,13 +54,13 @@ inline void disableAnthropicThinking(QJsonObject& requestBody, const QString& mo
 // bad grind advice on 4 of 12 replayed shots; with adaptive thinking at low effort,
 // on none of 12, using 1-2.6K of the 4,096 cap (tools/ai_model_eval, 2026-10-07).
 // Test Connection's 10-token budget cannot hold thinking (#1691), so every other
-// caller keeps disableAnthropicThinking.
+// caller keeps minimizeAnthropicThinking.
 inline void setAnthropicAdvisorThinking(QJsonObject& requestBody, const QString& model)
 {
     if (model == QLatin1String("claude-haiku-5-5"))
         setAnthropicLowEffortThinking(requestBody);
     else
-        disableAnthropicThinking(requestBody, model);
+        minimizeAnthropicThinking(requestBody, model);
 }
 
 // The reply's text. Thinking and server-tool blocks can precede it, so content[0] can miss it.
@@ -75,8 +75,21 @@ inline QString anthropicReplyText(const QJsonObject& reply)
     return text;
 }
 
+// The reply's text. It can be split across parts, and thought parts are hidden reasoning.
+inline QString geminiReplyText(const QJsonObject& reply)
+{
+    QString text;
+    const QJsonObject candidate = reply["candidates"].toArray().at(0).toObject();
+    for (const QJsonValue& partVal : candidate["content"].toObject()["parts"].toArray()) {
+        const QJsonObject part = partVal.toObject();
+        if (!part["thought"].toBool())
+            text += part["text"].toString();
+    }
+    return text;
+}
+
 // gpt-6.2-sol cannot turn reasoning off; Luna and Terra 6.1 take "none".
-inline void disableOpenAIReasoning(QJsonObject& requestBody, const QString& model)
+inline void minimizeOpenAIReasoning(QJsonObject& requestBody, const QString& model)
 {
     requestBody["reasoning_effort"] = model == QLatin1String("gpt-6.2-sol") ? QStringLiteral("low")
                                                                              : QStringLiteral("none");
@@ -86,7 +99,7 @@ inline void disableOpenAIReasoning(QJsonObject& requestBody, const QString& mode
 // next-shot blocks on 8/8 tasted cases. Translation keeps none for both.
 inline void setOpenAIAdvisorReasoning(QJsonObject& requestBody, const QString& model)
 {
-    disableOpenAIReasoning(requestBody, model);
+    minimizeOpenAIReasoning(requestBody, model);
     if (model == QLatin1String("gpt-6.1-terra"))
         requestBody["reasoning_effort"] = QStringLiteral("low");
     else if (model == QLatin1String("gpt-6-luna"))

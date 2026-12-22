@@ -390,7 +390,7 @@ private slots:
         const auto sent = [](const QString& provider, const QString& model) {
             QJsonObject body;
             if (provider == QLatin1String("openai")) {
-                AIRequestShape::disableOpenAIReasoning(body, model);
+                AIRequestShape::minimizeOpenAIReasoning(body, model);
                 AIRequestShape::setOpenAITemperature(body, model, 0.3);
                 QJsonObject advisor;
                 AIRequestShape::setOpenAIAdvisorReasoning(advisor, model);
@@ -399,7 +399,7 @@ private slots:
                      + " advisor=" + advisor["reasoning_effort"].toString();
             }
             if (provider == QLatin1String("anthropic")) {
-                AIRequestShape::disableAnthropicThinking(body, model);
+                AIRequestShape::minimizeAnthropicThinking(body, model);
                 QJsonObject advisor;
                 AIRequestShape::setAnthropicAdvisorThinking(advisor, model);
                 return "thinking=" + anthropicThinking(body) + " advisor=" + anthropicThinking(advisor);
