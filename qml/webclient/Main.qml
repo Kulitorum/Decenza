@@ -778,6 +778,7 @@ ApplicationWindow {
                         || TranslationManager.translate("common.loading", "Loading…")
                     : session.status)
             font: Theme.bodyFont
+            color: Theme.textColor
             textFormat: Text.PlainText
             wrapMode: Text.WordWrap
             Accessible.role: Accessible.StaticText

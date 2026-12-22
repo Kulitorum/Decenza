@@ -719,7 +719,7 @@ T.Page {
                             to: 45
                             stepSize: 0.5
                             suffix: " s"
-                            valueColor: Theme.primaryColor
+                            valueColor: Theme.primaryTextColor
                             accessibleName: TranslationManager.translate("flush.label.duration", "Duration")
                             KeyNavigation.tab: flowInput
                             KeyNavigation.backtab: addPresetButton

@@ -408,11 +408,11 @@ DecenzaDialog {
                         radius: Theme.scaled(16)
                         color: Theme.primaryColor
 
-                        Image {
+                        ThemedIcon {
                             anchors.centerIn: parent
                             source: "qrc:/icons/tick.svg"
-                            sourceSize.width: Theme.scaled(18)
-                            sourceSize.height: Theme.scaled(18)
+                            iconSize: Theme.scaled(18)
+                            color: Theme.primaryContrastColor
                         }
                     }
 

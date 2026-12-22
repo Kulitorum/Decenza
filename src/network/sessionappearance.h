@@ -27,7 +27,7 @@ inline const QStringList& fontSizeRoles()
 inline const QStringList& themeCustomColorKeys()
 {
     static const QStringList keys{
-        QStringLiteral("accentColor"), QStringLiteral("actionButtonContentColor"),
+        QStringLiteral("accentColor"),
         QStringLiteral("backgroundColor"), QStringLiteral("borderColor"),
         QStringLiteral("bottomBarColor"), QStringLiteral("buttonDisabled"),
         QStringLiteral("conductanceColor"), QStringLiteral("conductanceDerivativeColor"),
@@ -44,7 +44,7 @@ inline const QStringList& themeCustomColorKeys()
         QStringLiteral("rowAlternateLightColor"), QStringLiteral("secondaryColor"),
         QStringLiteral("simulationIndicatorColor"), QStringLiteral("sourceBadgeBlueColor"),
         QStringLiteral("sourceBadgeGreenColor"), QStringLiteral("sourceBadgeOrangeColor"),
-        QStringLiteral("stopMarkerColor"), QStringLiteral("successButtonColor"),
+        QStringLiteral("stopMarkerColor"),
         QStringLiteral("successColor"), QStringLiteral("surfaceColor"),
         QStringLiteral("temperatureColor"), QStringLiteral("temperatureGoalColor"),
         QStringLiteral("temperatureMixColor"), QStringLiteral("temperatureMixGoalColor"),
@@ -60,7 +60,7 @@ inline const QStringList& themeCustomColorKeys()
 inline const QStringList& defaultThemeColorKeys()
 {
     static const QStringList keys{
-        QStringLiteral("accentColor"), QStringLiteral("actionButtonContentColor"),
+        QStringLiteral("accentColor"),
         QStringLiteral("backgroundColor"), QStringLiteral("borderColor"),
         QStringLiteral("bottomBarColor"), QStringLiteral("buttonDisabled"),
         QStringLiteral("dyeDoseColor"), QStringLiteral("dyeEyColor"),
@@ -76,7 +76,7 @@ inline const QStringList& defaultThemeColorKeys()
         QStringLiteral("secondaryColor"), QStringLiteral("simulationIndicatorColor"),
         QStringLiteral("sourceBadgeBlueColor"), QStringLiteral("sourceBadgeGreenColor"),
         QStringLiteral("sourceBadgeOrangeColor"), QStringLiteral("stopMarkerColor"),
-        QStringLiteral("successButtonColor"), QStringLiteral("successColor"),
+        QStringLiteral("successColor"),
         QStringLiteral("surfaceColor"), QStringLiteral("temperatureColor"),
         QStringLiteral("temperatureGoalColor"), QStringLiteral("textColor"),
         QStringLiteral("textSecondaryColor"), QStringLiteral("trackDriftingColor"),

@@ -401,7 +401,7 @@ Item {
                         color: {
                             if (!updateTab.fw) return Theme.textSecondaryColor
                             if (updateTab.fw.updateAvailable)
-                                return updateTab.fw.isDowngrade ? Theme.warningColor : Theme.primaryColor
+                                return updateTab.fw.isDowngrade ? Theme.warningColor : Theme.primaryTextColor
                             if (updateTab.fw.installedVersion > 0) return Theme.successColor
                             return Theme.textSecondaryColor
                         }

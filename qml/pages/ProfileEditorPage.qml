@@ -156,7 +156,7 @@ T.Page {
             Text {
                 text: TranslationManager.translate("profileEditor.advancedEditorHint", "Full frame-by-frame control • Click frames to edit")
                 font: Theme.captionFont
-                color: Qt.rgba(1, 1, 1, 0.8)
+                color: Theme.textOnFill(Theme.warningColor)
                 Layout.fillWidth: true
             }
         }

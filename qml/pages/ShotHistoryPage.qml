@@ -1470,11 +1470,11 @@ T.Page {
                                 Accessible.focusable: true
                                 Accessible.onPressAction: deleteArea.clicked(null)
 
-                                Image {
+                                ThemedIcon {
                                     anchors.centerIn: parent
                                     source: "qrc:/icons/cross.svg"
-                                    sourceSize.width: Theme.scaled(12)
-                                    sourceSize.height: Theme.scaled(12)
+                                    iconSize: Theme.scaled(12)
+                                    color: Theme.textOnFill(Theme.errorColor)
                                     Accessible.ignored: true
                                 }
 

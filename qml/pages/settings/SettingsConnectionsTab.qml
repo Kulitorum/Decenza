@@ -2533,15 +2533,10 @@ Item {
                             }
                             spacing: Theme.scaled(8)
 
-                            Image {
+                            ThemedIcon {
                                 source: "qrc:/icons/bluetooth.svg"
-                                // sourceSize is load-bearing: without it bluetooth.svg's 649×649
-                                // viewBox is the implicit size RowLayout uses, a giant icon on Linux (#830).
-                                sourceSize.width: Theme.scaled(18)
-                                sourceSize.height: Theme.scaled(18)
-                                Layout.preferredWidth: Theme.scaled(18)
-                                Layout.preferredHeight: Theme.scaled(18)
-                                fillMode: Image.PreserveAspectFit
+                                iconSize: Theme.scaled(18)
+                                color: Theme.textColor
                             }
 
                             Tr {
@@ -3084,10 +3079,10 @@ Item {
                                     contentItem: RowLayout {
                                         spacing: Theme.scaled(8)
 
-                                        Image {
+                                        ThemedIcon {
                                             source: "qrc:/icons/star.svg"
-                                            sourceSize.width: Theme.scaled(14)
-                                            sourceSize.height: Theme.scaled(14)
+                                            iconSize: Theme.scaled(14)
+                                            color: Theme.textColor
                                             opacity: scaleRowDelegate.modelData.isPrimary ? 1.0 : 0.25
                                             Accessible.ignored: true
                                         }

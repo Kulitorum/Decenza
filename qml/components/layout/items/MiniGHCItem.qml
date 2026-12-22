@@ -64,7 +64,7 @@ LayoutWidgetItem {
                         layer.enabled: true
                         layer.effect: MultiEffect {
                             colorization: 1.0
-                            colorizationColor: Theme.contentColorOn(root._effectiveColor(Theme.primaryColor), Theme.actionButtonContentColor)
+                            colorizationColor: Theme.contentColorOn(root._effectiveColor(Theme.primaryColor), Theme.primaryContrastColor)
                         }
                     }
 
@@ -162,7 +162,7 @@ LayoutWidgetItem {
                     Theme.glassChrome ? Theme.chromeFill(buttonColor) : buttonColor
 
                 readonly property color _contentColor:
-                    Theme.contentColorOn(_effectiveButtonColor, Theme.actionButtonContentColor)
+                    Theme.contentColorOn(_effectiveButtonColor, Theme.primaryContrastColor)
 
                 color: btnArea.isPressed ? Qt.darker(_effectiveButtonColor, 1.2) : _effectiveButtonColor
                 Accessible.ignored: true

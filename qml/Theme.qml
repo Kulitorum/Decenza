@@ -600,7 +600,6 @@ QtObject {
     property color bottomBarColor: _c("bottomBarColor", hasBackgroundPreset
         ? _fillCarrying(Settings.theme.customThemeColors.bottomBarColor || "#4e85f4")
         : (Settings.theme.customThemeColors.bottomBarColor || "#4e85f4"))
-    property color actionButtonContentColor: _c("actionButtonContentColor", Settings.theme.customThemeColors.actionButtonContentColor || "#ffffff")
 
     // --- Layout zone style presets (composable-brew-bar) -----------------
     // A zone's "style" option: "standard" (default), "surface", or "accentBar" (the
@@ -771,7 +770,6 @@ QtObject {
     property color modifiedIndicatorColor: _c("modifiedIndicatorColor", _readableOnPage(Settings.theme.customThemeColors.modifiedIndicatorColor || "#FFCC00"))
     property color simulationIndicatorColor: _c("simulationIndicatorColor", _readableOnPage(Settings.theme.customThemeColors.simulationIndicatorColor || "#E65100"))
     property color warningButtonColor: _c("warningButtonColor", Settings.theme.customThemeColors.warningButtonColor || "#FFA500")
-    property color successButtonColor: _c("successButtonColor", Settings.theme.customThemeColors.successButtonColor || "#2E7D32")
 
     // List/table colors
     property color rowAlternateColor: _c("rowAlternateColor", Settings.theme.customThemeColors.rowAlternateColor || "#1a1a1a")

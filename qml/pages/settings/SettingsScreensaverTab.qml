@@ -712,7 +712,7 @@ Item {
                         decimals: 0
                         value: autoWakeCard.selectedDayData.hour ?? 7
                         enabled: autoWakeCard.selectedDayData.enabled ?? false
-                        valueColor: enabled ? Theme.primaryColor : Theme.textSecondaryColor
+                        valueColor: enabled ? Theme.primaryTextColor : Theme.textSecondaryColor
                         displayText: value < 10 ? "0" + value.toFixed(0) : value.toFixed(0)
                         accessibleName: TranslationManager.translate("settings.options.wakeHour", "Wake hour")
                         onValueModified: function(newValue) {
@@ -736,7 +736,7 @@ Item {
                         decimals: 0
                         value: autoWakeCard.selectedDayData.minute ?? 0
                         enabled: autoWakeCard.selectedDayData.enabled ?? false
-                        valueColor: enabled ? Theme.primaryColor : Theme.textSecondaryColor
+                        valueColor: enabled ? Theme.primaryTextColor : Theme.textSecondaryColor
                         displayText: value < 10 ? "0" + value.toFixed(0) : value.toFixed(0)
                         accessibleName: TranslationManager.translate("settings.options.wakeMinute", "Wake minute")
                         onValueModified: function(newValue) {
@@ -774,7 +774,7 @@ Item {
                         stepSize: 15
                         decimals: 0
                         value: screensaverTab.screenPreference("autoWakeStayAwakeMinutes", 60)
-                        valueColor: Theme.primaryColor
+                        valueColor: Theme.primaryTextColor
                         displayText: {
                             var mins = value
                             if (mins >= 60) {

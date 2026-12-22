@@ -231,6 +231,7 @@ LayoutWidgetItem {
         implicitHeight: Theme.bottomBarHeight
 
         Rectangle {
+            id: compactBgRect
             visible: !root.hideBackground && (root.hasAction || root.bgColor !== "")
             anchors.fill: parent
             anchors.topMargin: Theme.spacingSmall
@@ -270,7 +271,8 @@ LayoutWidgetItem {
                 // either is read. `clip` bounds the paint; a line break grows the row.
                 textFormat: Text.RichText
                 clip: true
-                color: Theme.textColor
+                color: compactBgRect.visible ? Theme.contentColorOn(root._effectiveBackground, Theme.textColor)
+                                             : Theme.textColor
                 font: Theme.bodyFont
                 horizontalAlignment: root.qtAlignment
                 Accessible.ignored: true

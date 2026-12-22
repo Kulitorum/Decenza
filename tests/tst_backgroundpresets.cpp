@@ -982,22 +982,18 @@ private slots:
 
     // Theme.contentColorOn hides a bad pair by swapping in black or white, so only the
     // palette itself can show that a default was chosen badly. 3:1 is that function's floor.
-    void defaultContentColoursReadOnPrimary_data() {
+    void defaultPrimaryContrastReadsOnPrimary_data() {
         QTest::addColumn<QVariantMap>("palette");
-        QTest::addColumn<QString>("content");
-        for (const char* key : {"primaryContrastColor", "actionButtonContentColor"}) {
-            QTest::addRow("dark %s", key) << SettingsTheme::darkDefaults() << QString(key);
-            QTest::addRow("light %s", key) << SettingsTheme::lightDefaults() << QString(key);
-        }
+        QTest::newRow("dark") << SettingsTheme::darkDefaults();
+        QTest::newRow("light") << SettingsTheme::lightDefaults();
     }
 
-    void defaultContentColoursReadOnPrimary() {
+    void defaultPrimaryContrastReadsOnPrimary() {
         QFETCH(QVariantMap, palette);
-        QFETCH(QString, content);
         const double ratio = BackgroundPresets::contrastRatio(
-            QColor(palette.value(content).toString()),
+            QColor(palette.value("primaryContrastColor").toString()),
             QColor(palette.value("primaryColor").toString()));
-        QVERIFY2(ratio >= 3.0, qPrintable(QString("%1 on primaryColor is %2:1").arg(content).arg(ratio)));
+        QVERIFY2(ratio >= 3.0, qPrintable(QString("primaryContrastColor on primaryColor is %1:1").arg(ratio)));
     }
 
     // --- Glass chrome option -----------------------------------------------

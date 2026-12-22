@@ -926,7 +926,7 @@ T.Page {
                             stepSize: 10
                             fineStepSize: 1
                             suffix: page.isVolumeMode ? " ml" : " g"
-                            valueColor: Theme.primaryColor
+                            valueColor: Theme.primaryTextColor
                             accessibleName: page.isVolumeMode
                                 ? TranslationManager.translate("hotwater.label.volume", "Volume")
                                 : TranslationManager.translate("hotwater.label.weight", "Weight")

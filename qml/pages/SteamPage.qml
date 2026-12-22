@@ -668,7 +668,7 @@ T.Page {
                                 anchors.centerIn: parent
                                 text: SteamLabels.pitcherName(livePitcherPill.modelData)
                                 color: livePitcherPill.pitcherSelected
-                                    ? Theme.primaryContrastColor
+                                    ? Theme.textOnFill(livePitcherPill.color)
                                     : (livePitcherPill.pitcherDisabled ? Theme.textSecondaryColor : Theme.textColor)
                                 font: Theme.bodyFont
                                 Accessible.ignored: true
@@ -1273,7 +1273,7 @@ T.Page {
                                         anchors.centerIn: parent
                                         text: SteamLabels.pitcherName(pitcherDelegate.modelData)
                                         color: pitcherPill.pitcherSelected
-                                            ? Theme.primaryContrastColor
+                                            ? Theme.textOnFill(pitcherPill.color)
                                             : (pitcherPill.pitcherDisabled ? Theme.textSecondaryColor : Theme.textColor)
                                         font: Theme.bodyFont
                                         Accessible.ignored: true
@@ -1493,7 +1493,7 @@ T.Page {
                             decimals: 0
                             suffix: " s"
                             value: steamPage.getCurrentPitcherDuration()
-                            valueColor: Theme.primaryColor
+                            valueColor: Theme.primaryTextColor
                             accessibleName: TranslationManager.translate("steam.label.duration", "Duration")
                                 + (steamPage.weightTimingActive
                                    ? ", " + durationFallbackHint.text
@@ -1543,7 +1543,7 @@ T.Page {
                             decimals: 0
                             value: steamPage.getCurrentPitcherFlow()
                             displayText: steamPage.flowToDisplay(value)
-                            valueColor: Theme.primaryColor
+                            valueColor: Theme.primaryTextColor
                             accessibleName: TranslationManager.translate("steam.label.steamFlow", "Steam Flow")
                             KeyNavigation.tab: steamTempSlider
                             KeyNavigation.backtab: durationSlider
@@ -1898,7 +1898,7 @@ T.Page {
                                 decimals: 2
                                 suffix: TranslationManager.translate("steam.rate.suffix", " s/g")
                                 value: steamPage.currentPitcherRate
-                                valueColor: Theme.primaryColor
+                                valueColor: Theme.primaryTextColor
                                 accessibleName: TranslationManager.translate("steam.rate.title.accessible", "Steam rate seconds per gram")
                                 KeyNavigation.tab: pitcherRepeater.count > 0 ? steamPage.pitcherFocusTarget(0) : addPitcherButton
                                 KeyNavigation.backtab: (steamPage.realScaleConnected) ? savePitcherWeightBtn : pitcherWeightInput

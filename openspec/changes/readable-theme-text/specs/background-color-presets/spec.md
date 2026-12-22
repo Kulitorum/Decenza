@@ -21,3 +21,14 @@ Primary used as text, an icon or a link SHALL be drawn in Primary where it measu
 #### Scenario: Default dark theme
 - **WHEN** the default dark theme is active
 - **THEN** links and values SHALL stay in Primary
+
+### Requirement: Theme colours are named by what they affect
+The theme editor SHALL label each colour by what it affects and SHALL NOT show internal colour keys. It SHALL explain what the selected colour affects. Every colour offered SHALL affect something in the app.
+
+#### Scenario: Selecting a colour
+- **WHEN** the user selects the colour stored as `primaryColor`
+- **THEN** the editor SHALL be headed with its label, "Buttons & Selection", and say which parts of the app use it
+
+#### Scenario: A saved theme with a removed colour
+- **WHEN** a saved theme still carries `actionButtonContentColor` or `successButtonColor`
+- **THEN** it SHALL load with its other colours intact, and the removed ones SHALL have no effect
