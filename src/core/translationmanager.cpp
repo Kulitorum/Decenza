@@ -2257,8 +2257,7 @@ void TranslationManager::sendNextAutoTranslateBatch()
         msg["content"] = prompt;
         messages.append(msg);
         json["messages"] = messages;
-        // Same reasoning-off rule the advisor applies.
-        AIRequestShape::disableOpenAIReasoning(json, openaiModel);
+        AIRequestShape::minimizeOpenAIReasoning(json, openaiModel);
         postData = QJsonDocument(json).toJson();
 
     } else if (provider == "anthropic") {
@@ -2275,8 +2274,8 @@ void TranslationManager::sendNextAutoTranslateBatch()
         msg["content"] = prompt;
         messages.append(msg);
         json["messages"] = messages;
-        // Thinking OFF, explicitly (#1691); see airequestshape.h.
-        AIRequestShape::disableAnthropicThinking(json, anthropicModel);
+        // Set explicitly: off, or the model's minimum (#1691); see airequestshape.h.
+        AIRequestShape::minimizeAnthropicThinking(json, anthropicModel);
         postData = QJsonDocument(json).toJson();
 
     } else if (provider == "gemini") {
@@ -2537,18 +2536,9 @@ bool TranslationManager::parseAutoTranslateResponse(const QByteArray& data, cons
             content = choices[0].toObject()["message"].toObject()["content"].toString();
         }
     } else if (provider == "anthropic") {
-        QJsonArray contentArr = root["content"].toArray();
-        if (!contentArr.isEmpty()) {
-            content = contentArr[0].toObject()["text"].toString();
-        }
+        content = AIRequestShape::anthropicReplyText(root);
     } else if (provider == "gemini") {
-        QJsonArray candidates = root["candidates"].toArray();
-        if (!candidates.isEmpty()) {
-            QJsonArray parts = candidates[0].toObject()["content"].toObject()["parts"].toArray();
-            if (!parts.isEmpty()) {
-                content = parts[0].toObject()["text"].toString();
-            }
-        }
+        content = AIRequestShape::geminiReplyText(root);
     } else if (provider == "ollama") {
         content = root["response"].toString();
     }
@@ -3043,8 +3033,8 @@ bool TranslationManager::mergeLanguageUpdate(const QJsonObject& newTranslations)
 // Anthropic translation.)
 QString TranslationManager::fallbackTranslationModel(const QString& providerId)
 {
-    if (providerId == QLatin1String("openai"))    return QStringLiteral("gpt-6.1-sol");
-    if (providerId == QLatin1String("anthropic")) return QStringLiteral("claude-sonnet-5-5");
+    if (providerId == QLatin1String("openai"))    return QStringLiteral("gpt-6.2-sol");
+    if (providerId == QLatin1String("anthropic")) return QStringLiteral("claude-sonnet-5-6");
     if (providerId == QLatin1String("gemini"))    return QStringLiteral("gemini-3.8-flash");
     return {};   // ollama has no catalog — its model is user-supplied
 }

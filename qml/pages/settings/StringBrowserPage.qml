@@ -1160,7 +1160,7 @@ T.Page {
 
             Text {
                 width: parent.width
-                text: TranslationManager.translate("stringBrowser.aiProviderDescription", "To use AI translation, configure an AI provider with a valid API key.\n\nGo to Settings → AI to set up:\n• OpenAI (GPT-4o-mini)\n• Anthropic (Claude)\n• Google (Gemini)\n• Ollama (local)")
+                text: TranslationManager.translate("stringBrowser.aiProviderDescription.v2", "To use AI translation, configure an AI provider with a valid API key.\n\nGo to Settings → AI to set up:\n• OpenAI (GPT)\n• Anthropic (Claude)\n• Google (Gemini)\n• Ollama (local)")
                 font: Theme.bodyFont
                 color: Theme.textColor
                 wrapMode: Text.Wrap

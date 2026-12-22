@@ -14,8 +14,8 @@ prompt in this script instead would guarantee drift from the shipped one.
 
 Usage:
     python3 replay.py capture-help
-    python3 replay.py emission --models gpt-6.1-sol,gpt-6-luna
-    python3 replay.py blind    --models gpt-6.1-sol,openai/gpt-6-luna
+    python3 replay.py emission --models gpt-6.2-sol,gpt-6-luna
+    python3 replay.py blind    --models gpt-6.2-sol,openai/gpt-6-luna
     python3 replay.py emission --models gpt-6-luna --efforts none,low
     python3 replay.py reveal   --run blind
 
@@ -47,6 +47,7 @@ RESULTS = os.path.join(HERE, "runs")        # gitignored
 # https://ai.google.dev/gemini-api/docs/pricing (checked 2026-10-05; Haiku 5.5
 # on 2026-10-07, whose rates apply to prompts up to 100K tokens).
 PRICES = {
+    "gpt-6.2-sol":   (2.00, 10.00),
     "gpt-6.1-sol":   (2.00, 10.00),
     "gpt-6.1-terra": (1.00, 5.00),
     "gpt-6-sol":     (2.00, 10.00),
@@ -58,25 +59,27 @@ PRICES = {
     "gpt-5.4-mini":  (0.75, 4.50),
     "gpt-5.4-nano":  (0.20, 1.25),
     "claude-opus-5-5":   (4.00, 20.00),
+    "claude-sonnet-5-6": (2.00, 10.00),
     "claude-sonnet-5-5": (2.00, 10.00),
     "claude-sonnet-5":   (2.00, 10.00),
     "claude-haiku-5-5":  (0.10, 0.50),
     "claude-haiku-4-5":  (1.00, 5.00),
-    "gemini-3.8-flash":      (0.75, 3.75),
+    "gemini-3.8-flash":      (1.50, 7.50),   # from 2027-01-01; half that before
+    "gemini-helium":         (1.50, 7.50),
     "gemini-3.5-flash":      (1.50, 9.00),
     "gemini-3.5-flash-lite": (0.30, 2.50),
     "gemini-3.1-flash-lite": (0.25, 1.50),
     "gemini-2.5-flash":      (0.30, 2.50),
 }
 
-# The thinking knob the app sends per model (src/ai/airequestshape.h). Anthropic
-# and Gemini have no effort axis here: each model gets the one the app sends.
+# The thinking knob the app sends per model (src/ai/airequestshape.h). Used
+# unless model@effort pins one.
 def anthropic_thinking(model: str) -> dict:
     """The thinking fields for the body. Opus 5.5 cannot switch thinking off;
     adaptive at low effort is the closest it gets."""
     if model == "claude-opus-5-5":
         return {"output_config": {"effort": "low"}}
-    if model == "claude-haiku-5-5":        # setAnthropicAdvisorThinking: the advisor thinks
+    if model in ("claude-sonnet-5-6", "claude-haiku-5-5"):   # setAnthropicAdvisorThinking
         return {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}}
     return {"thinking": {"type": "between_tools"} if model == "claude-sonnet-5-5" else {"type": "disabled"}}
 
@@ -93,7 +96,7 @@ def provider_of(model: str) -> str:
 # AIRequestShape::setOpenRouterAdvisorReasoning: "medium" for Luna, "enabled" for
 # Gemma, "low" for the app's other OpenRouter models. A candidate outside the
 # catalog is sent nothing, i.e. the model's own default.
-OPENROUTER_CATALOG_LOW = {"openai/gpt-6.1-sol", "anthropic/claude-sonnet-5.5",
+OPENROUTER_CATALOG_LOW = {"openai/gpt-6.2-sol", "anthropic/claude-sonnet-5.6",
                           "anthropic/claude-haiku-5.5", "google/gemini-3.8-flash",
                           "z-ai/glm-5.3-flash"}
 
@@ -106,7 +109,7 @@ def openai_app_effort(model: str) -> str:
     """AIRequestShape::setOpenAIAdvisorReasoning: Terra low, Luna medium."""
     if model == "gpt-6-luna":
         return "medium"
-    return "low" if model in ("gpt-6.1-sol", "gpt-6.1-terra") else "none"
+    return "low" if model in ("gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra") else "none"
 
 # structuredNext contract — src/ai/shotsummarizer.cpp, "Response Format".
 REQUIRED_FIELDS = ["expectedDurationSec", "expectedFlowMlPerSec",
@@ -249,7 +252,7 @@ def call(key: str, model: str, effort: str, system: str, user: str):
     provider = provider_of(model)
     try:
         if provider == "anthropic":
-            # AnthropicProvider::analyze(): cached system prompt, thinking off.
+            # AnthropicProvider::analyze(): cached system prompt, the app's thinking setting.
             payload = post_json("https://api.anthropic.com/v1/messages",
                                 {"x-api-key": key, "anthropic-version": "2023-06-01"},
                                 {"model": model, "max_tokens": MAX_OUTPUT_TOKENS,
@@ -274,7 +277,8 @@ def call(key: str, model: str, effort: str, system: str, user: str):
                 {"x-goog-api-key": key},
                 {"system_instruction": {"parts": [{"text": system}]},
                  "contents": [{"role": "user", "parts": [{"text": user}]}],
-                 "generationConfig": {"thinkingConfig": gemini_thinking(model),
+                 "generationConfig": {"thinkingConfig": (gemini_thinking(model) if effort == "app"
+                                                         else {"thinkingLevel": effort}),
                                       "maxOutputTokens": MAX_OUTPUT_TOKENS}})
             cand = (payload.get("candidates") or [{}])[0]
             text = "".join(p.get("text", "") for p in cand.get("content", {}).get("parts", [])
@@ -421,7 +425,7 @@ def run(args) -> None:
     with open(usage_path, "w") as f:
         json.dump(usage_records, f, indent=2)
     scenarios = load_scenarios(args.scenarios, args.mode, args.captured)
-    # model[@effort]: an @ pins that model's effort (gpt-6.1-sol takes no "none"); on
+    # model[@effort]: an @ pins that model's effort (gpt-6.2-sol takes no "none"); on
     # Anthropic it means adaptive thinking at that effort, on OpenRouter reasoning.effort.
     specs = [m.strip() for m in args.models.split(",") if m.strip()]
     efforts = [e.strip() for e in args.efforts.split(",") if e.strip()]

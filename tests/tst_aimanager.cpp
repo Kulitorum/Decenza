@@ -830,7 +830,7 @@ private slots:
         const QString savedModel = settings.ai()->providerModel("openai");
         const auto restoreModel = qScopeGuard([&] { settings.ai()->setProviderModel("openai", savedModel); });
         settings.ai()->setAiProvider("openai");
-        settings.ai()->setProviderModel("openai", "gpt-6.1-sol");
+        settings.ai()->setProviderModel("openai", "gpt-6.2-sol");
         AIManager mgr(&nam, &settings);
         const QVariant solName = mgr.modelDisplayNames().value("openai");
         QVERIFY(mgr.selectedCostHint().contains("$0.03 per shot"));
@@ -863,7 +863,7 @@ private slots:
         settings.ai()->setProviderModel("openai", "gpt-5.6-terra");
         AIManager mgr(&nam, &settings);
         QCOMPARE(settings.ai()->providerModel("openai"), QString());
-        QCOMPARE(mgr.currentModelName(), QStringLiteral("gpt-6.1-sol"));
+        QCOMPARE(mgr.currentModelName(), QStringLiteral("gpt-6.2-sol"));
     }
 
     // The extraction request-type routing: ANY leak into recommendationReceived

@@ -17,42 +17,45 @@ import urllib.request
 
 # The aiprovider.cpp catalogs. Override with --anthropic / --gemini / --openai /
 # --openrouter (comma-separated) to probe candidates.
-ANTHROPIC_MODELS = ["claude-sonnet-5-5", "claude-haiku-5-5"]
-GEMINI_MODELS = ["gemini-3.8-flash"]
-OPENAI_MODELS = ["gpt-6.1-sol", "gpt-6-luna", "gpt-6.1-terra"]
-OPENROUTER_MODELS = ["openai/gpt-6-luna", "openai/gpt-6.1-sol", "anthropic/claude-sonnet-5.5",
+ANTHROPIC_MODELS = ["claude-sonnet-5-6", "claude-haiku-5-5"]
+GEMINI_MODELS = ["gemini-3.8-flash", "gemini-helium"]
+OPENAI_MODELS = ["gpt-6.2-sol", "gpt-6-luna", "gpt-6.1-terra"]
+OPENROUTER_MODELS = ["openai/gpt-6-luna", "openai/gpt-6.2-sol", "anthropic/claude-sonnet-5.6",
                      "anthropic/claude-haiku-5.5",
                      "google/gemini-3.8-flash", "z-ai/glm-5.3-flash", "google/gemma-4-31b-it"]
 
 
 # Mirrors of src/ai/airequestshape.h.
 def anthropic_thinking(model: str) -> dict:
-    return {"type": "between_tools" if model == "claude-sonnet-5-5" else "disabled"}
+    if model == "claude-sonnet-5-6":
+        return {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}}
+    return {"thinking": {"type": "disabled"}}
 
 
 def anthropic_advisor_thinking(model: str) -> dict:
     """setAnthropicAdvisorThinking: analyze()/analyzeConversation() only."""
     if model == "claude-haiku-5-5":
         return {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}}
-    return {"thinking": anthropic_thinking(model)}
+    return anthropic_thinking(model)
 
 
 def gemini_thinking(model: str) -> dict:
-    return {"thinkingBudget": 0} if model.startswith("gemini-2") else {"thinkingLevel": "low"}
+    return {"thinkingBudget": 0} if model.startswith("gemini-2") else {
+        "thinkingLevel": "minimal" if model == "gemini-helium" else "low"}
 
 
 def openai_effort(model: str) -> str:
-    return "low" if model == "gpt-6.1-sol" else "none"
+    return "low" if model == "gpt-6.2-sol" else "none"
 
 
 def openai_advisor_effort(model: str) -> str:
     if model == "gpt-6-luna":
         return "medium"
-    return "low" if model in ("gpt-6.1-sol", "gpt-6.1-terra") else "none"
+    return "low" if model in ("gpt-6.2-sol", "gpt-6.1-terra") else "none"
 
 
 def openai_takes_temperature(model: str) -> bool:
-    return model != "gpt-6.1-sol"
+    return model != "gpt-6.2-sol"
 
 
 def openrouter_reasoning(model: str) -> dict:
@@ -111,7 +114,7 @@ def check_anthropic() -> None:
             {"x-api-key": key, "anthropic-version": "2023-06-01",
              "Content-Type": "application/json"},
             {"model": model, "max_tokens": 64,
-             "thinking": anthropic_thinking(model),
+             **anthropic_thinking(model),
              "messages": [{"role": "user", "content": "Reply with the single word: ok"}]})
         if status == 200:
             blocks = [b.get("type") for b in payload.get("content", [])]
@@ -140,7 +143,7 @@ def check_anthropic() -> None:
                 headers["anthropic-beta"] = beta
             status, payload = post(
                 "https://api.anthropic.com/v1/messages", headers,
-                {"model": model, "max_tokens": 1024, "thinking": anthropic_thinking(model),
+                {"model": model, "max_tokens": 1024, **anthropic_thinking(model),
                  "tools": [tool],
                  "messages": [{"role": "user", "content": "What is on https://decentespresso.com ? One line."}]})
             print(f"  {'PASS' if status == 200 else 'FAIL'}  {model} + {tool['name']}"
@@ -149,7 +152,7 @@ def check_anthropic() -> None:
 
 def check_gemini() -> None:
     key = setting("ai.geminiKey") or setting("ai.geminiApiKey")
-    print("\n== Gemini: thinkingBudget 0 (2.x) / thinkingLevel low (3.x) ==")
+    print("\n== Gemini: thinkingBudget 0 (2.x) / thinkingLevel (3.x and later) ==")
     if not key:
         print("  SKIP — no Gemini key configured in Decenza")
         return

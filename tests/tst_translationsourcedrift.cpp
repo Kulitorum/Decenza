@@ -780,6 +780,23 @@ private slots:
         QVERIFY2(!tm.parseAutoTranslateResponse(allRejected, world),
                  "a reply with nothing usable must fail the batch");
 
+        // Anthropic replies can open with a thinking block (Sonnet 5.6 cannot turn it off).
+        settings.ai()->setAiProvider(QStringLiteral("anthropic"));
+        settings.ai()->setAnthropicApiKey(QStringLiteral("sk-test"));
+        const QByteArray thinkingFirst =
+            "{\"content\":[{\"type\":\"thinking\",\"thinking\":\"\"},"
+            "{\"type\":\"text\",\"text\":\"{\\\"Hello\\\": \\\"Hallo\\\"}\"}]}";
+        QVERIFY2(tm.parseAutoTranslateResponse(thinkingFirst),
+                 "a reply whose text follows a thinking block must be read");
+        settings.ai()->setAiProvider(QStringLiteral("gemini"));
+        settings.ai()->setGeminiApiKey(QStringLiteral("sk-test"));
+        const QByteArray splitAfterThought =
+            "{\"candidates\":[{\"content\":{\"parts\":[{\"thought\":true,\"text\":\"{hmm}\"},"
+            "{\"text\":\"{\\\"Hello\\\": \"},{\"text\":\"\\\"Hallo\\\"}\"}]}}]}";
+        QVERIFY2(tm.parseAutoTranslateResponse(splitAfterThought),
+                 "a reply split across parts must be joined, without its thought parts");
+        settings.ai()->setAiProvider(QStringLiteral("openai"));
+
         tm.registerString(QStringLiteral("retranslate.hello"), QStringLiteral("Hello"));
         tm.m_translations[QStringLiteral("retranslate.hello")] = QStringLiteral("old manual");
         tm.m_userOverrides.insert(QStringLiteral("retranslate.hello"));

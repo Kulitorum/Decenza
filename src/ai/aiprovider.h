@@ -61,7 +61,7 @@ public:
     virtual void analyze(const QString& systemPrompt, const QString& userPrompt) = 0;
 
     // One-shot extraction (the recipe wizard's stage-1 bag text). Not advisor
-    // analysis, so a provider that thinks for the advisor keeps thinking off here.
+    // analysis, so thinking stays at the model's minimum here.
     virtual void extract(const QString& systemPrompt, const QString& userPrompt) { analyze(systemPrompt, userPrompt); }
 
     // `messages` is an array of {role, content} objects.
@@ -175,7 +175,7 @@ protected:
     // Output cap for every analysis request, on every provider. 1024 was too
     // tight: a dial-in reply plus the `nextShot` block (#1054) lands at that
     // edge. #1691 was the acute form, on Anthropic (see
-    // disableAnthropicThinking() in airequestshape.h). The cap is a ceiling,
+    // minimizeAnthropicThinking() in airequestshape.h). The cap is a ceiling,
     // not a reservation: billing is on tokens produced.
     static constexpr int MAX_OUTPUT_TOKENS = AIRequestShape::kMaxOutputTokens;
 
@@ -253,7 +253,7 @@ public:
     void analyzeConversation(const QString& systemPrompt, const QJsonArray& messages) override;
     // Web search on the Responses API (chat/completions has no web tool); it
     // opens a URL from the prompt via open_page. Reasoning effort "low", the
-    // lowest gpt-6.1-sol accepts and so valid across the catalog.
+    // lowest gpt-6.2-sol accepts and so valid across the catalog.
     bool supportsUrlAnalysis() const override { return true; }
     void analyzeUrl(const QString& systemPrompt, const QString& userPrompt) override;
     bool supportsWebSearch() const override { return true; }

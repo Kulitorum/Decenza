@@ -103,8 +103,8 @@ public:
     Q_INVOKABLE QString modelHintKey(const QString& providerId) const
     {
         if (providerId == QLatin1String("openai"))
-            return QStringLiteral("settings.ai.modelHint.v5.openai");
-        return QStringLiteral("settings.ai.modelHint.v3.") + providerId;
+            return QStringLiteral("settings.ai.modelHint.v6.openai");
+        return QStringLiteral("settings.ai.modelHint.v4.") + providerId;
     }
     // Empty modelId prices the current selection; re-read it when the selection
     // changes, since a catalog spans 10x. Empty when the provider has no catalog.

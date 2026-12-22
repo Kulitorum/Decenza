@@ -277,27 +277,32 @@ QString AIProvider::shortModelName() const
 namespace {
 struct CostLine { const char* model; const char* key; const char* text; };
 const CostLine kCostLines[] = {
-    { "gpt-6.1-sol", "ai.cost.openai.sol61",
-      "About $0.03 per shot — roughly $2.75/month at 3 shots a day." },
+    { "gpt-6.2-sol", "ai.cost.openai.sol62",
+      "About $0.03 per shot — roughly $2.65/month at 3 shots a day." },
     { "gpt-6-luna", "ai.cost.openai.luna6.medium",
       "About $0.0022 per shot — roughly $0.20/month at 3 shots a day." },
     { "gpt-6.1-terra", "ai.cost.openai.terra61",
       "Estimated $0.015 per shot — roughly $1.40/month at 3 shots a day." },
     // Sonnet's tokenizer counts ~60% more tokens than OpenAI's for the same
     // prompt, and the first call writes the 5-minute cache at 1.25x.
-    { "claude-sonnet-5-5", "ai.cost.anthropic.sonnet55",
-      "About $0.06 per shot — roughly $5.30/month at 3 shots a day. "
+    { "claude-sonnet-5-6", "ai.cost.anthropic.sonnet56",
+      "About $0.06 per shot — roughly $5.80/month at 3 shots a day. "
       "Follow-up questions within a few minutes cost much less." },
     // Haiku 5.5: cold, with the cache write and ~1K thinking tokens (2026-10-07).
     { "claude-haiku-5-5", "ai.cost.anthropic.haiku55",
       "About $0.003 per shot — roughly $0.30/month at 3 shots a day. "
       "Follow-up questions within a few minutes cost much less." },
-    { "gemini-3.8-flash", "ai.cost.gemini.flash38",
-      "About $0.012 per shot — roughly $1.10/month at 3 shots a day." },
+    // At its January 1, 2027 rate, $1.50/$7.50: Google charges half until then,
+    // and users should not pick on an introductory price.
+    { "gemini-3.8-flash", "ai.cost.gemini.flash38.2027",
+      "About $0.024 per shot — roughly $2.20/month at 3 shots a day." },
+    { "gemini-helium", "ai.cost.gemini.helium",
+      "About $0.027 per shot — roughly $2.45/month at 3 shots a day." },
     // OpenRouter-only lines, from the cost it reported (2026-10-06). Its other
-    // models price as their direct counterpart; Sonnet differs, with no cache write.
-    { "anthropic/claude-sonnet-5.5", "ai.cost.openrouter.sonnet55",
-      "About $0.05 per shot — roughly $4.50/month at 3 shots a day." },
+    // models price as their direct counterpart; Sonnet differs, with no cache write
+    // (5.6: the direct replay's tokens at list price, 2026-12-22, not a reported cost).
+    { "anthropic/claude-sonnet-5.6", "ai.cost.openrouter.sonnet56",
+      "About $0.06 per shot — roughly $5.05/month at 3 shots a day." },
     // Haiku 5.5 at reasoning "low", no cache hit (2026-10-07).
     { "anthropic/claude-haiku-5.5", "ai.cost.openrouter.haiku55",
       "About $0.003 per shot — roughly $0.29/month at 3 shots a day." },
@@ -364,7 +369,7 @@ QList<AIProvider::ModelOption> OpenAIProvider::availableModels() const
     // Sol remains the default; Terra is an optional middle price tier.
     // Rationale and measurements in docs/CLAUDE_MD/AI_ADVISOR.md.
     return {
-        { "gpt-6.1-sol", "GPT-6.1 Sol" },
+        { "gpt-6.2-sol", "GPT-6.2 Sol" },
         { "gpt-6-luna", "GPT-6 Luna" },
         { "gpt-6.1-terra", "GPT-6.1 Terra" },
     };
@@ -373,7 +378,7 @@ QList<AIProvider::ModelOption> OpenAIProvider::availableModels() const
 QString OpenAIProvider::modelHint() const
 {
     return QStringLiteral(
-               "GPT-6.1 Sol is recommended: concise and careful. GPT-6 Luna is the best value "
+               "GPT-6.2 Sol is recommended: concise and careful. GPT-6 Luna is the best value "
                "tested, at about a twentieth of Sol's token price. "
                "GPT-6.1 Terra costs half as much per token as Sol.");
 }
@@ -434,8 +439,8 @@ void OpenAIProvider::analyzeUrl(const QString& systemPrompt, const QString& user
     searchTool["type"] = QString("web_search");
     requestBody["tools"] = QJsonArray{searchTool};
     // Reasoning "low": the lowest value every catalog entry accepts here
-    // (gpt-6.1-sol rejects "none"; Sol/Luna verified with web_search at
-    // "low", 2026-10-05; Terra 6.1 on 2026-10-30). max_output_tokens covers
+    // (gpt-6.2-sol rejects "none"; verified with web_search at "low":
+    // Luna 2026-10-05, Terra 6.1 2026-10-30, Sol 6.2 2026-12-22). max_output_tokens covers
     // reasoning + the JSON answer; this path never emits a nextShot block.
     QJsonObject reasoning;
     reasoning["effort"] = QString("low");
@@ -548,7 +553,7 @@ void OpenAIProvider::testConnection()
 // ============================================================================
 
 // Shared with the bulk translator; see src/ai/airequestshape.h.
-using AIRequestShape::disableAnthropicThinking;
+using AIRequestShape::minimizeAnthropicThinking;
 using AIRequestShape::setAnthropicAdvisorThinking;
 
 AnthropicProvider::AnthropicProvider(QNetworkAccessManager* networkManager,
@@ -563,7 +568,7 @@ QList<AIProvider::ModelOption> AnthropicProvider::availableModels() const
 {
     // Haiku 5.5 passed only with thinking on (AIRequestShape::setAnthropicAdvisorThinking).
     return {
-        { "claude-sonnet-5-5", "Sonnet 5.5" },
+        { "claude-sonnet-5-6", "Sonnet 5.6" },
         { "claude-haiku-5-5", "Haiku 5.5" },
     };
 }
@@ -571,7 +576,7 @@ QList<AIProvider::ModelOption> AnthropicProvider::availableModels() const
 QString AnthropicProvider::modelHint() const
 {
     return QStringLiteral(
-               "Sonnet 5.5 is recommended: the most thorough dial-in reasoning, with the longest "
+               "Sonnet 5.6 is recommended: the most thorough dial-in reasoning, with the longest "
                "replies. Haiku 5.5 costs about a twentieth as much, with shorter replies.");
 }
 
@@ -600,7 +605,7 @@ QJsonObject AnthropicProvider::requestBody(const QString& systemPrompt, const QJ
     if (advisorThinking)
         setAnthropicAdvisorThinking(body, m_model);
     else
-        disableAnthropicThinking(body, m_model);
+        minimizeAnthropicThinking(body, m_model);
     body["system"] = buildCachedSystemPrompt(systemPrompt);
     body["messages"] = messages;
     return body;
@@ -735,14 +740,7 @@ void AnthropicProvider::onAnalysisReply(const QJsonObject& root)
         return;
     }
 
-    // A server-tool response (web_fetch) interleaves server_tool_use and
-    // web_fetch_tool_result blocks with the text, so content[0] can miss it.
-    QString text;
-    for (const QJsonValue& block : content) {
-        const QJsonObject obj = block.toObject();
-        if (obj["type"].toString() == QLatin1String("text"))
-            text += obj["text"].toString();
-    }
+    const QString text = AIRequestShape::anthropicReplyText(root);
     // Allow-list the two natural ends, which fails safe as Anthropic adds
     // reasons. "pause_turn" (a paused server-tool turn, reachable via
     // analyzeUrl's web_fetch) is partial by definition; "refusal" and
@@ -768,13 +766,13 @@ void AnthropicProvider::onAnalysisReply(const QJsonObject& root)
 
 void AnthropicProvider::testConnection()
 {
-    // Thinking off: with it on, a 10-token budget yields no text block. This
-    // check only looks for an error, so it passed while every real request
-    // failed (#1691).
+    // Thinking off, or at the model's minimum: more would use up the 10-token
+    // budget. This check only looks for an error, so it passed while every
+    // real request failed (#1691).
     QJsonObject body;
     body["model"] = m_model;
     body["max_tokens"] = 10;
-    disableAnthropicThinking(body, m_model);
+    minimizeAnthropicThinking(body, m_model);
     body["messages"] = QJsonArray{userMessage(QStringLiteral("Hi"))};
 
     sendConnectionTest(request(TEST_TIMEOUT_MS), body,
@@ -803,18 +801,19 @@ GeminiProvider::GeminiProvider(QNetworkAccessManager* networkManager,
 
 QList<AIProvider::ModelOption> GeminiProvider::availableModels() const
 {
-    // 3.8 Flash only: it costs half of 3.5 Flash, and every cheaper Gemini
-    // (3.5 and 3.1 Flash-Lite, 2.5 Flash) gave wrong grind advice in the
-    // 2026-10-05 replay (tools/ai_model_eval/README.md).
+    // Every cheaper Gemini (3.5 and 3.1 Flash-Lite, 2.5 Flash) gave wrong grind
+    // advice when replayed (tools/ai_model_eval/README.md).
     return {
         { "gemini-3.8-flash", "3.8 Flash" },
+        { "gemini-helium", "Helium" },
     };
 }
 
 QString GeminiProvider::modelHint() const
 {
     return QStringLiteral(
-               "3.8 Flash: Google's newest Flash, sound advice at a low price.");
+               "3.8 Flash gives sound, concise advice. Helium is newer, with more detailed replies, "
+               "and costs about a tenth more per shot.");
 }
 
 QString GeminiProvider::notConfiguredMessage() const
@@ -927,21 +926,12 @@ void GeminiProvider::onAnalysisReply(const QJsonObject& root)
     const QString finishReason = candidates[0].toObject()["finishReason"].toString();
     const bool truncated = finishReason == QLatin1String("MAX_TOKENS");
 
-    // A url_context response may split the answer across parts; thought parts
-    // are hidden reasoning and must not leak into it.
-    const QJsonArray parts = candidates[0].toObject()["content"].toObject()["parts"].toArray();
-    QString text;
-    for (const QJsonValue& partVal : parts) {
-        const QJsonObject part = partVal.toObject();
-        if (part["thought"].toBool())
-            continue;
-        text += part["text"].toString();
-    }
-
+    const QString text = AIRequestShape::geminiReplyText(root);
     if (text.isEmpty() || truncated) {
         // thoughtsTokenCount names a thinking-ate-the-budget failure on sight.
         PROVIDER_DEBUG("Gemini") << "model" << diagnosticModel() << "finishReason" << diagnosticCode(finishReason)
-                   << "parts" << parts.size() << "text chars" << text.size()
+                   << "parts" << candidates[0].toObject()["content"].toObject()["parts"].toArray().size()
+                   << "text chars" << text.size()
                    << "thought tokens" << usage["thoughtsTokenCount"].toInt()
                    << "output tokens" << usage["candidatesTokenCount"].toInt();
         if (dispatchTruncatedOrEmpty(text, truncated,
@@ -979,8 +969,8 @@ QList<AIProvider::ModelOption> OpenRouterProvider::availableModels() const
     // 2026-10-06).
     return {
         { AIRequestShape::kOpenRouterDefaultModel, "GPT-6 Luna" },
-        { "openai/gpt-6.1-sol", "GPT-6.1 Sol" },
-        { "anthropic/claude-sonnet-5.5", "Sonnet 5.5" },
+        { "openai/gpt-6.2-sol", "GPT-6.2 Sol" },
+        { "anthropic/claude-sonnet-5.6", "Sonnet 5.6" },
         { "anthropic/claude-haiku-5.5", "Haiku 5.5" },
         { "google/gemini-3.8-flash", "Gemini 3.8 Flash" },
         { "z-ai/glm-5.3-flash", "GLM-5.3 Flash" },
@@ -991,7 +981,7 @@ QList<AIProvider::ModelOption> OpenRouterProvider::availableModels() const
 QString OpenRouterProvider::modelHint() const
 {
     return QStringLiteral(
-               "GPT-6 Luna is the best value of any model tested. GPT-6.1 Sol, Sonnet 5.5, Haiku 5.5 "
+               "GPT-6 Luna is the best value of any model tested. GPT-6.2 Sol, Sonnet 5.6, Haiku 5.5 "
                "and Gemini 3.8 Flash are the same models the direct providers offer, at the same "
                "per-token price. GLM-5.3 Flash and Gemma 4 31B cost about what Luna does, with less "
                "testing behind them. OpenRouter adds a 5.5% fee when you buy credits.");
