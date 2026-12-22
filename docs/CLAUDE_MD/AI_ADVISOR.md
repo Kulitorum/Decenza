@@ -60,24 +60,24 @@ still works, exactly as before.
 
 | Provider | Models (first = default) | Thinking setting | Caching | Cost |
 |----------|-------------------------|--------------|---------|------|
-| Anthropic | Sonnet 5.5, Haiku 5.5 | `thinking: between_tools` (Sonnet); Haiku: `adaptive` at `effort: low` on analysis requests, `disabled` elsewhere | Explicit `cache_control`, **5-minute** TTL, on the system prompt and the first user message | Cloud |
-| OpenAI | GPT-6.1 Sol, GPT-6 Luna, GPT-6.1 Terra | `reasoning_effort`: advisor `low` (Sol/Terra), `medium` (Luna); translation `none` (Terra/Luna) | Automatic for prefixes over 1,024 tokens; 30-minute default on GPT-5.6 and later | Cloud |
-| Google Gemini | 3.8 Flash | `thinkingLevel`: `low` | Implicit, automatic (system prompt first); it did not hit on 3.8 Flash in testing | Cloud |
-| OpenRouter | GPT-6 Luna, GPT-6.1 Sol, Sonnet 5.5, Haiku 5.5, Gemini 3.8 Flash, GLM-5.3 Flash, Gemma 4 31B | `reasoning`: advisor `effort: medium` (Luna; Test Connection uses `none`), `enabled: true` (Gemma), `effort: low` (the rest, where reasoning is mandatory and `none` is a 400) | Passes through | Cloud |
+| Anthropic | Sonnet 5.6, Haiku 5.5 | `adaptive` at `effort: low`: every Sonnet request, Haiku's analysis requests; Haiku `disabled` elsewhere | Explicit `cache_control`, **5-minute** TTL, on the system prompt and the first user message | Cloud |
+| OpenAI | GPT-6.2 Sol, GPT-6 Luna, GPT-6.1 Terra | `reasoning_effort`: advisor `low` (Sol/Terra), `medium` (Luna); translation `none` (Terra/Luna) | Automatic for prefixes over 1,024 tokens; 30-minute default on GPT-5.6 and later | Cloud |
+| Google Gemini | 3.8 Flash, Helium | `thinkingLevel`: `low` (3.8 Flash), `minimal` (Helium) | Implicit, automatic (system prompt first); it did not hit on 3.8 Flash in testing | Cloud |
+| OpenRouter | GPT-6 Luna, GPT-6.2 Sol, Sonnet 5.6, Haiku 5.5, Gemini 3.8 Flash, GLM-5.3 Flash, Gemma 4 31B | `reasoning`: advisor `effort: medium` (Luna; Test Connection uses `none`), `enabled: true` (Gemma), `effort: low` (the rest, where reasoning is mandatory and `none` is a 400) | Passes through | Cloud |
 | Ollama | User-selected | none sent | N/A | Local/free |
 
 The thinking settings live in one header, `src/ai/airequestshape.h`, shared by the advisor and the bulk translator; `tst_aiproviders` holds the live-verified table and fails for a catalogued model that is not in it (`tools/ai_model_eval/probe_request_shape.py` checks a candidate). A saved model the catalog no longer offers is cleared at startup (`AIManager::savedModelFor`), and an empty one means the default.
 
-#### Model-selection rationale (2026-10-05)
+#### Model-selection rationale (2026-10-05, updated 2026-12-22)
 
 One **balanced** and one **value** pick per provider (plus optional GPT-6.1 Terra on OpenAI), each the newest of its tier unless an older model is much cheaper. Flagship tiers (Opus 5.5 at $4/$20 with thinking that cannot be turned off, GPT-6 Astra, Gemini Pro) cost two or more times the balanced pick for no gain on this task.
 
-- **OpenAI**: `gpt-6.1-sol` ($2/$10) and `gpt-6-luna` ($0.10/$0.50) replaced Terra 5.6, Luna 5.6, 5.4 and 5.4 mini — the same or lower price, a generation newer. Luna is the only value-tier model with no bad advice on the final prompt, which makes it the best value overall. Sol rejects `reasoning_effort: "none"` (lowest is `"low"`) and, at that effort, any `temperature` but the default; the translator omits temperature for it (`setOpenAITemperature`).
-- **Anthropic**: `claude-sonnet-5-5` and `claude-haiku-5-5` ($0.10/$0.50 for prompts up to 100K tokens), the value pick. With thinking off, Haiku 5.5 gave bad advice on 4 of 12 replayed shots, the same direction reversals Haiku 4.5 made. With adaptive thinking at `effort: low` it gave bad advice on none of 12, for about $0.0005 more per shot, so `AIRequestShape::setAnthropicAdvisorThinking` turns thinking on for the advisor's analysis requests only. Test Connection's 10-token request cannot hold thinking (#1691). Sonnet 5.5 rejects `thinking: disabled` and asks for `between_tools`.
+- **OpenAI**: `gpt-6.2-sol` ($2/$10, replacing 6.1 Sol at the same price) and `gpt-6-luna` ($0.10/$0.50). Luna is the only value-tier model with no bad advice on the final prompt, which makes it the best value overall. Sol rejects `reasoning_effort: "none"` (lowest is `"low"`) and, at that effort, any `temperature` but the default; the translator omits temperature for it (`setOpenAITemperature`).
+- **Anthropic**: `claude-sonnet-5-6` ($2/$10, replacing Sonnet 5.5, which gave bad advice on 2 of 12 replayed shots to its 0) and `claude-haiku-5-5` ($0.10/$0.50 for prompts up to 100K tokens), the value pick. With thinking off, Haiku 5.5 gave bad advice on 4 of 12 replayed shots, the same direction reversals Haiku 4.5 made. With adaptive thinking at `effort: low` it gave bad advice on none of 12, for about $0.0005 more per shot, so `AIRequestShape::setAnthropicAdvisorThinking` turns thinking on for the advisor's analysis requests only. Haiku keeps thinking off for Test Connection's 10-token request (#1691). Sonnet 5.6 cannot turn thinking off, so every request sends `effort: low`; it still returned text at 10 tokens. A thinking block can come first in its reply, so read replies with `AIRequestShape::anthropicReplyText`, never `content[0]`.
 - **OpenRouter**: the direct providers' models at their per-token price (plus a 5.5% fee on card credit purchases), Luna first as the default, and two cheap extras on the maintainer's call: GLM-5.3 Flash and Gemma 4 31B. Both gave right grind advice on the two scenarios tried but stated a guessed taste, which the prompt forbids, so they are the exception to the no-bad-advice rule below and carry less evidence than Luna. Six other cheap models failed; per-model results in the README findings log, 2026-10-06.
-- **Gemini**: `gemini-3.8-flash` ($0.75/$3.75, half of 3.5 Flash) only. A value pick must not give bad advice: on the final prompt 3.5 Flash-Lite reversed a grind direction and advised on an untasted blowout, 3.1 Flash-Lite jumped three steps on a prep failure, and 2.5 Flash went finer on a bitter shot. 3.8 Flash rejects `thinkingLevel: "minimal"`; `"low"` reported no thinking tokens. Google's page flags a price change for 3.8 Flash on January 1, 2027. With thinking on, 3.5 and 3.1 Flash-Lite would cost about $0.008 and $0.006 a shot against 3.8 Flash's $0.012, too small a saving to fill the value slot (maintainer, 2026-10-07).
+- **Gemini**: `gemini-3.8-flash` (default) and `gemini-helium`, both $1.50/$7.50 from January 1, 2027. 3.8 Flash costs half that until then, but the app shows the January figure so nobody picks on an introductory price (maintainer, 2026-12-22). Neither gave bad advice in the 2026-12-22 replay. A value pick must not give bad advice: on the final prompt 3.5 Flash-Lite reversed a grind direction and advised on an untasted blowout, 3.1 Flash-Lite jumped three steps on a prep failure, and 2.5 Flash went finer on a bitter shot. 3.8 Flash rejects `thinkingLevel: "minimal"`; `"low"` reported no thinking tokens. Helium runs at `minimal`: `low` cost 30% more with no better advice. With thinking on, 3.5 Flash-Lite still gave bad advice on 2 of 12.
 
-Evidence: `tools/ai_model_eval/` replay of six tablet prompts (README findings log, 2026-10-05). On the trimmed prompt every catalog model emitted a usable block on every tasted scenario: `bitter-over`'s prose stop-weight change became a `targetWeightG`, and Sol's prose `grinderSetting` went away.
+Evidence: `tools/ai_model_eval/` replay of six tablet prompts (README findings log, 2026-10-05 and 2026-12-22). In October, on the trimmed prompt, every catalog model emitted a usable block on every tasted scenario: `bitter-over`'s prose stop-weight change became a `targetWeightG`, and Sol's prose `grinderSetting` went away.
 
 **Caching: 5 minutes, not 1 hour, on Anthropic.** On Sonnet 5.5's ~15.4K cached tokens: the input cost of those tokens for one analysis plus two quick follow-ups is $0.045 at 5m, $0.068 at 1h, $0.093 uncached; for a lone analysis $0.039 / $0.062 / $0.031. 1h only wins when the next question comes 5–60 minutes later (a 10-minute dial-in rhythm), judged the uncommon case. Each read restarts the TTL. Sonnet 5.5's tokenizer counts ~60% more tokens than OpenAI's for the same prompt (20.9K vs 13.1K).
 
@@ -189,17 +189,18 @@ medium-effort setting measured on 2026-10-30 (no new cross-model ranking):
 
 | Model | Quality in replay | $/1M in / out | Tokens in / out | Per shot | Per month |
 |---|---|---|---|---|---|
-| `claude-sonnet-5-5` | Right grind direction on every scenario; usable block every time | 2.00 / 10.00 | 20.9K / 0.95K | $0.059 (incl. 5m cache write) | $5.30 |
-| `gpt-6.1-sol` | Usable block every time on the trimmed prompt; never skipped the taste gate | 2.00 / 10.00 | 13.1K / 0.41K | $0.030 | $2.75 |
+| `claude-sonnet-5-6` | No bad advice on 12 replayed shots; sometimes says to repeat a shot instead of changing a setting (2026-12-22) | 2.00 / 10.00 | 21.0K / 1.44K | $0.064 (incl. 5m cache write) | $5.80 |
+| `gpt-6.2-sol` | No bad advice on 12 replayed shots; the same caution as Sonnet 5.6 (2026-12-22) | 2.00 / 10.00 | 13.1K / 0.30K | $0.029 | $2.65 |
 | `claude-haiku-5-5` | With low-effort thinking: right direction on all 12 replayed shots, usable block on 8 of 8 tasted (2026-10-07) | 0.10 / 0.50 | 21K / ~2K incl. thinking | $0.0034 (incl. 5m cache write) | $0.31 |
-| `gemini-3.8-flash` | Usable block every time; on the old prompt moved the grind on an untasted blowout | 0.75 / 3.75 | 13.8K / 0.49K | $0.012 | $1.10 |
+| `gemini-3.8-flash` | No bad advice on 12 replayed shots, usable block every time (2026-12-22) | 1.50 / 7.50 (from 2027-01-01) | 13.8K / 0.49K | $0.024 | $2.20 |
+| `gemini-helium` | The same at `minimal` thinking, with longer replies (2026-12-22) | 1.50 / 7.50 | 13.6K / 0.90K incl. thinking | $0.027 | $2.45 |
 | `gpt-6-luna` | Medium reasoning: usable blocks on 8/8 tasted shots, taste gate on 4/4 untasted (2026-10-30) | 0.10 / 0.50 | 13.1K / 1.85K incl. thinking | $0.0022 | $0.20 |
 
 OpenRouter-only lines, from the cost OpenRouter reported on the 2026-10-06 probe (it caches some of the prompt, so tokens × rate overstates them):
 
 | Model | $/1M in / out | Per shot | Per month |
 |---|---|---|---|
-| `anthropic/claude-sonnet-5.5` | 2.00 / 10.00 | $0.05 (no cache write) | $4.50 |
+| `anthropic/claude-sonnet-5.6` | 2.00 / 10.00 | $0.056 (no cache write; computed from the direct replay's tokens, not reported) | $5.05 |
 | `anthropic/claude-haiku-5.5` | 0.10 / 0.50 | $0.0032 (reasoning `low`, no cache hit; unset, it ran to the 4,096 cap once) | $0.29 |
 | `z-ai/glm-5.3-flash` | 0.15 / 0.50 | $0.0007–0.0014 | $0.10 |
 | `google/gemma-4-31b-it` | 0.09 / 0.34 | $0.0018–0.0019 | $0.17 |

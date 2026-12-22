@@ -253,7 +253,7 @@ public:
     void analyzeConversation(const QString& systemPrompt, const QJsonArray& messages) override;
     // Web search on the Responses API (chat/completions has no web tool); it
     // opens a URL from the prompt via open_page. Reasoning effort "low", the
-    // lowest gpt-6.1-sol accepts and so valid across the catalog.
+    // lowest gpt-6.2-sol accepts and so valid across the catalog.
     bool supportsUrlAnalysis() const override { return true; }
     void analyzeUrl(const QString& systemPrompt, const QString& userPrompt) override;
     bool supportsWebSearch() const override { return true; }

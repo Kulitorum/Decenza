@@ -77,7 +77,7 @@ emission. `scenarios.json` marks this with `hasTasteFeedback`, and
 `replay.py` mirrors each provider's `analyze()` request — the output cap, the
 per-model thinking setting (`src/ai/airequestshape.h`) and Anthropic's cache
 markers. If that shape changes, update the helpers at the top of `replay.py`.
-`model@effort` pins a model's effort (`gpt-6.1-sol@low`; on Anthropic, adaptive thinking at that effort; on OpenRouter, `reasoning.effort`).
+`model@effort` pins a model's effort (`gpt-6.2-sol@low`; on Anthropic, adaptive thinking at that effort; on Gemini, `thinkingLevel`; on OpenRouter, `reasoning.effort`).
 
 It also mirrors the app's **acceptance** rule, which is a separate thing and
 easy to get wrong. `extract_structured_next()` is a port of
@@ -117,12 +117,12 @@ not enough to separate two models that both pass. Say which you have.
 
 ```bash
 python3 replay.py capture-help
-python3 replay.py emission --models gpt-6.1-sol,gpt-6-luna
+python3 replay.py emission --models gpt-6.2-sol,gpt-6-luna
 python3 replay.py emission --models gpt-6-luna --efforts none,low
-python3 replay.py blind    --models gpt-6.1-sol,openai/gpt-6-luna
+python3 replay.py blind    --models gpt-6.2-sol,openai/gpt-6-luna
 python3 replay.py reveal   --run blind
 # Compare a prompt change: same shot data, new system prompt in captured_v2/
-python3 replay.py emission --models gpt-6.1-sol@low --captured captured_v2 --label v2
+python3 replay.py emission --models gpt-6.2-sol@low --captured captured_v2 --label v2
 ```
 
 A `vendor/model` id runs through OpenRouter. Keys come from `$OPENAI_API_KEY` /
@@ -136,6 +136,37 @@ checked on 2026-07-30 and found wrong — one listed Terra at $2.50/$15 against 
 actual $2.00/$12.
 
 ## Findings log
+
+### 2026-12-22 — Sonnet 5.6, GPT-6.2 Sol and Gemini Helium adopted
+
+Two blind runs of the six `captured_v4` scenarios (96 calls). "Bad advice" is a
+grind change on a prep failure or untasted shot, or advice that contradicts itself.
+
+| Arm | Bad advice | Usable blocks, tasted | Cold cost/shot |
+|---|---|---|---|
+| Sonnet 5.5 (then shipping) | 2/12 | 8/8 | $0.059 |
+| Sonnet 5.6, effort low | 0/12 | 7/8 | $0.064 |
+| GPT-6.1 Sol, low (then shipping) | 0/12 | 8/8 | $0.031 |
+| GPT-6.2 Sol, low | 0/12 | 6/8 | $0.029 |
+| Gemini 3.8 Flash, low | 0/12 | 8/8 | $0.024 at its 2027-01-01 rate |
+| Gemini Helium, minimal | 0/12 | 8/8 | $0.027 |
+| Gemini Helium, low | 0/12 | 8/8 | $0.035 |
+| Gemini 3.5 Flash-Lite, medium | 2/12 | 8/8 | $0.009 |
+
+- **The missing blocks are deliberate.** All were on `bitter-over`, where the final
+  weight (39.8 g) contradicts the last sample (34.4 g): the reply says to repeat the
+  shot, and the prompt says to omit the block then. With four extra unblinded samples
+  a block came on 1/6 (Sonnet 5.6) and 2/6 (Sol 6.2), against 6/6 for the models they
+  replace. That misses the bar set beforehand (at least as many blocks) and was accepted.
+- **Flash-Lite with thinking on still fails:** it went finer on the untasted blowout
+  and once reversed what a coarser grind does.
+- **Request shapes:** Sonnet 5.6 rejects `disabled` and `between_tools`; at effort
+  `low` it returned text even at 10 tokens. Sol 6.2 needs what Sol 6.1 did: effort at
+  least `low`, no temperature. Helium reported no thinking on a trivial prompt at
+  `minimal` and averaged 166 thinking tokens on shots.
+
+Two runs can expose a failure but cannot rank the arms that passed. Private runs:
+`blind-dec26-r{1,2}-*`, `emission-dec26-bo{1-4}`.
 
 ### 2026-10-30 — Adopt Terra low and Luna medium for advisor requests
 
