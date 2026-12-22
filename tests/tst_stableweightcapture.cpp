@@ -108,6 +108,61 @@ private slots:
         QVERIFY(!result.loadPresent);
     }
 
+    // #2462: readings from the tablet that saved 12.1 g for a 13.0 g dose. The scale
+    // settles after a lift, then the next cup's first touch (-1.5) lands as the dwell ends.
+    void firstTouchOfALoadDoesNotBecomeTheZero()
+    {
+        StableWeightCapture capture;
+        capture.update(-2.0, 123.1, Armed, 0);
+        capture.update(-2.4, 123.1, Armed, 200);
+        auto result = capture.update(-1.5, 123.1, Armed, 1000);
+        QVERIFY(result.baselineSettled);
+        QCOMPARE(result.virtualZero, -2.4);
+
+        // The same touch on a zero that is already learned.
+        capture.update(-2.4, 123.1, Armed, 1100);
+        result = capture.update(-1.5, 123.1, Armed, 3000);
+        QVERIFY(result.baselineSettled);
+        QCOMPARE(result.virtualZero, -2.4);
+
+        capture.update(133.7, 123.1, Armed, 3100);
+        result = capture.update(133.7, 123.1, Armed, 5600);
+        QVERIFY(result.capturedGrams.has_value());
+        QCOMPARE(*result.capturedGrams, 13.0);
+    }
+
+    // The last beans dropped in late in the hold belong to the dose, which is not
+    // captured again for so small a change.
+    void lateAdditionWithinTheHoldIsCounted()
+    {
+        StableWeightCapture capture;
+        capture.update(0.0, 100.0, Armed, 0);
+        capture.update(0.0, 100.0, Armed, 1000);
+        capture.update(117.5, 100.0, Armed, 1001);
+        capture.update(118.0, 100.0, Armed, 3201);
+        const auto result = capture.update(118.0, 100.0, Armed, 3501);
+        QVERIFY(result.capturedGrams == 18.0);
+    }
+
+    void strayLastReadingDoesNotSetTheWeight()
+    {
+        StableWeightCapture capture;
+        capture.update(0.0, 100.0, Armed, 0);
+        capture.update(0.0, 100.0, Armed, 1000);
+        capture.update(118.0, 100.0, Armed, 1001);
+        auto result = capture.update(118.5, 100.0, Armed, 3501);
+        QVERIFY(result.capturedGrams == 18.0);
+
+        // 4.5 g is below the 5 g minimum, though the last reading alone is not.
+        capture.reset(4000);
+        capture.update(0.0, 100.0, Armed, 4001);
+        capture.update(0.0, 100.0, Armed, 5001);
+        capture.update(104.5, 100.0, Armed, 5002);
+        result = capture.update(105.0, 100.0, Armed, 7502);
+        QVERIFY(!result.capturedGrams.has_value());
+        QVERIFY(result.rejectedGrams == 4.5);
+    }
+
     void invalidSamplesAndBackwardsTimeDoNotMutateState()
     {
         StableWeightCapture capture;
