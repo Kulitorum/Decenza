@@ -830,7 +830,6 @@ DecenzaDialog {
                     accessibleName: trIntakeAsk.text
                     primary: true
                     icon.source: "qrc:/icons/sparkle.svg"
-                    tintIcon: true
                     // Waits for the context load and an idle conversation.
                     enabled: inputRow.canSend
                     onClicked: overlay.submitIntake()

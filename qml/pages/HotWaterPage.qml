@@ -505,7 +505,6 @@ T.Page {
                 visible: MachineControlService.pendingDrinkStep === MachineControlService.DrinkStep.Espresso
                 text: TranslationManager.translate("drinkSequence.button.skip", "Skip")
                 icon.source: "qrc:/icons/espresso.svg"
-                tintIcon: true
                 iconAfterText: true
                 accessibleName: TranslationManager.translate("drinkSequence.accessible.skipEspresso",
                                                              "Skip espresso")
