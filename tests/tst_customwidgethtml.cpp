@@ -2118,15 +2118,37 @@ void TestCustomWidgetHtml::brewDialogOwnSaveRebasesOnlyAcknowledgedFields()
             concurrentTemperatureWrite.doseG = 19;
             root.updateFromBrewSnapshot(concurrentTemperatureWrite, false,
                                         "recipe-temperature", {tempOffsetC: 2});
+            var rejectedTemperature = root.staleBrewSettings
+                                      && root.brewRevision === "own-temp-write"
+                                      && root.doseValue === 19.5;
+
+            // #2463: a dose captured while the dialog is open.
+            root.brewSnapshot = ownTemperatureWrite;
+            root.brewRevision = "own-temp-write";
+            root.staleBrewSettings = false;
+            var captured = JSON.parse(JSON.stringify(ownTemperatureWrite));
+            captured.revision = "captured-dose";
+            captured.doseG = 18.4;
+            captured.activeRecipeDoseG = 18.4;
+            captured.doseLadderResolved = true;
+            root.updateFromBrewSnapshot(captured, false, "dose", {doseG: 18.4});
+            var rebasedDose = !root.staleBrewSettings && root.brewRevision === "captured-dose";
+
+            var doseAndGrind = JSON.parse(JSON.stringify(captured));
+            doseAndGrind.revision = "dose-and-grind";
+            doseAndGrind.doseG = 18.6;
+            doseAndGrind.grindSetting = "5.0";
+            root.updateFromBrewSnapshot(doseAndGrind, false, "dose", {doseG: 18.6});
             return {
+                rebasedDose: rebasedDose,
+                doseWithOtherChangeRejected: root.staleBrewSettings
+                                             && root.brewRevision === "captured-dose",
                 rebasedOwnWrite: rebased,
                 unrelatedWriteRejected: unrelatedYieldWriteRejected
                                          && root.doseValue === 19.5,
                 unrelatedWriteError: root.recipeErrorText.length > 0,
                 rebasedTemperatureWrite: rebasedTemperature,
-                unrelatedTemperatureWriteRejected: root.staleBrewSettings
-                                                    && root.brewRevision === "own-temp-write"
-                                                    && root.doseValue === 19.5
+                unrelatedTemperatureWriteRejected: rejectedTemperature
             };
         })()
     )JS").arg(methods);
@@ -2137,6 +2159,30 @@ void TestCustomWidgetHtml::brewDialogOwnSaveRebasesOnlyAcknowledgedFields()
     QVERIFY(result.property(QStringLiteral("unrelatedWriteError")).toBool());
     QVERIFY(result.property(QStringLiteral("rebasedTemperatureWrite")).toBool());
     QVERIFY(result.property(QStringLiteral("unrelatedTemperatureWriteRejected")).toBool());
+    QVERIFY(result.property(QStringLiteral("rebasedDose")).toBool());
+    QVERIFY(result.property(QStringLiteral("doseWithOtherChangeRejected")).toBool());
+
+    // The handler that starts a dose rebase, and leaves an open-time seed alone.
+    const QString onPreferences = liftFunction(src, QStringLiteral("function onPreferencesChanged("));
+    QVERIFY2(!onPreferences.isEmpty(), "onPreferencesChanged missing from BrewDialog.qml");
+    QJSEngine triggerEngine;
+    const QJSValue trigger = triggerEngine.evaluate(QString::fromUtf8(R"JS(
+        var requests = [];
+        var RecipeContext = {preferences: {dyeBeanWeight: 18.4}};
+        var root = {visible: true, _observedBeanWeight: 18.0, doseValue: 18.0,
+                    _snapshotRequestId: "", staleBrewSettings: false,
+                    requestBrewSnapshot: function(seed, kind, expected) {
+                        requests.push([seed, kind, expected.doseG]);
+                    }};
+        %1
+        onPreferencesChanged();
+        root._snapshotRequestId = "seed";
+        RecipeContext.preferences.dyeBeanWeight = 18.6;
+        onPreferencesChanged();
+        JSON.stringify({requests: requests, dose: root.doseValue});
+    )JS").arg(onPreferences));
+    QVERIFY2(!trigger.isError(), qPrintable(trigger.toString()));
+    QCOMPARE(trigger.toString(), QStringLiteral(R"({"requests":[[false,"dose",18.4]],"dose":18.6})"));
 }
 
 void TestCustomWidgetHtml::hotWaterAndFlushInputsStayBoundToSharedDrafts()

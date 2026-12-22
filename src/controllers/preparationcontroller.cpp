@@ -145,8 +145,8 @@ void PreparationController::setScaleDeviceProxy(ScaleDeviceProxy* proxy)
     m_scaleDeviceProxy = proxy;
     m_scaleTargetAwaitingSample = true;
     m_realScaleSamplePending = false;
-    m_milkSamples.clear();
-    m_lastMilkSample.reset();
+    m_scaleSamples.clear();
+    m_lastScaleSample.reset();
     m_milkRemovalPending = false;
     m_milkAwaitingEmpty = false;
     if (proxy) {
@@ -155,8 +155,8 @@ void PreparationController::setScaleDeviceProxy(ScaleDeviceProxy* proxy)
             const bool connected = m_scaleDeviceProxy && m_scaleDeviceProxy->connected();
             if (!connected) {
                 m_scaleTargetAwaitingSample = true;
-                m_milkSamples.clear();
-                m_lastMilkSample.reset();
+                m_scaleSamples.clear();
+                m_lastScaleSample.reset();
                 m_milkRemovalPending = false;
                 m_milkAwaitingEmpty = false;
             }
@@ -172,8 +172,8 @@ void PreparationController::setScaleDeviceProxy(ScaleDeviceProxy* proxy)
             // emits an actual sample.
             m_scaleTargetAwaitingSample = true;
             m_realScaleSamplePending = false;
-            m_milkSamples.clear();
-            m_lastMilkSample.reset();
+            m_scaleSamples.clear();
+            m_lastScaleSample.reset();
             m_milkRemovalPending = false;
             m_milkAwaitingEmpty = false;
             // Another scale's readings say nothing about the captured load.
@@ -348,14 +348,16 @@ void PreparationController::refreshPass(bool resetDetectors)
     };
     const Arming beanArming = arming(beanActive);
     const Arming milkArming = arming(milkActive);
-    const char* milkGateReason = nullptr;
-    if (milkArming == Arming::Off) {
-        milkGateReason = !stateAvailable ? "settings or machine state missing"
-            : !scaleAvailable ? scaleCaptureBlocker()
-            : "non-finite scale reading";
-    } else if (milkArming == Arming::Tracking) {
-        milkGateReason = !preparationPhase ? "machine not idle" : milkBlocker;
-    }
+    const auto gateReason = [&](Arming a, const char* trackingReason) -> const char* {
+        if (a == Arming::Off)
+            return !stateAvailable ? "settings or machine state missing"
+                : !scaleAvailable ? scaleCaptureBlocker()
+                : "non-finite scale reading";
+        if (a == Arming::Tracking)
+            return !preparationPhase ? "machine not idle" : trackingReason;
+        return nullptr;
+    };
+    const char* milkGateReason = gateReason(milkArming, milkBlocker);
     const double configuredBeanCupWeight = m_brew ? m_brew->doseCupTareWeight() : 0.0;
     const double beanCupWeight = std::isfinite(configuredBeanCupWeight)
         ? std::max(0.0, configuredBeanCupWeight) : 0.0;
@@ -397,10 +399,18 @@ void PreparationController::refreshPass(bool resetDetectors)
             << QStringLiteral("Milk top-ups off until the pitcher is lifted: scale reset, %1 g stands")
                    .arg(formatGrams(*m_offerMilkG));
     }
-    logMilkTransitions(milkResult, milkArming, milkGateReason, rawWeight, milkCupWeight);
+    for (const QString& line : captureTransitions(m_beanLog, beanResult, beanArming,
+                                                  gateReason(beanArming, "not in espresso mode"),
+                                                  rawWeight, beanCupWeight))
+        DIAG_DEBUG(SHOT, "PreparationController") << line;
+    for (const QString& line : captureTransitions(m_milkLog, milkResult, milkArming, milkGateReason,
+                                                  rawWeight, milkCupWeight))
+        DIAG_DEBUG(STEAM, "PreparationController") << line;
     const bool wasMilkLoadPresent = m_snapshot.milk.loadPresent;
+    if (beanResult.baselineSettled)
+        m_beanLog.baselineTareSequence = m_tareSequence;
     if (milkResult.baselineSettled)
-        m_milkBaselineTareSequence = m_tareSequence;
+        m_milkLog.baselineTareSequence = m_tareSequence;
     if (m_milkAwaitingEmpty && wasMilkLoadPresent && !milkResult.loadPresent)
         m_milkRemovalPending = true;
     // After a capture, the load leaving ends the offer, so a cup set down next is
@@ -421,11 +431,12 @@ void PreparationController::refreshPass(bool resetDetectors)
     }
     if (m_milkRemovalPending && milkResult.baselineSettled && !milkResult.loadPresent) {
         DIAG_DEBUG(STEAM, "PreparationController")
-            << QStringLiteral("Milk unloaded settled %1").arg(milkSampleDiagnostics(milkResult, rawWeight));
+            << QStringLiteral("Milk unloaded settled %1")
+                   .arg(sampleDiagnostics(m_milkLog, m_milkCapture, milkResult, rawWeight, milkCupWeight));
         m_milkRemovalPending = false;
         m_milkAwaitingEmpty = false;
     }
-    handleBeanResult(beanResult);
+    handleBeanResult(beanResult, rawWeight, beanCupWeight);
     handleMilkResult(milkResult, rawWeight);
 
     if (!milkActive) {
@@ -484,12 +495,12 @@ void PreparationController::onScaleWeightSampleReceived(double weight)
     m_scaleTargetAwaitingSample = false;
     m_realScaleSamplePending = true;
     const qint64 now = monotonicNowMs();
-    m_lastMilkSample = MilkSample{now, weight};
-    m_milkSamples.push_back(*m_lastMilkSample);
-    while (!m_milkSamples.empty()
-           && (m_milkSamples.front().timeMs < now - m_milkCapture.config().stableMs
-               || m_milkSamples.size() > 256))
-        m_milkSamples.pop_front();
+    m_lastScaleSample = ScaleSample{now, weight};
+    m_scaleSamples.push_back(*m_lastScaleSample);
+    const int keepMs = std::max(m_beanCapture.config().stableMs, m_milkCapture.config().stableMs);
+    while (!m_scaleSamples.empty()
+           && (m_scaleSamples.front().timeMs < now - keepMs || m_scaleSamples.size() > 256))
+        m_scaleSamples.pop_front();
     refresh();
 }
 
@@ -507,8 +518,8 @@ void PreparationController::onTareCompleted()
     DIAG_DEBUG(STEAM, "PreparationController") << "Tare reported — capture reset";
     ++m_tareSequence;
     m_offerRefRaw = 0.0; // the captured load now reads zero
-    m_milkSamples.clear();
-    m_lastMilkSample.reset();
+    m_scaleSamples.clear();
+    m_lastScaleSample.reset();
     m_milkRemovalPending = false;
     m_milkAwaitingEmpty = false;
     m_rejectedMilkRaw.reset();
@@ -771,52 +782,57 @@ const char* PreparationController::scaleCaptureBlocker() const
     return nullptr;
 }
 
-void PreparationController::logMilkTransitions(const StableWeightCapture::Result& result,
-                                               StableWeightCapture::Arming arming,
-                                               const char* reason, double raw, double pitcher)
+QStringList PreparationController::captureTransitions(CaptureLog& log,
+                                                     const StableWeightCapture::Result& result,
+                                                     StableWeightCapture::Arming arming,
+                                                     const char* reason, double raw,
+                                                     double cup)
 {
     // Runs on every scale sample; text is built only for a line that is written.
+    QStringList lines;
+    const QLatin1String label(log.label);
     const auto values = [&] {
-        return QStringLiteral("raw=%1 zero=%2 pitcher=%3")
+        return QStringLiteral("raw=%1 zero=%2 %3=%4")
             .arg(formatGrams(raw),
                  result.seeded ? formatGrams(result.virtualZero) : QStringLiteral("none"),
-                 formatGrams(pitcher));
+                 QLatin1String(log.cupName), formatGrams(cup));
     };
-    if (!m_milkGateLogged || arming != m_loggedMilkArming || reason != m_loggedMilkReason) {
-        m_milkGateLogged = true;
-        m_loggedMilkArming = arming;
-        m_loggedMilkReason = reason;
+    if (!log.gateLogged || arming != log.arming || reason != log.reason) {
+        log.gateLogged = true;
+        log.arming = arming;
+        log.reason = reason;
         using Arming = StableWeightCapture::Arming;
         const char* state = arming == Arming::Off ? "off" : arming == Arming::Tracking ? "tracking" : "armed";
-        DIAG_DEBUG(STEAM, "PreparationController")
-            << QStringLiteral("Milk capture %1%2 mode=%3 %4")
-                   .arg(QLatin1String(state),
-                        reason ? QStringLiteral(": ") + QLatin1String(reason) : QString(),
-                        m_snapshot.mode, values());
+        lines << QStringLiteral("%1 capture %2%3 mode=%4 %5")
+                     .arg(label, QLatin1String(state),
+                          reason ? QStringLiteral(": ") + QLatin1String(reason) : QString(),
+                          m_snapshot.mode, values());
     }
-    if (result.seeded != m_loggedMilkSeeded) {
-        m_loggedMilkSeeded = result.seeded;
-        m_loggedMilkZero = result.virtualZero;
-        DIAG_DEBUG(STEAM, "PreparationController")
-            << (result.seeded ? QStringLiteral("Milk empty reading learned ")
-                              : QStringLiteral("Milk empty reading cleared "))
-            + values();
-    } else if (result.seeded && std::abs(result.virtualZero - m_loggedMilkZero) >= 1.0) {
+    if (result.seeded != log.seeded) {
+        log.seeded = result.seeded;
+        log.zero = result.virtualZero;
+        lines << label + (result.seeded ? QStringLiteral(" empty reading learned ")
+                                        : QStringLiteral(" empty reading cleared "))
+                     + values();
+    } else if (result.seeded && std::abs(result.virtualZero - log.zero) >= 1.0) {
         // Noise re-adopts the empty reading on every settle; a gram is a real move.
-        DIAG_DEBUG(STEAM, "PreparationController")
-            << QStringLiteral("Milk empty reading moved from %1 %2")
-                   .arg(formatGrams(m_loggedMilkZero), values());
-        m_loggedMilkZero = result.virtualZero;
+        lines << QStringLiteral("%1 empty reading moved from %2 %3")
+                     .arg(label, formatGrams(log.zero), values());
+        log.zero = result.virtualZero;
     }
-    if (result.loadPresent != m_loggedMilkLoad) {
-        m_loggedMilkLoad = result.loadPresent;
-        DIAG_DEBUG(STEAM, "PreparationController")
-            << (result.loadPresent
-                    ? QStringLiteral("Milk load placed load=%1 net=%2 ")
-                          .arg(formatGrams(raw - result.virtualZero), formatGrams(result.netWeight))
-                    : QStringLiteral("Milk load removed "))
-            + values();
+    if (result.loadPresent != log.load) {
+        log.load = result.loadPresent;
+        lines << label
+                + (result.loadPresent
+                       ? QStringLiteral(" load placed load=%1 net=%2 ")
+                             .arg(formatGrams(raw - result.virtualZero), formatGrams(result.netWeight))
+                       : QStringLiteral(" load removed after net=%1 ").arg(formatGrams(log.loadedNet)))
+                + values();
     }
+    // What the load settled at, if it moved after a capture (#2462).
+    if (result.loadPresent)
+        log.loadedNet = result.netWeight;
+    return lines;
 }
 
 double PreparationController::selectedPitcherWeight() const
@@ -830,11 +846,24 @@ double PreparationController::selectedPitcherWeight() const
     return std::isfinite(weight) && weight > 0.0 ? weight : 0.0;
 }
 
-void PreparationController::handleBeanResult(const StableWeightCapture::Result& result)
+void PreparationController::handleBeanResult(const StableWeightCapture::Result& result,
+                                             double rawWeight, double cupWeight)
 {
+    if (result.rejectedGrams) {
+        const auto config = m_beanCapture.config();
+        DIAG_DEBUG(SHOT, "PreparationController")
+            << QStringLiteral("Dose load rejected net=%1 outside %2-%3 g %4")
+                   .arg(formatGrams(*result.rejectedGrams), formatGrams(config.minNet),
+                        formatGrams(config.maxNet),
+                        sampleDiagnostics(m_beanLog, m_beanCapture, result, rawWeight, cupWeight));
+    }
     if (!result.capturedGrams || !m_settings || !m_brew || !m_settings->dye())
         return;
     const double grams = *result.capturedGrams;
+    DIAG_INFO(SHOT, "PreparationController")
+        << QStringLiteral("Dose captured %1 g %2")
+               .arg(formatGrams(grams),
+                    sampleDiagnostics(m_beanLog, m_beanCapture, result, rawWeight, cupWeight));
     m_settings->dye()->setDyeBeanWeight(grams);
     m_snapshot.lastBeanGrams = grams;
     if (m_snapshot.beanCaptureSequence < MaxSafeSequence)
@@ -843,15 +872,18 @@ void PreparationController::handleBeanResult(const StableWeightCapture::Result& 
         emit captureDingRequested();
 }
 
-QString PreparationController::milkSampleDiagnostics(const StableWeightCapture::Result& result,
-                                                      double rawWeight) const
+QString PreparationController::sampleDiagnostics(const CaptureLog& log,
+                                                 const StableWeightCapture& capture,
+                                                 const StableWeightCapture::Result& result,
+                                                 double rawWeight, double cupWeight) const
 {
     const qint64 now = monotonicNowMs();
-    const qint64 since = now - m_milkCapture.config().stableMs;
+    const int windowMs = capture.config().stableMs;
+    const qint64 since = now - windowMs;
     int count = 0;
     double minimum = 0.0;
     double maximum = 0.0;
-    for (const auto& sample : m_milkSamples) {
+    for (const auto& sample : m_scaleSamples) {
         if (sample.timeMs < since)
             continue;
         if (count++ == 0)
@@ -861,17 +893,17 @@ QString PreparationController::milkSampleDiagnostics(const StableWeightCapture::
             maximum = std::max(maximum, sample.weight);
         }
     }
-    const QString last = m_lastMilkSample ? formatGrams(m_lastMilkSample->weight) : QStringLiteral("none");
-    const QString age = m_lastMilkSample ? QString::number(now - m_lastMilkSample->timeMs) : QStringLiteral("none");
+    const QString last = m_lastScaleSample ? formatGrams(m_lastScaleSample->weight) : QStringLiteral("none");
+    const QString age = m_lastScaleSample ? QString::number(now - m_lastScaleSample->timeMs) : QStringLiteral("none");
     const QString range = count ? formatGrams(minimum) + QStringLiteral("..") + formatGrams(maximum)
                                 : QStringLiteral("none");
-    return QStringLiteral("[scaleSample=%1 captureRaw=%2 zero=%3 pitcher=%4 net=%5 samples%6=%7 windowMs=%8 ageMs=%9 range=%10 tareBaseline=%11 tareNow=%12]")
+    return QStringLiteral("[scaleSample=%1 captureRaw=%2 zero=%3 %4=%5 net=%6 samples%7=%8 windowMs=%9 ageMs=%10 range=%11 tareBaseline=%12 tareNow=%13]")
         .arg(last).arg(formatGrams(rawWeight))
         .arg(result.seeded ? formatGrams(result.virtualZero) : QStringLiteral("none"))
-        .arg(formatGrams(selectedPitcherWeight())).arg(formatGrams(result.netWeight))
-        .arg(m_milkSamples.size() == 256 ? QStringLiteral("AtLeast") : QString())
-        .arg(count).arg(m_milkCapture.config().stableMs).arg(age).arg(range)
-        .arg(m_milkBaselineTareSequence).arg(m_tareSequence);
+        .arg(QLatin1String(log.cupName)).arg(formatGrams(cupWeight)).arg(formatGrams(result.netWeight))
+        .arg(m_scaleSamples.size() == 256 ? QStringLiteral("AtLeast") : QString())
+        .arg(count).arg(windowMs).arg(age).arg(range)
+        .arg(log.baselineTareSequence).arg(m_tareSequence);
 }
 
 void PreparationController::handleMilkResult(const StableWeightCapture::Result& result,
@@ -889,7 +921,9 @@ void PreparationController::handleMilkResult(const StableWeightCapture::Result& 
         DIAG_DEBUG(STEAM, "PreparationController")
             << QStringLiteral("Milk load rejected net=%1 outside %2-%3 g %4")
                    .arg(formatGrams(*result.rejectedGrams), formatGrams(config.minNet),
-                        formatGrams(config.maxNet), milkSampleDiagnostics(result, rawWeight));
+                        formatGrams(config.maxNet),
+                        sampleDiagnostics(m_milkLog, m_milkCapture, result, rawWeight,
+                                          selectedPitcherWeight()));
     }
     if (!result.capturedGrams || !m_brew)
         return;
@@ -921,7 +955,8 @@ void PreparationController::handleMilkResult(const StableWeightCapture::Result& 
                     seconds > 0 ? QStringLiteral("%1 s steam").arg(seconds)
                                 : QStringLiteral("time not scaled: %1")
                                       .arg(QLatin1String(blocker ? blocker : "rate gave 0 s")),
-                    milkSampleDiagnostics(result, rawWeight));
+                    sampleDiagnostics(m_milkLog, m_milkCapture, result, rawWeight,
+                                      selectedPitcherWeight()));
     m_snapshot.lastMilkGrams = grams;
     m_snapshot.lastMilkSeconds = seconds;
     if (m_snapshot.milkCaptureSequence < MaxSafeSequence)
