@@ -42,7 +42,7 @@ DecenzaDialog {
 
     // Empty-scale virtual zero from the bean capture, so "Weigh" stores the cup as
     // a delta and a non-zeroed scale doesn't bake an offset into the cup weight.
-    property real scaleVirtualZero: 0
+    readonly property real scaleVirtualZero: PreparationService.state.bean.virtualZero
 
     property double doseValue: 18.0
     property double ratio: Number(RecipeContext.preferences.lastUsedRatio || 2.0)
@@ -628,7 +628,6 @@ DecenzaDialog {
     }
 
     onAboutToShow: {
-        scaleVirtualZero = PreparationService.state.bean.virtualZero
         if (typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled) {
             let announcement = TranslationManager.translate("brewDialog.dialogAnnouncement", "Brew Settings dialog. Profile: ") + (currentProfile.title || "")
             if ((preferences.dyeBeanBrand || "").length > 0)
