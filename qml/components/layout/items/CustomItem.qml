@@ -46,7 +46,8 @@ LayoutWidgetItem {
     // The idle-screen action tiles compile to CustomItem too (LayoutActions.compiledTile).
     readonly property color _effectiveBackground:
         Theme.glassChrome ? Theme.chromeFill(_baseBackground) : _baseBackground
-    readonly property color _contentColor: Theme.contentColorOn(_effectiveBackground, Theme.primaryContrastColor)
+    readonly property color _contentColor: hideBackground ? Theme.textColor
+        : Theme.contentColorOn(_effectiveBackground, Theme.primaryContrastColor)
 
     // A togglePreset:<mode> tile rings while its preset row is expanded. Only compiled
     // action tiles use it: neither widget editor offers togglePreset.
