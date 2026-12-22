@@ -14,6 +14,7 @@ QtObject {
     property color textSecondaryColor: "#707070"
     property color borderColor: "#808080"
     property color primaryColor: "#1769aa"
+    property color primaryTextColor: primaryColor
     property color dialogDimColor: "#80000000"
 
     function scaled(value: real): int { return Math.round(value * scaleFactor) }

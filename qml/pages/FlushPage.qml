@@ -430,7 +430,7 @@ T.Page {
                 Text {
                     anchors.centerIn: parent
                     text: TranslationManager.translate("flush.button.stop", "STOP")
-                    color: Theme.primaryContrastColor
+                    color: Theme.textOnFill(Theme.errorColor)
                     font.pixelSize: Theme.scaled(24)
                     font.weight: Font.Bold
                     Accessible.ignored: true
@@ -780,24 +780,25 @@ T.Page {
     // Always visible: back stays reachable during active flush. Chips collapse
     // during flush (live timer above shows state); back stops + suppresses overlay.
     BottomBar {
+        id: flushBottomBar
         title: flushPage.getCurrentPresetName() || flushPage.pageTitle
         onBackClicked: flushPage.requestBack()
 
         Text {
             visible: !flushPage.isFlushing
             text: secondsInput.value.toFixed(1) + "s"
-            color: Theme.primaryContrastColor
+            color: flushBottomBar.contentColor
             font: Theme.bodyFont
             Accessible.ignored: true
         }
         Rectangle {
             visible: !flushPage.isFlushing
-            width: 1; height: Theme.scaled(30); color: Theme.primaryContrastColor; opacity: 0.3
+            width: 1; height: Theme.scaled(30); color: flushBottomBar.contentColor; opacity: 0.3
         }
         Text {
             visible: !flushPage.isFlushing
             text: flowInput.value.toFixed(1) + " mL/s"
-            color: Theme.primaryContrastColor
+            color: flushBottomBar.contentColor
             font: Theme.bodyFont
             Accessible.ignored: true
         }

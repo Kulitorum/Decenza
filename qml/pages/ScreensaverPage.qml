@@ -755,7 +755,7 @@ T.Page {
                            .arg(author)
                 }
             }
-            color: Theme.primaryContrastColor
+            color: Theme.contrastColorFor("black")
             opacity: 0.7
             font.pixelSize: Theme.scaled(14)
         }
@@ -772,7 +772,7 @@ T.Page {
         anchors.rightMargin: Theme.scaled(50) + screensaverPage.driftX
         anchors.bottomMargin: Theme.chartMarginLarge + Theme.scaled(20) + screensaverPage.driftY  // Above credits bar
         text: Theme.clockTime(currentTime)
-        color: Theme.primaryContrastColor
+        color: Theme.contrastColorFor("black")
         opacity: 0.8
         font.pixelSize: Theme.scaled(80)
         font.weight: Font.Light
@@ -855,7 +855,7 @@ T.Page {
             id: linkButtonText
             anchors.centerIn: parent
             text: ScreensaverService.state.overlayLinkButtonLabel
-            color: Theme.primaryContrastColor
+            color: Theme.contrastColorFor("black")
             font.pixelSize: Theme.scaled(16)
             Accessible.ignored: true
         }
@@ -922,7 +922,7 @@ T.Page {
         anchors.centerIn: parent
         key: "screensaver.touch_to_wake"
         fallback: "Touch to wake"
-        color: Theme.primaryContrastColor
+        color: Theme.contrastColorFor("black")
         opacity: 0.5
         font.pixelSize: Theme.scaled(24)
 

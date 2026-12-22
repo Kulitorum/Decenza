@@ -10,7 +10,7 @@ T.RoundButton {
     required property SharedButtonStyle buttonStyle
     required property SharedButtonInteraction interaction
     property bool active: false
-    property color activeColor: buttonStyle.primaryColor
+    property color activeColor: buttonStyle.primaryTextColor
     property color inactiveColor: buttonStyle.textSecondaryColor
     required property string accessibleName
     property string accessibleDescription: ""

@@ -92,7 +92,7 @@ DecenzaDialog {
                         text: "!"
                         font.pixelSize: Theme.scaled(18)
                         font.bold: true
-                        color: Theme.primaryContrastColor
+                        color: Theme.textOnFill(Theme.warningButtonColor)
                         Accessible.ignored: true
                     }
                 }
@@ -170,7 +170,7 @@ DecenzaDialog {
                 contentItem: Text {
                     text: denyButton.text
                     font: Theme.bodyFont
-                    color: Theme.primaryContrastColor
+                    color: Theme.textOnFill(Theme.errorColor)
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                     Accessible.ignored: true

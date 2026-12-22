@@ -436,7 +436,7 @@ Item {
                     Accessible.ignored: true
                     layer.enabled: true
                     layer.smooth: true
-                    layer.effect: MultiEffect { colorization: 1.0; colorizationColor: Theme.primaryColor }
+                    layer.effect: MultiEffect { colorization: 1.0; colorizationColor: Theme.primaryTextColor }
                 }
                 Text {
                     text: TranslationManager.translate("profileselector.strip.auto_load_label", "Auto-load:")

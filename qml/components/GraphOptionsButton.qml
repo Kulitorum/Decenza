@@ -30,7 +30,7 @@ Rectangle {
         layer.smooth: true
         layer.effect: MultiEffect {
             colorization: 1.0
-            colorizationColor: Settings.graph.advancedMode ? Theme.primaryContrastColor : Theme.textColor
+            colorizationColor: Settings.graph.advancedMode ? Theme.textOnFill(Theme.accentColor) : Theme.textColor
         }
     }
 

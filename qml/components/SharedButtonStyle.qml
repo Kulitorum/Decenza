@@ -11,6 +11,8 @@ QtObject {
     property color warningButtonColor: "#f0a000"
     property color warningForegroundColor: "black"
     property color errorColor: "#b00020"
+    property color destructiveForegroundColor: "white"
+    property color primaryTextColor: primaryColor
     property color surfaceColor: "#ffffff"
     property color cardBackgroundColor: "#ffffff"
     property color textColor: "#202020"

@@ -184,7 +184,7 @@ T.Page {
                     Text {
                         text: autoFavoriteInfoPage.profileName || ""
                         font: Theme.titleFont
-                        color: Theme.primaryColor
+                        color: Theme.primaryTextColor
                         visible: autoFavoriteInfoPage._hasProfile
                         width: Math.min(implicitWidth, parent.width)
                         elide: Text.ElideRight

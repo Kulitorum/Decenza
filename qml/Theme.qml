@@ -532,14 +532,23 @@ QtObject {
         ? primaryColor
         : (hasBackgroundPreset ? _derivedOr("actionTile", surfaceColor) : surfaceColor)
 
-    // Text/icons on a chrome fill: the palette colour while it is readable, else derived.
+    // Text/icons on a fill: the palette colour while it is readable, else derived.
     // 3:1 is WCAG's large-text floor; 4.5:1 would flip white-on-primary-blue (3.5:1) to
-    // black on every accent button. Glass alone also changes the fills, hence both gates.
+    // black on every accent button.
     function contentColorOn(fill: color, fallback: color): color {
-        if (!hasBackgroundPreset && !glassChrome)
-            return fallback
         return _contrastRatio(fallback, fill) >= 3.0 ? fallback : contrastColorFor(fill)
     }
+
+    // Text/icons on a fill with no content colour of its own (error, warning, success, badges).
+    function textOnFill(fill: color): color {
+        return contentColorOn(fill, primaryContrastColor)
+    }
+
+    // Primary used AS text, an icon or a link. A palette whose Primary is a pale tile fill
+    // (the default light theme) uses Primary Contrast instead.
+    readonly property color primaryTextColor:
+        _contrastRatio(primaryColor, surfaceColor) >= 3.0 ? primaryColor
+        : contentColorOn(surfaceColor, primaryContrastColor)
 
     function _contrastRatio(a: color, b: color): real {
         var la = _relativeLuminance(a)
@@ -608,7 +617,7 @@ QtObject {
     function zoneValueBold(style: string): bool {
         return style === "accentBar"
     }
-    // Ratio/Grind pills, contrasting with the zone's own background.
+    // Grind/Ratio/Temp pills, contrasting with the zone's own background.
     function zoneChipColor(style: string): color {
         if (style === "accentBar") return primaryContrastColor
         if (style === "surface")   return insetBackgroundColor
@@ -620,6 +629,13 @@ QtObject {
     function zoneChipTextColor(style: string, zoneText: color): color {
         if (glassChrome) return zoneText
         return style === "accentBar" ? primaryColor : textColor
+    }
+
+    // The highlight nudged until it reads on an opaque chip; glass keeps it as set.
+    function zoneChipHighlightColor(style: string): color {
+        var chip = zoneChipColor(style)
+        return glassChrome || chip.a < 1 ? highlightColor
+                                         : Settings.theme.adjustedForContrast(highlightColor, chip)
     }
 
     // Chart line colors

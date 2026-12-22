@@ -123,7 +123,7 @@ DecenzaDialog {
                             text: root.editMode
                                 ? TranslationManager.translate("common.button.done", "Done")
                                 : TranslationManager.translate("ratio.edit.button", "Edit")
-                            color: root.editMode ? Theme.primaryContrastColor : Theme.primaryColor
+                            color: root.editMode ? Theme.primaryContrastColor : Theme.primaryTextColor
                             font: Theme.labelFont
                         }
                         MouseArea { id: editMa; anchors.fill: parent; enabled: !root.pending; onClicked: root.editMode = !root.editMode }
@@ -185,14 +185,14 @@ DecenzaDialog {
                             }
                             Text {
                                 text: root.ratioText(card.modelData.ratio)
-                                color: Theme.primaryColor
+                                color: Theme.primaryTextColor
                                 font: Theme.subtitleFont
                             }
                             Item { Layout.fillWidth: true }
                             Text {
                                 visible: card.isCurrent
                                 text: TranslationManager.translate("ratio.current", "current").toUpperCase()
-                                color: Theme.primaryColor
+                                color: Theme.primaryTextColor
                                 font: Theme.captionFont
                             }
                         }

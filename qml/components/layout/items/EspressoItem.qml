@@ -78,7 +78,7 @@ PresetWidgetItem {
                     id: nonFavText
                     anchors.centerIn: parent
                     text: ProfileService.currentProfileSummary.name || ""
-                    color: Theme.primaryContrastColor
+                    color: Theme.textOnFill(Theme.successColor)
                     font.pixelSize: Theme.scaled(16)
                     font.bold: true
                     Accessible.ignored: true

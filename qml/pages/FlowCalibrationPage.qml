@@ -187,7 +187,7 @@ T.Page {
                             // Number() so the ?? union resolves to a double: qmllint models the
                             // operator's result as QJSPrimitiveValue, which has no toFixed.
                             text: Number(calibrationPage.multiplierDraft).toFixed(2)
-                            color: Theme.primaryColor
+                            color: Theme.primaryTextColor
                             font.pixelSize: Theme.scaled(18)
                             font.bold: true
                         }

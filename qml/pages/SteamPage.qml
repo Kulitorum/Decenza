@@ -765,7 +765,7 @@ T.Page {
                     anchors.centerIn: parent
                     width: parent.width - Theme.spacingMedium * 2
                     text: warningBanner.composedText
-                    color: Theme.primaryContrastColor
+                    color: Theme.textOnFill(Theme.errorColor)
                     font: Theme.bodyFont
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
@@ -1046,7 +1046,7 @@ T.Page {
                     text: (steamPage.steamSoftStopped && SteamService.state.steamTwoTapStop)
                           ? TranslationManager.translate("steam.label.purge", "Purge")
                           : TranslationManager.translate("steam.button.stop", "STOP")
-                    color: Theme.primaryContrastColor
+                    color: Theme.textOnFill(Theme.errorColor)
                     font.pixelSize: Theme.scaled(24)
                     font.weight: Font.Bold
                     // Uppercased here so the sentence-case purge key can be shouted.
@@ -2117,6 +2117,7 @@ T.Page {
     Tr { id: noPitcherText; key: "steam.label.noPitcher"; fallback: "No pitcher"; visible: false }
 
     BottomBar {
+        id: steamBottomBar
         title: steamPage.getCurrentPitcherName() || noPitcherText.text
         backAccessibleName: steamPage.isSteaming || steamPage.steamSoftStopped
                             || steamPage.isSteamHeating || steamPage.isPuffing
@@ -2131,17 +2132,17 @@ T.Page {
         Text {
             text: steamPage.heaterOffLabel
             visible: steamPage.currentPitcherDisabled
-            color: Theme.primaryContrastColor
+            color: steamBottomBar.contentColor
             font: Theme.bodyFont
         }
         Text {
             text: durationSlider.value.toFixed(0) + "s"
             visible: !steamPage.currentPitcherDisabled
-            color: Theme.primaryContrastColor
+            color: steamBottomBar.contentColor
             font: Theme.bodyFont
         }
         Rectangle {
-            width: 1; height: Theme.scaled(30); color: Theme.primaryContrastColor; opacity: 0.3
+            width: 1; height: Theme.scaled(30); color: steamBottomBar.contentColor; opacity: 0.3
             visible: !steamPage.currentPitcherDisabled
         }
         Tr {
@@ -2153,17 +2154,17 @@ T.Page {
         Text {
             text: flowLabelText.text + " " + steamPage.flowToDisplay(flowSlider.value)
             visible: !steamPage.currentPitcherDisabled
-            color: Theme.primaryContrastColor
+            color: steamBottomBar.contentColor
             font: Theme.bodyFont
         }
         Rectangle {
-            width: 1; height: Theme.scaled(30); color: Theme.primaryContrastColor; opacity: 0.3
+            width: 1; height: Theme.scaled(30); color: steamBottomBar.contentColor; opacity: 0.3
             visible: !steamPage.currentPitcherDisabled
         }
         Text {
             text: steamTempSlider.value.toFixed(0) + Theme.tempUnitSuffix()
             visible: !steamPage.currentPitcherDisabled
-            color: Theme.primaryContrastColor
+            color: steamBottomBar.contentColor
             font: Theme.bodyFont
         }
     }

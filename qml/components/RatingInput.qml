@@ -112,7 +112,7 @@ FocusScope {
                         text: presetPill.modelData
                         font.pixelSize: Theme.scaled(root.compact ? 10 : 12)
                         font.bold: true
-                        color: presetPill.isActive ? Theme.primaryContrastColor : root.ratingColor(presetPill.modelData)
+                        color: presetPill.isActive ? Theme.textOnFill(root.ratingColor(presetPill.modelData)) : root.ratingColor(presetPill.modelData)
                         Accessible.ignored: true
                     }
 

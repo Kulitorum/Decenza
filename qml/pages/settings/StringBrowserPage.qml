@@ -289,7 +289,7 @@ T.Page {
                             anchors.centerIn: parent
                             text: TranslationManager.translate("stringBrowser.clearAiButton", "Clear AI")
                             font: Theme.bodyFont
-                            color: Theme.primaryContrastColor
+                            color: Theme.textOnFill(Theme.warningColor)
                             Accessible.ignored: true
                         }
 
@@ -532,7 +532,7 @@ T.Page {
                     font.family: Theme.labelFont.family
                     font.pixelSize: Theme.labelFont.pixelSize
                     font.bold: true
-                    color: Theme.primaryColor
+                    color: Theme.primaryTextColor
                 }
 
                 Text {
@@ -786,7 +786,7 @@ T.Page {
                             anchors.margins: Theme.scaled(4)
                             text: delegateRoot.model.aiTranslation || "-"
                             font: Theme.bodyFont
-                            color: delegateRoot.model.aiTranslation ? Theme.primaryColor : Theme.textSecondaryColor
+                            color: delegateRoot.model.aiTranslation ? Theme.primaryTextColor : Theme.textSecondaryColor
                             wrapMode: Text.Wrap
                             verticalAlignment: Text.AlignVCenter
                             opacity: delegateRoot.model.aiTranslation ? 1.0 : 0.5
@@ -1074,7 +1074,7 @@ T.Page {
                     width: parent.width
                     text: LanguageService.lastTranslatedText || TranslationManager.translate("stringBrowser.starting", "Starting...")
                     font: Theme.labelFont
-                    color: Theme.primaryColor
+                    color: Theme.primaryTextColor
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideMiddle
                 }
@@ -1116,7 +1116,7 @@ T.Page {
                         anchors.centerIn: parent
                         text: TranslationManager.translate("common.button.cancel", "Cancel")
                         font: Theme.bodyFont
-                        color: Theme.primaryContrastColor
+                        color: Theme.textOnFill(Theme.warningColor)
                         Accessible.ignored: true
                     }
 
@@ -1284,7 +1284,7 @@ T.Page {
                     anchors.centerIn: parent
                     text: TranslationManager.translate("common.button.ok", "OK")
                     font: Theme.bodyFont
-                    color: Theme.primaryContrastColor
+                    color: Theme.textOnFill(Theme.successColor)
                     Accessible.ignored: true
                 }
 
@@ -1380,7 +1380,7 @@ T.Page {
                         anchors.centerIn: parent
                         text: TranslationManager.translate("stringBrowser.clearAllButton", "Clear All")
                         font: Theme.bodyFont
-                        color: Theme.primaryContrastColor
+                        color: Theme.textOnFill(Theme.warningColor)
                         Accessible.ignored: true
                     }
 

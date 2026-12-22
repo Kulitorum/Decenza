@@ -91,7 +91,7 @@ LayoutWidgetItem {
                 text: root.valueText
                 Accessible.ignored: true   // the pill Rectangle carries Accessible.name
                 color: root.overridden
-                    ? Theme.highlightColor
+                    ? Theme.zoneChipHighlightColor(root.zoneStyle)
                     : Theme.zoneChipTextColor(root.zoneStyle, root.zoneTextColor)
                 font.pixelSize: Theme.scaled(20)
                 font.bold: true

@@ -278,7 +278,7 @@ DecenzaDialog {
                             ? TranslationManager.translate("beanbase.details.pageGone",
                                 "Roaster's page no longer responds")
                             : TranslationManager.translate("beanbase.details.viewAtRoaster", "View at roaster")
-                        color: root.linkIsDead ? Theme.textSecondaryColor : Theme.primaryColor
+                        color: root.linkIsDead ? Theme.textSecondaryColor : Theme.primaryTextColor
                         font.pixelSize: Theme.scaled(13)
                         Accessible.ignored: true  // accessibleItem; node carried by AccessibleMouseArea
                     }

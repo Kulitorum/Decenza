@@ -147,7 +147,7 @@ T.Page {
                 font.family: Theme.titleFont.family
                 font.pixelSize: Theme.titleFont.pixelSize
                 font.bold: true
-                color: Theme.primaryContrastColor
+                color: Theme.textOnFill(Theme.warningColor)
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
                 Accessible.focusable: true
@@ -821,7 +821,7 @@ T.Page {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: Theme.scaled(6)
-                    Text { text: "1:"; font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.primaryColor }
+                    Text { text: "1:"; font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.primaryTextColor }
                     Text { text: TranslationManager.translate("profileEditor.temperature", "Temperature"); font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.textColor }
                 }
 
@@ -861,7 +861,7 @@ T.Page {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: Theme.scaled(6)
-                    Text { text: "2:"; font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.primaryColor }
+                    Text { text: "2:"; font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.primaryTextColor }
                     Text { text: TranslationManager.translate("profileEditor.goal", "Goal"); font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.textColor }
                 }
 
@@ -953,7 +953,7 @@ T.Page {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: Theme.scaled(6)
-                    Text { text: "3:"; font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.primaryColor }
+                    Text { text: "3:"; font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.primaryTextColor }
                     Text { text: TranslationManager.translate("profileEditor.maximum", "Maximum"); font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.textColor }
                 }
 
@@ -993,7 +993,7 @@ T.Page {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: Theme.scaled(6)
-                    Text { text: "4:"; font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.primaryColor }
+                    Text { text: "4:"; font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.primaryTextColor }
                     Text { text: TranslationManager.translate("profileEditor.moveOnIf", "Move on if..."); font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.textColor }
                     Item { Layout.fillWidth: true }
                     StyledSwitch {

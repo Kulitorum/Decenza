@@ -25,7 +25,7 @@ Rectangle {
         text: chip.keyword
         anchors.centerIn: parent
         font.pixelSize: Theme.labelFont.pixelSize
-        color: Theme.primaryColor
+        color: Theme.primaryTextColor
         font.bold: true
         Accessible.ignored: true
     }

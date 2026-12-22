@@ -124,7 +124,7 @@ DecenzaDialog {
                 layer.smooth: true
                 layer.effect: MultiEffect {
                     colorization: 1.0
-                    colorizationColor: Theme.primaryColor
+                    colorizationColor: Theme.primaryTextColor
                 }
             }
 

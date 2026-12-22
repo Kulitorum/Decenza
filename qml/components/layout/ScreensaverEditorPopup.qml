@@ -722,7 +722,7 @@ DecenzaDialog {
                                         source: "qrc:/icons/plus.svg"
                                         iconWidth: Theme.scaled(14)
                                         iconHeight: Theme.scaled(14)
-                                        iconColor: Theme.primaryColor
+                                        iconColor: Theme.primaryTextColor
                                         Accessible.ignored: true
                                     }
                                 }

@@ -151,7 +151,7 @@ Rectangle {
                 Accessible.ignored: !card.isAutoLoad
                 layer.enabled: true
                 layer.smooth: true
-                layer.effect: MultiEffect { colorization: 1.0; colorizationColor: Theme.primaryColor }
+                layer.effect: MultiEffect { colorization: 1.0; colorizationColor: Theme.primaryTextColor }
             }
 
             // Same size and baseline as the info button beside it.
@@ -227,7 +227,7 @@ Rectangle {
                     width: Math.min(implicitWidth, parent.width - Theme.scaled(10))
                     text: card.reason
                     font: Theme.captionFont
-                    color: Theme.primaryColor
+                    color: Theme.primaryTextColor
                     elide: Text.ElideRight
                     Accessible.ignored: true
                 }

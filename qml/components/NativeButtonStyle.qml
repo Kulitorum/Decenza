@@ -9,6 +9,8 @@ SharedButtonStyle {
     warningButtonColor: Theme.warningButtonColor
     warningForegroundColor: Theme.contrastColorFor(Theme.warningButtonColor)
     errorColor: Theme.errorColor
+    destructiveForegroundColor: Theme.textOnFill(Theme.errorColor)
+    primaryTextColor: Theme.primaryTextColor
     surfaceColor: Theme.surfaceColor
     cardBackgroundColor: Theme.cardBackgroundColor
     textColor: Theme.textColor

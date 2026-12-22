@@ -10,5 +10,6 @@ SharedDialogStyle {
     textSecondaryColor: Theme.textSecondaryColor
     borderColor: Theme.borderColor
     primaryColor: Theme.primaryColor
+    primaryTextColor: Theme.primaryTextColor
     dialogDimColor: Theme.dialogDimColor
 }

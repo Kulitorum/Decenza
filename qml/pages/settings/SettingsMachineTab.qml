@@ -636,7 +636,7 @@ KeyboardAwareContainer {
                         text: machineTab.scalarPreference("shotMap.gpsEnabled", false)
                             ? TranslationManager.translate("settings.preferences.gpsAcquiring", "Acquiring location…")
                             : TranslationManager.translate("settings.preferences.gpsDisabled", "Location is off - tap to open host Settings")
-                        color: Theme.primaryColor
+                        color: Theme.primaryTextColor
                         font.family: Theme.bodyFont.family
                         font.pixelSize: Theme.scaled(12)
                         font.underline: true
@@ -1157,7 +1157,7 @@ KeyboardAwareContainer {
                         visible: machineTab.configurePageScaleEnabled
                         Layout.fillWidth: true
                         text: TranslationManager.translate("settings.machine.zoomHint", "Navigate to each screen and use the floating control to adjust its zoom.")
-                        color: Theme.primaryColor
+                        color: Theme.primaryTextColor
                         font.family: Theme.captionFont.family
                         font.pixelSize: Theme.captionFont.pixelSize
                         wrapMode: Text.WordWrap
@@ -1567,7 +1567,7 @@ KeyboardAwareContainer {
                                 id: statusLabel
                                 anchors.centerIn: parent
                                 text: TranslationManager.translate("settings.preferences.simulationActive", "Active")
-                                color: Theme.primaryColor
+                                color: Theme.primaryTextColor
                                 font.family: Theme.captionFont.family
                                 font.pixelSize: Theme.captionFont.pixelSize
                                 font.bold: true

@@ -455,10 +455,10 @@ const QVariantMap& SettingsTheme::lightDefaults() {
         {"trackOnTargetColor", "#00a856"},
         {"trackDriftingColor", "#d99a00"},
         {"trackOffTargetColor", "#d93050"},
-        {"primaryContrastColor", "#4e85f4"},
+        {"primaryContrastColor", "#2c5fc0"},
         {"iconColor", "#1a1a2e"},
         {"bottomBarColor", "#ffffff"},
-        {"actionButtonContentColor", "#ffffff"}
+        {"actionButtonContentColor", "#2c5fc0"}
     };
     return defaults;
 }

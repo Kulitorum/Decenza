@@ -255,7 +255,7 @@ T.Page {
                                 source: DrinkType.icon(favoriteDelegate.model.recipeDrinkType || "")
                                 iconSize: Theme.subtitleFont.pixelSize
                                 color: favoriteDelegate._recipeArchived ? Theme.textSecondaryColor
-                                                                        : Theme.primaryColor
+                                                                        : Theme.primaryTextColor
                                 Accessible.ignored: true
                             }
 
@@ -264,7 +264,7 @@ T.Page {
                                                                   : (favoriteDelegate.model.profileName || "")
                                 font: Theme.subtitleFont
                                 color: favoriteDelegate._recipeArchived ? Theme.textSecondaryColor
-                                                                        : Theme.primaryColor
+                                                                        : Theme.primaryTextColor
                                 Layout.fillWidth: true
                                 elide: Text.ElideRight
                                 visible: text !== ""

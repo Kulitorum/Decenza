@@ -649,7 +649,7 @@ Item {
                               ? TranslationManager.translate("settings.debug.uploadingProfiles", "Preparing selected profiles…")
                               : (debugTab.profileProgress.statusMessage || TranslationManager.translate(
                                   "settings.debug.convertingProfiles", "Converting selected profiles…"))
-                        color: Theme.primaryColor
+                        color: Theme.primaryTextColor
                         font.pixelSize: Theme.scaled(12)
                     }
 
@@ -1067,7 +1067,7 @@ Item {
                         color: debugTab.languageSnapshot.autoTranslating === true
                                || debugTab.languageSnapshot.uploading === true
                                || debugTab.languageSnapshot.batchTranslateUploadActive === true
-                               ? Theme.primaryColor : Theme.textColor
+                               ? Theme.primaryTextColor : Theme.textColor
                         font.pixelSize: Theme.scaled(14)
                     }
 

@@ -341,7 +341,7 @@ T.Page {
                         Text {
                             anchors.centerIn: parent
                             text: TranslationManager.translate("descaling.button.stop", "STOP")
-                            color: Theme.primaryContrastColor
+                            color: Theme.textOnFill(Theme.errorColor)
                             font.pixelSize: Theme.scaled(18)
                             font.weight: Font.Bold
                             Accessible.ignored: true
@@ -400,7 +400,7 @@ T.Page {
                                           ? "Descale Stopped - Rinse Before Continuing"
                                           : "Descale Complete - Now Rinse!"
                                 font: Theme.titleFont
-                                color: descalingPage.descaleStopped ? Theme.warningColor : Theme.primaryColor
+                                color: descalingPage.descaleStopped ? Theme.warningColor : Theme.primaryTextColor
                             }
                         }
 
@@ -772,7 +772,7 @@ T.Page {
                                 text: Theme.formatTemperature(descalingPage.steamTempC, 0)
                                 font.pixelSize: Theme.scaled(36)
                                 font.weight: Font.Bold
-                                color: descalingPage.steamTooHotToDescale ? Theme.errorColor : Theme.primaryColor
+                                color: descalingPage.steamTooHotToDescale ? Theme.errorColor : Theme.primaryTextColor
                             }
 
                             Text {

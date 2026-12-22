@@ -361,7 +361,7 @@ DecenzaDialog {
                         id: pickText
                         anchors.centerIn: parent
                         text: popup.showEmojiPicker ? TranslationManager.translate("customeditor.button.hidePicker", "Hide Picker") : TranslationManager.translate("customeditor.button.pickIcon", "Pick Icon")
-                        color: pickMa.pressed ? Theme.primaryContrastColor : Theme.primaryColor
+                        color: pickMa.pressed ? Theme.primaryContrastColor : Theme.primaryTextColor
                         font: Theme.captionFont
                         Accessible.ignored: true
                     }
@@ -389,7 +389,7 @@ DecenzaDialog {
                         id: clearEmojiText
                         anchors.centerIn: parent
                         text: TranslationManager.translate("common.button.clear", "Clear")
-                        color: clearEmojiMa.pressed ? Theme.primaryContrastColor : Theme.errorColor
+                        color: clearEmojiMa.pressed ? Theme.textOnFill(Theme.errorColor) : Theme.errorColor
                         font: Theme.captionFont
                         Accessible.ignored: true
                     }
@@ -772,7 +772,7 @@ DecenzaDialog {
                             Text {
                                 anchors.centerIn: parent
                                 text: "\u00D7"
-                                color: clearFgMa.pressed ? Theme.primaryContrastColor : Theme.errorColor
+                                color: clearFgMa.pressed ? Theme.textOnFill(Theme.errorColor) : Theme.errorColor
                                 font.pixelSize: Theme.scaled(12)
                                 Accessible.ignored: true
                             }
@@ -836,7 +836,7 @@ DecenzaDialog {
                             Text {
                                 anchors.centerIn: parent
                                 text: "\u00D7"
-                                color: clearBgMa.pressed ? Theme.primaryContrastColor : Theme.errorColor
+                                color: clearBgMa.pressed ? Theme.textOnFill(Theme.errorColor) : Theme.errorColor
                                 font.pixelSize: Theme.scaled(12)
                                 Accessible.ignored: true
                             }

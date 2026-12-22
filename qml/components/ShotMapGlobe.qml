@@ -6,7 +6,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick3D
-import Decenza
 
 Item {
     id: globeRoot
@@ -63,7 +62,7 @@ Item {
             eulerRotation.y: 30
             brightness: 0.8
             ambientColor: Qt.rgba(0.4, 0.4, 0.4, 1.0)
-            color: Theme.primaryContrastColor
+            color: "white"
         }
 
         DirectionalLight {

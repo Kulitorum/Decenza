@@ -17,4 +17,5 @@ SharedButtonStyle {
     bodyFont: Qt.font({ family: Qt.application.font.family, pixelSize: 16 })
     function capAccessibleText(text: string): string { return text.slice(0, 4000) }
     function contrastColorFor(color: color): color { return "black" }
+    function textOnFill(fill: color): color { return contrastColorFor(fill) }
 }

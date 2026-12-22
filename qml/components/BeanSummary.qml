@@ -120,7 +120,7 @@ Item {
                 source: "qrc:/icons/tick.svg"
                 iconWidth: Theme.scaled(14)
                 iconHeight: Theme.scaled(14)
-                iconColor: Theme.primaryColor
+                iconColor: Theme.primaryTextColor
                 Accessible.ignored: true
             }
 
@@ -151,7 +151,7 @@ Item {
                 font.family: Theme.captionFont.family
                 font.pixelSize: Theme.captionFont.pixelSize
                 font.underline: root.linkable
-                color: root.linkable ? Theme.primaryColor : Theme.textSecondaryColor
+                color: root.linkable ? Theme.primaryTextColor : Theme.textSecondaryColor
                 Accessible.ignored: true
             }
 

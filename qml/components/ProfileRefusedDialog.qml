@@ -73,7 +73,7 @@ DecenzaDialog {
                         text: "!"
                         font.pixelSize: Theme.scaled(18)
                         font.bold: true
-                        color: Theme.primaryContrastColor
+                        color: Theme.textOnFill(Theme.errorColor)
                         Accessible.ignored: true
                     }
                 }

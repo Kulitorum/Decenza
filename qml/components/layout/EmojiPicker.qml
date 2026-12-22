@@ -136,7 +136,7 @@ Item {
                     Text {
                         anchors.centerIn: parent
                         text: "\u00D7"
-                        color: clearMa.pressed ? Theme.primaryContrastColor : Theme.errorColor
+                        color: clearMa.pressed ? Theme.textOnFill(Theme.errorColor) : Theme.errorColor
                         font.pixelSize: Theme.scaled(16)
                         font.bold: true
                         Accessible.ignored: true

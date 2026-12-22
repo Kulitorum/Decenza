@@ -721,7 +721,7 @@ KeyboardAwareContainer {
 
                                         Text {
                                             text: presetChip.modelData.name
-                                            color: Theme.primaryContrastColor
+                                            color: Theme.textOnFill(presetChip.color)
                                             font: Theme.labelFont
                                             anchors.verticalCenter: parent.verticalCenter
                                             Accessible.ignored: true
@@ -747,7 +747,7 @@ KeyboardAwareContainer {
 
                                         Text {
                                             text: "x"
-                                            color: Theme.primaryContrastColor
+                                            color: Theme.textOnFill(presetChip.color)
                                             font.pixelSize: Theme.scaled(12)
                                             font.bold: true
                                             anchors.centerIn: parent
@@ -817,7 +817,7 @@ KeyboardAwareContainer {
                             }
                             contentItem: Text {
                                 text: randomThemeBtn.text
-                                color: Theme.primaryContrastColor
+                                color: Theme.contrastColorFor("#6bcb77")
                                 font.pixelSize: Theme.bodyFont.pixelSize
                                 font.bold: true
                                 horizontalAlignment: Text.AlignHCenter

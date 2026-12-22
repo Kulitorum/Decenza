@@ -26,8 +26,9 @@ T.Button {
         return buttonStyle.cardBackgroundColor
     }
     readonly property color _foregroundColor: {
+        if (destructive && !subtle) return buttonStyle.destructiveForegroundColor
         if (warning) return buttonStyle.warningForegroundColor
-        if (primary || subtle || destructive) return buttonStyle.primaryContrastColor
+        if (primary || subtle) return buttonStyle.primaryContrastColor
         return buttonStyle.textColor
     }
 

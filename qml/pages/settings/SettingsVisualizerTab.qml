@@ -459,7 +459,7 @@ KeyboardAwareContainer {
                     opacity: enabled ? 1 : 0.5
                     key: "decent.account.viewShots"
                     fallback: "View my shots on decentespresso.com"
-                    color: Theme.primaryColor
+                    color: Theme.primaryTextColor
                     font: Theme.captionFont
                     wrapMode: Text.WordWrap
 

@@ -978,6 +978,28 @@ private slots:
         QVERIFY(settings.theme()->glassChrome());
     }
 
+    // --- Default palettes ----------------------------------------------------
+
+    // Theme.contentColorOn hides a bad pair by swapping in black or white, so only the
+    // palette itself can show that a default was chosen badly. 3:1 is that function's floor.
+    void defaultContentColoursReadOnPrimary_data() {
+        QTest::addColumn<QVariantMap>("palette");
+        QTest::addColumn<QString>("content");
+        for (const char* key : {"primaryContrastColor", "actionButtonContentColor"}) {
+            QTest::addRow("dark %s", key) << SettingsTheme::darkDefaults() << QString(key);
+            QTest::addRow("light %s", key) << SettingsTheme::lightDefaults() << QString(key);
+        }
+    }
+
+    void defaultContentColoursReadOnPrimary() {
+        QFETCH(QVariantMap, palette);
+        QFETCH(QString, content);
+        const double ratio = BackgroundPresets::contrastRatio(
+            QColor(palette.value(content).toString()),
+            QColor(palette.value("primaryColor").toString()));
+        QVERIFY2(ratio >= 3.0, qPrintable(QString("%1 on primaryColor is %2:1").arg(content).arg(ratio)));
+    }
+
     // --- Glass chrome option -----------------------------------------------
 
     void glassChromeDefaultsOffAndRoundTrips() {

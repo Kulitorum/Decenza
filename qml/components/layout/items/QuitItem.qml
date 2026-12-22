@@ -26,7 +26,7 @@ LayoutWidgetItem {
             anchors.topMargin: Theme.spacingSmall
             anchors.bottomMargin: Theme.spacingSmall
             color: {
-                var base = Theme.actionButtonFillOn("#555555", root.zoneFillOverride)
+                var base = Theme.actionButtonFillOn(Theme.buttonDisabled, root.zoneFillOverride)
                 return quitCompactTap.isPressed ? Qt.darker(base, 1.2) : base
             }
             radius: Theme.cardRadius
@@ -80,7 +80,7 @@ LayoutWidgetItem {
             translationKey: "idle.button.quit"
             translationFallback: "Quit"
             iconSource: "qrc:/icons/quit.svg"
-            backgroundColor: Theme.actionButtonFillOn("#555555", root.zoneFillOverride)
+            backgroundColor: Theme.actionButtonFillOn(Theme.buttonDisabled, root.zoneFillOverride)
             onClicked: AppShell.immediateQuitRequested()
         }
     }

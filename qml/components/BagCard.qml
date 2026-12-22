@@ -230,7 +230,7 @@ Rectangle {
                         source: "qrc:/icons/tick.svg"
                         iconWidth: Theme.scaled(14)
                         iconHeight: Theme.scaled(14)
-                        iconColor: Theme.primaryColor
+                        iconColor: Theme.primaryTextColor
                         Accessible.ignored: true
                     }
 

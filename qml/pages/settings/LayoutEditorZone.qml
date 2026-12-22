@@ -87,7 +87,7 @@ Rectangle {
                 icon.width: Theme.scaled(14)
                 icon.height: Theme.scaled(14)
                 rotation: 90
-                inactiveColor: Theme.primaryColor
+                inactiveColor: Theme.primaryTextColor
                 accessibleName: TranslationManager.translate("layoutEditor.moveZoneUp", "Move %1 up").arg(root.zoneLabel)
                 onClicked: root.moveUp()
             }
@@ -101,7 +101,7 @@ Rectangle {
                 icon.width: Theme.scaled(14)
                 icon.height: Theme.scaled(14)
                 rotation: 270
-                inactiveColor: Theme.primaryColor
+                inactiveColor: Theme.primaryTextColor
                 accessibleName: TranslationManager.translate("layoutEditor.moveZoneDown", "Move %1 down").arg(root.zoneLabel)
                 onClicked: root.moveDown()
             }
@@ -130,7 +130,7 @@ Rectangle {
                 icon.source: "qrc:/icons/minus.svg"
                 icon.width: Theme.scaled(14)
                 icon.height: Theme.scaled(14)
-                inactiveColor: Theme.primaryColor
+                inactiveColor: Theme.primaryTextColor
                 accessibleName: TranslationManager.translate("layoutEditor.makeZoneSmaller", "Make %1 smaller").arg(root.zoneLabel)
                 onClicked: root.scaleDown()
             }
@@ -143,7 +143,7 @@ Rectangle {
                 icon.source: "qrc:/icons/plus.svg"
                 icon.width: Theme.scaled(14)
                 icon.height: Theme.scaled(14)
-                inactiveColor: Theme.primaryColor
+                inactiveColor: Theme.primaryTextColor
                 accessibleName: TranslationManager.translate("layoutEditor.makeZoneBigger", "Make %1 bigger").arg(root.zoneLabel)
                 onClicked: root.scaleUp()
             }
@@ -415,7 +415,7 @@ Rectangle {
                 implicitWidth: Theme.scaled(36)
                 implicitHeight: Theme.scaled(36)
                 icon.source: "qrc:/icons/plus.svg"
-                inactiveColor: Theme.primaryColor
+                inactiveColor: Theme.primaryTextColor
                 accessibleName: TranslationManager.translate("layoutEditor.addWidgetTo", "Add widget to %1").arg(root.zoneLabel)
                 onClicked: (addPopupLoader.ensure() as DecenzaDialog)?.open()
 

@@ -87,7 +87,7 @@ Rectangle {
         textFormat: Text.StyledText
         font: root.textFont
         color: Theme.textColor
-        linkColor: Theme.primaryColor
+        linkColor: Theme.primaryTextColor
         wrapMode: Text.Wrap
         elide: Text.ElideRight
         clip: true

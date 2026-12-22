@@ -60,7 +60,7 @@ Rectangle {
             Layout.fillWidth: true
             text: row.reserved ? row.reservedLabel : row.actionLabel
             color: row.reserved ? Theme.textSecondaryColor
-                                : (row.actionId ? Theme.primaryColor : Theme.textColor)
+                                : (row.actionId ? Theme.primaryTextColor : Theme.textColor)
             font: Theme.captionFont
             elide: Text.ElideRight
             Accessible.ignored: true

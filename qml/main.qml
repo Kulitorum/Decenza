@@ -837,7 +837,7 @@ T.ApplicationWindow {
                     text: TranslationManager.untranslatedCount
                     font.pixelSize: Theme.scaled(12)
                     font.bold: true
-                    color: Theme.primaryContrastColor
+                    color: Theme.textOnFill(Theme.warningColor)
                     Accessible.ignored: true
                 }
             }
@@ -1921,7 +1921,7 @@ T.ApplicationWindow {
             id: sawBypassedText
             anchors.centerIn: parent
             text: TranslationManager.translate("espresso.sawBypassed", "Scale not tared — auto-stop disabled")
-            color: Theme.primaryContrastColor
+            color: Theme.textOnFill(Theme.errorColor)
             font: Theme.bodyFont
             Accessible.ignored: true
         }

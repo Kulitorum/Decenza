@@ -539,7 +539,7 @@ T.Page {
                         source: "qrc:/icons/pin.svg"
                         iconWidth: Theme.scaled(14)
                         iconHeight: Theme.scaled(14)
-                        iconColor: Theme.primaryColor
+                        iconColor: Theme.primaryTextColor
                     }
 
                     Text {
@@ -746,7 +746,7 @@ T.Page {
                                 source: tile.icon
                                 iconWidth: Theme.scaled(40)
                                 iconHeight: Theme.scaled(40)
-                                iconColor: Theme.primaryColor
+                                iconColor: Theme.primaryTextColor
                                 Accessible.ignored: true
                             }
                             Label {

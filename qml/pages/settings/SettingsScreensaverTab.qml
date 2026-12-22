@@ -1323,7 +1323,7 @@ Item {
                     Text {
                         text: screensaverTab.categoryLabel(ScreensaverService.state.selectedCategoryId,
                                                            ScreensaverService.state.selectedCategoryName)
-                        color: Theme.primaryColor
+                        color: Theme.primaryTextColor
                         font.pixelSize: Theme.scaled(16)
                         font.bold: true
                     }

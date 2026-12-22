@@ -135,7 +135,7 @@ SharedDecenzaDialog {
                                 layer.enabled: true
                                 layer.effect: MultiEffect {
                                     colorization: 1.0
-                                    colorizationColor: root.dialogStyle.primaryColor
+                                    colorizationColor: root.dialogStyle.primaryTextColor
                                 }
                             }
                         }

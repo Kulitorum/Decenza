@@ -147,7 +147,7 @@ Page {
                             font.pixelSize: Theme.scaled(14)
                             font.family: Theme.monoFontFamily
                             font.bold: true
-                            color: langMouseArea.pressed ? Theme.primaryContrastColor : Theme.primaryColor
+                            color: langMouseArea.pressed ? Theme.primaryContrastColor : Theme.primaryTextColor
                             Layout.preferredWidth: Theme.scaled(30)
                         }
 

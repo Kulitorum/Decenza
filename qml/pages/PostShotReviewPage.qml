@@ -3395,7 +3395,7 @@ T.Page {
                             visible: uploadsCard.visualizerUrl.length > 0
                             text: TranslationManager.translate("shotdetail.viewOnVisualizer", "View on Visualizer")
                             font: Theme.captionFont
-                            color: Theme.primaryColor
+                            color: Theme.primaryTextColor
                             Accessible.ignored: true
                             AccessibleMouseArea {
                                 anchors.fill: parent
@@ -3435,7 +3435,7 @@ T.Page {
                             visible: uploadsCard.decentUrl.length > 0
                             text: TranslationManager.translate("shotdetail.viewOnDecent", "View on decentespresso.com")
                             font: Theme.captionFont
-                            color: Theme.primaryColor
+                            color: Theme.primaryTextColor
                             Accessible.ignored: true
                             AccessibleMouseArea {
                                 anchors.fill: parent

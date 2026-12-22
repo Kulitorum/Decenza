@@ -1595,7 +1595,7 @@ Item {
                     Text {
                         anchors.centerIn: parent
                         text: TranslationManager.translate("settings.bluetooth.shareNow", "Share Log File")
-                        color: Theme.primaryContrastColor
+                        color: Theme.textOnFill(Theme.accentColor)
                         font.pixelSize: Theme.labelFont.pixelSize
                         font.bold: true
                         Accessible.ignored: true
@@ -2859,7 +2859,7 @@ Item {
                             anchors.margins: Theme.scaled(8)
                             text: TranslationManager.translate("settings.bluetooth.flowScaleNotice",
                                   "Using Virtual Scale — estimating cup weight from flow data. Set your dose weight for best accuracy.")
-                            color: Theme.primaryColor
+                            color: Theme.primaryTextColor
                             font.pixelSize: Theme.captionFont.pixelSize
                             wrapMode: Text.Wrap
                             verticalAlignment: Text.AlignVCenter
@@ -3288,7 +3288,7 @@ Item {
                                             id: refBadgeText
                                             anchors.centerIn: parent
                                             text: TranslationManager.translate("connections.refractometer", "Refractometer")
-                                            color: Theme.primaryColor
+                                            color: Theme.primaryTextColor
                                             font.pixelSize: Theme.captionFont.pixelSize
                                             font.bold: true
                                             Accessible.ignored: true
@@ -3596,7 +3596,7 @@ Item {
                                         text: delegate2.modelData.deviceClass === "refractometer"
                                             ? TranslationManager.translate("connections.refractometer", "Refractometer")
                                             : delegate2.modelData.deviceType
-                                        color: delegate2.modelData.deviceClass === "refractometer" ? Theme.primaryColor : Theme.accentColor
+                                        color: delegate2.modelData.deviceClass === "refractometer" ? Theme.primaryTextColor : Theme.accentColor
                                         font.pixelSize: Theme.captionFont.pixelSize
                                         font.bold: true
                                         Accessible.ignored: true

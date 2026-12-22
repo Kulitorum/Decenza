@@ -281,7 +281,7 @@ QtObject {
                 action: sleepButtonAction(),
                 longPressAction: sleepLongPressAction(modelData),
                 doubleclickAction: "",
-                backgroundColor: "#555555"
+                backgroundColor: Theme.buttonDisabled
             }
             case "quit": return {
                 emoji: "qrc:/icons/quit.svg",
@@ -289,7 +289,7 @@ QtObject {
                 action: "command:quit",
                 longPressAction: "",
                 doubleclickAction: "",
-                backgroundColor: "#555555"
+                backgroundColor: Theme.buttonDisabled
             }
             default: return null
         }

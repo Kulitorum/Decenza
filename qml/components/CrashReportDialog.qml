@@ -132,7 +132,7 @@ DecenzaDialog {
                             text: "!"
                             font.pixelSize: Theme.scaled(20)
                             font.bold: true
-                            color: Theme.primaryContrastColor
+                            color: Theme.textOnFill(Theme.errorColor)
                         }
                     }
 
@@ -206,7 +206,7 @@ DecenzaDialog {
                                   ? TranslationManager.translate("crashReport.hide", "Hide")
                                   : TranslationManager.translate("crashReport.show", "Show")
                             font: Theme.labelFont
-                            color: Theme.primaryColor
+                            color: Theme.primaryTextColor
 
                             Accessible.role: Accessible.Button
                             Accessible.name: crashDetailsPreview.detailsExpanded
@@ -445,7 +445,7 @@ DecenzaDialog {
                 visible: root.issueUrl !== ""
                 text: TranslationManager.translate("crashReport.viewOnGithub", "View issue on GitHub")
                 font: Theme.bodyFont
-                color: Theme.primaryColor
+                color: Theme.primaryTextColor
                 Layout.leftMargin: Theme.scaled(20)
                 Layout.bottomMargin: Theme.scaled(10)
 
@@ -523,7 +523,7 @@ DecenzaDialog {
                             text: "X"
                             font.pixelSize: Theme.scaled(16)
                             font.bold: true
-                            color: Theme.primaryContrastColor
+                            color: Theme.textOnFill(Theme.errorColor)
                         }
                     }
 

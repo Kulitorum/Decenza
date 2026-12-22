@@ -120,7 +120,7 @@ Item {
             id: unlinkButton
             visible: root.linked
             text: TranslationManager.translate("beaninfo.beanbase.unlink", "Unlink")
-            color: Theme.primaryColor
+            color: Theme.primaryTextColor
             font.pixelSize: Theme.scaled(12)
             Accessible.ignored: true  // accessibleItem; node carried by AccessibleMouseArea
 
@@ -140,7 +140,7 @@ Item {
             id: openLinkButton
             visible: root.linked && root.linkedUrl.length > 0
             text: TranslationManager.translate("beaninfo.beanbase.openUrl", "View at roaster")
-            color: Theme.primaryColor
+            color: Theme.primaryTextColor
             font.pixelSize: Theme.scaled(12)
             Accessible.ignored: true  // accessibleItem; node carried by AccessibleMouseArea
 

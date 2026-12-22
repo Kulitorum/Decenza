@@ -107,7 +107,7 @@ DecenzaDialog {
                         spacing: Theme.spacingSmall
                         Text {
                             text: String(rowRect.modelData.label)
-                            color: rowRect.isCurrent ? Theme.primaryColor : Theme.textColor
+                            color: rowRect.isCurrent ? Theme.primaryTextColor : Theme.textColor
                             font.pixelSize: Theme.scaled(20)
                             font.bold: rowRect.isCurrent
                             Accessible.ignored: true   // the delegate Rectangle carries Accessible.name
@@ -116,7 +116,7 @@ DecenzaDialog {
                         Text {
                             visible: rowRect.isCurrent
                             text: TranslationManager.translate("temp.picker.current", "current").toUpperCase()
-                            color: Theme.primaryColor
+                            color: Theme.primaryTextColor
                             font: Theme.captionFont
                             Accessible.ignored: true   // the delegate Rectangle carries Accessible.name
                         }

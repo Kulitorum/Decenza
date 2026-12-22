@@ -149,7 +149,7 @@ ColumnLayout {
                         anchors.centerIn: parent
                         text: ComparisonText.txt("ui.base")
                         font: Theme.captionFont
-                        color: Theme.primaryColor
+                        color: Theme.primaryTextColor
                         Accessible.ignored: true
                     }
                 }

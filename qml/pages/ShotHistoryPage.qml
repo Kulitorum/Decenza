@@ -723,7 +723,7 @@ T.Page {
                         }
                         font.family: Theme.labelFont.family
                         font.pixelSize: Theme.labelFont.pixelSize
-                        color: Theme.primaryColor
+                        color: Theme.primaryTextColor
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                         Accessible.ignored: true
@@ -968,7 +968,7 @@ T.Page {
                                     source: DrinkType.icon(shotDelegate.model.recipeDrinkType || "")
                                     iconSize: Theme.scaled(16)
                                     color: shotDelegate.recipeIsArchived ? Theme.textSecondaryColor
-                                                                         : Theme.primaryColor
+                                                                         : Theme.primaryTextColor
                                     Layout.alignment: Qt.AlignVCenter
                                     Accessible.ignored: true
                                 }
@@ -982,7 +982,7 @@ T.Page {
                                               Theme.labelFont.pixelSize)
                                     font: Theme.labelFont
                                     color: shotDelegate.recipeIsArchived ? Theme.textSecondaryColor
-                                                                         : Theme.primaryColor
+                                                                         : Theme.primaryTextColor
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
 
@@ -1148,7 +1148,7 @@ T.Page {
                                 text: TranslationManager.translate("shotHistory.button.load", "Load")
                                 font.pixelSize: Theme.scaled(14)
                                 font.bold: true
-                                color: Theme.primaryContrastColor
+                                color: Theme.textOnFill(Theme.warningColor)
                                 Accessible.ignored: true
                             }
 

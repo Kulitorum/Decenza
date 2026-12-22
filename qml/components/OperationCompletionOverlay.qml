@@ -242,7 +242,7 @@ Rectangle {
                 source: "qrc:/icons/tick.svg"
                 iconWidth: 50
                 iconHeight: 50
-                iconColor: Theme.primaryColor
+                iconColor: Theme.primaryTextColor
             }
         }
 

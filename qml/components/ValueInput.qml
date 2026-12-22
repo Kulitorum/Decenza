@@ -453,7 +453,7 @@ Item {
                                 text: modelData
                                 font.pixelSize: root.sc(13)
                                 font.bold: valueDragArea.currentGear === gear
-                                color: valueDragArea.currentGear === gear ? Theme.primaryColor : Theme.textSecondaryColor
+                                color: valueDragArea.currentGear === gear ? Theme.primaryTextColor : Theme.textSecondaryColor
                                 opacity: valueDragArea.currentGear === gear ? 1.0 : 0.35
                             }
                         }
@@ -949,7 +949,7 @@ Item {
                                 text: modelData
                                 font.pixelSize: root.sc(16)
                                 font.bold: popupContent.currentGear === gear
-                                color: popupContent.currentGear === gear ? Theme.primaryColor : Theme.textSecondaryColor
+                                color: popupContent.currentGear === gear ? Theme.primaryTextColor : Theme.textSecondaryColor
                                 opacity: popupContent.currentGear === gear ? 1.0 : 0.35
 
                                 Accessible.role: Accessible.Button
@@ -982,7 +982,7 @@ Item {
                         }
                         font.pixelSize: root.sc(24)
                         font.bold: true
-                        color: Theme.primaryColor
+                        color: Theme.primaryTextColor
                     }
 
                     // Usage hint

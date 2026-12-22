@@ -601,7 +601,7 @@ T.Page {
         Text {
             anchors.centerIn: parent
             text: TranslationManager.translate("espresso.button.stop", "STOP")
-            color: Theme.primaryContrastColor
+            color: Theme.textOnFill(Theme.errorColor)
             font.pixelSize: Theme.scaled(24)
             font.weight: Font.Bold
             Accessible.ignored: true
