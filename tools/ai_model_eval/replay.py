@@ -252,7 +252,7 @@ def call(key: str, model: str, effort: str, system: str, user: str):
     provider = provider_of(model)
     try:
         if provider == "anthropic":
-            # AnthropicProvider::analyze(): cached system prompt, thinking off.
+            # AnthropicProvider::analyze(): cached system prompt, the app's thinking setting.
             payload = post_json("https://api.anthropic.com/v1/messages",
                                 {"x-api-key": key, "anthropic-version": "2023-06-01"},
                                 {"model": model, "max_tokens": MAX_OUTPUT_TOKENS,

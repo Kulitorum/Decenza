@@ -7,7 +7,7 @@
 // (which may be empty when unset, or a stale id after a catalog change) and
 // feeds it to setModel() on every settings change, so the guard branches
 // below are exercised in production on a routine basis:
-//   - empty id      → keep the current model (constructor default when unset)
+//   - empty id      → return to the catalog default
 //   - unknown id    → warn + keep the current model (never send a dead id)
 //   - valid id      → switch the wire model; shortModelName() tracks it
 //   - construction  → default to availableModels().first().id

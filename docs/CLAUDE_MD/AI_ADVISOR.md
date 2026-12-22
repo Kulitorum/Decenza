@@ -181,7 +181,7 @@ log. Qt Creator and local build/test validation remain on the maintainer's hold.
 
 #### Running-cost estimates (`AIProvider::costHintFor`)
 
-The AI settings tab, the legacy AI settings page and the ShotServer settings page all show this per-model line. The lines are one table in `aiprovider.cpp`; an OpenRouter model prices as its direct counterpart unless it has its own line. From the tokens each model used in the 2026-10-05 replay of the trimmed prompt with compact shot data (cold cache), at published rates; monthly assumes 3 shots a day.
+The AI settings tab, the legacy AI settings page and the ShotServer settings page all show this per-model line. The lines are one table in `aiprovider.cpp`; an OpenRouter model prices as its direct counterpart unless it has its own line. From the tokens each model used in its replay (cold cache), at published rates; monthly assumes 3 shots a day.
 
 Each row gives the date of the replay it was measured in. The order is not a ranking
 across replays:

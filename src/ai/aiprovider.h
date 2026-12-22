@@ -61,7 +61,7 @@ public:
     virtual void analyze(const QString& systemPrompt, const QString& userPrompt) = 0;
 
     // One-shot extraction (the recipe wizard's stage-1 bag text). Not advisor
-    // analysis, so a provider that thinks for the advisor keeps thinking off here.
+    // analysis, so thinking stays at the model's minimum here.
     virtual void extract(const QString& systemPrompt, const QString& userPrompt) { analyze(systemPrompt, userPrompt); }
 
     // `messages` is an array of {role, content} objects.
