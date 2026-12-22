@@ -122,6 +122,7 @@ Item {
             id: pillValue
             anchors.centerIn: parent
             text: root.valueText
+            Accessible.ignored: true   // the pill Rectangle carries Accessible.name
             color: Theme.zoneChipTextColor(root.zoneStyle, root.zoneTextColor)
             font.pixelSize: Theme.scaled(20)
             font.bold: true
@@ -155,6 +156,7 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
             text: root.valueText
+            Accessible.ignored: true   // the field Rectangle carries Accessible.name
             color: root.grindSetting.length > 0 || root.showRpm
                 ? Theme.textColor : Theme.textSecondaryColor
             font.pixelSize: root.valueFontPixelSize
