@@ -614,6 +614,13 @@ QtObject {
         if (style === "surface")   return insetBackgroundColor
         return surfaceColor
     }
+    // Pill value text. The accentBar chip is filled with the zone's own text colour, so it
+    // needs another one. zoneText may be LayoutPreview's candidate, which the chip fill
+    // follows only under glass.
+    function zoneChipTextColor(style: string, zoneText: color): color {
+        if (glassChrome) return zoneText
+        return style === "accentBar" ? primaryColor : textColor
+    }
 
     // Chart line colors
     property color pressureColor: _c("pressureColor", Settings.theme.customThemeColors.pressureColor || "#18c37e")
