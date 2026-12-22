@@ -131,6 +131,19 @@ private slots:
         QCOMPARE(*result.capturedGrams, 13.0);
     }
 
+    // The last beans dropped in late in the hold belong to the dose, which is not
+    // captured again for so small a change.
+    void lateAdditionWithinTheHoldIsCounted()
+    {
+        StableWeightCapture capture;
+        capture.update(0.0, 100.0, Armed, 0);
+        capture.update(0.0, 100.0, Armed, 1000);
+        capture.update(117.5, 100.0, Armed, 1001);
+        capture.update(118.0, 100.0, Armed, 3201);
+        const auto result = capture.update(118.0, 100.0, Armed, 3501);
+        QVERIFY(result.capturedGrams == 18.0);
+    }
+
     void strayLastReadingDoesNotSetTheWeight()
     {
         StableWeightCapture capture;

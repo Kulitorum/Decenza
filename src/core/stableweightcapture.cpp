@@ -7,6 +7,10 @@
 #include <vector>
 
 namespace {
+// Long enough to outvote one stray sample, short enough that beans added late in the
+// hold still count: a change must stand for half of it.
+constexpr int kLoadedMedianMs = 500;
+
 void setError(QString* error, const QString& value)
 {
     if (error)
@@ -131,7 +135,8 @@ StableWeightCapture::Evaluation StableWeightCapture::evaluate(qint64 nowMs)
     }
 
     if (settled(nowMs, m_config.stableMs, &result)) {
-        const double settledNet = settledReading(nowMs, m_config.stableMs) - m_virtualZero - m_cupWeight;
+        const int windowMs = std::min(m_config.stableMs, kLoadedMedianMs);
+        const double settledNet = settledReading(nowMs, windowMs) - m_virtualZero - m_cupWeight;
         if (m_cupWeight > 0.0 && settledNet >= m_config.minNet && settledNet <= m_config.maxNet) {
             m_captured = true;
             m_capturedNet = settledNet;
@@ -155,7 +160,7 @@ bool StableWeightCapture::settled(qint64 nowMs, int dwellMs, Evaluation* evaluat
     }
     if (m_readings.empty() || m_readings.back().weight != m_rawWeight)
         m_readings.push_back({nowMs, m_rawWeight});
-    const int keepMs = std::max(m_config.baselineMs, m_config.stableMs);
+    const int keepMs = std::max(m_config.baselineMs, kLoadedMedianMs);
     while (m_readings.size() > 1 && m_readings[1].sinceMs <= nowMs - keepMs)
         m_readings.pop_front();
 
@@ -171,12 +176,12 @@ bool StableWeightCapture::settled(qint64 nowMs, int dwellMs, Evaluation* evaluat
     return false;
 }
 
-double StableWeightCapture::settledReading(qint64 nowMs, int dwellMs) const
+double StableWeightCapture::settledReading(qint64 nowMs, int windowMs) const
 {
-    std::vector<std::pair<double, qint64>> stood; // weight, ms shown within the dwell
+    std::vector<std::pair<double, qint64>> stood; // weight, ms shown within the window
     qint64 until = nowMs;
     for (auto it = m_readings.rbegin(); it != m_readings.rend(); ++it) {
-        const qint64 since = std::max(it->sinceMs, nowMs - dwellMs);
+        const qint64 since = std::max(it->sinceMs, nowMs - windowMs);
         stood.emplace_back(it->weight, until - since);
         until = since;
     }
@@ -184,7 +189,7 @@ double StableWeightCapture::settledReading(qint64 nowMs, int dwellMs) const
     qint64 covered = 0;
     for (const auto& [weight, ms] : stood) {
         covered += ms;
-        if (2 * covered >= dwellMs)
+        if (2 * covered >= windowMs)
             return weight;
     }
     return m_rawWeight;

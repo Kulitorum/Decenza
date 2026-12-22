@@ -64,10 +64,10 @@ private:
     Result makeResult(bool valid = true, const QString& error = {}) const;
     Evaluation evaluate(qint64 nowMs);
     bool settled(qint64 nowMs, int dwellMs, Evaluation* evaluation);
-    // Median reading of a settled dwell, weighted by how long each one stood. The newest
+    // Median reading of the last windowMs, weighted by how long each one stood. The newest
     // reading has stood for no time, so neither the first touch of a load nor a stray
     // last sample can become the zero or the weight (#2462).
-    double settledReading(qint64 nowMs, int dwellMs) const;
+    double settledReading(qint64 nowMs, int windowMs) const;
     void clearTracking();
     bool acceptTime(qint64 nowMs, QString* error);
 
@@ -84,7 +84,7 @@ private:
     bool m_candidateRejected = false;
     qint64 m_candidateSinceMs = 0;
     struct Reading { qint64 sinceMs; double weight; };
-    std::deque<Reading> m_readings; // changes since the candidate, trimmed to the longer dwell
+    std::deque<Reading> m_readings; // changes since the candidate, trimmed to the longer median window
     bool m_hasLastNow = false;
     qint64 m_lastNowMs = 0;
 };
