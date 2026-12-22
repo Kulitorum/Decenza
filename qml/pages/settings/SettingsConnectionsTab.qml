@@ -1734,6 +1734,7 @@ Item {
 
                     // mDNS-discovered scale suggestion
                     Rectangle {
+                        id: mdnsPanel
                         Layout.fillWidth: true
                         Layout.leftMargin: Theme.scaled(20)
                         Layout.rightMargin: Theme.scaled(20)
@@ -1759,7 +1760,7 @@ Item {
                                     Layout.fillWidth: true
                                     text: TranslationManager.translate("settings.bluetooth.mdnsFoundTitle",
                                                                        "Scale found on this network")
-                                    color: Theme.textColor
+                                    color: Theme.textOnFill(mdnsPanel.color)
                                     font.pixelSize: Theme.labelFont.pixelSize
                                     font.bold: true
                                     wrapMode: Text.Wrap
@@ -1770,7 +1771,7 @@ Item {
                                         + (addWifiScaleDialog.mdnsIp.length > 0
                                            ? " (" + addWifiScaleDialog.mdnsIp + ")"
                                            : "")
-                                    color: Theme.textSecondaryColor
+                                    color: Theme.textOnFill(mdnsPanel.color)
                                     font.pixelSize: Theme.captionFont.pixelSize
                                     wrapMode: Text.Wrap
                                 }

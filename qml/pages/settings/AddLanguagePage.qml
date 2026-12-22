@@ -166,7 +166,7 @@ Page {
                             Text {
                                 text: langCell.modelData.nativeName
                                 font: Theme.labelFont
-                                color: langMouseArea.pressed ? Qt.alpha(Theme.primaryContentColor, 0.8) : Theme.textSecondaryColor
+                                color: langMouseArea.pressed ? Theme.primaryContentColor : Theme.textSecondaryColor
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }

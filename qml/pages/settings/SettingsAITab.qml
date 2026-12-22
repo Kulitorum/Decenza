@@ -499,7 +499,7 @@ KeyboardAwareContainer {
                                         anchors.horizontalCenter: parent.horizontalCenter
                                         text: aiTab.aiState.modelDisplayNames ? (aiTab.aiState.modelDisplayNames[providerTile.modelData.id] ?? "") : ""
                                         font.pixelSize: Theme.labelFont.pixelSize
-                                        color: providerTile.isSelected ? Qt.alpha(Theme.primaryContentColor, 0.8) : Theme.textSecondaryColor
+                                        color: providerTile.isSelected ? Theme.primaryContentColor : Theme.textSecondaryColor
                                         Accessible.ignored: true
                                     }
                                 }

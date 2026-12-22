@@ -25,11 +25,11 @@ Row {
     Accessible.role: Accessible.StaticText
     Accessible.name: spokenText
 
-    Image {
+    ThemedIcon {
         anchors.verticalCenter: parent.verticalCenter
         source: Theme.batteryIcon(root.level, root.charging)
-        sourceSize.width: root.textPixelSize
-        sourceSize.height: root.textPixelSize
+        iconSize: root.textPixelSize
+        color: Theme.textColor
         Accessible.ignored: true
     }
 

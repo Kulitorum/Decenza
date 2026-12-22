@@ -385,11 +385,11 @@ T.Page {
                             Layout.fillWidth: true
                             spacing: Theme.scaled(8)
 
-                            Image {
+                            ThemedIcon {
                                 source: descalingPage.descaleStopped
                                         ? "qrc:/icons/warning.svg" : Theme.emojiToImage("\u2705")
-                                sourceSize.width: Theme.scaled(24)
-                                sourceSize.height: Theme.scaled(24)
+                                iconSize: Theme.scaled(24)
+                                color: Theme.warningColor
                                 Accessible.ignored: true
                             }
 

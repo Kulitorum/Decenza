@@ -12,6 +12,7 @@ QtObject {
     property color warningForegroundColor: "black"
     property color errorColor: "#b00020"
     property color destructiveForegroundColor: "white"
+    property color subtleForegroundColor: primaryContrastColor
     property color primaryTextColor: primaryColor
     property color surfaceColor: "#ffffff"
     property color cardBackgroundColor: "#ffffff"

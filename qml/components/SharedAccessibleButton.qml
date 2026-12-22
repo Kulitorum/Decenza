@@ -28,7 +28,8 @@ T.Button {
     readonly property color _foregroundColor: {
         if (destructive && !subtle) return buttonStyle.destructiveForegroundColor
         if (warning) return buttonStyle.warningForegroundColor
-        if (primary || subtle) return buttonStyle.primaryContrastColor
+        if (subtle) return buttonStyle.subtleForegroundColor
+        if (primary) return buttonStyle.primaryContrastColor
         return buttonStyle.textColor
     }
 
