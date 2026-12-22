@@ -272,7 +272,7 @@ Without a suggestion the popup SHALL say why: no active equipment, no bean chose
 
 ### Requirement: Brew quick-select pill colours
 
-The Grind, Ratio and Temp quick-select pills SHALL always render as a visible chip. With glass chrome active the value SHALL use the zone text colour; otherwise it SHALL use the theme's text colour, except in an Accent bar zone, where it SHALL use the primary colour. An override highlight on the value SHALL take precedence.
+The Grind, Ratio and Temp quick-select pills SHALL always render as a visible chip. With glass chrome active the value SHALL use the zone text colour; otherwise it SHALL use the theme's text colour, except in an Accent bar zone, where it SHALL use the primary colour. An override highlight on the value SHALL take precedence. With glass chrome off the highlight SHALL be adjusted until it reads on the pill.
 
 #### Scenario: Glass chrome active
 
@@ -295,4 +295,4 @@ The Grind, Ratio and Temp quick-select pills SHALL always render as a visible ch
 #### Scenario: Overridden value
 
 - **WHEN** the Ratio or Temp value is overridden
-- **THEN** the value SHALL use the highlight colour whether glass is on or off
+- **THEN** the value SHALL use the highlight colour, as set under glass and adjusted to read on the pill otherwise
