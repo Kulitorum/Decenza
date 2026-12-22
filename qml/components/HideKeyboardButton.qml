@@ -24,12 +24,11 @@ Rectangle {
 
     Accessible.ignored: true
 
-    Image {
+    ThemedIcon {
         anchors.centerIn: parent
-        width: Theme.scaled(20)
-        height: Theme.scaled(20)
         source: "qrc:/icons/hide-keyboard.svg"
-        sourceSize: Qt.size(width, height)
+        iconSize: Theme.scaled(20)
+        color: Theme.primaryContentColor
         Accessible.ignored: true
     }
 

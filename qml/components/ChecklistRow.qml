@@ -39,12 +39,12 @@ RowLayout {
             font.bold: true
             Accessible.ignored: true
         }
-        Image {
+        ThemedIcon {
             anchors.centerIn: parent
             visible: row.done
             source: "qrc:/icons/tick.svg"
-            sourceSize.width: Theme.scaled(14)
-            sourceSize.height: Theme.scaled(14)
+            iconSize: Theme.scaled(14)
+            color: Theme.textOnFill(Theme.successColor)
             Accessible.ignored: true
         }
     }

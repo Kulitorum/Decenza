@@ -142,7 +142,7 @@ DecenzaDialog {
                         Layout.preferredHeight: Theme.scaled(20)
                         radius: Theme.scaled(10)
                         border.color: selectorDialog.currentMode === optionCard.model.mode
-                            ? Theme.primaryColor : Theme.textSecondaryColor
+                            ? Theme.primaryTextColor : Theme.textSecondaryColor
                         border.width: Theme.scaled(2)
                         color: "transparent"
                         Layout.alignment: Qt.AlignVCenter
@@ -152,7 +152,7 @@ DecenzaDialog {
                             width: Theme.scaled(10)
                             height: Theme.scaled(10)
                             radius: Theme.scaled(5)
-                            color: Theme.primaryColor
+                            color: Theme.primaryTextColor
                             visible: selectorDialog.currentMode === optionCard.model.mode
                         }
                     }

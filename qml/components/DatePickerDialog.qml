@@ -232,9 +232,9 @@ DecenzaDialog {
                     font.family: Theme.bodyFont.family
                     font.bold: dayDelegate.isToday
                     color: {
-                        if (dayDelegate.isSelected) return Theme.primaryContrastColor
+                        if (dayDelegate.isSelected) return Theme.primaryContentColor
                         if (!dayDelegate.isCurrentMonth) return Theme.textSecondaryColor
-                        if (dayDelegate.isToday) return Theme.primaryColor
+                        if (dayDelegate.isToday) return Theme.primaryTextColor
                         return Theme.textColor
                     }
                     opacity: dayDelegate.selectable ? 1.0 : 0.4
@@ -249,7 +249,7 @@ DecenzaDialog {
                     width: Theme.scaled(16)
                     height: Theme.scaled(2)
                     radius: 1
-                    color: dayDelegate.isSelected ? Theme.primaryContrastColor : Theme.primaryColor
+                    color: dayDelegate.isSelected ? Theme.primaryContentColor : Theme.primaryTextColor
                     visible: dayDelegate.isToday
                 }
 

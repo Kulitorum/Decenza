@@ -189,7 +189,7 @@ DecenzaDialog {
                                 id: tabBadgeText
                                 anchors.centerIn: parent
                                 text: resultDelegate.badgeLabel
-                                color: Theme.primaryColor
+                                color: Theme.primaryTextColor
                                 font.pixelSize: Theme.scaled(10)
                                 font.bold: true
                                 Accessible.ignored: true

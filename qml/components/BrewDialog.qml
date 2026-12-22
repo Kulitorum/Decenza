@@ -1009,7 +1009,7 @@ DecenzaDialog {
                     contentItem: Text {
                         text: okButton.text
                         font: Theme.bodyFont
-                        color: Theme.primaryContrastColor
+                        color: Theme.primaryContentColor
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
@@ -1522,7 +1522,7 @@ DecenzaDialog {
                         layer.smooth: true
                         layer.effect: MultiEffect {
                             colorization: 1.0
-                            colorizationColor: root.preferences.doseCaptureSoundEnabled ? Theme.primaryColor : Theme.textSecondaryColor
+                            colorizationColor: root.preferences.doseCaptureSoundEnabled ? Theme.primaryTextColor : Theme.textSecondaryColor
                         }
                         Accessible.ignored: true
                     }
@@ -1602,7 +1602,7 @@ DecenzaDialog {
                             source: "qrc:/icons/edit.svg"
                             iconWidth: Theme.scaled(16)
                             iconHeight: Theme.scaled(16)
-                            iconColor: ratioPick.overridden ? Theme.highlightColor : Theme.primaryColor
+                            iconColor: ratioPick.overridden ? Theme.highlightColor : Theme.primaryTextColor
                             Accessible.ignored: true
                         }
                     }

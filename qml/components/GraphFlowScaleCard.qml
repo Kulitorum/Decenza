@@ -75,7 +75,7 @@ ColumnLayout {
                 Text {
                     anchors.centerIn: parent
                     text: option.optionLabel
-                    color: option.isActive ? Theme.primaryContrastColor : Theme.textColor
+                    color: option.isActive ? Theme.primaryContentColor : Theme.textColor
                     font.family: Theme.bodyFont.family
                     font.pixelSize: Theme.bodyFont.pixelSize
                     Accessible.ignored: true

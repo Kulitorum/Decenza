@@ -171,7 +171,7 @@ Rectangle {
                 id: badgeText
                 anchors.centerIn: parent
                 text: card.typeBadgeLabel(card.entryType)
-                color: Theme.primaryContrastColor
+                color: Theme.textOnFill(card.typeBadgeColor(card.entryType))
                 font.family: Theme.captionFont.family
                 font.pixelSize: Theme.scaled(8)
                 font.bold: true
@@ -216,7 +216,7 @@ Rectangle {
                 anchors.centerIn: parent
                 width: parent.width - Theme.scaled(8)
                 text: card.entryThemeName
-                color: Theme.primaryContrastColor
+                color: Theme.contrastColorFor("black")
                 font.family: Theme.captionFont.family
                 font.pixelSize: Theme.scaled(10)
                 font.bold: true
@@ -413,7 +413,7 @@ Rectangle {
                 id: compactItemBadgeText
                 anchors.centerIn: parent
                 text: card.typeBadgeLabel(card.entryType)
-                color: Theme.primaryContrastColor
+                color: Theme.textOnFill(card.typeBadgeColor(card.entryType))
                 font.family: Theme.captionFont.family
                 font.pixelSize: Theme.scaled(8)
                 font.bold: true
@@ -466,7 +466,7 @@ Rectangle {
                 id: compactBadgeText
                 anchors.centerIn: parent
                 text: card.typeBadgeLabel(card.entryType)
-                color: Theme.primaryContrastColor
+                color: Theme.textOnFill(card.typeBadgeColor(card.entryType))
                 font.family: Theme.captionFont.family
                 font.pixelSize: Theme.scaled(8)
                 font.bold: true

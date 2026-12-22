@@ -4,7 +4,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Effects
 import Decenza
 
 LayoutWidgetItem {
@@ -25,7 +24,6 @@ LayoutWidgetItem {
     readonly property bool hasAction: action !== "" || longPressAction !== "" || doubleclickAction !== ""
     readonly property bool hideBackground: modelData.hideBackground === true
     readonly property bool hasEmoji: emoji !== ""
-    readonly property bool emojiIsSvg: hasEmoji && emoji.indexOf("qrc:") === 0
 
     // Built in LayoutActions so the dedicated action widgets share the same hint.
     readonly property string _accessibleHint: LayoutActions.gestureHint(root.modelData)
@@ -44,9 +42,9 @@ LayoutWidgetItem {
     readonly property color _baseBackground:
         (_isBrewSettingsWidget && _brewOverrideActive) ? Theme.highlightColor : _parsedBgColor
     // The idle-screen action tiles compile to CustomItem too (LayoutActions.compiledTile).
-    readonly property color _effectiveBackground:
-        Theme.glassChrome ? Theme.chromeFill(_baseBackground) : _baseBackground
-    readonly property color _contentColor: Theme.contentColorOn(_effectiveBackground, Theme.primaryContrastColor)
+    readonly property color _effectiveBackground: Theme.tileFill(_baseBackground)
+    readonly property color _contentColor: hideBackground ? Theme.textColor
+        : Theme.contentColorOn(_effectiveBackground, Theme.primaryContrastColor)
 
     // A togglePreset:<mode> tile rings while its preset row is expanded. Only compiled
     // action tiles use it: neither widget editor offers togglePreset.
@@ -230,6 +228,7 @@ LayoutWidgetItem {
         implicitHeight: Theme.bottomBarHeight
 
         Rectangle {
+            id: compactBgRect
             visible: !root.hideBackground && (root.hasAction || root.bgColor !== "")
             anchors.fill: parent
             anchors.topMargin: Theme.spacingSmall
@@ -248,16 +247,17 @@ LayoutWidgetItem {
             anchors.centerIn: parent
             spacing: Theme.spacingSmall
 
-            Image {
+            ThemedIcon {
                 visible: root.hasEmoji
                 source: visible ? Theme.emojiToImage(root.emoji) : ""
-                sourceSize.width: Theme.scaled(28)
-                sourceSize.height: Theme.scaled(28)
+                iconSize: Theme.scaled(28)
+                color: compactText.color
                 Layout.alignment: Qt.AlignVCenter
                 Accessible.ignored: true
             }
 
             Text {
+                id: compactText
                 text: root.resolvedText
                 // RichText, because the editor saves styling as CSS spans
                 // (`<span style="color:…; font-size:…px">`, documentformatter.cpp:449-462) and
@@ -269,7 +269,8 @@ LayoutWidgetItem {
                 // either is read. `clip` bounds the paint; a line break grows the row.
                 textFormat: Text.RichText
                 clip: true
-                color: Theme.textColor
+                color: compactBgRect.visible ? Theme.contentColorOn(root._effectiveBackground, Theme.textColor)
+                                             : Theme.textColor
                 font: Theme.bodyFont
                 horizontalAlignment: root.qtAlignment
                 Accessible.ignored: true
@@ -315,19 +316,13 @@ LayoutWidgetItem {
             anchors.centerIn: parent
             spacing: Theme.spacingSmall
 
-            Image {
+            ThemedIcon {
                 source: Theme.emojiToImage(root.emoji)
-                sourceSize.width: Theme.scaled(48)
-                sourceSize.height: Theme.scaled(48)
+                iconSize: Theme.scaled(48)
+                color: root._contentColor
                 anchors.horizontalCenter: parent.horizontalCenter
                 opacity: root.hasAction && typeof DE1Device !== "undefined" && DE1Device !== null && !DE1Device.guiEnabled ? 0.5 : 1.0
                 Accessible.ignored: true
-                layer.enabled: root.emojiIsSvg
-                layer.smooth: true
-                layer.effect: MultiEffect {
-                    colorization: 1.0
-                    colorizationColor: root._contentColor
-                }
             }
 
             Text {

@@ -667,7 +667,7 @@ Item {
                             Text {
                                 anchors.centerIn: parent
                                 text: dayButton.modelData
-                                color: parent.isSelected || parent.isEnabled ? Theme.primaryContrastColor : Theme.textSecondaryColor
+                                color: parent.isSelected || parent.isEnabled ? Theme.textOnFill(dayButton.color) : Theme.textSecondaryColor
                                 font.pixelSize: Theme.scaled(12)
                                 font.bold: parent.isSelected || parent.isEnabled
                                 Accessible.ignored: true
@@ -712,7 +712,7 @@ Item {
                         decimals: 0
                         value: autoWakeCard.selectedDayData.hour ?? 7
                         enabled: autoWakeCard.selectedDayData.enabled ?? false
-                        valueColor: enabled ? Theme.primaryColor : Theme.textSecondaryColor
+                        valueColor: enabled ? Theme.primaryTextColor : Theme.textSecondaryColor
                         displayText: value < 10 ? "0" + value.toFixed(0) : value.toFixed(0)
                         accessibleName: TranslationManager.translate("settings.options.wakeHour", "Wake hour")
                         onValueModified: function(newValue) {
@@ -736,7 +736,7 @@ Item {
                         decimals: 0
                         value: autoWakeCard.selectedDayData.minute ?? 0
                         enabled: autoWakeCard.selectedDayData.enabled ?? false
-                        valueColor: enabled ? Theme.primaryColor : Theme.textSecondaryColor
+                        valueColor: enabled ? Theme.primaryTextColor : Theme.textSecondaryColor
                         displayText: value < 10 ? "0" + value.toFixed(0) : value.toFixed(0)
                         accessibleName: TranslationManager.translate("settings.options.wakeMinute", "Wake minute")
                         onValueModified: function(newValue) {
@@ -774,7 +774,7 @@ Item {
                         stepSize: 15
                         decimals: 0
                         value: screensaverTab.screenPreference("autoWakeStayAwakeMinutes", 60)
-                        valueColor: Theme.primaryColor
+                        valueColor: Theme.primaryTextColor
                         displayText: {
                             var mins = value
                             if (mins >= 60) {
@@ -860,7 +860,7 @@ Item {
 
                         contentItem: Text {
                             text: delegate.modelData ? screensaverTab.categoryLabel(delegate.modelData.id, delegate.modelData.name) : ""
-                            color: delegate.highlighted ? Theme.primaryContrastColor : Theme.textColor
+                            color: delegate.highlighted ? Theme.primaryContentColor : Theme.textColor
                             font.pixelSize: Theme.scaled(14)
                             font.bold: delegate.highlighted
                             verticalAlignment: Text.AlignVCenter
@@ -1025,7 +1025,7 @@ Item {
                                 id: chipText
                                 anchors.centerIn: parent
                                 text: overlayChip.chipLabel
-                                color: overlayChip.isOn ? Theme.primaryContrastColor : Theme.textColor
+                                color: overlayChip.isOn ? Theme.primaryContentColor : Theme.textColor
                                 font.pixelSize: Theme.scaled(13)
                                 Accessible.ignored: true
                             }
@@ -1323,7 +1323,7 @@ Item {
                     Text {
                         text: screensaverTab.categoryLabel(ScreensaverService.state.selectedCategoryId,
                                                            ScreensaverService.state.selectedCategoryName)
-                        color: Theme.primaryColor
+                        color: Theme.primaryTextColor
                         font.pixelSize: Theme.scaled(16)
                         font.bold: true
                     }

@@ -317,7 +317,7 @@ DecenzaDialog {
             horizontalAlignment: Text.AlignHCenter
             text: root.suggestedSetting.length > 0 ? root.suggestedSetting : "—"
             font: Theme.valueFont
-            color: root.suggestedSetting.length > 0 ? Theme.primaryColor : Theme.textSecondaryColor
+            color: root.suggestedSetting.length > 0 ? Theme.primaryTextColor : Theme.textSecondaryColor
             Accessible.role: Accessible.StaticText
             Accessible.name: TranslationManager.translate("geniusGrind.suggestedGrind", "Suggested grind")
                              + ": " + (root.suggestedSetting.length > 0 ? root.suggestedSetting : root.statusText())

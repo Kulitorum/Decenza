@@ -87,7 +87,7 @@ Rectangle {
                 icon.width: Theme.scaled(14)
                 icon.height: Theme.scaled(14)
                 rotation: 90
-                inactiveColor: Theme.primaryColor
+                inactiveColor: Theme.primaryTextColor
                 accessibleName: TranslationManager.translate("layoutEditor.moveZoneUp", "Move %1 up").arg(root.zoneLabel)
                 onClicked: root.moveUp()
             }
@@ -101,7 +101,7 @@ Rectangle {
                 icon.width: Theme.scaled(14)
                 icon.height: Theme.scaled(14)
                 rotation: 270
-                inactiveColor: Theme.primaryColor
+                inactiveColor: Theme.primaryTextColor
                 accessibleName: TranslationManager.translate("layoutEditor.moveZoneDown", "Move %1 down").arg(root.zoneLabel)
                 onClicked: root.moveDown()
             }
@@ -130,7 +130,7 @@ Rectangle {
                 icon.source: "qrc:/icons/minus.svg"
                 icon.width: Theme.scaled(14)
                 icon.height: Theme.scaled(14)
-                inactiveColor: Theme.primaryColor
+                inactiveColor: Theme.primaryTextColor
                 accessibleName: TranslationManager.translate("layoutEditor.makeZoneSmaller", "Make %1 smaller").arg(root.zoneLabel)
                 onClicked: root.scaleDown()
             }
@@ -143,7 +143,7 @@ Rectangle {
                 icon.source: "qrc:/icons/plus.svg"
                 icon.width: Theme.scaled(14)
                 icon.height: Theme.scaled(14)
-                inactiveColor: Theme.primaryColor
+                inactiveColor: Theme.primaryTextColor
                 accessibleName: TranslationManager.translate("layoutEditor.makeZoneBigger", "Make %1 bigger").arg(root.zoneLabel)
                 onClicked: root.scaleUp()
             }
@@ -230,7 +230,7 @@ Rectangle {
                                             icon.width: Theme.scaled(14)
                                             icon.height: Theme.scaled(14)
                                             active: chipDelegate.isSelected
-                                            activeColor: Theme.primaryContrastColor
+                                            activeColor: Theme.primaryContentColor
                                             accessibleName: TranslationManager.translate("layoutEditor.moveToStart", "Move toward start")
                                             onClicked: root.moveLeft(chipDelegate.modelData.id)
                                         }
@@ -253,7 +253,7 @@ Rectangle {
                                         visible: chipDelegate.modelData.type !== "custom"
                                         text: root.getItemDisplayName(chipDelegate.modelData.type)
                                         color: chipDelegate.isSelected
-                                            ? Theme.primaryContrastColor
+                                            ? Theme.primaryContentColor
                                             : ((chipDelegate.modelData.type === "spacer" || chipDelegate.modelData.type === "separator" || chipDelegate.modelData.type === "weather") ? Theme.sourceBadgeOrangeColor
                                             : ((chipDelegate.modelData.type.startsWith("screensaver") || chipDelegate.modelData.type === "lastShot") ? Theme.sourceBadgeBlueColor : Theme.textColor))
                                         font: Theme.bodyFont
@@ -265,17 +265,17 @@ Rectangle {
                                         spacing: Theme.scaled(3)
                                         Layout.alignment: Qt.AlignVCenter
 
-                                        Image {
+                                        ThemedIcon {
                                             visible: (chipDelegate.modelData.emoji || "") !== ""
                                             source: visible ? Theme.emojiToImage(chipDelegate.modelData.emoji || "") : ""
-                                            sourceSize.width: Theme.scaled(18)
-                                            sourceSize.height: Theme.scaled(18)
+                                            iconSize: Theme.scaled(18)
+                                            color: chipDelegate.isSelected ? Theme.primaryContentColor : Theme.iconColor
                                             anchors.verticalCenter: parent.verticalCenter
                                         }
 
                                         Text {
                                             text: root.getTextChipLabel(chipDelegate.modelData)
-                                            color: chipDelegate.isSelected ? Theme.primaryContrastColor : Theme.sourceBadgeOrangeColor
+                                            color: chipDelegate.isSelected ? Theme.primaryContentColor : Theme.sourceBadgeOrangeColor
                                             font: Theme.captionFont
                                             anchors.verticalCenter: parent.verticalCenter
                                         }
@@ -295,7 +295,7 @@ Rectangle {
                                             icon.height: Theme.scaled(14)
                                             rotation: 180
                                             active: chipDelegate.isSelected
-                                            activeColor: Theme.primaryContrastColor
+                                            activeColor: Theme.primaryContentColor
                                             accessibleName: TranslationManager.translate("layoutEditor.moveToEnd", "Move toward end")
                                             onClicked: root.moveRight(chipDelegate.modelData.id)
                                         }
@@ -314,7 +314,7 @@ Rectangle {
                                             icon.width: Theme.scaled(15)
                                             icon.height: Theme.scaled(15)
                                             active: chipDelegate.isSelected
-                                            activeColor: Theme.primaryContrastColor
+                                            activeColor: Theme.primaryContentColor
                                             accessibleName: TranslationManager.translate("layoutEditor.editOptions", "Edit %1 options").arg(root.getItemDisplayName(chipDelegate.modelData.type))
                                             onClicked: root.editCustomRequested(chipDelegate.modelData.id, root.zoneName)
                                         }
@@ -415,7 +415,7 @@ Rectangle {
                 implicitWidth: Theme.scaled(36)
                 implicitHeight: Theme.scaled(36)
                 icon.source: "qrc:/icons/plus.svg"
-                inactiveColor: Theme.primaryColor
+                inactiveColor: Theme.primaryTextColor
                 accessibleName: TranslationManager.translate("layoutEditor.addWidgetTo", "Add widget to %1").arg(root.zoneLabel)
                 onClicked: (addPopupLoader.ensure() as DecenzaDialog)?.open()
 

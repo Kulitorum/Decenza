@@ -246,7 +246,7 @@ Item {
                     layer.effect: MultiEffect {
                         colorization: 1.0
                         colorizationColor: root.worthOpening
-                            ? Theme.primaryColor : Theme.textSecondaryColor
+                            ? Theme.primaryTextColor : Theme.textSecondaryColor
                     }
                 }
                 Text {
@@ -254,7 +254,7 @@ Item {
                     text: TranslationManager.translate("badges.shotSummary", "Shot Summary")
                     font: Theme.captionFont
                     color: root.worthOpening
-                        ? Theme.primaryColor : Theme.textSecondaryColor
+                        ? Theme.primaryTextColor : Theme.textSecondaryColor
                     anchors.verticalCenter: parent.verticalCenter
                     Accessible.ignored: true
                 }

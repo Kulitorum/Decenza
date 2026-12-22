@@ -309,7 +309,7 @@ T.Page {
                                     "qrc:/icons/warning.svg"
                             iconWidth: Theme.scaled(18)
                             iconHeight: Theme.scaled(18)
-                            iconColor: profileDelegate.isNew ? Theme.primaryColor :
+                            iconColor: profileDelegate.isNew ? Theme.primaryTextColor :
                                        profileDelegate.isIdentical ? Theme.successColor :
                                        Theme.warningButtonColor
                         }
@@ -326,7 +326,7 @@ T.Page {
                                 text: profileDelegate.profileData.format || "?"
                                 font.pixelSize: Theme.scaled(10)
                                 font.bold: true
-                                color: Theme.primaryContrastColor
+                                color: Theme.textOnFill(profileDelegate.profileData.format === "TCL" ? Theme.sourceBadgeBlueColor : Theme.sourceBadgeGreenColor)
                             }
                         }
 

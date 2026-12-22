@@ -128,7 +128,7 @@ DecenzaDialog {
                 contentItem: Text {
                     text: discardButton.text
                     font: Theme.bodyFont
-                    color: discardButton.enabled ? Theme.primaryContrastColor : Theme.textSecondaryColor
+                    color: discardButton.enabled ? Theme.textOnFill(Theme.errorColor) : Theme.textSecondaryColor
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                 }
@@ -215,7 +215,7 @@ DecenzaDialog {
                 contentItem: Text {
                     text: saveAsButton.text
                     font: Theme.bodyFont
-                    color: Theme.primaryColor
+                    color: Theme.primaryTextColor
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                 }
@@ -245,7 +245,7 @@ DecenzaDialog {
                 contentItem: Text {
                     text: saveButton.text
                     font: Theme.bodyFont
-                    color: Theme.primaryContrastColor
+                    color: Theme.primaryContentColor
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                 }

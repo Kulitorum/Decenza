@@ -1595,7 +1595,7 @@ Item {
                     Text {
                         anchors.centerIn: parent
                         text: TranslationManager.translate("settings.bluetooth.shareNow", "Share Log File")
-                        color: Theme.primaryContrastColor
+                        color: Theme.textOnFill(Theme.accentColor)
                         font.pixelSize: Theme.labelFont.pixelSize
                         font.bold: true
                         Accessible.ignored: true
@@ -1734,6 +1734,7 @@ Item {
 
                     // mDNS-discovered scale suggestion
                     Rectangle {
+                        id: mdnsPanel
                         Layout.fillWidth: true
                         Layout.leftMargin: Theme.scaled(20)
                         Layout.rightMargin: Theme.scaled(20)
@@ -1759,7 +1760,7 @@ Item {
                                     Layout.fillWidth: true
                                     text: TranslationManager.translate("settings.bluetooth.mdnsFoundTitle",
                                                                        "Scale found on this network")
-                                    color: Theme.textColor
+                                    color: Theme.textOnFill(mdnsPanel.color)
                                     font.pixelSize: Theme.labelFont.pixelSize
                                     font.bold: true
                                     wrapMode: Text.Wrap
@@ -1770,7 +1771,7 @@ Item {
                                         + (addWifiScaleDialog.mdnsIp.length > 0
                                            ? " (" + addWifiScaleDialog.mdnsIp + ")"
                                            : "")
-                                    color: Theme.textSecondaryColor
+                                    color: Theme.textOnFill(mdnsPanel.color)
                                     font.pixelSize: Theme.captionFont.pixelSize
                                     wrapMode: Text.Wrap
                                 }
@@ -2533,15 +2534,10 @@ Item {
                             }
                             spacing: Theme.scaled(8)
 
-                            Image {
+                            ThemedIcon {
                                 source: "qrc:/icons/bluetooth.svg"
-                                // sourceSize is load-bearing: without it bluetooth.svg's 649×649
-                                // viewBox is the implicit size RowLayout uses, a giant icon on Linux (#830).
-                                sourceSize.width: Theme.scaled(18)
-                                sourceSize.height: Theme.scaled(18)
-                                Layout.preferredWidth: Theme.scaled(18)
-                                Layout.preferredHeight: Theme.scaled(18)
-                                fillMode: Image.PreserveAspectFit
+                                iconSize: Theme.scaled(18)
+                                color: Theme.textColor
                             }
 
                             Tr {
@@ -2859,7 +2855,7 @@ Item {
                             anchors.margins: Theme.scaled(8)
                             text: TranslationManager.translate("settings.bluetooth.flowScaleNotice",
                                   "Using Virtual Scale — estimating cup weight from flow data. Set your dose weight for best accuracy.")
-                            color: Theme.primaryColor
+                            color: Theme.primaryTextColor
                             font.pixelSize: Theme.captionFont.pixelSize
                             wrapMode: Text.Wrap
                             verticalAlignment: Text.AlignVCenter
@@ -3084,10 +3080,10 @@ Item {
                                     contentItem: RowLayout {
                                         spacing: Theme.scaled(8)
 
-                                        Image {
+                                        ThemedIcon {
                                             source: "qrc:/icons/star.svg"
-                                            sourceSize.width: Theme.scaled(14)
-                                            sourceSize.height: Theme.scaled(14)
+                                            iconSize: Theme.scaled(14)
+                                            color: Theme.textColor
                                             opacity: scaleRowDelegate.modelData.isPrimary ? 1.0 : 0.25
                                             Accessible.ignored: true
                                         }
@@ -3288,7 +3284,7 @@ Item {
                                             id: refBadgeText
                                             anchors.centerIn: parent
                                             text: TranslationManager.translate("connections.refractometer", "Refractometer")
-                                            color: Theme.primaryColor
+                                            color: Theme.primaryTextColor
                                             font.pixelSize: Theme.captionFont.pixelSize
                                             font.bold: true
                                             Accessible.ignored: true
@@ -3596,7 +3592,7 @@ Item {
                                         text: delegate2.modelData.deviceClass === "refractometer"
                                             ? TranslationManager.translate("connections.refractometer", "Refractometer")
                                             : delegate2.modelData.deviceType
-                                        color: delegate2.modelData.deviceClass === "refractometer" ? Theme.primaryColor : Theme.accentColor
+                                        color: delegate2.modelData.deviceClass === "refractometer" ? Theme.primaryTextColor : Theme.accentColor
                                         font.pixelSize: Theme.captionFont.pixelSize
                                         font.bold: true
                                         Accessible.ignored: true

@@ -106,7 +106,7 @@ Item {
                             id: tabLabel
                             anchors.centerIn: parent
                             text: categoryTab.modelData.name
-                            color: root._activeCategory === categoryTab.index ? Theme.primaryContrastColor : Theme.textColor
+                            color: root._activeCategory === categoryTab.index ? Theme.primaryContentColor : Theme.textColor
                             font: Theme.captionFont
                             Accessible.ignored: true
                         }
@@ -136,7 +136,7 @@ Item {
                     Text {
                         anchors.centerIn: parent
                         text: "\u00D7"
-                        color: clearMa.pressed ? Theme.primaryContrastColor : Theme.errorColor
+                        color: clearMa.pressed ? Theme.textOnFill(Theme.errorColor) : Theme.errorColor
                         font.pixelSize: Theme.scaled(16)
                         font.bold: true
                         Accessible.ignored: true
@@ -190,12 +190,12 @@ Item {
                 border.color: isSelected ? Theme.primaryColor : "transparent"
                 border.width: 1
 
-                Image {
+                ThemedIcon {
                     Accessible.ignored: true
                     anchors.centerIn: parent
                     source: Theme.emojiToImage(emojiCell.itemValue)
-                    sourceSize.width: Theme.scaled(28)
-                    sourceSize.height: Theme.scaled(28)
+                    iconSize: Theme.scaled(28)
+                    color: emojiCell.isSelected ? Theme.primaryContentColor : Theme.iconColor
                 }
 
                 MouseArea {

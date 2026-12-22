@@ -26,7 +26,7 @@ Item {
         anchors.left: parent.left
         anchors.margins: Theme.scaled(20)
         text: renderer.attractorName
-        color: Theme.primaryContrastColor
+        color: Theme.contrastColorFor("black")
         opacity: 0.4
         font.pixelSize: Theme.scaled(14)
         font.weight: Font.Light

@@ -331,7 +331,7 @@ DecenzaDialog {
                             anchors.centerIn: parent
                             text: TranslationManager.translate("conversation.report", "Report")
                             font.pixelSize: Theme.captionFont.pixelSize
-                            color: Theme.primaryContrastColor
+                            color: Theme.textOnFill(Theme.warningColor)
                             Accessible.ignored: true
                         }
 
@@ -363,7 +363,7 @@ DecenzaDialog {
                             anchors.centerIn: parent
                             text: TranslationManager.translate("conversation.clear", "Clear")
                             font.pixelSize: Theme.captionFont.pixelSize
-                            color: Theme.primaryContrastColor
+                            color: Theme.textOnFill(Theme.errorColor)
                             Accessible.ignored: true
                         }
 
@@ -546,7 +546,7 @@ DecenzaDialog {
                                 anchors.centerIn: parent
                                 text: TranslationManager.translate("conversation.retry", "Retry")
                                 font: Theme.bodyFont
-                                color: Theme.primaryContrastColor
+                                color: Theme.textOnFill(Theme.errorColor)
                                 Accessible.ignored: true
                             }
 
@@ -610,7 +610,7 @@ DecenzaDialog {
                         Text {
                             text: TranslationManager.translate("conversation.shotattached", "Shot data will be included with your message")
                             font.pixelSize: Theme.smallFont.pixelSize
-                            color: Theme.primaryColor
+                            color: Theme.primaryTextColor
                             Layout.fillWidth: true
                         }
 
@@ -739,7 +739,7 @@ DecenzaDialog {
                             anchors.centerIn: parent
                             text: TranslationManager.translate("conversation.send", "Send")
                             font: Theme.bodyFont
-                            color: conversationInput.text.length > 0 ? Theme.primaryContrastColor : Theme.textSecondaryColor
+                            color: conversationInput.text.length > 0 ? Theme.primaryContentColor : Theme.textSecondaryColor
                             Accessible.ignored: true
                         }
 
@@ -830,7 +830,6 @@ DecenzaDialog {
                     accessibleName: trIntakeAsk.text
                     primary: true
                     icon.source: "qrc:/icons/sparkle.svg"
-                    tintIcon: true
                     // Waits for the context load and an idle conversation.
                     enabled: inputRow.canSend
                     onClicked: overlay.submitIntake()

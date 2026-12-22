@@ -808,10 +808,10 @@ T.ApplicationWindow {
             anchors.centerIn: parent
             spacing: Theme.spacingSmall
 
-            Image {
+            ThemedIcon {
                 source: "qrc:/icons/tick.svg"
-                sourceSize.width: Theme.scaled(14)
-                sourceSize.height: Theme.scaled(14)
+                iconSize: Theme.scaled(14)
+                color: Theme.primaryContentColor
                 Accessible.ignored: true
             }
 
@@ -819,7 +819,7 @@ T.ApplicationWindow {
                 key: "main.doneediting"
                 fallback: "Done Editing"
                 font: Theme.bodyFont
-                color: Theme.primaryContrastColor
+                color: Theme.primaryContentColor
                 Accessible.ignored: true
             }
 
@@ -837,7 +837,7 @@ T.ApplicationWindow {
                     text: TranslationManager.untranslatedCount
                     font.pixelSize: Theme.scaled(12)
                     font.bold: true
-                    color: Theme.primaryContrastColor
+                    color: Theme.textOnFill(Theme.warningColor)
                     Accessible.ignored: true
                 }
             }
@@ -1789,7 +1789,7 @@ T.ApplicationWindow {
                     width: 12
                     height: 12
                     radius: 6
-                    color: Theme.primaryColor
+                    color: Theme.primaryTextColor
                     anchors.verticalCenter: parent.verticalCenter
                 }
 
@@ -1921,7 +1921,7 @@ T.ApplicationWindow {
             id: sawBypassedText
             anchors.centerIn: parent
             text: TranslationManager.translate("espresso.sawBypassed", "Scale not tared — auto-stop disabled")
-            color: Theme.primaryContrastColor
+            color: Theme.textOnFill(Theme.errorColor)
             font: Theme.bodyFont
             Accessible.ignored: true
         }
@@ -3428,7 +3428,7 @@ T.ApplicationWindow {
                 stepSize: 0.05
                 decimals: 2
                 suffix: "x"
-                valueColor: Theme.primaryColor
+                valueColor: Theme.primaryTextColor
                 useBaseScale: true
                 accessibleName: TranslationManager.translate("main.pageScale", "Page scale")
 
@@ -3475,12 +3475,11 @@ T.ApplicationWindow {
         Accessible.focusable: true
         Accessible.onPressAction: hideKeyboardArea.clicked(null)
 
-        Image {
+        ThemedIcon {
             anchors.centerIn: parent
-            width: Theme.scaled(20)
-            height: Theme.scaled(20)
             source: "qrc:/icons/hide-keyboard.svg"
-            sourceSize: Qt.size(width, height)
+            iconSize: Theme.scaled(20)
+            color: Theme.primaryContentColor
             Accessible.ignored: true
         }
 

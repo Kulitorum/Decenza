@@ -123,7 +123,7 @@ DecenzaDialog {
                             text: root.editMode
                                 ? TranslationManager.translate("common.button.done", "Done")
                                 : TranslationManager.translate("ratio.edit.button", "Edit")
-                            color: root.editMode ? Theme.primaryContrastColor : Theme.primaryColor
+                            color: root.editMode ? Theme.primaryContentColor : Theme.primaryTextColor
                             font: Theme.labelFont
                         }
                         MouseArea { id: editMa; anchors.fill: parent; enabled: !root.pending; onClicked: root.editMode = !root.editMode }
@@ -185,14 +185,14 @@ DecenzaDialog {
                             }
                             Text {
                                 text: root.ratioText(card.modelData.ratio)
-                                color: Theme.primaryColor
+                                color: Theme.primaryTextColor
                                 font: Theme.subtitleFont
                             }
                             Item { Layout.fillWidth: true }
                             Text {
                                 visible: card.isCurrent
                                 text: TranslationManager.translate("ratio.current", "current").toUpperCase()
-                                color: Theme.primaryColor
+                                color: Theme.primaryTextColor
                                 font: Theme.captionFont
                             }
                         }
@@ -223,7 +223,7 @@ DecenzaDialog {
                         activeFocusOnTab: true
                         Keys.onReturnPressed: minusMa.clicked(null)
                         Keys.onSpacePressed: minusMa.clicked(null)
-                                Text { anchors.centerIn: parent; text: "—"; color: Theme.primaryContrastColor
+                                Text { anchors.centerIn: parent; text: "—"; color: Theme.primaryContentColor
                                        font: Theme.subtitleFont }
                                 MouseArea { id: minusMa; anchors.fill: parent; enabled: !root.pending
                                     onClicked: root.setPresetRatio(card.modelData.idx, card.modelData.ratio - (card.modelData.ratio > 10 ? 1 : 0.1)) }
@@ -248,7 +248,7 @@ DecenzaDialog {
                         activeFocusOnTab: true
                         Keys.onReturnPressed: plusMa.clicked(null)
                         Keys.onSpacePressed: plusMa.clicked(null)
-                                Text { anchors.centerIn: parent; text: "+"; color: Theme.primaryContrastColor
+                                Text { anchors.centerIn: parent; text: "+"; color: Theme.primaryContentColor
                                        font: Theme.subtitleFont }
                                 MouseArea { id: plusMa; anchors.fill: parent; enabled: !root.pending
                                     onClicked: root.setPresetRatio(card.modelData.idx, card.modelData.ratio + (card.modelData.ratio >= 10 ? 1 : 0.1)) }
@@ -316,7 +316,7 @@ DecenzaDialog {
                 Text {
                     anchors.centerIn: parent
                     text: TranslationManager.translate("common.button.close", "Close")
-                    color: Theme.primaryContrastColor
+                    color: Theme.primaryContentColor
                     font: Theme.bodyFont
                 }
                 MouseArea { id: closeMa; anchors.fill: parent; onClicked: root.close() }

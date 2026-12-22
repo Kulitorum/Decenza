@@ -375,12 +375,12 @@ Item {
             spacing: Theme.scaled(4)
             Text {
                 text: chip.label
-                color: chip.active ? Theme.primaryContrastColor : Theme.textColor
+                color: chip.active ? Theme.primaryContentColor : Theme.textColor
                 font: Theme.captionFont
             }
             Text {
                 text: "(" + chip.count + ")"
-                color: chip.active ? Theme.primaryContrastColor : Theme.textSecondaryColor
+                color: chip.active ? Theme.primaryContentColor : Theme.textSecondaryColor
                 font: Theme.captionFont
             }
         }
@@ -436,7 +436,7 @@ Item {
                     Accessible.ignored: true
                     layer.enabled: true
                     layer.smooth: true
-                    layer.effect: MultiEffect { colorization: 1.0; colorizationColor: Theme.primaryColor }
+                    layer.effect: MultiEffect { colorization: 1.0; colorizationColor: Theme.primaryTextColor }
                 }
                 Text {
                     text: TranslationManager.translate("profileselector.strip.auto_load_label", "Auto-load:")
@@ -575,7 +575,7 @@ Item {
                     font.pixelSize: Theme.scaled(22)
                     font.bold: true
                     font.family: Theme.bodyFont.family
-                    color: Theme.primaryContrastColor
+                    color: Theme.primaryContentColor
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                     Accessible.ignored: true

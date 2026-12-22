@@ -723,7 +723,7 @@ T.Page {
                         }
                         font.family: Theme.labelFont.family
                         font.pixelSize: Theme.labelFont.pixelSize
-                        color: Theme.primaryColor
+                        color: Theme.primaryTextColor
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                         Accessible.ignored: true
@@ -934,7 +934,7 @@ T.Page {
                                     iconHeight: Theme.scaled(16)
                                     // The checked fill is primaryColor, so a primaryColor tick
                                     // would be invisible.
-                                    iconColor: Theme.primaryContrastColor
+                                    iconColor: Theme.primaryContentColor
                                     visible: checkBox.checked
                                 }
                             }
@@ -968,7 +968,7 @@ T.Page {
                                     source: DrinkType.icon(shotDelegate.model.recipeDrinkType || "")
                                     iconSize: Theme.scaled(16)
                                     color: shotDelegate.recipeIsArchived ? Theme.textSecondaryColor
-                                                                         : Theme.primaryColor
+                                                                         : Theme.primaryTextColor
                                     Layout.alignment: Qt.AlignVCenter
                                     Accessible.ignored: true
                                 }
@@ -982,7 +982,7 @@ T.Page {
                                               Theme.labelFont.pixelSize)
                                     font: Theme.labelFont
                                     color: shotDelegate.recipeIsArchived ? Theme.textSecondaryColor
-                                                                         : Theme.primaryColor
+                                                                         : Theme.primaryTextColor
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
 
@@ -1148,7 +1148,7 @@ T.Page {
                                 text: TranslationManager.translate("shotHistory.button.load", "Load")
                                 font.pixelSize: Theme.scaled(14)
                                 font.bold: true
-                                color: Theme.primaryContrastColor
+                                color: Theme.textOnFill(Theme.warningColor)
                                 Accessible.ignored: true
                             }
 
@@ -1182,7 +1182,7 @@ T.Page {
                                 text: TranslationManager.translate("shotHistory.button.recipe", "Recipe")
                                 font.pixelSize: Theme.scaled(14)
                                 font.bold: true
-                                color: Theme.primaryContrastColor
+                                color: Theme.primaryContentColor
                                 Accessible.ignored: true
                             }
 
@@ -1211,7 +1211,7 @@ T.Page {
                                 text: ">"
                                 font.pixelSize: Theme.scaled(20)
                                 font.bold: true
-                                color: Theme.primaryContrastColor
+                                color: Theme.primaryContentColor
                                 Accessible.ignored: true
                             }
 
@@ -1470,11 +1470,11 @@ T.Page {
                                 Accessible.focusable: true
                                 Accessible.onPressAction: deleteArea.clicked(null)
 
-                                Image {
+                                ThemedIcon {
                                     anchors.centerIn: parent
                                     source: "qrc:/icons/cross.svg"
-                                    sourceSize.width: Theme.scaled(12)
-                                    sourceSize.height: Theme.scaled(12)
+                                    iconSize: Theme.scaled(12)
+                                    color: Theme.textOnFill(Theme.errorColor)
                                     Accessible.ignored: true
                                 }
 

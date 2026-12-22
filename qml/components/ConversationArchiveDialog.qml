@@ -228,7 +228,7 @@ DecenzaDialog {
                         Text {
                             width: rowText.width
                             text: archiveRow.modelData.label || TranslationManager.translate("conversation.unknown", "AI conversation")
-                            color: archiveRow.primary ? Theme.primaryContrastColor : Theme.textColor
+                            color: archiveRow.primary ? Theme.primaryContentColor : Theme.textColor
                             font: Theme.bodyFont
                             wrapMode: Text.WordWrap
                         }
@@ -236,7 +236,7 @@ DecenzaDialog {
                             text: archiveRow.modelData.timestamp > 0
                                 ? Qt.formatDateTime(new Date(archiveRow.modelData.timestamp * 1000))
                                 : TranslationManager.translate("settings.debug.aiArchiveUnknownDate", "Date unavailable")
-                            color: archiveRow.primary ? Theme.primaryContrastColor : Theme.textSecondaryColor
+                            color: archiveRow.primary ? Theme.primaryContentColor : Theme.textSecondaryColor
                             font: Theme.captionFont
                         }
                     }

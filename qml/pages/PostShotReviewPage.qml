@@ -3395,7 +3395,7 @@ T.Page {
                             visible: uploadsCard.visualizerUrl.length > 0
                             text: TranslationManager.translate("shotdetail.viewOnVisualizer", "View on Visualizer")
                             font: Theme.captionFont
-                            color: Theme.primaryColor
+                            color: Theme.primaryTextColor
                             Accessible.ignored: true
                             AccessibleMouseArea {
                                 anchors.fill: parent
@@ -3435,7 +3435,7 @@ T.Page {
                             visible: uploadsCard.decentUrl.length > 0
                             text: TranslationManager.translate("shotdetail.viewOnDecent", "View on decentespresso.com")
                             font: Theme.captionFont
-                            color: Theme.primaryColor
+                            color: Theme.primaryTextColor
                             Accessible.ignored: true
                             AccessibleMouseArea {
                                 anchors.fill: parent
@@ -3774,7 +3774,6 @@ T.Page {
             id: undoButton
             visible: postShotReviewPage._undoDepth > 0
             icon.source: "qrc:/icons/history.svg"
-            tintIcon: true
             text: TranslationManager.translate("postshotreview.button.undo", "Undo")
             accessibleName: TranslationManager.translate("postshotreview.accessible.undo", "Undo last change")
             onClicked: postShotReviewPage.undoLastChange()
@@ -3800,7 +3799,6 @@ T.Page {
             warning: !uploadButton.inSync
 
             icon.source: "qrc:/icons/CloudUpload.svg"
-            tintIcon: true
             text: TranslationManager.translate("postshotreview.button.uploadShot", "Upload")
 
             accessibleName: uploadButton.uploadedSomewhere
@@ -3865,7 +3863,6 @@ T.Page {
             enabled: ShotReviewActions.aiConfigured && !ShotReviewActions.aiAnalyzing
             primary: true
             icon.source: "qrc:/icons/sparkle.svg"
-            tintIcon: true
             text: ShotReviewActions.aiAnalyzing
                   ? TranslationManager.translate("postshotreview.button.analyzing", "Analyzing...")
                   : TranslationManager.translate("postshotreview.button.aiadvice", "AI Advice")
@@ -3889,7 +3886,6 @@ T.Page {
             enabled: ShotReviewActions.discussReady
             primary: true
             icon.source: "qrc:/icons/sparkle.svg"
-            tintIcon: true
             text: TranslationManager.translate("postshotreview.button.discuss", "Discuss")
             accessibleName: TranslationManager.translate("postshotreview.accessible.discuss", "Discuss shot with external AI app")
             onClicked: postShotReviewPage.requestShotProse("discuss")
@@ -3899,7 +3895,6 @@ T.Page {
             id: emailPromptButton
             visible: !ShotReviewActions.aiConfigured && postShotReviewPage.editShotData.durationSec > 0
             icon.source: "qrc:/icons/sparkle.svg"
-            tintIcon: true
             text: TranslationManager.translate("postshotreview.button.emailprompt", "Email Prompt")
             accessibleName: TranslationManager.translate("postshotreview.accessible.emailprompt", "Email AI prompt to yourself")
             onClicked: {

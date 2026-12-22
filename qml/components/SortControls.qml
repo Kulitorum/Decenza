@@ -31,7 +31,6 @@ RowLayout {
 
     AccessibleButton {
         icon.source: root.effectiveDirection === "DESC" ? "qrc:/icons/SortDescending.svg" : "qrc:/icons/SortAscending.svg"
-        tintIcon: true
         accessibleName: root.effectiveDirection === "DESC"
             ? TranslationManager.translate("common.accessible.sortDescending", "Sort descending, tap to sort ascending")
             : TranslationManager.translate("common.accessible.sortAscending", "Sort ascending, tap to sort descending")

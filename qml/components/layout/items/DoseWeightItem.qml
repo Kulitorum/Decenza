@@ -61,7 +61,7 @@ LayoutWidgetItem {
             elide: Text.ElideRight
             text: root.valueText
             color: WidgetColor.resolve(root.colorChoice,
-                       root.captureFlash ? Theme.primaryColor
+                       root.captureFlash ? Theme.primaryTextColor
                      : root.isLive ? Theme.textSecondaryColor
                      : root.zoneTextColor)
             font.pixelSize: Theme.scaled(21)

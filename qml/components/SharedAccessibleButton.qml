@@ -26,14 +26,15 @@ T.Button {
         return buttonStyle.cardBackgroundColor
     }
     readonly property color _foregroundColor: {
+        if (destructive && !subtle) return buttonStyle.destructiveForegroundColor
         if (warning) return buttonStyle.warningForegroundColor
-        if (primary || subtle || destructive) return buttonStyle.primaryContrastColor
+        if (subtle) return buttonStyle.subtleForegroundColor
+        if (primary) return buttonStyle.primaryContrastColor
         return buttonStyle.textColor
     }
 
     property int _customFontSize: 0
     property int _customFontWeight: -1
-    property bool tintIcon: false
     // Draw the icon after the label ("Skip" + the step it skips).
     property bool iconAfterText: false
     // A label wider than the button is cut at this end instead of overflowing it.
@@ -87,7 +88,8 @@ T.Button {
                 visible: root.icon.source.toString() !== ""
                 opacity: root.enabled ? 1.0 : 0.5
                 Accessible.ignored: true
-                layer.enabled: root.tintIcon
+                // The project icons are white strokes; emoji keep their own colours.
+                layer.enabled: root.icon.source.toString().startsWith("qrc:/icons/")
                 layer.effect: MultiEffect {
                     colorization: 1.0
                     colorizationColor: root.icon.color

@@ -271,7 +271,7 @@ T.Page {
 
                 contentItem: Text {
                     text: refreshButton.text
-                    color: refreshButton.enabled ? Theme.primaryColor : Theme.textSecondaryColor
+                    color: refreshButton.enabled ? Theme.primaryTextColor : Theme.textSecondaryColor
                     font: Theme.captionFont
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
@@ -481,7 +481,7 @@ T.Page {
                                                 source: "qrc:/icons/cross.svg"
                                                 iconWidth: Theme.scaled(12)
                                                 iconHeight: Theme.scaled(12)
-                                                iconColor: Theme.primaryContrastColor
+                                                iconColor: Theme.textOnFill(Theme.errorColor)
                                                 Accessible.ignored: true
                                             }
                                         }
@@ -565,7 +565,7 @@ T.Page {
                                         Text {
                                             anchors.centerIn: parent
                                             text: multiImportPage.sourceLetter(shotDelegate.modelData.source)
-                                            color: Theme.primaryContrastColor
+                                            color: Theme.textOnFill(multiImportPage.sourceColor(shotDelegate.modelData.source))
                                             font.pixelSize: Theme.scaled(12)
                                             font.bold: true
                                         }
@@ -769,7 +769,7 @@ T.Page {
                                     Text {
                                         anchors.centerIn: parent
                                         text: "D"
-                                        color: Theme.primaryContrastColor
+                                        color: Theme.textOnFill(Theme.sourceBadgeBlueColor)
                                         font.pixelSize: Theme.scaled(12)
                                         font.bold: true
                                     }
@@ -792,7 +792,7 @@ T.Page {
                                     Text {
                                         anchors.centerIn: parent
                                         text: "V"
-                                        color: Theme.primaryContrastColor
+                                        color: Theme.textOnFill(Theme.sourceBadgeGreenColor)
                                         font.pixelSize: Theme.scaled(12)
                                         font.bold: true
                                     }
@@ -854,7 +854,7 @@ T.Page {
                                         source: "qrc:/icons/cross.svg"
                                         iconWidth: Theme.scaled(12)
                                         iconHeight: Theme.scaled(12)
-                                        iconColor: Theme.primaryContrastColor
+                                        iconColor: Theme.textOnFill(Theme.errorColor)
                                         Accessible.ignored: true
                                     }
                                 }

@@ -492,14 +492,14 @@ KeyboardAwareContainer {
                                         text: providerTile.modelData.name
                                         font.pixelSize: Theme.labelFont.pixelSize
                                         font.bold: providerTile.isSelected
-                                        color: providerTile.isSelected ? Theme.primaryContrastColor : Theme.textColor
+                                        color: providerTile.isSelected ? Theme.primaryContentColor : Theme.textColor
                                         Accessible.ignored: true
                                     }
                                     Text {
                                         anchors.horizontalCenter: parent.horizontalCenter
                                         text: aiTab.aiState.modelDisplayNames ? (aiTab.aiState.modelDisplayNames[providerTile.modelData.id] ?? "") : ""
                                         font.pixelSize: Theme.labelFont.pixelSize
-                                        color: providerTile.isSelected ? Qt.alpha(Theme.primaryContrastColor, 0.8) : Theme.textSecondaryColor
+                                        color: providerTile.isSelected ? Theme.primaryContentColor : Theme.textSecondaryColor
                                         Accessible.ignored: true
                                     }
                                 }

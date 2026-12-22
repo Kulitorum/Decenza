@@ -147,7 +147,7 @@ Page {
                             font.pixelSize: Theme.scaled(14)
                             font.family: Theme.monoFontFamily
                             font.bold: true
-                            color: langMouseArea.pressed ? Theme.primaryContrastColor : Theme.primaryColor
+                            color: langMouseArea.pressed ? Theme.primaryContentColor : Theme.primaryTextColor
                             Layout.preferredWidth: Theme.scaled(30)
                         }
 
@@ -158,7 +158,7 @@ Page {
                             Text {
                                 text: langCell.modelData.name
                                 font: Theme.bodyFont
-                                color: langMouseArea.pressed ? Theme.primaryContrastColor : Theme.textColor
+                                color: langMouseArea.pressed ? Theme.primaryContentColor : Theme.textColor
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
@@ -166,7 +166,7 @@ Page {
                             Text {
                                 text: langCell.modelData.nativeName
                                 font: Theme.labelFont
-                                color: langMouseArea.pressed ? Qt.alpha(Theme.primaryContrastColor, 0.8) : Theme.textSecondaryColor
+                                color: langMouseArea.pressed ? Theme.primaryContentColor : Theme.textSecondaryColor
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }

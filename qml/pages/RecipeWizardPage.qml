@@ -2185,7 +2185,7 @@ T.Page {
                 Layout.minimumWidth: iconSize
                 source: choiceTile.iconSource
                 iconSize: Theme.scaled(26)
-                color: choiceTile.selected ? Theme.primaryColor : Theme.iconColor
+                color: choiceTile.selected ? Theme.primaryTextColor : Theme.iconColor
                 Accessible.ignored: true
             }
             ColumnLayout {
@@ -2634,7 +2634,7 @@ T.Page {
                                                 : (wizardPage.isTeaDrink ? "qrc:/icons/tea.svg" : "qrc:/icons/coffeebeans.svg")
                                             iconWidth: Theme.scaled(32)
                                             iconHeight: Theme.scaled(32)
-                                            iconColor: bagTile.modelData.isAddNew ? Theme.primaryColor : Theme.textSecondaryColor
+                                            iconColor: bagTile.modelData.isAddNew ? Theme.primaryTextColor : Theme.textSecondaryColor
                                             Accessible.ignored: true
                                         }
                                         Label {
@@ -2652,7 +2652,7 @@ T.Page {
                                             horizontalAlignment: bagTile.isGhost ? Text.AlignHCenter : Text.AlignLeft
                                             text: bagTile.tileTitle
                                             font: Theme.bodyFont
-                                            color: bagTile.modelData.isAddNew ? Theme.primaryColor : Theme.textColor
+                                            color: bagTile.modelData.isAddNew ? Theme.primaryTextColor : Theme.textColor
                                             wrapMode: Text.WordWrap
                                             maximumLineCount: 2
                                             elide: Text.ElideRight
@@ -2951,7 +2951,7 @@ T.Page {
                                                 source: "qrc:/icons/edit.svg"
                                                 iconWidth: Theme.scaled(14)
                                                 iconHeight: Theme.scaled(14)
-                                                iconColor: Theme.primaryColor
+                                                iconColor: Theme.primaryTextColor
                                                 Accessible.ignored: true
                                             }
                                         }
@@ -3164,7 +3164,7 @@ T.Page {
                                         source: "qrc:/icons/info.svg"
                                         iconWidth: Theme.scaled(18)
                                         iconHeight: Theme.scaled(18)
-                                        iconColor: Theme.primaryColor
+                                        iconColor: Theme.primaryTextColor
                                         Accessible.ignored: true
                                     }
                                     Label {

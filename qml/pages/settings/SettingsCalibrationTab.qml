@@ -187,7 +187,7 @@ Item {
                             // global bootstrap / global pool / scale default.
                             text: CalibrationService.snapshot.sawLearnedLag.toFixed(2)
                                   + TranslationManager.translate("common.unit.seconds", "s")
-                            color: Theme.primaryColor
+                            color: Theme.primaryTextColor
                             font.pixelSize: Theme.scaled(14)
                             font.bold: true
                         }
@@ -240,7 +240,7 @@ Item {
                             id: resetThisProfileText
                             visible: sawSourceRow._hasProfileData
                             text: TranslationManager.translate("settings.options.resetThisProfileAllBaskets", "Reset profile")
-                            color: Theme.primaryColor
+                            color: Theme.primaryTextColor
                             font.pixelSize: Theme.scaled(12)
                             Accessible.ignored: true
                             AccessibleMouseArea {
@@ -255,7 +255,7 @@ Item {
                         Text {
                             id: resetAllText
                             text: TranslationManager.translate("settings.options.resetAll", "Reset all")
-                            color: Theme.primaryColor
+                            color: Theme.primaryTextColor
                             font.pixelSize: Theme.scaled(12)
                             Accessible.ignored: true
                             AccessibleMouseArea {
@@ -295,7 +295,7 @@ Item {
                         Text {
                             id: calibrateText
                             text: TranslationManager.translate("settings.calibration.calibrate", "Calibrate...")
-                            color: Theme.primaryColor
+                            color: Theme.primaryTextColor
                             font.pixelSize: Theme.scaled(12)
                             Accessible.ignored: true
                             AccessibleMouseArea {

@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Effects
 import Decenza
 
 // A labelled checkbox card (extraction view selector, graph options menu).
@@ -58,19 +57,13 @@ Rectangle {
             border.color: card.checked ? Theme.primaryColor : Theme.textSecondaryColor
             border.width: Theme.scaled(2)
 
-            Image {
+            ThemedIcon {
                 anchors.centerIn: parent
                 source: "qrc:/icons/tick.svg"
-                sourceSize.width: Theme.scaled(14)
-                sourceSize.height: Theme.scaled(14)
+                iconSize: Theme.scaled(14)
+                color: Theme.primaryContentColor
                 visible: card.checked
                 Accessible.ignored: true
-
-                layer.enabled: true
-                layer.effect: MultiEffect {
-                    colorization: 1.0
-                    colorizationColor: Theme.surfaceColor
-                }
             }
         }
     }

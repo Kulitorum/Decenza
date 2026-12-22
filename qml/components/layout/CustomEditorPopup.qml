@@ -326,12 +326,11 @@ DecenzaDialog {
                     border.width: 1
 
                     // Emoji/icon preview
-                    Image {
+                    ThemedIcon {
                         visible: popup.textEmoji !== ""
                         anchors.centerIn: parent
                         source: visible ? Theme.emojiToImage(popup.textEmoji) : ""
-                        sourceSize.width: Theme.scaled(28)
-                        sourceSize.height: Theme.scaled(28)
+                        iconSize: Theme.scaled(28)
                     }
 
                     // Empty state
@@ -361,7 +360,7 @@ DecenzaDialog {
                         id: pickText
                         anchors.centerIn: parent
                         text: popup.showEmojiPicker ? TranslationManager.translate("customeditor.button.hidePicker", "Hide Picker") : TranslationManager.translate("customeditor.button.pickIcon", "Pick Icon")
-                        color: pickMa.pressed ? Theme.primaryContrastColor : Theme.primaryColor
+                        color: pickMa.pressed ? Theme.primaryContentColor : Theme.primaryTextColor
                         font: Theme.captionFont
                         Accessible.ignored: true
                     }
@@ -389,7 +388,7 @@ DecenzaDialog {
                         id: clearEmojiText
                         anchors.centerIn: parent
                         text: TranslationManager.translate("common.button.clear", "Clear")
-                        color: clearEmojiMa.pressed ? Theme.primaryContrastColor : Theme.errorColor
+                        color: clearEmojiMa.pressed ? Theme.textOnFill(Theme.errorColor) : Theme.errorColor
                         font: Theme.captionFont
                         Accessible.ignored: true
                     }
@@ -487,11 +486,14 @@ DecenzaDialog {
                     }
                     readonly property bool hasAction: popup.textAction !== "" || popup.textLongPressAction !== "" || popup.textDoubleclickAction !== ""
                     readonly property bool hasEmoji: popup.textEmoji !== ""
-                    // Mirror CustomItem._parsedBgColor exactly so the preview matches the live widget.
-                    readonly property color fullBg: popup.textBackgroundColor || (hasAction ? Theme.primaryColor : Theme.surfaceColor)
-                    readonly property color compactBg: popup.textBackgroundColor || (hasAction ? Theme.primaryColor : Theme.surfaceColor)
+                    // Mirrors CustomItem's fill and text colours, without its live states (the
+                    // brew override highlight, the zone's candidate fill).
+                    readonly property color tileBase: popup.textBackgroundColor || (hasAction ? Theme.actionTileColor : Theme.surfaceColor)
+                    readonly property color tileFill: Theme.tileFill(tileBase)
+                    readonly property color fullTextColor: fpBackground.visible
+                        ? Theme.contentColorOn(tileFill, Theme.primaryContrastColor) : Theme.textColor
 
-                    // --- Full mode preview (exact match with CustomItem full mode) ---
+                    // --- Full mode preview (CustomItem full mode) ---
                     Text {
                         text: TranslationManager.translate("customeditor.preview.full", "Full")
                         color: Theme.textSecondaryColor
@@ -508,9 +510,10 @@ DecenzaDialog {
                             : (fpText.implicitHeight + Theme.scaled(16) + (previewCol.hasAction ? Theme.scaled(8) : 0))
 
                         Rectangle {
+                            id: fpBackground
                             visible: !popup.textHideBackground && (previewCol.hasAction || previewCol.hasEmoji)
                             anchors.fill: parent
-                            color: previewCol.fullBg
+                            color: previewCol.tileFill
                             radius: Theme.cardRadius
                         }
 
@@ -520,10 +523,10 @@ DecenzaDialog {
                             anchors.centerIn: parent
                             spacing: Theme.spacingSmall
 
-                            Image {
+                            ThemedIcon {
                                 source: previewCol.hasEmoji ? Theme.emojiToImage(popup.textEmoji) : ""
-                                sourceSize.width: Theme.scaled(48)
-                                sourceSize.height: Theme.scaled(48)
+                                iconSize: Theme.scaled(48)
+                                color: previewCol.fullTextColor
                                 anchors.horizontalCenter: parent.horizontalCenter
                             }
 
@@ -533,7 +536,7 @@ DecenzaDialog {
                                 // RichText, matching CustomItem: the saved format is CSS spans,
                                 // which StyledText drops (qquickstyledtext.cpp:450-451).
                                 textFormat: Text.RichText
-                                color: Theme.textColor
+                                color: previewCol.fullTextColor
                                 font: Theme.bodyFont
                                 horizontalAlignment: Text.AlignHCenter
                                 anchors.horizontalCenter: parent.horizontalCenter
@@ -548,7 +551,7 @@ DecenzaDialog {
                             width: parent.width > 0 ? parent.width - (previewCol.hasAction ? Theme.scaled(24) : 0) : implicitWidth
                             text: previewCol.previewHtml
                             textFormat: Text.RichText
-                            color: Theme.textColor
+                            color: previewCol.fullTextColor
                             font: Theme.bodyFont
                             horizontalAlignment: popup.textAlign === "left" ? Text.AlignLeft
                                 : popup.textAlign === "right" ? Text.AlignRight : Text.AlignHCenter
@@ -556,7 +559,7 @@ DecenzaDialog {
                         }
                     }
 
-                    // --- Bar mode preview (exact match with CustomItem compact mode) ---
+                    // --- Bar mode preview (CustomItem compact mode) ---
                     Text {
                         text: TranslationManager.translate("customeditor.preview.bar", "Bar")
                         color: Theme.textSecondaryColor
@@ -569,11 +572,12 @@ DecenzaDialog {
                         height: Theme.bottomBarHeight
 
                         Rectangle {
+                            id: bpBackground
                             visible: !popup.textHideBackground && (previewCol.hasAction || popup.textBackgroundColor !== "")
                             anchors.fill: parent
                             anchors.topMargin: Theme.spacingSmall
                             anchors.bottomMargin: Theme.spacingSmall
-                            color: previewCol.compactBg
+                            color: previewCol.tileFill
                             radius: Theme.cardRadius
                         }
 
@@ -582,21 +586,23 @@ DecenzaDialog {
                             anchors.centerIn: parent
                             spacing: Theme.spacingSmall
 
-                            Image {
+                            ThemedIcon {
                                 visible: previewCol.hasEmoji
                                 source: visible ? Theme.emojiToImage(popup.textEmoji) : ""
-                                sourceSize.width: Theme.scaled(28)
-                                sourceSize.height: Theme.scaled(28)
+                                iconSize: Theme.scaled(28)
+                                color: bpText.color
                                 Layout.alignment: Qt.AlignVCenter
                             }
 
                             Text {
+                                id: bpText
                                 text: previewCol.previewHtml
                                 // RichText + clip, matching CustomItem's compact rendering:
                                 // Qt ignores elide and maximumLineCount on RichText.
                                 textFormat: Text.RichText
                                 clip: true
-                                color: Theme.textColor
+                                color: bpBackground.visible ? Theme.contentColorOn(previewCol.tileFill, Theme.textColor)
+                                                            : Theme.textColor
                                 font: Theme.bodyFont
                             }
                         }
@@ -637,7 +643,7 @@ DecenzaDialog {
                             Accessible.onPressAction: boldMa.clicked(null)
                             Text {
                                 anchors.centerIn: parent; text: "B"
-                                color: formatter.bold ? Theme.primaryContrastColor : Theme.textColor; font.bold: true
+                                color: formatter.bold ? Theme.primaryContentColor : Theme.textColor; font.bold: true
                                 font.pixelSize: Theme.captionFont.pixelSize
                                 Accessible.ignored: true
                             }
@@ -656,7 +662,7 @@ DecenzaDialog {
                             Accessible.onPressAction: italicMa.clicked(null)
                             Text {
                                 anchors.centerIn: parent; text: "I"
-                                color: formatter.italic ? Theme.primaryContrastColor : Theme.textColor; font.italic: true
+                                color: formatter.italic ? Theme.primaryContentColor : Theme.textColor; font.italic: true
                                 font.pixelSize: Theme.captionFont.pixelSize
                                 Accessible.ignored: true
                             }
@@ -687,7 +693,7 @@ DecenzaDialog {
                                 Accessible.onPressAction: sizeMa.clicked(null)
                                 Text {
                                     anchors.centerIn: parent; text: sizeSwatch.modelData.label
-                                    color: sizeSwatch.isActive ? Theme.primaryContrastColor : Theme.textColor; font: Theme.captionFont
+                                    color: sizeSwatch.isActive ? Theme.primaryContentColor : Theme.textColor; font: Theme.captionFont
                                     Accessible.ignored: true
                                 }
                                 MouseArea { id: sizeMa; anchors.fill: parent; onClicked: formatter.setFontSize(sizeSwatch.modelData.size) }
@@ -721,7 +727,7 @@ DecenzaDialog {
                                     source: alignSwatch.modelData.icon
                                     iconWidth: Theme.scaled(16)
                                     iconHeight: Theme.scaled(16)
-                                    iconColor: popup.textAlign === alignSwatch.modelData.align ? Theme.primaryContrastColor : Theme.textColor
+                                    iconColor: popup.textAlign === alignSwatch.modelData.align ? Theme.primaryContentColor : Theme.textColor
                                 }
                                 MouseArea { id: alignMa; anchors.fill: parent; onClicked: popup.textAlign = alignSwatch.modelData.align }
                             }
@@ -772,7 +778,7 @@ DecenzaDialog {
                             Text {
                                 anchors.centerIn: parent
                                 text: "\u00D7"
-                                color: clearFgMa.pressed ? Theme.primaryContrastColor : Theme.errorColor
+                                color: clearFgMa.pressed ? Theme.textOnFill(Theme.errorColor) : Theme.errorColor
                                 font.pixelSize: Theme.scaled(12)
                                 Accessible.ignored: true
                             }
@@ -836,7 +842,7 @@ DecenzaDialog {
                             Text {
                                 anchors.centerIn: parent
                                 text: "\u00D7"
-                                color: clearBgMa.pressed ? Theme.primaryContrastColor : Theme.errorColor
+                                color: clearBgMa.pressed ? Theme.textOnFill(Theme.errorColor) : Theme.errorColor
                                 font.pixelSize: Theme.scaled(12)
                                 Accessible.ignored: true
                             }
@@ -863,7 +869,7 @@ DecenzaDialog {
                                 id: noBgText
                                 anchors.centerIn: parent
                                 text: TranslationManager.translate("customeditor.button.noBg", "No Bg")
-                                color: popup.textHideBackground ? Theme.primaryContrastColor : Theme.textSecondaryColor
+                                color: popup.textHideBackground ? Theme.primaryContentColor : Theme.textSecondaryColor
                                 font: Theme.captionFont
                                 Accessible.ignored: true
                             }
@@ -1009,7 +1015,7 @@ DecenzaDialog {
                 Text {
                     anchors.centerIn: parent
                     text: TranslationManager.translate("common.button.save", "Save")
-                    color: Theme.primaryContrastColor
+                    color: Theme.primaryContentColor
                     font: Theme.captionFont
                     Accessible.ignored: true
                 }
@@ -1092,7 +1098,7 @@ DecenzaDialog {
                             Accessible.name: TranslationManager.translate("common.button.apply", "Apply")
                             Accessible.focusable: true
                             Accessible.onPressAction: cpApplyMa.clicked(null)
-                            Text { anchors.centerIn: parent; text: TranslationManager.translate("common.button.apply", "Apply"); color: Theme.primaryContrastColor; font: Theme.captionFont; Accessible.ignored: true }
+                            Text { anchors.centerIn: parent; text: TranslationManager.translate("common.button.apply", "Apply"); color: Theme.primaryContentColor; font: Theme.captionFont; Accessible.ignored: true }
                             MouseArea {
                                 id: cpApplyMa
                                 anchors.fill: parent

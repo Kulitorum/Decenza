@@ -385,7 +385,6 @@ const QVariantMap& SettingsTheme::darkDefaults() {
         {"modifiedIndicatorColor", "#FFCC00"},
         {"simulationIndicatorColor", "#E65100"},
         {"warningButtonColor", "#FFA500"},
-        {"successButtonColor", "#2E7D32"},
         {"rowAlternateColor", "#1a1a1a"},
         {"rowAlternateLightColor", "#222222"},
         {"sourceBadgeBlueColor", "#4a90d9"},
@@ -396,8 +395,7 @@ const QVariantMap& SettingsTheme::darkDefaults() {
         {"trackOffTargetColor", "#e94560"},
         {"primaryContrastColor", "#ffffff"},
         {"iconColor", "#ffffff"},
-        {"bottomBarColor", "#4e85f4"},
-        {"actionButtonContentColor", "#ffffff"}
+        {"bottomBarColor", "#4e85f4"}
     };
     return defaults;
 }
@@ -444,7 +442,6 @@ const QVariantMap& SettingsTheme::lightDefaults() {
         {"modifiedIndicatorColor", "#CC9900"},
         {"simulationIndicatorColor", "#E65100"},
         {"warningButtonColor", "#e69500"},
-        {"successButtonColor", "#2E7D32"},
         // Lists — subtle blue-gray alternation
         {"rowAlternateColor", "#e8eaf2"},
         {"rowAlternateLightColor", "#e0e3ed"},
@@ -455,10 +452,9 @@ const QVariantMap& SettingsTheme::lightDefaults() {
         {"trackOnTargetColor", "#00a856"},
         {"trackDriftingColor", "#d99a00"},
         {"trackOffTargetColor", "#d93050"},
-        {"primaryContrastColor", "#4e85f4"},
+        {"primaryContrastColor", "#2c5fc0"},
         {"iconColor", "#1a1a2e"},
-        {"bottomBarColor", "#ffffff"},
-        {"actionButtonContentColor", "#ffffff"}
+        {"bottomBarColor", "#ffffff"}
     };
     return defaults;
 }
@@ -1272,7 +1268,6 @@ QVariantMap SettingsTheme::generatePalette(double baseHue, double baseSat, doubl
     palette["modifiedIndicatorColor"] = hslColor(50.0 + (baseHue * 0.1), 85.0, 55.0);  // Yellow-ish
     palette["simulationIndicatorColor"] = hslColor(25.0 + (baseHue * 0.1), 85.0, 50.0);  // Orange-ish
     palette["warningButtonColor"] = palette["warningColor"];
-    palette["successButtonColor"] = hslColor(140.0 + (baseHue * 0.1), 70.0, 35.0);  // Darker success
 
     // Frame markers - semi-transparent overlay, adapts to background brightness
     palette["frameMarkerColor"] = (bgLight > 40.0) ? "#66000000" : "#66ffffff";

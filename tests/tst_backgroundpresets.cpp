@@ -978,6 +978,24 @@ private slots:
         QVERIFY(settings.theme()->glassChrome());
     }
 
+    // --- Default palettes ----------------------------------------------------
+
+    // Theme.contentColorOn hides a bad pair by swapping in black or white, so only the
+    // palette itself can show that a default was chosen badly. 3:1 is that function's floor.
+    void defaultPrimaryContrastReadsOnPrimary_data() {
+        QTest::addColumn<QVariantMap>("palette");
+        QTest::newRow("dark") << SettingsTheme::darkDefaults();
+        QTest::newRow("light") << SettingsTheme::lightDefaults();
+    }
+
+    void defaultPrimaryContrastReadsOnPrimary() {
+        QFETCH(QVariantMap, palette);
+        const double ratio = BackgroundPresets::contrastRatio(
+            QColor(palette.value("primaryContrastColor").toString()),
+            QColor(palette.value("primaryColor").toString()));
+        QVERIFY2(ratio >= 3.0, qPrintable(QString("primaryContrastColor on primaryColor is %1:1").arg(ratio)));
+    }
+
     // --- Glass chrome option -----------------------------------------------
 
     void glassChromeDefaultsOffAndRoundTrips() {

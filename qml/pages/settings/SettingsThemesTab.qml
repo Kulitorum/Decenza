@@ -204,26 +204,41 @@ KeyboardAwareContainer {
 
     property var colorDefinitions: [
         { category: TranslationManager.translate("settings.themes.category.coreui", "Core UI"), colors: [
-            { name: "backgroundColor", display: TranslationManager.translate("settings.themes.color.backgroundColor", "Background") },
-            { name: "surfaceColor", display: TranslationManager.translate("settings.themes.color.surfaceColor", "Surface") },
-            { name: "primaryColor", display: TranslationManager.translate("settings.themes.color.primaryColor", "Primary") },
-            { name: "primaryContrastColor", display: TranslationManager.translate("settings.themes.color.primaryContrastColor", "Primary Contrast") },
-            { name: "secondaryColor", display: TranslationManager.translate("settings.themes.color.secondaryColor", "Secondary") },
-            { name: "textColor", display: TranslationManager.translate("settings.themes.color.textColor", "Text") },
-            { name: "textSecondaryColor", display: TranslationManager.translate("settings.themes.color.textSecondaryColor", "Text Secondary") },
-            { name: "accentColor", display: TranslationManager.translate("settings.themes.color.accentColor", "Accent") },
-            { name: "borderColor", display: TranslationManager.translate("settings.themes.color.borderColor", "Border") },
-            { name: "iconColor", display: TranslationManager.translate("settings.themes.color.iconColor", "Icon") },
-            { name: "bottomBarColor", display: TranslationManager.translate("settings.themes.color.bottomBarColor", "Bottom Bar") },
-            { name: "actionButtonContentColor", display: TranslationManager.translate("settings.themes.color.actionButtonContentColor", "Action Button Content") }
+            { name: "backgroundColor", display: TranslationManager.translate("settings.themes.color.backgroundColor", "Background"),
+              about: TranslationManager.translate("settings.themes.about.backgroundColor", "The page behind everything.") },
+            { name: "surfaceColor", display: TranslationManager.translate("settings.themes.name.surfaceColor", "Cards & Panels"),
+              about: TranslationManager.translate("settings.themes.about.surfaceColor", "Cards, dialogs and the top bar.") },
+            { name: "primaryColor", display: TranslationManager.translate("settings.themes.name.primaryColor", "Buttons & Selection"),
+              about: TranslationManager.translate("settings.themes.about.primaryColor", "Main buttons, home tiles, selected items and switches.") },
+            { name: "primaryContrastColor", display: TranslationManager.translate("settings.themes.name.primaryContrastColor", "Text on Buttons"),
+              about: TranslationManager.translate("settings.themes.about.primaryContrastColor", "Text and icons on buttons and selected items. Also links, when Buttons & Selection is too pale to read.") },
+            { name: "secondaryColor", display: TranslationManager.translate("settings.themes.name.secondaryColor", "Steam Puffing"),
+              about: TranslationManager.translate("settings.themes.about.secondaryColor", "The puffing status on the Steam page.") },
+            { name: "textColor", display: TranslationManager.translate("settings.themes.color.textColor", "Text"),
+              about: TranslationManager.translate("settings.themes.about.textColor", "Main text on pages and cards.") },
+            { name: "textSecondaryColor", display: TranslationManager.translate("settings.themes.name.textSecondaryColor", "Dimmed Text"),
+              about: TranslationManager.translate("settings.themes.about.textSecondaryColor", "Captions, hints and unselected items.") },
+            { name: "accentColor", display: TranslationManager.translate("settings.themes.name.accentColor", "Links & Active Items"),
+              about: TranslationManager.translate("settings.themes.about.accentColor", "Some links, the open home item, and the machine status while running.") },
+            { name: "borderColor", display: TranslationManager.translate("settings.themes.color.borderColor", "Border"),
+              about: TranslationManager.translate("settings.themes.about.borderColor", "Outlines and dividing lines.") },
+            { name: "iconColor", display: TranslationManager.translate("settings.themes.name.iconColor", "Icons & Bottom Bar Text"),
+              about: TranslationManager.translate("settings.themes.about.iconColor", "Bottom bar text and plain icons.") },
+            { name: "bottomBarColor", display: TranslationManager.translate("settings.themes.color.bottomBarColor", "Bottom Bar"),
+              about: TranslationManager.translate("settings.themes.about.bottomBarColor", "The bar along the bottom of each page.") }
         ]},
         { category: TranslationManager.translate("settings.themes.category.status", "Status"), colors: [
-            { name: "successColor", display: TranslationManager.translate("settings.themes.color.successColor", "Success") },
-            { name: "warningColor", display: TranslationManager.translate("settings.themes.color.warningColor", "Warning") },
-            { name: "highlightColor", display: TranslationManager.translate("settings.themes.color.highlightColor", "Highlight") },
-            { name: "errorColor", display: TranslationManager.translate("settings.themes.color.errorColor", "Error") }
+            { name: "successColor", display: TranslationManager.translate("settings.themes.color.successColor", "Success"),
+              about: TranslationManager.translate("settings.themes.about.successColor", "Connected, ready and finished.") },
+            { name: "warningColor", display: TranslationManager.translate("settings.themes.color.warningColor", "Warning"),
+              about: TranslationManager.translate("settings.themes.about.warningColor", "Warnings and heating up.") },
+            { name: "highlightColor", display: TranslationManager.translate("settings.themes.name.highlightColor", "Changed Values"),
+              about: TranslationManager.translate("settings.themes.about.highlightColor", "A temperature, yield or dose you have overridden.") },
+            { name: "errorColor", display: TranslationManager.translate("settings.themes.name.errorColor", "Errors & Stop Buttons"),
+              about: TranslationManager.translate("settings.themes.about.errorColor", "Errors, STOP and delete buttons.") }
         ]},
-        { category: TranslationManager.translate("settings.themes.category.chart", "Chart"), colors: [
+        { category: TranslationManager.translate("settings.themes.category.chart", "Chart"),
+          about: TranslationManager.translate("settings.themes.about.chart", "This line on graphs, and its readings elsewhere."), colors: [
             { name: "pressureColor", display: TranslationManager.translate("settings.themes.color.pressureColor", "Pressure") },
             { name: "pressureGoalColor", display: TranslationManager.translate("settings.themes.color.pressureGoalColor", "Pressure Goal") },
             { name: "flowColor", display: TranslationManager.translate("settings.themes.color.flowColor", "Flow") },
@@ -233,34 +248,56 @@ KeyboardAwareContainer {
             { name: "weightColor", display: TranslationManager.translate("settings.themes.color.weightColor", "Weight") },
             { name: "weightFlowColor", display: TranslationManager.translate("settings.themes.color.weightFlowColor", "Weight Flow") },
             { name: "resistanceColor", display: TranslationManager.translate("settings.themes.color.resistanceColor", "Resistance") },
-            { name: "waterLevelColor", display: TranslationManager.translate("settings.themes.color.waterLevelColor", "Water Level") }
+            { name: "waterLevelColor", display: TranslationManager.translate("settings.themes.color.waterLevelColor", "Water Level"),
+              about: TranslationManager.translate("settings.themes.about.waterLevelColor", "The water level on the home page.") }
         ].concat(BelkaPortal.owned ? [
             { name: "portalEcColor", display: TranslationManager.translate("settings.themes.color.portalEcColor", "PORTAL EC") },
             { name: "portalTemperatureColor", display: TranslationManager.translate("portal.outletTemperature", "PORTAL temperature") }
         ] : [])},
-        { category: TranslationManager.translate("settings.themes.category.dyemetadata", "DYE Metadata"), colors: [
+        { category: TranslationManager.translate("settings.themes.category.shotresults", "Shot Results"),
+          about: TranslationManager.translate("settings.themes.about.shotresults", "This figure on the shot review and favorite details pages."), colors: [
             { name: "dyeDoseColor", display: TranslationManager.translate("settings.themes.color.dyeDoseColor", "Dose") },
             { name: "dyeOutputColor", display: TranslationManager.translate("settings.themes.color.dyeOutputColor", "Output") },
             { name: "dyeTdsColor", display: TranslationManager.translate("settings.themes.color.dyeTdsColor", "TDS") },
             { name: "dyeEyColor", display: TranslationManager.translate("settings.themes.color.dyeEyColor", "EY") }
         ]},
         { category: TranslationManager.translate("settings.themes.category.uiindicators", "UI Indicators"), colors: [
-            { name: "buttonDisabled", display: TranslationManager.translate("settings.themes.color.buttonDisabled", "Button Disabled") },
-            { name: "stopMarkerColor", display: TranslationManager.translate("settings.themes.color.stopMarkerColor", "Stop Marker") },
-            { name: "frameMarkerColor", display: TranslationManager.translate("settings.themes.color.frameMarkerColor", "Frame Marker") },
-            { name: "modifiedIndicatorColor", display: TranslationManager.translate("settings.themes.color.modifiedIndicatorColor", "Modified") },
-            { name: "simulationIndicatorColor", display: TranslationManager.translate("settings.themes.color.simulationIndicatorColor", "Simulation") },
-            { name: "warningButtonColor", display: TranslationManager.translate("settings.themes.color.warningButtonColor", "Warning Button") },
-            { name: "successButtonColor", display: TranslationManager.translate("settings.themes.color.successButtonColor", "Success Button") }
+            { name: "buttonDisabled", display: TranslationManager.translate("settings.themes.name.buttonDisabled", "Disabled, Sleep & Quit"),
+              about: TranslationManager.translate("settings.themes.about.buttonDisabled", "Buttons that are unavailable, plus Sleep and Quit.") },
+            { name: "stopMarkerColor", display: TranslationManager.translate("settings.themes.color.stopMarkerColor", "Stop Marker"),
+              about: TranslationManager.translate("settings.themes.about.stopMarkerColor", "The line on the live graph where the shot stopped.") },
+            { name: "frameMarkerColor", display: TranslationManager.translate("settings.themes.color.frameMarkerColor", "Frame Marker"),
+              about: TranslationManager.translate("settings.themes.about.frameMarkerColor", "The lines on shot graphs where each profile step starts.") },
+            { name: "modifiedIndicatorColor", display: TranslationManager.translate("settings.themes.name.modifiedIndicatorColor", "Unsaved Changes"),
+              about: TranslationManager.translate("settings.themes.about.modifiedIndicatorColor", "The \"Modified\" note in the profile editor.") },
+            { name: "simulationIndicatorColor", display: TranslationManager.translate("settings.themes.name.simulationIndicatorColor", "Simulator Title"),
+              about: TranslationManager.translate("settings.themes.about.simulationIndicatorColor", "The page title while the simulator is running.") },
+            { name: "warningButtonColor", display: TranslationManager.translate("settings.themes.color.warningButtonColor", "Warning Button"),
+              about: TranslationManager.translate("settings.themes.about.warningButtonColor", "Buttons to think twice about, such as Update All.") }
         ]},
         { category: TranslationManager.translate("settings.themes.category.listsbadges", "Lists & Badges"), colors: [
-            { name: "rowAlternateColor", display: TranslationManager.translate("settings.themes.color.rowAlternateColor", "Row Alternate") },
-            { name: "rowAlternateLightColor", display: TranslationManager.translate("settings.themes.color.rowAlternateLightColor", "Row Alt Light") },
-            { name: "sourceBadgeBlueColor", display: TranslationManager.translate("settings.themes.color.sourceBadgeBlueColor", "Badge Blue") },
-            { name: "sourceBadgeGreenColor", display: TranslationManager.translate("settings.themes.color.sourceBadgeGreenColor", "Badge Green") },
-            { name: "sourceBadgeOrangeColor", display: TranslationManager.translate("settings.themes.color.sourceBadgeOrangeColor", "Badge Orange") }
+            { name: "rowAlternateColor", display: TranslationManager.translate("settings.themes.name.rowAlternateColor", "Import List Row 1"),
+              about: TranslationManager.translate("settings.themes.about.rowAlternateColor", "Every other row in the profile import list.") },
+            { name: "rowAlternateLightColor", display: TranslationManager.translate("settings.themes.name.rowAlternateLightColor", "Import List Row 2"),
+              about: TranslationManager.translate("settings.themes.about.rowAlternateLightColor", "The rows in between in the profile import list.") },
+            { name: "sourceBadgeBlueColor", display: TranslationManager.translate("settings.themes.name.sourceBadgeBlueColor", "Built-in Badge"),
+              about: TranslationManager.translate("settings.themes.about.sourceBadgeBlueColor", "Profiles that come with the app.") },
+            { name: "sourceBadgeGreenColor", display: TranslationManager.translate("settings.themes.name.sourceBadgeGreenColor", "Downloaded Badge"),
+              about: TranslationManager.translate("settings.themes.about.sourceBadgeGreenColor", "Profiles you downloaded.") },
+            { name: "sourceBadgeOrangeColor", display: TranslationManager.translate("settings.themes.name.sourceBadgeOrangeColor", "Custom Badge"),
+              about: TranslationManager.translate("settings.themes.about.sourceBadgeOrangeColor", "Profiles you made, and custom widgets in the layout editor.") }
         ]}
     ]
+
+    // Label and explanation of the colour being edited; `about` falls back to the category's.
+    readonly property var selectedColorInfo: {
+        for (const category of colorDefinitions) {
+            const entry = category.colors.find(c => c.name === selectedColorName)
+            if (entry)
+                return { display: entry.display, about: entry.about || category.about || "" }
+        }
+        return { display: selectedColorName, about: "" }
+    }
 
     // Bumped when the editing palette changes, to re-evaluate swatches
     property int _paletteVersion: 0
@@ -539,9 +576,20 @@ KeyboardAwareContainer {
                         spacing: Theme.spacingSmall
 
                         Text {
-                            text: TranslationManager.translate("settings.themes.edit", "Edit:") + " " + themesTab.selectedColorName
+                            text: TranslationManager.translate("settings.themes.edit", "Edit:") + " " + themesTab.selectedColorInfo.display
                             color: Theme.textColor
                             font: Theme.subtitleFont
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                        }
+
+                        Text {
+                            text: themesTab.selectedColorInfo.about
+                            visible: text.length > 0
+                            color: Theme.textSecondaryColor
+                            font: Theme.captionFont
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
                         }
 
                         // Hex color input row
@@ -721,7 +769,7 @@ KeyboardAwareContainer {
 
                                         Text {
                                             text: presetChip.modelData.name
-                                            color: Theme.primaryContrastColor
+                                            color: Theme.textOnFill(presetChip.color)
                                             font: Theme.labelFont
                                             anchors.verticalCenter: parent.verticalCenter
                                             Accessible.ignored: true
@@ -747,7 +795,7 @@ KeyboardAwareContainer {
 
                                         Text {
                                             text: "x"
-                                            color: Theme.primaryContrastColor
+                                            color: Theme.textOnFill(presetChip.color)
                                             font.pixelSize: Theme.scaled(12)
                                             font.bold: true
                                             anchors.centerIn: parent
@@ -817,7 +865,7 @@ KeyboardAwareContainer {
                             }
                             contentItem: Text {
                                 text: randomThemeBtn.text
-                                color: Theme.primaryContrastColor
+                                color: Theme.contrastColorFor("#6bcb77")
                                 font.pixelSize: Theme.bodyFont.pixelSize
                                 font.bold: true
                                 horizontalAlignment: Text.AlignHCenter

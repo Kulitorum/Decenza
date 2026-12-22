@@ -43,7 +43,7 @@ Item {
             // No family: inherits Decenza Sans. A generic alias like "serif" makes
             // Qt run a full font-alias sweep (~45 ms, with a warning), then fall
             // back to a host font.
-            color: Theme.primaryColor
+            color: Theme.primaryTextColor
             Accessible.ignored: true
         }
 

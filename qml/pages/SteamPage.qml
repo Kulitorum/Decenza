@@ -668,7 +668,7 @@ T.Page {
                                 anchors.centerIn: parent
                                 text: SteamLabels.pitcherName(livePitcherPill.modelData)
                                 color: livePitcherPill.pitcherSelected
-                                    ? Theme.primaryContrastColor
+                                    ? Theme.textOnFill(livePitcherPill.color)
                                     : (livePitcherPill.pitcherDisabled ? Theme.textSecondaryColor : Theme.textColor)
                                 font: Theme.bodyFont
                                 Accessible.ignored: true
@@ -765,7 +765,7 @@ T.Page {
                     anchors.centerIn: parent
                     width: parent.width - Theme.spacingMedium * 2
                     text: warningBanner.composedText
-                    color: Theme.primaryContrastColor
+                    color: Theme.textOnFill(Theme.errorColor)
                     font: Theme.bodyFont
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
@@ -1008,9 +1008,9 @@ T.Page {
                 Layout.preferredHeight: liveActionRow.buttonHeight
                 visible: SteamService.state.isHeadless
                 radius: Theme.cardRadius
-                color: stopTapHandler.isPressed
-                    ? Qt.darker((steamPage.steamSoftStopped && SteamService.state.steamTwoTapStop) ? Theme.primaryColor : Theme.errorColor, 1.2)
-                    : ((steamPage.steamSoftStopped && SteamService.state.steamTwoTapStop) ? Theme.primaryColor : Theme.errorColor)
+                readonly property bool isPurge: steamPage.steamSoftStopped && SteamService.state.steamTwoTapStop
+                readonly property color baseFill: isPurge ? Theme.primaryColor : Theme.errorColor
+                color: stopTapHandler.isPressed ? Qt.darker(baseFill, 1.2) : baseFill
                 border.color: Theme.primaryContrastColor
                 border.width: Theme.scaled(2)
 
@@ -1043,10 +1043,10 @@ T.Page {
                     anchors.centerIn: parent
                     // DO NOT use steam.button.purge: its shipped translations say Stop
                     // (de "Stopp", ar "إيقاف"). Only steam.label.purge is translated as a purge.
-                    text: (steamPage.steamSoftStopped && SteamService.state.steamTwoTapStop)
+                    text: steamStopButton.isPurge
                           ? TranslationManager.translate("steam.label.purge", "Purge")
                           : TranslationManager.translate("steam.button.stop", "STOP")
-                    color: Theme.primaryContrastColor
+                    color: Theme.textOnFill(steamStopButton.baseFill)
                     font.pixelSize: Theme.scaled(24)
                     font.weight: Font.Bold
                     // Uppercased here so the sentence-case purge key can be shouted.
@@ -1273,7 +1273,7 @@ T.Page {
                                         anchors.centerIn: parent
                                         text: SteamLabels.pitcherName(pitcherDelegate.modelData)
                                         color: pitcherPill.pitcherSelected
-                                            ? Theme.primaryContrastColor
+                                            ? Theme.textOnFill(pitcherPill.color)
                                             : (pitcherPill.pitcherDisabled ? Theme.textSecondaryColor : Theme.textColor)
                                         font: Theme.bodyFont
                                         Accessible.ignored: true
@@ -1493,7 +1493,7 @@ T.Page {
                             decimals: 0
                             suffix: " s"
                             value: steamPage.getCurrentPitcherDuration()
-                            valueColor: Theme.primaryColor
+                            valueColor: Theme.primaryTextColor
                             accessibleName: TranslationManager.translate("steam.label.duration", "Duration")
                                 + (steamPage.weightTimingActive
                                    ? ", " + durationFallbackHint.text
@@ -1543,7 +1543,7 @@ T.Page {
                             decimals: 0
                             value: steamPage.getCurrentPitcherFlow()
                             displayText: steamPage.flowToDisplay(value)
-                            valueColor: Theme.primaryColor
+                            valueColor: Theme.primaryTextColor
                             accessibleName: TranslationManager.translate("steam.label.steamFlow", "Steam Flow")
                             KeyNavigation.tab: steamTempSlider
                             KeyNavigation.backtab: durationSlider
@@ -1747,7 +1747,7 @@ T.Page {
                                     text: savePitcherWeightBtn.isClear
                                         ? TranslationManager.translate("steam.label.clear", "Clear")
                                         : TranslationManager.translate("steam.label.weigh", "Weigh")
-                                    color: savePitcherWeightBtn.isClear ? Theme.textColor : Theme.primaryContrastColor
+                                    color: savePitcherWeightBtn.isClear ? Theme.textColor : Theme.primaryContentColor
                                     font: Theme.bodyFont
                                     Accessible.ignored: true
                                 }
@@ -1898,7 +1898,7 @@ T.Page {
                                 decimals: 2
                                 suffix: TranslationManager.translate("steam.rate.suffix", " s/g")
                                 value: steamPage.currentPitcherRate
-                                valueColor: Theme.primaryColor
+                                valueColor: Theme.primaryTextColor
                                 accessibleName: TranslationManager.translate("steam.rate.title.accessible", "Steam rate seconds per gram")
                                 KeyNavigation.tab: pitcherRepeater.count > 0 ? steamPage.pitcherFocusTarget(0) : addPitcherButton
                                 KeyNavigation.backtab: (steamPage.realScaleConnected) ? savePitcherWeightBtn : pitcherWeightInput
@@ -2071,7 +2071,7 @@ T.Page {
             id: bannerLabel
             anchors.centerIn: parent
             text: steamPage.captureBannerText
-            color: Theme.primaryContrastColor
+            color: Theme.primaryContentColor
             font: Theme.bodyFont
         }
     }
@@ -2117,6 +2117,7 @@ T.Page {
     Tr { id: noPitcherText; key: "steam.label.noPitcher"; fallback: "No pitcher"; visible: false }
 
     BottomBar {
+        id: steamBottomBar
         title: steamPage.getCurrentPitcherName() || noPitcherText.text
         backAccessibleName: steamPage.isSteaming || steamPage.steamSoftStopped
                             || steamPage.isSteamHeating || steamPage.isPuffing
@@ -2131,17 +2132,17 @@ T.Page {
         Text {
             text: steamPage.heaterOffLabel
             visible: steamPage.currentPitcherDisabled
-            color: Theme.primaryContrastColor
+            color: steamBottomBar.contentColor
             font: Theme.bodyFont
         }
         Text {
             text: durationSlider.value.toFixed(0) + "s"
             visible: !steamPage.currentPitcherDisabled
-            color: Theme.primaryContrastColor
+            color: steamBottomBar.contentColor
             font: Theme.bodyFont
         }
         Rectangle {
-            width: 1; height: Theme.scaled(30); color: Theme.primaryContrastColor; opacity: 0.3
+            width: 1; height: Theme.scaled(30); color: steamBottomBar.contentColor; opacity: 0.3
             visible: !steamPage.currentPitcherDisabled
         }
         Tr {
@@ -2153,17 +2154,17 @@ T.Page {
         Text {
             text: flowLabelText.text + " " + steamPage.flowToDisplay(flowSlider.value)
             visible: !steamPage.currentPitcherDisabled
-            color: Theme.primaryContrastColor
+            color: steamBottomBar.contentColor
             font: Theme.bodyFont
         }
         Rectangle {
-            width: 1; height: Theme.scaled(30); color: Theme.primaryContrastColor; opacity: 0.3
+            width: 1; height: Theme.scaled(30); color: steamBottomBar.contentColor; opacity: 0.3
             visible: !steamPage.currentPitcherDisabled
         }
         Text {
             text: steamTempSlider.value.toFixed(0) + Theme.tempUnitSuffix()
             visible: !steamPage.currentPitcherDisabled
-            color: Theme.primaryContrastColor
+            color: steamBottomBar.contentColor
             font: Theme.bodyFont
         }
     }

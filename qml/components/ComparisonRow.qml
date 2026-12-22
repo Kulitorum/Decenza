@@ -26,7 +26,7 @@ ColumnLayout {
 
     // Direction only: neither colour means better.
     readonly property color increaseColor: Theme.warningColor
-    readonly property color decreaseColor: Theme.primaryColor
+    readonly property color decreaseColor: Theme.primaryTextColor
 
     spacing: 0
 

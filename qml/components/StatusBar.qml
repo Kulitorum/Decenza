@@ -46,7 +46,6 @@ Rectangle {
         icon.source: BrowserDisplay.fullscreen ? "qrc:/icons/fullscreen-exit.svg" : "qrc:/icons/fullscreen.svg"
         icon.width: Theme.scaled(22)
         icon.height: Theme.scaled(22)
-        tintIcon: true
         accessibleName: BrowserDisplay.fullscreen
             ? TranslationManager.translate("browser.exitFullscreen", "Exit fullscreen")
             : TranslationManager.translate("browser.enterFullscreen", "Enter fullscreen")

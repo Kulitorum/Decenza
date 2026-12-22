@@ -72,7 +72,6 @@ LayoutWidgetItem {
             Layout.preferredHeight: Theme.scaled(32)
             radius: height / 2
             // Always a visible chip, so it reads as a button. Mirrors RatioQuickSelectItem.
-            readonly property bool hasGlassChrome: Theme.glassChrome
             readonly property color pillFill: Theme.actionButtonFillOn(Theme.zoneChipColor(root.zoneStyle),
                                                                        root.zoneFillOverride)
             color: (tempMa.pressed && root.canQuickSelect) ? Qt.darker(pillFill, 1.15) : pillFill
@@ -92,8 +91,8 @@ LayoutWidgetItem {
                 text: root.valueText
                 Accessible.ignored: true   // the pill Rectangle carries Accessible.name
                 color: root.overridden
-                    ? Theme.highlightColor
-                    : (parent.hasGlassChrome ? root.zoneTextColor : Theme.primaryColor)
+                    ? Theme.zoneChipHighlightColor(root.zoneStyle)
+                    : Theme.zoneChipTextColor(root.zoneStyle, root.zoneTextColor)
                 font.pixelSize: Theme.scaled(20)
                 font.bold: true
             }

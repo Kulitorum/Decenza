@@ -532,14 +532,32 @@ QtObject {
         ? primaryColor
         : (hasBackgroundPreset ? _derivedOr("actionTile", surfaceColor) : surfaceColor)
 
-    // Text/icons on a chrome fill: the palette colour while it is readable, else derived.
+    // An opaque tile colour as drawn: scrimmed under glass.
+    function tileFill(base: color): color {
+        return glassChrome ? chromeFill(base) : base
+    }
+
+    // Text/icons on a fill: the palette colour while it is readable, else derived.
     // 3:1 is WCAG's large-text floor; 4.5:1 would flip white-on-primary-blue (3.5:1) to
-    // black on every accent button. Glass alone also changes the fills, hence both gates.
+    // black on every accent button.
     function contentColorOn(fill: color, fallback: color): color {
-        if (!hasBackgroundPreset && !glassChrome)
-            return fallback
         return _contrastRatio(fallback, fill) >= 3.0 ? fallback : contrastColorFor(fill)
     }
+
+    // Text/icons on a fill with no content colour of its own (error, warning, success, badges).
+    function textOnFill(fill: color): color {
+        return contentColorOn(fill, primaryContrastColor)
+    }
+
+    // Text/icons on Primary. primaryContrastColor is only the user's setting: a palette can
+    // pair it with a Primary it does not read on.
+    readonly property color primaryContentColor: textOnFill(primaryColor)
+
+    // Primary used AS text, an icon or a link. A palette whose Primary is a pale tile fill
+    // (the default light theme) uses Primary Contrast instead.
+    readonly property color primaryTextColor:
+        _contrastRatio(primaryColor, surfaceColor) >= 3.0 ? primaryColor
+        : contentColorOn(surfaceColor, primaryContrastColor)
 
     function _contrastRatio(a: color, b: color): real {
         var la = _relativeLuminance(a)
@@ -591,7 +609,6 @@ QtObject {
     property color bottomBarColor: _c("bottomBarColor", hasBackgroundPreset
         ? _fillCarrying(Settings.theme.customThemeColors.bottomBarColor || "#4e85f4")
         : (Settings.theme.customThemeColors.bottomBarColor || "#4e85f4"))
-    property color actionButtonContentColor: _c("actionButtonContentColor", Settings.theme.customThemeColors.actionButtonContentColor || "#ffffff")
 
     // --- Layout zone style presets (composable-brew-bar) -----------------
     // A zone's "style" option: "standard" (default), "surface", or "accentBar" (the
@@ -602,17 +619,31 @@ QtObject {
         return "transparent"
     }
     function zoneTextColor(style: string): color {
-        if (style === "accentBar") return primaryContrastColor
+        if (style === "accentBar") return primaryContentColor
         return textColor
     }
     function zoneValueBold(style: string): bool {
         return style === "accentBar"
     }
-    // Ratio/Grind pills, contrasting with the zone's own background.
+    // Grind/Ratio/Temp pills, contrasting with the zone's own background.
     function zoneChipColor(style: string): color {
-        if (style === "accentBar") return primaryContrastColor
+        if (style === "accentBar") return primaryContentColor
         if (style === "surface")   return insetBackgroundColor
         return surfaceColor
+    }
+    // Pill value text. The accentBar chip is filled with the zone's own text colour, so it
+    // needs another one. zoneText may be LayoutPreview's candidate, which the chip fill
+    // follows only under glass.
+    function zoneChipTextColor(style: string, zoneText: color): color {
+        if (glassChrome) return zoneText
+        return style === "accentBar" ? primaryColor : textColor
+    }
+
+    // The highlight nudged until it reads on an opaque chip; glass keeps it as set.
+    function zoneChipHighlightColor(style: string): color {
+        var chip = zoneChipColor(style)
+        return glassChrome || chip.a < 1 ? highlightColor
+                                         : Settings.theme.adjustedForContrast(highlightColor, chip)
     }
 
     // Chart line colors
@@ -748,7 +779,6 @@ QtObject {
     property color modifiedIndicatorColor: _c("modifiedIndicatorColor", _readableOnPage(Settings.theme.customThemeColors.modifiedIndicatorColor || "#FFCC00"))
     property color simulationIndicatorColor: _c("simulationIndicatorColor", _readableOnPage(Settings.theme.customThemeColors.simulationIndicatorColor || "#E65100"))
     property color warningButtonColor: _c("warningButtonColor", Settings.theme.customThemeColors.warningButtonColor || "#FFA500")
-    property color successButtonColor: _c("successButtonColor", Settings.theme.customThemeColors.successButtonColor || "#2E7D32")
 
     // List/table colors
     property color rowAlternateColor: _c("rowAlternateColor", Settings.theme.customThemeColors.rowAlternateColor || "#1a1a1a")

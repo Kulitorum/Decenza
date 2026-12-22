@@ -52,7 +52,7 @@ Item {
                 implicitHeight: Theme.scaled(16)
                 radius: Theme.scaled(3)
                 color: "transparent"
-                border.color: enableCheckbox.checked ? Theme.primaryColor : Theme.textSecondaryColor
+                border.color: enableCheckbox.checked ? Theme.primaryTextColor : Theme.textSecondaryColor
                 border.width: 1
 
                 Rectangle {
@@ -60,7 +60,7 @@ Item {
                     width: Theme.scaled(10)
                     height: Theme.scaled(10)
                     radius: Theme.scaled(2)
-                    color: Theme.primaryColor
+                    color: Theme.primaryTextColor
                     visible: enableCheckbox.checked
                 }
             }

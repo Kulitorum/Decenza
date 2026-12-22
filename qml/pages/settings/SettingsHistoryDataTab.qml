@@ -221,7 +221,7 @@ KeyboardAwareContainer {
 
                 Text {
                     text: HistoryService.totalShots
-                    color: Theme.primaryColor
+                    color: Theme.primaryTextColor
                     font.pixelSize: Theme.scaled(12)
                     font.bold: true
                 }
@@ -276,7 +276,7 @@ KeyboardAwareContainer {
                         const s = historyDataTab.importSnapshot
                         return [s.shotStatus, s.profileStatus].filter(Boolean).join("\n")
                     }
-                    color: Theme.primaryColor
+                    color: Theme.primaryTextColor
                     font.pixelSize: Theme.scaled(11)
                 }
 

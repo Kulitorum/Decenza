@@ -192,7 +192,7 @@ Item {
                                 horizontalAlignment: Text.AlignHCenter
                                 elide: Text.ElideRight
                                 text: updateTab.fw && updateTab.fw.isSimulated ? "SIMULATION MODE" : updateTab.app.platformName
-                                color: updateTab.fw && updateTab.fw.isSimulated ? Theme.primaryColor : Theme.textSecondaryColor
+                                color: updateTab.fw && updateTab.fw.isSimulated ? Theme.primaryTextColor : Theme.textSecondaryColor
                                 font.pixelSize: Theme.scaled(11)
                                 font.bold: updateTab.fw && updateTab.fw.isSimulated
                             }
@@ -401,7 +401,7 @@ Item {
                         color: {
                             if (!updateTab.fw) return Theme.textSecondaryColor
                             if (updateTab.fw.updateAvailable)
-                                return updateTab.fw.isDowngrade ? Theme.warningColor : Theme.primaryColor
+                                return updateTab.fw.isDowngrade ? Theme.warningColor : Theme.primaryTextColor
                             if (updateTab.fw.installedVersion > 0) return Theme.successColor
                             return Theme.textSecondaryColor
                         }
@@ -446,7 +446,7 @@ Item {
                     Text {
                         id: firmwareManageText
                         text: TranslationManager.translate("firmware.card.manage", "Manage...")
-                        color: Theme.primaryColor
+                        color: Theme.primaryTextColor
                         font.pixelSize: Theme.scaled(13)
                         Accessible.ignored: true
                         AccessibleMouseArea {

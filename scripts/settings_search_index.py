@@ -447,7 +447,7 @@ TYPE_CLASSES = {
         "TranslationErrorToast", "StatusToast",
     },
     STRUCTURAL: {
-        "Text", "Tr", "Rectangle", "Item", "Image", "RowLayout", "ColumnLayout", "GridLayout",
+        "Text", "Tr", "Rectangle", "Item", "Image", "ThemedIcon", "RowLayout", "ColumnLayout", "GridLayout",
         "Row", "Column", "Flow", "Flickable", "ScrollView", "ScrollBar", "KeyboardAwareContainer",
         "Connections", "Timer", "QtObject", "SharedMarkdownSource", "PreferenceWrite", "LayoutWrite", "ExternalUrlOpener", "LocalFileTransfer", "LocalFileDownload", "HostFileDownload", "LocalTextFileReader", "SystemLogDownload", "LanguageFileActions", "ProgressBar", "BusyIndicator", "Gradient",
         "GradientStop", "Behavior", "NumberAnimation", "SequentialAnimation", "PauseAnimation",

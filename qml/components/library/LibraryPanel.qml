@@ -308,7 +308,7 @@ Rectangle {
                 Accessible.onPressAction: filterItemsMa.clicked(null)
                 Text {
                     anchors.centerIn: parent; text: "I"
-                    color: libraryPanel.showItems ? Theme.primaryContrastColor : Theme.textSecondaryColor
+                    color: libraryPanel.showItems ? Theme.primaryContentColor : Theme.textSecondaryColor
                     font.family: Theme.captionFont.family
                     font.pixelSize: Theme.scaled(12); font.bold: true
                     Accessible.ignored: true
@@ -329,7 +329,7 @@ Rectangle {
                 Accessible.onPressAction: filterZonesMa.clicked(null)
                 Text {
                     anchors.centerIn: parent; text: "Z"
-                    color: libraryPanel.showZones ? Theme.primaryContrastColor : Theme.textSecondaryColor
+                    color: libraryPanel.showZones ? Theme.primaryContentColor : Theme.textSecondaryColor
                     font.family: Theme.captionFont.family
                     font.pixelSize: Theme.scaled(12); font.bold: true
                     Accessible.ignored: true
@@ -350,7 +350,7 @@ Rectangle {
                 Accessible.onPressAction: filterLayoutsMa.clicked(null)
                 Text {
                     anchors.centerIn: parent; text: "L"
-                    color: libraryPanel.showLayouts ? Theme.primaryContrastColor : Theme.textSecondaryColor
+                    color: libraryPanel.showLayouts ? Theme.primaryContentColor : Theme.textSecondaryColor
                     font.family: Theme.captionFont.family
                     font.pixelSize: Theme.scaled(12); font.bold: true
                     Accessible.ignored: true
@@ -371,7 +371,7 @@ Rectangle {
                 Accessible.onPressAction: filterThemesMa.clicked(null)
                 Text {
                     anchors.centerIn: parent; text: "T"
-                    color: libraryPanel.showThemes ? Theme.primaryContrastColor : Theme.textSecondaryColor
+                    color: libraryPanel.showThemes ? Theme.primaryContentColor : Theme.textSecondaryColor
                     font.family: Theme.captionFont.family
                     font.pixelSize: Theme.scaled(12); font.bold: true
                     Accessible.ignored: true

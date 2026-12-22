@@ -101,7 +101,6 @@ Item {
         radius: height / 2
         // Always a visible chip, since it is tappable. actionButtonFillOn also
         // lets the background chooser's preview supply a candidate fill.
-        readonly property bool hasGlassChrome: Theme.glassChrome
         readonly property color pillFill: Theme.actionButtonFillOn(Theme.zoneChipColor(root.zoneStyle),
                                                                    root.zoneFillOverride)
         color: pillMa.pressed ? Qt.darker(pillFill, 1.15) : pillFill
@@ -123,9 +122,8 @@ Item {
             id: pillValue
             anchors.centerIn: parent
             text: root.valueText
-            // Over the glass scrim, accent blue does not read; use the zone
-            // text colour like the Sleep/Quit labels.
-            color: pill.hasGlassChrome ? root.zoneTextColor : Theme.primaryColor
+            Accessible.ignored: true   // the pill Rectangle carries Accessible.name
+            color: Theme.zoneChipTextColor(root.zoneStyle, root.zoneTextColor)
             font.pixelSize: Theme.scaled(20)
             font.bold: true
         }
@@ -158,6 +156,7 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
             text: root.valueText
+            Accessible.ignored: true   // the field Rectangle carries Accessible.name
             color: root.grindSetting.length > 0 || root.showRpm
                 ? Theme.textColor : Theme.textSecondaryColor
             font.pixelSize: root.valueFontPixelSize

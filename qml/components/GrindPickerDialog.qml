@@ -323,7 +323,7 @@ DecenzaDialog {
             Text {
                 anchors.centerIn: parent
                 text: String(wheelRow.modelData.value)
-                color: (wheelRow._centered && !wheelRow._placeholder) ? Theme.primaryColor : Theme.textColor
+                color: (wheelRow._centered && !wheelRow._placeholder) ? Theme.primaryTextColor : Theme.textColor
                 font.family: Theme.bodyFont.family
                 font.pixelSize: Theme.bodyFont.pixelSize
                 font.bold: wheelRow._centered && !wheelRow._placeholder
@@ -546,7 +546,7 @@ DecenzaDialog {
                 Text {
                     anchors.centerIn: parent
                     text: TranslationManager.translate("common.button.done", "Done")
-                    color: Theme.primaryContrastColor
+                    color: Theme.primaryContentColor
                     font: Theme.bodyFont
                 }
                 MouseArea { id: doneMa; anchors.fill: parent; enabled: !root._rowsLoading; onClicked: root._applyAndClose() }

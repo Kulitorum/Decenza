@@ -371,6 +371,9 @@ FocusScope {
                         property bool isFocused: root.activeFocus && pill.modelData.index === root.focusedIndex
                         // e.g. a steam "Off" preset that stops heating instead of setting a temp/time.
                         property bool isDisabled: pill.modelData && pill.modelData.preset && pill.modelData.preset.disabled === true
+                        // From the settled fill, not pill.color, which animates.
+                        readonly property color contentColor: !isSelected ? Theme.textColor
+                            : Theme.textOnFill(isDisabled ? Theme.textSecondaryColor : Theme.primaryColor)
                         // e.g. a stale recipe whose linked bag is finished: faded but fully
                         // tappable (recipe-bag-lifecycle). `stateHint` gives screen readers the reason.
                         property bool isDimmed: pill.modelData && pill.modelData.preset && pill.modelData.preset.dimmed === true
@@ -438,7 +441,7 @@ FocusScope {
                                 layer.smooth: true
                                 layer.effect: MultiEffect {
                                     colorization: 1.0
-                                    colorizationColor: pill.isSelected ? Theme.primaryContrastColor : Theme.textColor
+                                    colorizationColor: pill.contentColor
                                 }
                             }
                             Rectangle {
@@ -469,7 +472,7 @@ FocusScope {
                                 id: pillText
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: root.pillDisplayName(pill.modelData.index)
-                                color: pill.isSelected ? Theme.primaryContrastColor : Theme.textColor
+                                color: pill.contentColor
                                 font.pixelSize: Theme.scaled(PillFit.fontSize)
                                 font.bold: true
                                 Accessible.ignored: true

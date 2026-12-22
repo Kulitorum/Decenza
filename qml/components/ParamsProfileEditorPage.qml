@@ -149,7 +149,7 @@ T.Page {
                     font.family: Theme.titleFont.family
                     font.pixelSize: Theme.titleFont.pixelSize
                     font.bold: true
-                    color: Theme.primaryContrastColor
+                    color: Theme.primaryContentColor
                     Accessible.role: Accessible.Heading
                     Accessible.name: text
                     Accessible.focusable: true

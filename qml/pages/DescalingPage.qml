@@ -341,7 +341,7 @@ T.Page {
                         Text {
                             anchors.centerIn: parent
                             text: TranslationManager.translate("descaling.button.stop", "STOP")
-                            color: Theme.primaryContrastColor
+                            color: Theme.textOnFill(Theme.errorColor)
                             font.pixelSize: Theme.scaled(18)
                             font.weight: Font.Bold
                             Accessible.ignored: true
@@ -385,11 +385,11 @@ T.Page {
                             Layout.fillWidth: true
                             spacing: Theme.scaled(8)
 
-                            Image {
+                            ThemedIcon {
                                 source: descalingPage.descaleStopped
                                         ? "qrc:/icons/warning.svg" : Theme.emojiToImage("\u2705")
-                                sourceSize.width: Theme.scaled(24)
-                                sourceSize.height: Theme.scaled(24)
+                                iconSize: Theme.scaled(24)
+                                color: Theme.warningColor
                                 Accessible.ignored: true
                             }
 
@@ -400,7 +400,7 @@ T.Page {
                                           ? "Descale Stopped - Rinse Before Continuing"
                                           : "Descale Complete - Now Rinse!"
                                 font: Theme.titleFont
-                                color: descalingPage.descaleStopped ? Theme.warningColor : Theme.primaryColor
+                                color: descalingPage.descaleStopped ? Theme.warningColor : Theme.primaryTextColor
                             }
                         }
 
@@ -772,7 +772,7 @@ T.Page {
                                 text: Theme.formatTemperature(descalingPage.steamTempC, 0)
                                 font.pixelSize: Theme.scaled(36)
                                 font.weight: Font.Bold
-                                color: descalingPage.steamTooHotToDescale ? Theme.errorColor : Theme.primaryColor
+                                color: descalingPage.steamTooHotToDescale ? Theme.errorColor : Theme.primaryTextColor
                             }
 
                             Text {

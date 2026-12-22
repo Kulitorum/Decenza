@@ -715,7 +715,7 @@ DecenzaDialog {
             source: "qrc:/icons/tick.svg"
             iconWidth: Theme.scaled(12)
             iconHeight: Theme.scaled(12)
-            iconColor: Theme.primaryContrastColor
+            iconColor: Theme.primaryContentColor
         }
     }
 }

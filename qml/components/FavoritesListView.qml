@@ -193,7 +193,7 @@ Item {
                     Text {
                         Layout.fillWidth: true
                         text: root.displayTextFn(rowDelegate.rowData, rowDelegate.itemIndex)
-                        color: rowDelegate.selected ? Theme.primaryContrastColor : Theme.textColor
+                        color: rowDelegate.selected ? Theme.primaryContentColor : Theme.textColor
                         font: Theme.bodyFont
                         elide: Text.ElideRight
                         Accessible.ignored: true

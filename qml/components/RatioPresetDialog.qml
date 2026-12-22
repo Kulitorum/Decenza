@@ -119,7 +119,7 @@ RatioChoiceDialog {
                 Text {
                     anchors.centerIn: parent
                     text: (root.showHelp ? "— " : "+ ") + TranslationManager.translate("ratio.help.button", "About brew ratios")
-                    color: Theme.primaryColor
+                    color: Theme.primaryTextColor
                     font: Theme.labelFont
                 }
                 MouseArea { id: helpMa; anchors.fill: parent; onClicked: root.showHelp = !root.showHelp }
@@ -167,7 +167,7 @@ RatioChoiceDialog {
                 Text {
                     id: articleLink
                     text: TranslationManager.translate("ratio.readArticle", "Read the full article")
-                    color: Theme.primaryColor
+                    color: Theme.primaryTextColor
                     font: Theme.captionFont
                     Accessible.role: Accessible.Link
                     Accessible.name: text

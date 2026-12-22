@@ -5,7 +5,7 @@ SharedSwitchStyle {
     scaleFactor: Theme.scale
     bodyFont: Theme.bodyFont
     primaryColor: Theme.primaryColor
-    primaryContrastColor: Theme.primaryContrastColor
+    primaryContrastColor: Theme.primaryContentColor
     insetBackgroundColor: Theme.insetBackgroundColor
     textColor: Theme.textColor
     textSecondaryColor: Theme.textSecondaryColor

@@ -163,7 +163,7 @@ ParamsProfileEditorPage {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: Theme.scaled(6)
-                Text { text: "1:"; font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.primaryColor }
+                Text { text: "1:"; font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.primaryTextColor }
                 Text { text: editorPage.tr("preinfuse", "Preinfuse"); font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.textColor }
                 Item { Layout.fillWidth: true }
                 Rectangle {
@@ -205,7 +205,7 @@ ParamsProfileEditorPage {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: Theme.scaled(6)
-                Text { text: "2:"; font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.primaryColor }
+                Text { text: "2:"; font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.primaryTextColor }
                 Text { text: editorPage.isFlow ? editorPage.tr("hold", "Hold") : editorPage.tr("riseAndHold", "Rise and Hold"); font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.textColor }
                 Item { Layout.fillWidth: true }
                 Rectangle {
@@ -269,7 +269,7 @@ ParamsProfileEditorPage {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: Theme.scaled(6)
-                Text { text: "3:"; font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.primaryColor }
+                Text { text: "3:"; font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.primaryTextColor }
                 Text { text: editorPage.tr("decline", "Decline"); font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.textColor }
                 Item { Layout.fillWidth: true }
                 Rectangle {
@@ -315,7 +315,7 @@ ParamsProfileEditorPage {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: Theme.scaled(6)
-                Text { text: "4:"; font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.primaryColor }
+                Text { text: "4:"; font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.primaryTextColor }
                 Text { text: editorPage.tr("stopAtWeight", "Stop at Weight"); font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.textColor }
             }
 
@@ -477,7 +477,7 @@ ParamsProfileEditorPage {
                     contentItem: Text {
                         text: doneButton.text
                         font: Theme.bodyFont
-                        color: Theme.primaryContrastColor
+                        color: Theme.primaryContentColor
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }

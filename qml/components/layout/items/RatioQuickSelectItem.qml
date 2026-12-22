@@ -41,7 +41,6 @@ LayoutWidgetItem {
             radius: height / 2
             // Always a visible chip: it is tappable, so it must read as a button, not a
             // plain readout like Beans/Milk.
-            readonly property bool hasGlassChrome: Theme.glassChrome
             readonly property color pillFill: Theme.actionButtonFillOn(Theme.zoneChipColor(root.zoneStyle),
                                                                       root.zoneFillOverride)
             color: ratioMa.pressed ? Qt.darker(pillFill, 1.15) : pillFill
@@ -58,8 +57,8 @@ LayoutWidgetItem {
                 text: root.ratioText
                 Accessible.ignored: true   // the pill Rectangle carries Accessible.name
                 color: root.overridden
-                    ? Theme.highlightColor
-                    : (parent.hasGlassChrome ? root.zoneTextColor : Theme.primaryColor)
+                    ? Theme.zoneChipHighlightColor(root.zoneStyle)
+                    : Theme.zoneChipTextColor(root.zoneStyle, root.zoneTextColor)
                 font.pixelSize: Theme.scaled(20)
                 font.bold: true
             }

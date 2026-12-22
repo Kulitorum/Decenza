@@ -49,7 +49,7 @@ The layout palette SHALL provide a `milkWeight` widget that displays the most re
 
 ### Requirement: Ratio quick-select widget
 
-The layout palette SHALL provide a `ratioQuickSelect` widget showing the current ratio as a `1:X.X` pill, which opens the ratio chooser (`RatioPresetDialog`) when tapped. Selecting a preset SHALL apply it live: record `Settings.brew.lastUsedRatio` and set the stop-at-weight target to `dose × ratio` using the measured dose, so the scale, Brew Settings and machine target reflect it at once. The pill SHALL follow the Brew pill transparency rule.
+The layout palette SHALL provide a `ratioQuickSelect` widget showing the current ratio as a `1:X.X` pill, which opens the ratio chooser (`RatioPresetDialog`) when tapped. Selecting a preset SHALL apply it live: record `Settings.brew.lastUsedRatio` and set the stop-at-weight target to `dose × ratio` using the measured dose, so the scale, Brew Settings and machine target reflect it at once. The pill SHALL take its colours from the "Brew quick-select pill colours" requirement.
 
 #### Scenario: Displays the current ratio
 
@@ -72,7 +72,7 @@ The layout palette SHALL provide a `ratioQuickSelect` widget showing the current
 
 - **GIVEN** a background image is configured
 - **WHEN** the Ratio pill is rendered
-- **THEN** the pill fill SHALL be transparent and its value text SHALL read against the background
+- **THEN** the pill SHALL use the translucent glass fill and its value text SHALL read against it
 
 #### Scenario: Accessible as a button
 
@@ -163,23 +163,6 @@ The widget SHALL obtain its candidate rows and stepping behaviour from the share
 
 - **WHEN** the widget builds its candidate rows
 - **THEN** the rows SHALL come from the shared grind-entry component, not from logic inside the widget
-
-### Requirement: Brew quick-select pills render transparently over a background image
-
-The Grind and Ratio quick-select pills SHALL render with a transparent fill when a background image is set (`Settings.theme.backgroundImagePath` is non-empty), like the Beans and Milk widgets. With no background image they SHALL keep their solid capsule unchanged. When transparent, the value text SHALL use the zone text colour rather than the accent colour. Any override-highlight state on the value SHALL take precedence in both modes.
-
-#### Scenario: Transparent over a background image
-
-- **GIVEN** a background image is configured
-- **WHEN** the Grind or Ratio pill is rendered
-- **THEN** the pill fill SHALL be transparent
-- **AND** the value text SHALL be legible against the background image (the zone text color, not the accent color that assumes a solid fill)
-
-#### Scenario: Solid pill with no background image
-
-- **GIVEN** no background image is configured
-- **WHEN** the Grind or Ratio pill is rendered
-- **THEN** the pill SHALL keep its existing solid capsule fill and accent value text, unchanged
 
 ### Requirement: Genius Grind widget
 
@@ -286,3 +269,30 @@ Without a suggestion the popup SHALL say why: no active equipment, no bean chose
 - **GIVEN** a grinder with no published conversion key and a Cremina shot of the bag at 21.5
 - **WHEN** the popup previews Cremina
 - **THEN** it shows 21.5 as the bag's own setting
+
+### Requirement: Brew quick-select pill colours
+
+The Grind, Ratio and Temp quick-select pills SHALL always render as a visible chip. With glass chrome active the value SHALL use the zone text colour; otherwise it SHALL use the theme's text colour, except in an Accent bar zone, where it SHALL use the primary colour. An override highlight on the value SHALL take precedence. With glass chrome off the highlight SHALL be adjusted until it reads on the pill.
+
+#### Scenario: Glass chrome active
+
+- **GIVEN** a background image is configured, or the glass option is on
+- **WHEN** a pill is rendered
+- **THEN** the pill SHALL use the glass fill and its value SHALL use the zone text colour
+
+#### Scenario: Default light theme with glass off
+
+- **GIVEN** the default light theme, glass off, and a pill in a Standard zone
+- **WHEN** the pill is rendered
+- **THEN** its value SHALL use the theme's text colour, not the pale primary colour
+
+#### Scenario: Accent bar zone with glass off
+
+- **GIVEN** glass off and a pill in an Accent bar zone
+- **WHEN** the pill is rendered
+- **THEN** its value SHALL use the primary colour, not the colour the chip is filled with
+
+#### Scenario: Overridden value
+
+- **WHEN** the Ratio or Temp value is overridden
+- **THEN** the value SHALL use the highlight colour, as set under glass and adjusted to read on the pill otherwise

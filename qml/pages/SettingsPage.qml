@@ -293,7 +293,7 @@ T.Page {
                             text: (LanguageService.snapshot.untranslatedCount || 0) > 99 ? "99+" : (LanguageService.snapshot.untranslatedCount || 0)
                             font.pixelSize: Theme.scaled(10)
                             font.bold: true
-                            color: Theme.primaryContrastColor
+                            color: Theme.textOnFill(Theme.warningColor)
                         }
                     }
                 }

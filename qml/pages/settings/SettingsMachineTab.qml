@@ -271,7 +271,7 @@ KeyboardAwareContainer {
                                                     "chargingMode",
                                                     machineTab.scalarPreference("battery.chargingMode",
                                                         HostStatusService.state.chargingMode)) === chargingModeButton.modelData.value ?
-                                               Theme.primaryContrastColor : Theme.textColor
+                                               Theme.primaryContentColor : Theme.textColor
                                         font.pixelSize: Theme.scaled(14)
                                         font.bold: true
                                         Layout.alignment: Qt.AlignHCenter
@@ -283,7 +283,7 @@ KeyboardAwareContainer {
                                                     "chargingMode",
                                                     machineTab.scalarPreference("battery.chargingMode",
                                                         HostStatusService.state.chargingMode)) === chargingModeButton.modelData.value ?
-                                               Qt.rgba(1, 1, 1, 0.7) : Theme.textSecondaryColor
+                                               Theme.primaryContentColor : Theme.textSecondaryColor
                                         font.pixelSize: Theme.scaled(10)
                                         Layout.alignment: Qt.AlignHCenter
                                     }
@@ -523,7 +523,7 @@ KeyboardAwareContainer {
                             value: brewPreferenceWrite.displayedValue(
                                        "steamAutoFlushSeconds",
                                        machineTab.scalarPreference("brew.steamAutoFlushSeconds", 0))
-                            valueColor: value > 0 ? Theme.primaryColor : Theme.textSecondaryColor
+                            valueColor: value > 0 ? Theme.primaryTextColor : Theme.textSecondaryColor
                             displayText: value === 0 ? TranslationManager.translate("common.off", "Off") : value + TranslationManager.translate("common.unit.seconds", "s")
                             accessibleName: TranslationManager.translate("settings.preferences.autoFlushDuration", "Auto flush duration")
                             onValueModified: function(newValue) {
@@ -636,7 +636,7 @@ KeyboardAwareContainer {
                         text: machineTab.scalarPreference("shotMap.gpsEnabled", false)
                             ? TranslationManager.translate("settings.preferences.gpsAcquiring", "Acquiring location…")
                             : TranslationManager.translate("settings.preferences.gpsDisabled", "Location is off - tap to open host Settings")
-                        color: Theme.primaryColor
+                        color: Theme.primaryTextColor
                         font.family: Theme.bodyFont.family
                         font.pixelSize: Theme.scaled(12)
                         font.underline: true
@@ -959,10 +959,10 @@ KeyboardAwareContainer {
                                 anchors.rightMargin: Theme.scaled(12)
                                 spacing: Theme.scaled(10)
 
-                                Image {
+                                ThemedIcon {
                                     source: viewOptionCard.model.icon
-                                    sourceSize.width: Theme.scaled(20)
-                                    sourceSize.height: Theme.scaled(20)
+                                    iconSize: Theme.scaled(20)
+                                    color: Theme.textColor
                                     Layout.alignment: Qt.AlignVCenter
                                 }
 
@@ -981,7 +981,7 @@ KeyboardAwareContainer {
                                     Layout.preferredHeight: Theme.scaled(18)
                                     radius: Theme.scaled(9)
                                     border.color: extractionViewCard.currentMode === viewOptionCard.model.mode
-                                        ? Theme.primaryColor : Theme.textSecondaryColor
+                                        ? Theme.primaryTextColor : Theme.textSecondaryColor
                                     border.width: Theme.scaled(2)
                                     color: "transparent"
                                     Layout.alignment: Qt.AlignVCenter
@@ -991,7 +991,7 @@ KeyboardAwareContainer {
                                         width: Theme.scaled(8)
                                         height: Theme.scaled(8)
                                         radius: Theme.scaled(4)
-                                        color: Theme.primaryColor
+                                        color: Theme.primaryTextColor
                                         visible: extractionViewCard.currentMode === viewOptionCard.model.mode
                                     }
                                 }
@@ -1157,7 +1157,7 @@ KeyboardAwareContainer {
                         visible: machineTab.configurePageScaleEnabled
                         Layout.fillWidth: true
                         text: TranslationManager.translate("settings.machine.zoomHint", "Navigate to each screen and use the floating control to adjust its zoom.")
-                        color: Theme.primaryColor
+                        color: Theme.primaryTextColor
                         font.family: Theme.captionFont.family
                         font.pixelSize: Theme.captionFont.pixelSize
                         wrapMode: Text.WordWrap
@@ -1469,7 +1469,7 @@ KeyboardAwareContainer {
                                     Text {
                                         text: refillKitButton.modelData.label
                                         color: appPreferenceWrite.displayedValue("refillKitOverride", machineTab.scalarPreference("app.refillKitOverride", 2)) === refillKitButton.modelData.value ?
-                                               Theme.primaryContrastColor : Theme.textColor
+                                               Theme.primaryContentColor : Theme.textColor
                                         font.pixelSize: Theme.scaled(14)
                                         font.bold: true
                                         Layout.alignment: Qt.AlignHCenter
@@ -1478,7 +1478,7 @@ KeyboardAwareContainer {
                                     Text {
                                         text: refillKitButton.modelData.desc
                                         color: appPreferenceWrite.displayedValue("refillKitOverride", machineTab.scalarPreference("app.refillKitOverride", 2)) === refillKitButton.modelData.value ?
-                                               Qt.rgba(1, 1, 1, 0.7) : Theme.textSecondaryColor
+                                               Theme.primaryContentColor : Theme.textSecondaryColor
                                         font.pixelSize: Theme.scaled(10)
                                         Layout.alignment: Qt.AlignHCenter
                                     }
@@ -1567,7 +1567,7 @@ KeyboardAwareContainer {
                                 id: statusLabel
                                 anchors.centerIn: parent
                                 text: TranslationManager.translate("settings.preferences.simulationActive", "Active")
-                                color: Theme.primaryColor
+                                color: Theme.primaryTextColor
                                 font.family: Theme.captionFont.family
                                 font.pixelSize: Theme.captionFont.pixelSize
                                 font.bold: true

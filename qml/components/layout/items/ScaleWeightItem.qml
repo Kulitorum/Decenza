@@ -135,7 +135,7 @@ LayoutWidgetItem {
                     key: "statusbar.scale_not_found"
                     fallback: "Scale not found"
                     visible: BLEManager.scaleConnectionFailed
-                    color: Theme.primaryContrastColor
+                    color: Theme.textOnFill(Theme.errorColor)
                     font: Theme.bodyFont
                     anchors.verticalCenter: parent.verticalCenter
                     Accessible.ignored: true

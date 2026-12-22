@@ -212,7 +212,7 @@ T.Page {
                         Text {
                             anchors.centerIn: parent
                             text: TranslationManager.translate("transport.button.stop", "STOP")
-                            color: Theme.primaryContrastColor
+                            color: Theme.textOnFill(Theme.errorColor)
                             font.pixelSize: Theme.scaled(18)
                             font.weight: Font.Bold
                             Accessible.ignored: true
@@ -257,11 +257,11 @@ T.Page {
                             Layout.fillWidth: true
                             spacing: Theme.scaled(8)
 
-                            Image {
+                            ThemedIcon {
                                 source: transportPage.transportStopped
                                         ? "qrc:/icons/warning.svg" : Theme.emojiToImage("✅")
-                                sourceSize.width: Theme.scaled(24)
-                                sourceSize.height: Theme.scaled(24)
+                                iconSize: Theme.scaled(24)
+                                color: Theme.warningColor
                                 Accessible.ignored: true
                             }
 
@@ -270,7 +270,7 @@ T.Page {
                                       ? TranslationManager.translate("transport.stopped.title", "Draining stopped before completion")
                                       : TranslationManager.translate("transport.complete.title", "Draining finished")
                                 font: Theme.titleFont
-                                color: transportPage.transportStopped ? Theme.warningColor : Theme.primaryColor
+                                color: transportPage.transportStopped ? Theme.warningColor : Theme.primaryTextColor
                             }
                         }
 

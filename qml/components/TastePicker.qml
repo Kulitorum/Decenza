@@ -171,12 +171,12 @@ ColumnLayout {
                 source: chip.modelData.icon
                 iconWidth: Theme.scaled(22)
                 iconHeight: Theme.scaled(22)
-                iconColor: chip.selected ? Theme.primaryColor : Theme.textSecondaryColor
+                iconColor: chip.selected ? Theme.primaryTextColor : Theme.textSecondaryColor
             }
             Text {
                 text: chip.modelData.label
                 font: Theme.bodyFont
-                color: chip.selected ? Theme.primaryColor : Theme.textColor
+                color: chip.selected ? Theme.primaryTextColor : Theme.textColor
                 Accessible.ignored: true
             }
         }

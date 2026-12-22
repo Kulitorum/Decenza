@@ -404,7 +404,7 @@ Item {
                 eulerRotation.y: 10
                 brightness: 1.0
                 ambientColor: Qt.rgba(0.3, 0.3, 0.3, 1.0)
-                color: Theme.primaryContrastColor
+                color: "white"
             }
         }
 

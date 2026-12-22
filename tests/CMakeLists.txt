@@ -2211,6 +2211,7 @@ set(_mcp_confirmation_control_sources
     ${CMAKE_SOURCE_DIR}/qml/components/McpConfirmDialog.qml
     ${CMAKE_SOURCE_DIR}/qml/components/CrashReportDialog.qml
     ${CMAKE_SOURCE_DIR}/qml/components/HideKeyboardButton.qml
+    ${CMAKE_SOURCE_DIR}/qml/components/ThemedIcon.qml
     ${CMAKE_SOURCE_DIR}/qml/components/AccessibleMouseArea.qml
     ${CMAKE_SOURCE_DIR}/qml/components/DecenzaDialog.qml
     ${CMAKE_SOURCE_DIR}/qml/components/AccessibleButton.qml

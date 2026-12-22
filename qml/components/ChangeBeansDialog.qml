@@ -1394,7 +1394,7 @@ DecenzaDialog {
                                     anchors.centerIn: parent
                                     text: root.sourceLabel(resultRow.modelData.sources, resultRow.modelData.tier)
                                     font: Theme.captionFont
-                                    color: resultRow.modelData.tier === 0 ? Theme.primaryContrastColor : Theme.textSecondaryColor
+                                    color: resultRow.modelData.tier === 0 ? Theme.primaryContentColor : Theme.textSecondaryColor
                                     Accessible.ignored: true
                                 }
                             }

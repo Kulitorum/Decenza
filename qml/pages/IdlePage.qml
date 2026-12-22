@@ -794,7 +794,7 @@ T.Page {
                                 id: nonFavoriteProfileText
                                 anchors.centerIn: parent
                                 text: ProfileService.currentProfileSummary.name || ""
-                                color: Theme.primaryContrastColor
+                                color: Theme.textOnFill(Theme.successColor)
                                 font.pixelSize: Theme.scaled(16)
                                 font.bold: true
                                 Accessible.ignored: true
@@ -843,7 +843,7 @@ T.Page {
                                          ? TranslationManager.translate("idle.label.placeBeansHint", "(and wait for the beep before removing)")
                                          : TranslationManager.translate("idle.label.placeHintNoSound", "(hold still until the weight registers)"))
                             }
-                            color: idlePage.beanCaptureShown ? Theme.primaryColor : Theme.textSecondaryColor
+                            color: idlePage.beanCaptureShown ? Theme.primaryTextColor : Theme.textSecondaryColor
                             font: Theme.labelFont
                             Accessible.role: Accessible.StaticText
                             Accessible.name: text

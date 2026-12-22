@@ -364,7 +364,7 @@ T.Page {
                             id: liveVesselText
                             anchors.centerIn: parent
                             text: liveVesselPill.modelData.name
-                            color: liveVesselPill.index === presetDraft.selectedIndex ? Theme.primaryContrastColor : Theme.textColor
+                            color: liveVesselPill.index === presetDraft.selectedIndex ? Theme.primaryContentColor : Theme.textColor
                             font: Theme.bodyFont
                             Accessible.ignored: true
                         }
@@ -505,7 +505,6 @@ T.Page {
                 visible: MachineControlService.pendingDrinkStep === MachineControlService.DrinkStep.Espresso
                 text: TranslationManager.translate("drinkSequence.button.skip", "Skip")
                 icon.source: "qrc:/icons/espresso.svg"
-                tintIcon: true
                 iconAfterText: true
                 accessibleName: TranslationManager.translate("drinkSequence.accessible.skipEspresso",
                                                              "Skip espresso")
@@ -552,7 +551,7 @@ T.Page {
                 Text {
                     anchors.centerIn: parent
                     text: TranslationManager.translate("hotwater.button.stop", "STOP")
-                    color: Theme.primaryContrastColor
+                    color: Theme.textOnFill(Theme.errorColor)
                     font.pixelSize: Theme.scaled(24)
                     font.weight: Font.Bold
                     Accessible.ignored: true
@@ -687,7 +686,7 @@ T.Page {
                                         id: vesselText
                                         anchors.centerIn: parent
                                         text: vesselDelegate.modelData.name
-                                        color: vesselDelegate.itemIndex === presetDraft.selectedIndex ? Theme.primaryContrastColor : Theme.textColor
+                                        color: vesselDelegate.itemIndex === presetDraft.selectedIndex ? Theme.primaryContentColor : Theme.textColor
                                         font: Theme.bodyFont
                                         Accessible.ignored: true
                                     }
@@ -851,7 +850,7 @@ T.Page {
                                     id: weightModeText
                                     anchors.centerIn: parent
                                     text: TranslationManager.translate("hotwater.mode.weight", "Weight (g)")
-                                    color: !page.isVolumeMode ? Theme.primaryContrastColor : Theme.textColor
+                                    color: !page.isVolumeMode ? Theme.primaryContentColor : Theme.textColor
                                     font: Theme.bodyFont
                                     Accessible.ignored: true
                                 }
@@ -891,7 +890,7 @@ T.Page {
                                     id: volumeModeText
                                     anchors.centerIn: parent
                                     text: TranslationManager.translate("hotwater.mode.volume", "Volume (ml)")
-                                    color: page.isVolumeMode ? Theme.primaryContrastColor : Theme.textColor
+                                    color: page.isVolumeMode ? Theme.primaryContentColor : Theme.textColor
                                     font: Theme.bodyFont
                                     Accessible.ignored: true
                                 }
@@ -926,7 +925,7 @@ T.Page {
                             stepSize: 10
                             fineStepSize: 1
                             suffix: page.isVolumeMode ? " ml" : " g"
-                            valueColor: Theme.primaryColor
+                            valueColor: Theme.primaryTextColor
                             accessibleName: page.isVolumeMode
                                 ? TranslationManager.translate("hotwater.label.volume", "Volume")
                                 : TranslationManager.translate("hotwater.label.weight", "Weight")
