@@ -2185,7 +2185,7 @@ T.Page {
                 Layout.minimumWidth: iconSize
                 source: choiceTile.iconSource
                 iconSize: Theme.scaled(26)
-                color: choiceTile.selected ? Theme.primaryColor : Theme.iconColor
+                color: choiceTile.selected ? Theme.primaryTextColor : Theme.iconColor
                 Accessible.ignored: true
             }
             ColumnLayout {

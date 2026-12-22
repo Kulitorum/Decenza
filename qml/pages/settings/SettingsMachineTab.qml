@@ -271,7 +271,7 @@ KeyboardAwareContainer {
                                                     "chargingMode",
                                                     machineTab.scalarPreference("battery.chargingMode",
                                                         HostStatusService.state.chargingMode)) === chargingModeButton.modelData.value ?
-                                               Theme.primaryContrastColor : Theme.textColor
+                                               Theme.primaryContentColor : Theme.textColor
                                         font.pixelSize: Theme.scaled(14)
                                         font.bold: true
                                         Layout.alignment: Qt.AlignHCenter
@@ -283,7 +283,7 @@ KeyboardAwareContainer {
                                                     "chargingMode",
                                                     machineTab.scalarPreference("battery.chargingMode",
                                                         HostStatusService.state.chargingMode)) === chargingModeButton.modelData.value ?
-                                               Theme.primaryContrastColor : Theme.textSecondaryColor
+                                               Theme.primaryContentColor : Theme.textSecondaryColor
                                         font.pixelSize: Theme.scaled(10)
                                         Layout.alignment: Qt.AlignHCenter
                                     }
@@ -1469,7 +1469,7 @@ KeyboardAwareContainer {
                                     Text {
                                         text: refillKitButton.modelData.label
                                         color: appPreferenceWrite.displayedValue("refillKitOverride", machineTab.scalarPreference("app.refillKitOverride", 2)) === refillKitButton.modelData.value ?
-                                               Theme.primaryContrastColor : Theme.textColor
+                                               Theme.primaryContentColor : Theme.textColor
                                         font.pixelSize: Theme.scaled(14)
                                         font.bold: true
                                         Layout.alignment: Qt.AlignHCenter
@@ -1478,7 +1478,7 @@ KeyboardAwareContainer {
                                     Text {
                                         text: refillKitButton.modelData.desc
                                         color: appPreferenceWrite.displayedValue("refillKitOverride", machineTab.scalarPreference("app.refillKitOverride", 2)) === refillKitButton.modelData.value ?
-                                               Theme.primaryContrastColor : Theme.textSecondaryColor
+                                               Theme.primaryContentColor : Theme.textSecondaryColor
                                         font.pixelSize: Theme.scaled(10)
                                         Layout.alignment: Qt.AlignHCenter
                                     }

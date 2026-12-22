@@ -28,7 +28,7 @@ Rectangle {
         anchors.centerIn: parent
         source: "qrc:/icons/hide-keyboard.svg"
         iconSize: Theme.scaled(20)
-        color: Theme.primaryContrastColor
+        color: Theme.primaryContentColor
         Accessible.ignored: true
     }
 

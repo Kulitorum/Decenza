@@ -245,7 +245,7 @@ DecenzaDialog {
                 contentItem: Text {
                     text: saveButton.text
                     font: Theme.bodyFont
-                    color: Theme.primaryContrastColor
+                    color: Theme.primaryContentColor
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                 }

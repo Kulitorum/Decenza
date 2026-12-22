@@ -784,16 +784,12 @@ ApplicationWindow {
             Accessible.role: Accessible.StaticText
             Accessible.name: text
         }
-        Button {
-            id: reconnectButton
+        AccessibleButton {
             text: session.reloadRequired
                 ? TranslationManager.translate("webclient.reload", "Reload interface")
                 : TranslationManager.translate("webclient.reconnect", "Reconnect")
+            accessibleName: text
             enabled: !session.busy
-            Accessible.role: Accessible.Button
-            Accessible.name: text
-            Accessible.focusable: true
-            Accessible.onPressAction: reconnectButton.clicked()
             onClicked: {
                 if (session.reloadRequired) session.reloadInterface()
                 else session.connectToHost()

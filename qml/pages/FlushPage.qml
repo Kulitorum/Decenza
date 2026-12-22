@@ -321,7 +321,7 @@ T.Page {
                             id: livePresetText
                             anchors.centerIn: parent
                             text: livePresetDelegate.modelData.name
-                            color: livePresetDelegate.index === presetDraft.selectedIndex ? Theme.primaryContrastColor : Theme.textColor
+                            color: livePresetDelegate.index === presetDraft.selectedIndex ? Theme.primaryContentColor : Theme.textColor
                             font: Theme.bodyFont
                             Accessible.ignored: true
                         }
@@ -564,7 +564,7 @@ T.Page {
                                         id: presetText
                                         anchors.centerIn: parent
                                         text: presetDelegate.modelData.name
-                                        color: presetDelegate.itemIndex === presetDraft.selectedIndex ? Theme.primaryContrastColor : Theme.textColor
+                                        color: presetDelegate.itemIndex === presetDraft.selectedIndex ? Theme.primaryContentColor : Theme.textColor
                                         font: Theme.bodyFont
                                         Accessible.ignored: true
                                     }

@@ -127,7 +127,7 @@ DecenzaDialog {
                 contentItem: Text {
                     text: okButton.text
                     font: Theme.bodyFont
-                    color: Theme.primaryContrastColor
+                    color: Theme.primaryContentColor
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                     Accessible.ignored: true

@@ -8,7 +8,8 @@ import QtQuick.Effects
 import Decenza
 
 // The project's SVG icons have hardcoded white strokes, invisible on light
-// backgrounds, so this recolours them.
+// backgrounds, so this recolours them. Bundled emoji keep their own colours, so a source
+// from Theme.emojiToImage() can be either.
 
 Item {
     id: root
@@ -16,6 +17,8 @@ Item {
     property alias source: img.source
     property int iconSize: Theme.scaled(24)
     property color color: Theme.iconColor
+    // Emoji come from the host, not qrc, in the web client, so match the icons instead.
+    readonly property bool isProjectIcon: source.toString().startsWith("qrc:/icons/")
 
     implicitWidth: iconSize
     implicitHeight: iconSize
@@ -25,7 +28,7 @@ Item {
         anchors.centerIn: parent
         sourceSize.width: root.iconSize
         sourceSize.height: root.iconSize
-        layer.enabled: true
+        layer.enabled: root.isProjectIcon
         layer.smooth: true
         layer.effect: MultiEffect {
             colorization: 1.0

@@ -667,7 +667,7 @@ Item {
                             Text {
                                 anchors.centerIn: parent
                                 text: dayButton.modelData
-                                color: parent.isSelected || parent.isEnabled ? Theme.primaryContrastColor : Theme.textSecondaryColor
+                                color: parent.isSelected || parent.isEnabled ? Theme.textOnFill(dayButton.color) : Theme.textSecondaryColor
                                 font.pixelSize: Theme.scaled(12)
                                 font.bold: parent.isSelected || parent.isEnabled
                                 Accessible.ignored: true
@@ -860,7 +860,7 @@ Item {
 
                         contentItem: Text {
                             text: delegate.modelData ? screensaverTab.categoryLabel(delegate.modelData.id, delegate.modelData.name) : ""
-                            color: delegate.highlighted ? Theme.primaryContrastColor : Theme.textColor
+                            color: delegate.highlighted ? Theme.primaryContentColor : Theme.textColor
                             font.pixelSize: Theme.scaled(14)
                             font.bold: delegate.highlighted
                             verticalAlignment: Text.AlignVCenter
@@ -1025,7 +1025,7 @@ Item {
                                 id: chipText
                                 anchors.centerIn: parent
                                 text: overlayChip.chipLabel
-                                color: overlayChip.isOn ? Theme.primaryContrastColor : Theme.textColor
+                                color: overlayChip.isOn ? Theme.primaryContentColor : Theme.textColor
                                 font.pixelSize: Theme.scaled(13)
                                 Accessible.ignored: true
                             }

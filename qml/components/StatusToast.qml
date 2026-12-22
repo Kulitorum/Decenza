@@ -46,7 +46,7 @@ Rectangle {
         anchors.centerIn: parent
         width: Math.min(implicitWidth, toast.width - Theme.scaled(32))
         text: toast.message
-        color: toast.error ? Theme.errorColor : Theme.primaryContrastColor
+        color: toast.error ? Theme.errorColor : Theme.primaryContentColor
         font: Theme.bodyFont
         wrapMode: Text.WordWrap
         horizontalAlignment: Text.AlignHCenter

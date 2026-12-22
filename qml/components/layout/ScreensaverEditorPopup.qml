@@ -425,7 +425,7 @@ DecenzaDialog {
                                     text: textureOption.modelData.label
                                     font: Theme.captionFont
                                     color: popup.mapTexture === textureOption.modelData.value
-                                        ? Theme.primaryContrastColor
+                                        ? Theme.primaryContentColor
                                         : Theme.textColor
                                     Accessible.ignored: true
                                 }
@@ -891,7 +891,7 @@ DecenzaDialog {
                     anchors.centerIn: parent
                     text: TranslationManager.translate("common.button.save", "Save")
                     font: Theme.bodyFont
-                    color: Theme.primaryContrastColor
+                    color: Theme.primaryContentColor
                     Accessible.ignored: true
                 }
                 MouseArea {

@@ -123,7 +123,7 @@ Item {
                         Text {
                             id: modeLabel
                             text: modeButton.modelData.label
-                            color: root._rgbMode === modeButton.modelData.value ? Theme.primaryContrastColor : Theme.textColor
+                            color: root._rgbMode === modeButton.modelData.value ? Theme.primaryContentColor : Theme.textColor
                             font: Theme.labelFont
                             anchors.centerIn: parent
                             Accessible.ignored: true

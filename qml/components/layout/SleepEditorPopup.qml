@@ -173,7 +173,7 @@ DecenzaDialog {
             Text {
                 anchors.centerIn: parent
                 text: TranslationManager.translate("common.button.done", "Done")
-                color: Theme.primaryContrastColor
+                color: Theme.primaryContentColor
                 font: Theme.bodyFont
             }
             MouseArea { id: doneMa; anchors.fill: parent; onClicked: popup.close() }

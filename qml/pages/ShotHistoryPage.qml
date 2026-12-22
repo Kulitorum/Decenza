@@ -934,7 +934,7 @@ T.Page {
                                     iconHeight: Theme.scaled(16)
                                     // The checked fill is primaryColor, so a primaryColor tick
                                     // would be invisible.
-                                    iconColor: Theme.primaryContrastColor
+                                    iconColor: Theme.primaryContentColor
                                     visible: checkBox.checked
                                 }
                             }
@@ -1182,7 +1182,7 @@ T.Page {
                                 text: TranslationManager.translate("shotHistory.button.recipe", "Recipe")
                                 font.pixelSize: Theme.scaled(14)
                                 font.bold: true
-                                color: Theme.primaryContrastColor
+                                color: Theme.primaryContentColor
                                 Accessible.ignored: true
                             }
 
@@ -1211,7 +1211,7 @@ T.Page {
                                 text: ">"
                                 font.pixelSize: Theme.scaled(20)
                                 font.bold: true
-                                color: Theme.primaryContrastColor
+                                color: Theme.primaryContentColor
                                 Accessible.ignored: true
                             }
 

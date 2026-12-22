@@ -5,7 +5,7 @@ SharedButtonStyle {
     scaleFactor: Theme.scale
     bodyFont: Theme.bodyFont
     primaryColor: Theme.primaryColor
-    primaryContrastColor: Theme.primaryContrastColor
+    primaryContrastColor: Theme.primaryContentColor
     warningButtonColor: Theme.warningButtonColor
     warningForegroundColor: Theme.contrastColorFor(Theme.warningButtonColor)
     errorColor: Theme.errorColor

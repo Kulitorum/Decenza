@@ -811,7 +811,7 @@ T.ApplicationWindow {
             ThemedIcon {
                 source: "qrc:/icons/tick.svg"
                 iconSize: Theme.scaled(14)
-                color: Theme.primaryContrastColor
+                color: Theme.primaryContentColor
                 Accessible.ignored: true
             }
 
@@ -819,7 +819,7 @@ T.ApplicationWindow {
                 key: "main.doneediting"
                 fallback: "Done Editing"
                 font: Theme.bodyFont
-                color: Theme.primaryContrastColor
+                color: Theme.primaryContentColor
                 Accessible.ignored: true
             }
 
@@ -3479,7 +3479,7 @@ T.ApplicationWindow {
             anchors.centerIn: parent
             source: "qrc:/icons/hide-keyboard.svg"
             iconSize: Theme.scaled(20)
-            color: Theme.primaryContrastColor
+            color: Theme.primaryContentColor
             Accessible.ignored: true
         }
 

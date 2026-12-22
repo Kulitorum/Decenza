@@ -332,7 +332,7 @@ T.Page {
                             text: TranslationManager.translate("autofavorites.info", "Info")
                             font.pixelSize: Theme.scaled(14)
                             font.bold: true
-                            color: Theme.primaryContrastColor
+                            color: Theme.primaryContentColor
                             Accessible.ignored: true
                         }
 
@@ -377,7 +377,7 @@ T.Page {
                             text: TranslationManager.translate("autofavorites.show", "Show")
                             font.pixelSize: Theme.scaled(14)
                             font.bold: true
-                            color: Theme.primaryContrastColor
+                            color: Theme.primaryContentColor
                             Accessible.ignored: true
                         }
 
@@ -443,7 +443,7 @@ T.Page {
                             text: TranslationManager.translate("autofavorites.load", "Load")
                             font.pixelSize: Theme.scaled(14)
                             font.bold: true
-                            color: Theme.primaryContrastColor
+                            color: Theme.primaryContentColor
                             Accessible.ignored: true
                         }
 
@@ -478,7 +478,7 @@ T.Page {
                             text: TranslationManager.translate("autofavorites.recipe", "Recipe")
                             font.pixelSize: Theme.scaled(14)
                             font.bold: true
-                            color: Theme.primaryContrastColor
+                            color: Theme.primaryContentColor
                             Accessible.ignored: true
                         }
 

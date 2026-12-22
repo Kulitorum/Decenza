@@ -566,7 +566,7 @@ T.Page {
                 contentItem: Text {
                     text: doneButton.text
                     font: Theme.bodyFont
-                    color: Theme.primaryContrastColor
+                    color: Theme.primaryContentColor
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                 }
@@ -840,7 +840,7 @@ T.Page {
                         border.width: stepEditorScroll.step && stepEditorScroll.step.sensor !== "water" ? 0 : 1; border.color: Theme.borderColor
                         Accessible.role: Accessible.Button; Accessible.name: "Sensor: Coffee"; Accessible.focusable: true
                         Accessible.onPressAction: sensorCoffeeArea.clicked(null)
-                        Text { anchors.centerIn: parent; text: TranslationManager.translate("profileEditor.coffee", "Coffee"); font: Theme.captionFont; color: stepEditorScroll.step && stepEditorScroll.step.sensor !== "water" ? Theme.primaryContrastColor : Theme.textSecondaryColor; Accessible.ignored: true }
+                        Text { anchors.centerIn: parent; text: TranslationManager.translate("profileEditor.coffee", "Coffee"); font: Theme.captionFont; color: stepEditorScroll.step && stepEditorScroll.step.sensor !== "water" ? Theme.textOnFill(Theme.temperatureColor) : Theme.textSecondaryColor; Accessible.ignored: true }
                         MouseArea { id: sensorCoffeeArea; anchors.fill: parent; onClicked: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].sensor = "coffee"; editorSession.uploadProfile() } } }
                     }
                     Rectangle {
@@ -850,7 +850,7 @@ T.Page {
                         border.width: stepEditorScroll.step && stepEditorScroll.step.sensor === "water" ? 0 : 1; border.color: Theme.borderColor
                         Accessible.role: Accessible.Button; Accessible.name: "Sensor: Water"; Accessible.focusable: true
                         Accessible.onPressAction: sensorWaterArea.clicked(null)
-                        Text { anchors.centerIn: parent; text: TranslationManager.translate("profileEditor.water", "Water"); font: Theme.captionFont; color: stepEditorScroll.step && stepEditorScroll.step.sensor === "water" ? Theme.primaryContrastColor : Theme.textSecondaryColor; Accessible.ignored: true }
+                        Text { anchors.centerIn: parent; text: TranslationManager.translate("profileEditor.water", "Water"); font: Theme.captionFont; color: stepEditorScroll.step && stepEditorScroll.step.sensor === "water" ? Theme.textOnFill(Theme.flowColor) : Theme.textSecondaryColor; Accessible.ignored: true }
                         MouseArea { id: sensorWaterArea; anchors.fill: parent; onClicked: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].sensor = "water"; editorSession.uploadProfile() } } }
                     }
                 }
@@ -876,7 +876,7 @@ T.Page {
                         border.width: stepEditorScroll.step && stepEditorScroll.step.pump === "pressure" ? 0 : 1; border.color: Theme.borderColor
                         Accessible.role: Accessible.Button; Accessible.name: "Goal: Pressure"; Accessible.focusable: true
                         Accessible.onPressAction: goalPressureArea.clicked(null)
-                        Text { anchors.centerIn: parent; text: TranslationManager.translate("profileEditor.pressure", "Pressure"); font: Theme.captionFont; color: stepEditorScroll.step && stepEditorScroll.step.pump === "pressure" ? Theme.primaryContrastColor : Theme.textSecondaryColor; Accessible.ignored: true }
+                        Text { anchors.centerIn: parent; text: TranslationManager.translate("profileEditor.pressure", "Pressure"); font: Theme.captionFont; color: stepEditorScroll.step && stepEditorScroll.step.pump === "pressure" ? Theme.textOnFill(Theme.pressureColor) : Theme.textSecondaryColor; Accessible.ignored: true }
                         // Switching pump reinterprets max_flow_or_pressure: a FLOW limit in mL/s on a
                         // pressure step, a PRESSURE limit in bar on a flow step. Carrying the number
                         // across would hand the user a limit they never chose, in a unit they never
@@ -891,7 +891,7 @@ T.Page {
                         border.width: stepEditorScroll.step && stepEditorScroll.step.pump === "flow" ? 0 : 1; border.color: Theme.borderColor
                         Accessible.role: Accessible.Button; Accessible.name: "Goal: Flow"; Accessible.focusable: true
                         Accessible.onPressAction: goalFlowArea.clicked(null)
-                        Text { anchors.centerIn: parent; text: TranslationManager.translate("profileEditor.flow", "Flow"); font: Theme.captionFont; color: stepEditorScroll.step && stepEditorScroll.step.pump === "flow" ? Theme.primaryContrastColor : Theme.textSecondaryColor; Accessible.ignored: true }
+                        Text { anchors.centerIn: parent; text: TranslationManager.translate("profileEditor.flow", "Flow"); font: Theme.captionFont; color: stepEditorScroll.step && stepEditorScroll.step.pump === "flow" ? Theme.textOnFill(Theme.flowColor) : Theme.textSecondaryColor; Accessible.ignored: true }
                         // Mirror of the pressure handler above: a flow step's limiter is a PRESSURE
                         // limit, and off is legal there, so the carried-over flow limit clears
                         // rather than being reinterpreted as bar.
@@ -932,7 +932,7 @@ T.Page {
                         border.width: stepEditorScroll.step && stepEditorScroll.step.transition !== "smooth" ? 0 : 1; border.color: Theme.borderColor
                         Accessible.role: Accessible.Button; Accessible.name: "Transition: Fast"; Accessible.focusable: true
                         Accessible.onPressAction: transitionFastArea.clicked(null)
-                        Text { anchors.centerIn: parent; text: TranslationManager.translate("profileEditor.fast", "Fast"); font: Theme.captionFont; color: stepEditorScroll.step && stepEditorScroll.step.transition !== "smooth" ? Theme.primaryContrastColor : Theme.textSecondaryColor; Accessible.ignored: true }
+                        Text { anchors.centerIn: parent; text: TranslationManager.translate("profileEditor.fast", "Fast"); font: Theme.captionFont; color: stepEditorScroll.step && stepEditorScroll.step.transition !== "smooth" ? Theme.primaryContentColor : Theme.textSecondaryColor; Accessible.ignored: true }
                         MouseArea { id: transitionFastArea; anchors.fill: parent; onClicked: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].transition = "fast"; editorSession.uploadProfile() } } }
                     }
                     Rectangle {
@@ -942,7 +942,7 @@ T.Page {
                         border.width: stepEditorScroll.step && stepEditorScroll.step.transition === "smooth" ? 0 : 1; border.color: Theme.borderColor
                         Accessible.role: Accessible.Button; Accessible.name: "Transition: Smooth"; Accessible.focusable: true
                         Accessible.onPressAction: transitionSmoothArea.clicked(null)
-                        Text { anchors.centerIn: parent; text: TranslationManager.translate("profileEditor.smooth", "Smooth"); font: Theme.captionFont; color: stepEditorScroll.step && stepEditorScroll.step.transition === "smooth" ? Theme.primaryContrastColor : Theme.textSecondaryColor; Accessible.ignored: true }
+                        Text { anchors.centerIn: parent; text: TranslationManager.translate("profileEditor.smooth", "Smooth"); font: Theme.captionFont; color: stepEditorScroll.step && stepEditorScroll.step.transition === "smooth" ? Theme.primaryContentColor : Theme.textSecondaryColor; Accessible.ignored: true }
                         MouseArea { id: transitionSmoothArea; anchors.fill: parent; onClicked: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].transition = "smooth"; editorSession.uploadProfile() } } }
                     }
                 }

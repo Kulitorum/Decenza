@@ -7,6 +7,10 @@ Text and icons on a coloured fill SHALL use the theme's content colour for that 
 - **WHEN** a STOP button or the "Scale not found" warning is shown in the default light theme
 - **THEN** its text SHALL be white, not the theme's blue
 
+#### Scenario: A button whose fill changes
+- **WHEN** the STOP button turns into Purge and its fill changes from Error to Primary
+- **THEN** its text SHALL be chosen for Primary
+
 #### Scenario: A readable theme colour is kept
 - **WHEN** the theme's content colour measures at least 3:1 on the fill
 - **THEN** it SHALL be used as set

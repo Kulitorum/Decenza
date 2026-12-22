@@ -200,7 +200,7 @@ DecenzaDialog {
                             anchors.rightMargin: Theme.spacingMedium
                             anchors.verticalCenter: parent.verticalCenter
                             text: dataModeCell.modelData.label
-                            color: dataModeCell.sel ? Theme.primaryContrastColor : Theme.textColor
+                            color: dataModeCell.sel ? Theme.primaryContentColor : Theme.textColor
                             font: Theme.labelFont
                             elide: Text.ElideRight
                         }
@@ -239,7 +239,7 @@ DecenzaDialog {
                             Text {
                                 anchors.centerIn: parent
                                 text: displayModeCell.modelData.label
-                                color: displayModeCell.sel ? Theme.primaryContrastColor : Theme.textColor
+                                color: displayModeCell.sel ? Theme.primaryContentColor : Theme.textColor
                                 font: Theme.labelFont
                             }
                             MouseArea { id: dispMa; anchors.fill: parent; onClicked: popup.pickDisplay(displayModeCell.modelData.value) }
@@ -336,7 +336,7 @@ DecenzaDialog {
             Text {
                 anchors.centerIn: parent
                 text: TranslationManager.translate("common.button.done", "Done")
-                color: Theme.primaryContrastColor
+                color: Theme.primaryContentColor
                 font: Theme.bodyFont
             }
             MouseArea { id: doneMa; anchors.fill: parent; onClicked: popup.close() }

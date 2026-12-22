@@ -1008,9 +1008,9 @@ T.Page {
                 Layout.preferredHeight: liveActionRow.buttonHeight
                 visible: SteamService.state.isHeadless
                 radius: Theme.cardRadius
-                color: stopTapHandler.isPressed
-                    ? Qt.darker((steamPage.steamSoftStopped && SteamService.state.steamTwoTapStop) ? Theme.primaryColor : Theme.errorColor, 1.2)
-                    : ((steamPage.steamSoftStopped && SteamService.state.steamTwoTapStop) ? Theme.primaryColor : Theme.errorColor)
+                readonly property bool isPurge: steamPage.steamSoftStopped && SteamService.state.steamTwoTapStop
+                readonly property color baseFill: isPurge ? Theme.primaryColor : Theme.errorColor
+                color: stopTapHandler.isPressed ? Qt.darker(baseFill, 1.2) : baseFill
                 border.color: Theme.primaryContrastColor
                 border.width: Theme.scaled(2)
 
@@ -1043,10 +1043,10 @@ T.Page {
                     anchors.centerIn: parent
                     // DO NOT use steam.button.purge: its shipped translations say Stop
                     // (de "Stopp", ar "إيقاف"). Only steam.label.purge is translated as a purge.
-                    text: (steamPage.steamSoftStopped && SteamService.state.steamTwoTapStop)
+                    text: steamStopButton.isPurge
                           ? TranslationManager.translate("steam.label.purge", "Purge")
                           : TranslationManager.translate("steam.button.stop", "STOP")
-                    color: Theme.textOnFill(Theme.errorColor)
+                    color: Theme.textOnFill(steamStopButton.baseFill)
                     font.pixelSize: Theme.scaled(24)
                     font.weight: Font.Bold
                     // Uppercased here so the sentence-case purge key can be shouted.
@@ -1747,7 +1747,7 @@ T.Page {
                                     text: savePitcherWeightBtn.isClear
                                         ? TranslationManager.translate("steam.label.clear", "Clear")
                                         : TranslationManager.translate("steam.label.weigh", "Weigh")
-                                    color: savePitcherWeightBtn.isClear ? Theme.textColor : Theme.primaryContrastColor
+                                    color: savePitcherWeightBtn.isClear ? Theme.textColor : Theme.primaryContentColor
                                     font: Theme.bodyFont
                                     Accessible.ignored: true
                                 }
@@ -2071,7 +2071,7 @@ T.Page {
             id: bannerLabel
             anchors.centerIn: parent
             text: steamPage.captureBannerText
-            color: Theme.primaryContrastColor
+            color: Theme.primaryContentColor
             font: Theme.bodyFont
         }
     }

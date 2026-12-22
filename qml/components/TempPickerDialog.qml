@@ -162,7 +162,7 @@ DecenzaDialog {
                 Text {
                     anchors.centerIn: parent
                     text: TranslationManager.translate("common.button.close", "Close")
-                    color: Theme.primaryContrastColor
+                    color: Theme.primaryContentColor
                     font: Theme.bodyFont
                     Accessible.ignored: true   // the Close Rectangle carries Accessible.name
                 }

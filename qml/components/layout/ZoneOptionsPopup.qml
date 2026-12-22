@@ -173,7 +173,7 @@ DecenzaDialog {
                     Text {
                         anchors.centerIn: parent
                         text: choiceCell.modelData.label
-                        color: choiceCell.sel ? Theme.primaryContrastColor : Theme.textColor
+                        color: choiceCell.sel ? Theme.primaryContentColor : Theme.textColor
                         font: Theme.labelFont
                     }
                     MouseArea {
@@ -286,7 +286,7 @@ DecenzaDialog {
                         Text {
                             anchors.centerIn: parent
                             text: TranslationManager.translate("layoutEditor.populateBrewBar", "Fill with Brew bar")
-                            color: Theme.primaryContrastColor
+                            color: Theme.primaryContentColor
                             font: Theme.bodyFont
                         }
                         MouseArea { id: brewMa; anchors.fill: parent; onClicked: popup.populateBrewBar() }
@@ -306,7 +306,7 @@ DecenzaDialog {
                         Text {
                             anchors.centerIn: parent
                             text: TranslationManager.translate("layoutEditor.populateCompactStatusBar", "Fill with Compact status bar")
-                            color: Theme.primaryContrastColor
+                            color: Theme.primaryContentColor
                             font: Theme.bodyFont
                         }
                         MouseArea { id: csbMa; anchors.fill: parent; onClicked: popup.populateCompactStatusBar() }

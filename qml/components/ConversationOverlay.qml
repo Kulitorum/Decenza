@@ -739,7 +739,7 @@ DecenzaDialog {
                             anchors.centerIn: parent
                             text: TranslationManager.translate("conversation.send", "Send")
                             font: Theme.bodyFont
-                            color: conversationInput.text.length > 0 ? Theme.primaryContrastColor : Theme.textSecondaryColor
+                            color: conversationInput.text.length > 0 ? Theme.primaryContentColor : Theme.textSecondaryColor
                             Accessible.ignored: true
                         }
 

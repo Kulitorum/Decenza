@@ -364,7 +364,7 @@ T.Page {
                             id: liveVesselText
                             anchors.centerIn: parent
                             text: liveVesselPill.modelData.name
-                            color: liveVesselPill.index === presetDraft.selectedIndex ? Theme.primaryContrastColor : Theme.textColor
+                            color: liveVesselPill.index === presetDraft.selectedIndex ? Theme.primaryContentColor : Theme.textColor
                             font: Theme.bodyFont
                             Accessible.ignored: true
                         }
@@ -687,7 +687,7 @@ T.Page {
                                         id: vesselText
                                         anchors.centerIn: parent
                                         text: vesselDelegate.modelData.name
-                                        color: vesselDelegate.itemIndex === presetDraft.selectedIndex ? Theme.primaryContrastColor : Theme.textColor
+                                        color: vesselDelegate.itemIndex === presetDraft.selectedIndex ? Theme.primaryContentColor : Theme.textColor
                                         font: Theme.bodyFont
                                         Accessible.ignored: true
                                     }
@@ -851,7 +851,7 @@ T.Page {
                                     id: weightModeText
                                     anchors.centerIn: parent
                                     text: TranslationManager.translate("hotwater.mode.weight", "Weight (g)")
-                                    color: !page.isVolumeMode ? Theme.primaryContrastColor : Theme.textColor
+                                    color: !page.isVolumeMode ? Theme.primaryContentColor : Theme.textColor
                                     font: Theme.bodyFont
                                     Accessible.ignored: true
                                 }
@@ -891,7 +891,7 @@ T.Page {
                                     id: volumeModeText
                                     anchors.centerIn: parent
                                     text: TranslationManager.translate("hotwater.mode.volume", "Volume (ml)")
-                                    color: page.isVolumeMode ? Theme.primaryContrastColor : Theme.textColor
+                                    color: page.isVolumeMode ? Theme.primaryContentColor : Theme.textColor
                                     font: Theme.bodyFont
                                     Accessible.ignored: true
                                 }

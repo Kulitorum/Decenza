@@ -100,7 +100,7 @@ DecenzaDialog {
                     text: TranslationManager.translate("profilepreview.moreInfo", "More Info")
                     font.pixelSize: Theme.scaled(13)
                     font.bold: true
-                    color: Theme.primaryContrastColor
+                    color: Theme.primaryContentColor
                     Accessible.ignored: true
                 }
 

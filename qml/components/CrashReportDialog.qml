@@ -356,7 +356,7 @@ DecenzaDialog {
                     contentItem: Text {
                         text: sendReportButton.text
                         font: Theme.bodyFont
-                        color: Theme.primaryContrastColor
+                        color: Theme.primaryContentColor
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
@@ -412,7 +412,7 @@ DecenzaDialog {
                             anchors.centerIn: parent
                             source: "qrc:/icons/tick.svg"
                             iconSize: Theme.scaled(18)
-                            color: Theme.primaryContrastColor
+                            color: Theme.primaryContentColor
                         }
                     }
 
@@ -486,7 +486,7 @@ DecenzaDialog {
                     contentItem: Text {
                         text: okButton.text
                         font: Theme.bodyFont
-                        color: Theme.primaryContrastColor
+                        color: Theme.primaryContentColor
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
@@ -609,7 +609,7 @@ DecenzaDialog {
                     contentItem: Text {
                         text: retryButton.text
                         font: Theme.bodyFont
-                        color: Theme.primaryContrastColor
+                        color: Theme.primaryContentColor
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }

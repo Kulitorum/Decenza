@@ -69,7 +69,7 @@ BottomBar {
             implicitWidth: Math.max(Theme.scaled(80), doneText.implicitWidth + Theme.scaled(32))
             implicitHeight: Theme.scaled(36)
             radius: Theme.scaled(6)
-            color: doneButton.down || doneButton.isPressed ? Qt.darker(Theme.primaryContrastColor, 1.1) : Theme.primaryContrastColor
+            color: doneButton.down || doneButton.isPressed ? Qt.darker(Theme.primaryContentColor, 1.1) : Theme.primaryContentColor
         }
         contentItem: Text {
             id: doneText

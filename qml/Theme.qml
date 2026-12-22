@@ -532,6 +532,11 @@ QtObject {
         ? primaryColor
         : (hasBackgroundPreset ? _derivedOr("actionTile", surfaceColor) : surfaceColor)
 
+    // An opaque tile colour as drawn: scrimmed under glass.
+    function tileFill(base: color): color {
+        return glassChrome ? chromeFill(base) : base
+    }
+
     // Text/icons on a fill: the palette colour while it is readable, else derived.
     // 3:1 is WCAG's large-text floor; 4.5:1 would flip white-on-primary-blue (3.5:1) to
     // black on every accent button.
@@ -543,6 +548,10 @@ QtObject {
     function textOnFill(fill: color): color {
         return contentColorOn(fill, primaryContrastColor)
     }
+
+    // Text/icons on Primary. primaryContrastColor is only the user's setting: a palette can
+    // pair it with a Primary it does not read on.
+    readonly property color primaryContentColor: textOnFill(primaryColor)
 
     // Primary used AS text, an icon or a link. A palette whose Primary is a pale tile fill
     // (the default light theme) uses Primary Contrast instead.
@@ -610,7 +619,7 @@ QtObject {
         return "transparent"
     }
     function zoneTextColor(style: string): color {
-        if (style === "accentBar") return primaryContrastColor
+        if (style === "accentBar") return primaryContentColor
         return textColor
     }
     function zoneValueBold(style: string): bool {
@@ -618,7 +627,7 @@ QtObject {
     }
     // Grind/Ratio/Temp pills, contrasting with the zone's own background.
     function zoneChipColor(style: string): color {
-        if (style === "accentBar") return primaryContrastColor
+        if (style === "accentBar") return primaryContentColor
         if (style === "surface")   return insetBackgroundColor
         return surfaceColor
     }
