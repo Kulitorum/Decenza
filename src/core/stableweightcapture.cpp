@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
+#include <vector>
 
 namespace {
 void setError(QString* error, const QString& value)
@@ -94,7 +96,7 @@ StableWeightCapture::Evaluation StableWeightCapture::evaluate(qint64 nowMs)
 
     if (!m_seeded) {
         if (settled(nowMs, m_config.baselineMs, &result)) {
-            m_virtualZero = m_rawWeight;
+            m_virtualZero = settledReading(nowMs, m_config.baselineMs);
             m_seeded = true;
             result.baselineSettled = true;
         }
@@ -122,20 +124,21 @@ StableWeightCapture::Evaluation StableWeightCapture::evaluate(qint64 nowMs)
 
     if (!loaded) {
         if (settled(nowMs, m_config.baselineMs, &result)) {
-            m_virtualZero = m_rawWeight;
+            m_virtualZero = settledReading(nowMs, m_config.baselineMs);
             result.baselineSettled = true;
         }
         return result;
     }
 
     if (settled(nowMs, m_config.stableMs, &result)) {
-        if (m_cupWeight > 0.0 && net >= m_config.minNet && net <= m_config.maxNet) {
+        const double settledNet = settledReading(nowMs, m_config.stableMs) - m_virtualZero - m_cupWeight;
+        if (m_cupWeight > 0.0 && settledNet >= m_config.minNet && settledNet <= m_config.maxNet) {
             m_captured = true;
-            m_capturedNet = net;
-            result.capturedGrams = net;
+            m_capturedNet = settledNet;
+            result.capturedGrams = settledNet;
         } else if (m_cupWeight > 0.0 && !m_candidateRejected) {
             m_candidateRejected = true;
-            result.rejectedGrams = net;
+            result.rejectedGrams = settledNet;
         }
     }
     return result;
@@ -148,7 +151,13 @@ bool StableWeightCapture::settled(qint64 nowMs, int dwellMs, Evaluation* evaluat
         m_candidateSinceMs = nowMs;
         m_candidateRejected = false;
         m_hasCandidate = true;
+        m_readings.clear();
     }
+    if (m_readings.empty() || m_readings.back().weight != m_rawWeight)
+        m_readings.push_back({nowMs, m_rawWeight});
+    const int keepMs = std::max(m_config.baselineMs, m_config.stableMs);
+    while (m_readings.size() > 1 && m_readings[1].sinceMs <= nowMs - keepMs)
+        m_readings.pop_front();
 
     const qint64 elapsed = nowMs - m_candidateSinceMs;
     if (elapsed >= dwellMs)
@@ -160,6 +169,25 @@ bool StableWeightCapture::settled(qint64 nowMs, int dwellMs, Evaluation* evaluat
     if (evaluation)
         evaluation->nextWakeMs = deadline;
     return false;
+}
+
+double StableWeightCapture::settledReading(qint64 nowMs, int dwellMs) const
+{
+    std::vector<std::pair<double, qint64>> stood; // weight, ms shown within the dwell
+    qint64 until = nowMs;
+    for (auto it = m_readings.rbegin(); it != m_readings.rend(); ++it) {
+        const qint64 since = std::max(it->sinceMs, nowMs - dwellMs);
+        stood.emplace_back(it->weight, until - since);
+        until = since;
+    }
+    std::sort(stood.begin(), stood.end());
+    qint64 covered = 0;
+    for (const auto& [weight, ms] : stood) {
+        covered += ms;
+        if (2 * covered >= dwellMs)
+            return weight;
+    }
+    return m_rawWeight;
 }
 
 void StableWeightCapture::clearTracking()
