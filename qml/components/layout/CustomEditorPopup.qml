@@ -464,6 +464,7 @@ DecenzaDialog {
             // Emoji picker (expandable)
             EmojiPicker {
                 visible: popup.showEmojiPicker
+                enabled: !popup.imageBusy
                 Layout.fillWidth: true
                 selectedValue: popup.textEmoji
                 onSelected: function(value) {

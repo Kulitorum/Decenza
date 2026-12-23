@@ -469,5 +469,5 @@ QString DocumentFormatter::segmentsToHtml(const QVariantList &segments)
         html += escaped;
     }
 
-    return html.isEmpty() ? QStringLiteral("Text") : html;
+    return html;
 }

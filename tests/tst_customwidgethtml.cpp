@@ -1103,6 +1103,8 @@ void TestCustomWidgetHtml::roundTripPreservesExplicitColourAndSize()
 }
 
 // The two states must be distinguishable, because they mean opposite things:
+    // The editor picks the fallback: a widget showing an image may have no text.
+    QCOMPARE(DocumentFormatter::segmentsToHtml({}), QString());
 //
 //   - NO stored colour is the "Default" state: the text follows the widget's theme colour.
 //     That absence is load-bearing — emitting a colour here would pin every custom widget
