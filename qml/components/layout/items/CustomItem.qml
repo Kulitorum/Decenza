@@ -14,7 +14,9 @@ LayoutWidgetItem {
     readonly property bool _steamHeaterOff:
         typeof MainController !== "undefined" && MainController !== null && !MainController.steamHeaterOn
 
-    readonly property string content: modelData.content || "Text"
+    readonly property string image: modelData.image || ""
+    readonly property bool hasImage: image !== ""
+    readonly property string content: modelData.content || (hasImage ? "" : "Text")
     readonly property string textAlign: modelData.align || "center"
     readonly property string action: modelData.action || ""
     readonly property string longPressAction: modelData.longPressAction || ""
@@ -24,6 +26,10 @@ LayoutWidgetItem {
     readonly property bool hasAction: action !== "" || longPressAction !== "" || doubleclickAction !== ""
     readonly property bool hideBackground: modelData.hideBackground === true
     readonly property bool hasEmoji: emoji !== ""
+    // The full rendering stacks an icon or image above the text.
+    readonly property bool _stacked: hasEmoji || hasImage
+    readonly property string _accessibleName: Theme.toAccessibleText(resolvedText)
+        || TranslationManager.translate("customitem.image", "Image")
 
     // Built in LayoutActions so the dedicated action widgets share the same hint.
     readonly property string _accessibleHint: LayoutActions.gestureHint(root.modelData)
@@ -256,8 +262,16 @@ LayoutWidgetItem {
                 Accessible.ignored: true
             }
 
+            WidgetImage {
+                visible: root.hasImage
+                source: root.image
+                imageHeight: Theme.bottomBarHeight - 2 * Theme.spacingSmall
+                Layout.alignment: Qt.AlignVCenter
+            }
+
             Text {
                 id: compactText
+                visible: text !== ""
                 text: root.resolvedText
                 // RichText, because the editor saves styling as CSS spans
                 // (`<span style="color:…; font-size:…px">`, documentformatter.cpp:449-462) and
@@ -280,7 +294,7 @@ LayoutWidgetItem {
         AccessibleTapHandler {
             id: compactTap
             anchors.fill: parent
-            accessibleName: Theme.toAccessibleText(root.resolvedText) + (root.isActive ? ", " + TranslationManager.translate("accessibility.selected", "selected") : "")
+            accessibleName: root._accessibleName + (root.isActive ? ", " + TranslationManager.translate("accessibility.selected", "selected") : "")
             accessibleDescription: root._accessibleHint
             supportLongPress: root.longPressAction !== ""
             supportDoubleClick: LayoutActions.hasGesture(root.modelData, "doubleclickAction")
@@ -295,12 +309,12 @@ LayoutWidgetItem {
         id: fullContent
         visible: !root.isCompact
         anchors.fill: parent
-        implicitWidth: root.hasEmoji ? Math.max(Theme.scaled(150), emojiText.implicitWidth + Theme.scaled(24)) : (fullText.implicitWidth + Theme.scaled(16) + (root.hasAction ? Theme.scaled(16) : 0))
-        implicitHeight: root.hasEmoji ? Theme.scaled(120) : (fullText.implicitHeight + Theme.scaled(16) + (root.hasAction ? Theme.scaled(8) : 0))
+        implicitWidth: root._stacked ? Math.max(Theme.scaled(150), Math.max(emojiText.implicitWidth, fullImage.implicitWidth) + Theme.scaled(24)) : (fullText.implicitWidth + Theme.scaled(16) + (root.hasAction ? Theme.scaled(16) : 0))
+        implicitHeight: root._stacked ? Theme.scaled(120) : (fullText.implicitHeight + Theme.scaled(16) + (root.hasAction ? Theme.scaled(8) : 0))
 
         Rectangle {
             id: fullBgRect
-            visible: !root.hideBackground && (root.hasAction || root.hasEmoji)
+            visible: !root.hideBackground && (root.hasAction || root._stacked)
             anchors.fill: parent
             color: fullTap.isPressed ? Qt.darker(root._effectiveBackground, 1.2) : root._effectiveBackground
             radius: Theme.cardRadius
@@ -310,14 +324,25 @@ LayoutWidgetItem {
             border.color: root.isActive ? root._activeRingColor : Theme.borderColor
         }
 
-        // Emoji layout: icon above text
+        // Icon or image above text
         Column {
-            visible: root.hasEmoji
+            visible: root._stacked
             anchors.centerIn: parent
             spacing: Theme.spacingSmall
 
+            WidgetImage {
+                id: fullImage
+                visible: root.hasImage
+                source: root.image
+                imageHeight: root.resolvedText !== "" ? Theme.scaled(64) : Theme.scaled(96)
+                width: Math.min(implicitWidth, fullContent.width - Theme.scaled(24))
+                anchors.horizontalCenter: parent.horizontalCenter
+                opacity: root.hasAction && typeof DE1Device !== "undefined" && DE1Device !== null && !DE1Device.guiEnabled ? 0.5 : 1.0
+            }
+
             ThemedIcon {
-                source: Theme.emojiToImage(root.emoji)
+                visible: root.hasEmoji
+                source: visible ? Theme.emojiToImage(root.emoji) : ""
                 iconSize: Theme.scaled(48)
                 color: root._contentColor
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -327,6 +352,7 @@ LayoutWidgetItem {
 
             Text {
                 id: emojiText
+                visible: text !== ""
                 text: root.resolvedText
                 // RichText — see the compact-mode Text above.
                 textFormat: Text.RichText
@@ -340,7 +366,7 @@ LayoutWidgetItem {
 
         Text {
             id: fullText
-            visible: !root.hasEmoji
+            visible: !root._stacked
             anchors.centerIn: parent
             width: Math.max(0, parent.width - (root.hasAction ? Theme.scaled(24) : 0))
             text: root.resolvedText
@@ -355,7 +381,7 @@ LayoutWidgetItem {
         AccessibleTapHandler {
             id: fullTap
             anchors.fill: parent
-            accessibleName: Theme.toAccessibleText(root.resolvedText) + (root.isActive ? ", " + TranslationManager.translate("accessibility.selected", "selected") : "")
+            accessibleName: root._accessibleName + (root.isActive ? ", " + TranslationManager.translate("accessibility.selected", "selected") : "")
             accessibleDescription: root._accessibleHint
             supportLongPress: root.longPressAction !== ""
             supportDoubleClick: LayoutActions.hasGesture(root.modelData, "doubleclickAction")

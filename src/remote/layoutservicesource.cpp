@@ -2,18 +2,21 @@
 
 #include "core/layoutcatalog.h"
 #include "core/layoutsnapshot.h"
+#include "core/photoscaling.h"
 #include "core/settings_network.h"
+#include "filebundlepolicy.h"
 #include "servicevalue.h"
 
+#include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMetaType>
 #include <QSet>
+#include <QThread>
 
 namespace {
 constexpr qint64 kMaximumSafeRevision = 9007199254740991LL;
 constexpr qsizetype kMaximumConfigurationBytes = 256 * 1024;
-constexpr qsizetype kMaximumOperationBytes = 64 * 1024;
 constexpr qsizetype kMaximumItemsPerZone = 128;
 
 bool boundedString(const QVariant& value, QString* output, qsizetype maxLength = 128)
@@ -73,7 +76,7 @@ bool validFieldsSize(const QVariantMap& fields)
 {
     if (!validJsonValue(QVariant::fromValue(fields))) return false;
     return QJsonDocument(QJsonObject::fromVariantMap(fields)).toJson(QJsonDocument::Compact).size()
-        <= kMaximumOperationBytes;
+        <= kMaximumConfigurationBytes;
 }
 
 bool validZone(const QVariantMap& fields, const QString& key, QString* value,
@@ -340,4 +343,27 @@ void NativeLayoutServiceSource::execute(QString requestId, qint64 expectedRevisi
     if (success && layoutConfiguration() != m_settings.layoutConfiguration())
         publishSnapshot(false);
     complete(requestId, operation, success, reason);
+}
+
+void NativeLayoutServiceSource::prepareImage(QString requestId, QString transferId)
+{
+    // Shared so the upload's files outlive the worker reading them.
+    std::shared_ptr<QTemporaryDir> upload;
+    if (m_takeTransfer) upload = m_takeTransfer(transferId, QStringLiteral("widgetImage"));
+    const QFileInfoList files = upload
+        ? QDir(upload->path()).entryInfoList(QDir::Files | QDir::NoSymLinks) : QFileInfoList();
+    if (files.size() != 1) {
+        emit imagePrepared(requestId, {}, QStringLiteral("unknownTransfer"));
+        return;
+    }
+    auto dataUrl = std::make_shared<QString>();
+    QThread* worker = QThread::create([upload, dataUrl, path = files.first().absoluteFilePath()] {
+        *dataUrl = PhotoScaling::widgetImageDataUrl(path, FileBundlePolicy::MaximumWidgetImageBytes);
+    });
+    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    connect(worker, &QThread::finished, this, [this, requestId, dataUrl] {
+        emit imagePrepared(requestId, *dataUrl,
+                           dataUrl->isEmpty() ? QStringLiteral("invalidImage") : QString());
+    });
+    worker->start();
 }

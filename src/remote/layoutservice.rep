@@ -10,6 +10,11 @@ class LayoutState
     SLOT(void execute(QString requestId, qint64 expectedRevision,
                       QString operation, QVariantMap fields))
 
+    // Turns a completed "widgetImage" upload into a data: URL. It changes nothing;
+    // the editor saves the URL as the item's `image` property.
+    SLOT(void prepareImage(QString requestId, QString transferId))
+    SIGNAL(imagePrepared(QString requestId, QString dataUrl, QString reason))
+
     SIGNAL(operationCompleted(QString requestId, QString operation,
                               bool success, qint64 revision,
                               QString layoutConfiguration, QString reason))

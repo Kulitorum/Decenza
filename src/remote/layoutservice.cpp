@@ -67,6 +67,10 @@ void LayoutService::setNode(QRemoteObjectNode* node)
             emit operationCompleted(id, operation, success, m_revision,
                                     m_configuration, reason);
         }, Qt::QueuedConnection);
+    connect(m_state, &LayoutStateReplica::imagePrepared, this,
+        [this](const QString& id, const QString& dataUrl, const QString& reason) {
+            if (m_pendingImages.remove(id)) emit imagePrepared(id, dataUrl, reason);
+        }, Qt::QueuedConnection);
     updateFromReplica();
 }
 
@@ -102,6 +106,11 @@ void LayoutService::failPending(const QString& reason)
 {
     auto pending = std::move(m_pending);
     m_pending.clear();
+    const auto images = std::exchange(m_pendingImages, {});
+    for (const QString& id : images)
+        QMetaObject::invokeMethod(this, [this, id, reason] {
+            emit imagePrepared(id, {}, reason);
+        }, Qt::QueuedConnection);
     if (!pending.isEmpty()) emit stateChanged();
     for (auto it = pending.cbegin(); it != pending.cend(); ++it) {
         const QString id = it.key();
@@ -127,6 +136,15 @@ QString LayoutService::execute(const QString& operation, const QVariantMap& fiel
     m_pending.insert(requestId, operation);
     emit stateChanged();
     m_state->execute(requestId, revision, operation, fields);
+    return requestId;
+}
+
+QString LayoutService::prepareImage(const QString& transferId)
+{
+    const QString requestId = ServiceOperation::newId();
+    m_pendingImages.insert(requestId);
+    if (connected()) m_state->prepareImage(requestId, transferId);
+    else failPending(QStringLiteral("disconnected"));
     return requestId;
 }
 
