@@ -42,6 +42,8 @@ QtObject {
             if (!success) {
                 write.errorMessage = reason === "conflict"
                     ? TranslationManager.translate("settings.layout.conflict", "The layout changed elsewhere. Review it and try again.")
+                    : reason === "tooLarge"
+                    ? TranslationManager.translate("settings.layout.full", "The layout is full. Remove an image or a widget and try again.")
                     : TranslationManager.translate("settings.layout.saveFailed", "The layout change could not be saved. Try again.")
                 write.failed(write.errorMessage)
             }

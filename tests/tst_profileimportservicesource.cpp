@@ -258,6 +258,9 @@ private slots:
         QTest::newRow("unsupported-database-backup") << QStringLiteral("backupArchive") << QStringLiteral("backup.db") << false;
         QTest::newRow("bag-photo") << QStringLiteral("bagPhoto") << QStringLiteral("Bag.JPG") << true;
         QTest::newRow("unsupported-bag-photo") << QStringLiteral("bagPhoto") << QStringLiteral("bag.gif") << false;
+        QTest::newRow("widget-image-svg") << QStringLiteral("widgetImage") << QStringLiteral("Logo.SVG") << true;
+        QTest::newRow("widget-image-png") << QStringLiteral("widgetImage") << QStringLiteral("logo.png") << true;
+        QTest::newRow("unsupported-widget-image") << QStringLiteral("widgetImage") << QStringLiteral("logo.gif") << false;
     }
 
     void hostConsumerUploadsRetainOnlyCompleteSingleUseFiles()

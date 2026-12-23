@@ -137,6 +137,8 @@ public:
     Q_INVOKABLE void setWifiScaleIp(const QString& hostname, const QString& ip);
 
     // Layout configuration (dynamic IdlePage layout)
+    // LayoutService cannot publish a larger one, so every editing path must refuse it.
+    static constexpr qsizetype MaximumLayoutBytes = 256 * 1024;
     QString layoutConfiguration() const;
     void setLayoutConfiguration(const QString& json);
     Q_INVOKABLE QVariantList getZoneItems(const QString& zoneName) const;

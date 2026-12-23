@@ -656,6 +656,7 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/components/layout/items/BatteryWidgetItem.qml` | 14 / 22 | native + Wasm | presentation; base of the tablet and scale battery widgets (22.3) |
 | `qml/components/layout/items/BeansItem.qml` | 14 / 22 | native + Wasm | presentation; `BeansItem.qml` (22.3) |
 | `qml/components/layout/items/ClockItem.qml` | 14 / 22 | native + Wasm | presentation; `ClockItem.qml` (22.3) |
+| `qml/components/layout/WidgetImage.qml` | 14 / 22 | native + Wasm | presentation; `CustomItem.qml` (22.3) |
 | `qml/components/layout/items/CustomItem.qml` | 14 / 22 | native + Wasm | presentation; `CustomItem.qml` (22.3) |
 | `qml/components/layout/items/DiscussItem.qml` | 14 / 22 | native + Wasm | presentation; `DiscussItem.qml` (22.3) |
 | `qml/components/layout/items/DoseWeightItem.qml` | 14 / 22 | native + Wasm | presentation; `DoseWeightItem.qml` (22.3) |

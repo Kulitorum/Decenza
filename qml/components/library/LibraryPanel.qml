@@ -501,6 +501,8 @@ Rectangle {
             return TranslationManager.translate("library.toast.conflict", "The layout changed elsewhere. Select the entry and apply it again.")
         if (reason === "notFound")
             return TranslationManager.translate("library.toast.notFound", "That library entry no longer exists.")
+        if (reason === "tooLarge")
+            return TranslationManager.translate("settings.layout.full", "The layout is full. Remove an image or a widget and try again.")
         if (reason === "disconnected")
             return TranslationManager.translate("library.toast.disconnected", "Lost connection to Decenza. Try again.")
         return TranslationManager.translate("common.operationFailed", "Operation failed")

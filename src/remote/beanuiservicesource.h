@@ -1,5 +1,6 @@
 #pragma once
 #include "rep_beanuiservice_source.h"
+#include "completedtransfer.h"
 #include "serviceoperation.h"
 #include <QHash>
 #include <QPointer>
@@ -14,7 +15,6 @@ class VisualizerShotSync;
 class CoffeeBagStorage;
 class BagLinkController;
 class CommunitySettingsClient;
-class QTemporaryDir;
 class NativeBeanUiServiceSource final : public BeanUiStateSimpleSource {
     Q_OBJECT
 public:
@@ -22,10 +22,7 @@ public:
                               CoffeeBagStorage*, QObject* parent = nullptr);
     void invoke(QString requestId, QString operation, QVariantMap arguments) override;
     void setCommunitySettings(CommunitySettingsClient* client);
-    // Hands over a completed ImportService upload of the given kind, or null.
-    using TakeTransfer = std::function<std::unique_ptr<QTemporaryDir>(const QString& transferId,
-                                                                      const QString& kind)>;
-    void setTakeTransfer(TakeTransfer take) { m_takeTransfer = std::move(take); }
+    void setTakeTransfer(TakeCompletedTransfer take) { m_takeTransfer = std::move(take); }
     void setCommunityApply(std::function<void(const QVariantMap&)> apply)
     { m_applyCommunity = std::move(apply); }
     void completeCommunitySuggestion(const QString& requestId, bool ok,
@@ -44,7 +41,7 @@ private:
     QPointer<VisualizerShotSync> m_visualizer;
     QPointer<BagLinkController> m_bagLinks;
     QPointer<CommunitySettingsClient> m_community;
-    TakeTransfer m_takeTransfer;
+    TakeCompletedTransfer m_takeTransfer;
     std::function<void(const QVariantMap&)> m_applyCommunity;
     QHash<QString, QString> m_communityReads;
     QHash<QString, QString> m_profileReads;

@@ -1,8 +1,11 @@
 #include <QtTest>
+#include <QBuffer>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QQmlEngine>
+#include <QRandomGenerator>
 #include <QRemoteObjectHost>
 #include <QRemoteObjectNode>
 #include <QSignalSpy>
@@ -46,6 +49,7 @@ public:
         lastRevision = expectedRevision;
         lastOperation = std::move(operation);
     }
+    void prepareImage(QString, QString) override {}
 };
 
 class tst_LayoutService : public QObject
@@ -419,6 +423,139 @@ private slots:
         QVERIFY(!completed.first().at(2).toBool());
         QCOMPARE(completed.first().at(5).toString(), QStringLiteral("conflict"));
         QCOMPARE(settings.getZoneYOffset(QStringLiteral("topLeft")), 0);
+    }
+
+    void uploadedImageBecomesASmallPictureInTheLayout_data()
+    {
+        QTest::addColumn<QString>("fileName");
+        QTest::addColumn<QByteArray>("bytes");
+        QTest::addColumn<QSize>("size");   // empty: any size of the same shape
+        QTest::addColumn<bool>("alpha");
+
+        const auto png = [](const QImage& image) {
+            QByteArray out;
+            QBuffer buffer(&out);
+            buffer.open(QIODevice::WriteOnly);
+            image.save(&buffer, "PNG");
+            return out;
+        };
+        // Noise does not compress, so it must shrink further than the pixel bounds ask.
+        QImage noise(1600, 400, QImage::Format_ARGB32);
+        QRandomGenerator random(1);
+        for (int y = 0; y < noise.height(); ++y)
+            random.fillRange(reinterpret_cast<quint32*>(noise.scanLine(y)), noise.width());
+        QImage small(20, 5, QImage::Format_ARGB32);
+        small.fill(Qt::transparent);
+
+        QTest::newRow("svg-drawn-at-full-size") << "logo.svg"
+            << QByteArray(R"(<svg xmlns="http://www.w3.org/2000/svg" width="40" height="10">)"
+                          R"(<circle cx="5" cy="5" r="4" fill="red"/></svg>)")
+            << QSize(960, 240) << true;
+        const auto svgShowing = [](const QByteArray& href) -> QByteArray {
+            return "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink'"
+                   " width='40' height='10'><image width='40' height='10' xlink:href='" + href + "'/></svg>";
+        };
+        const QByteArray svgNamingFile = svgShowing("/tmp/x.png");
+        QTest::newRow("svg-naming-a-file") << "logo.svg" << svgNamingFile << QSize(0, 0) << false;
+        QTest::newRow("svg-hiding-an-svg") << "logo.svg"
+            << svgShowing("data:image/png;base64," + svgNamingFile.toBase64()) << QSize(0, 0) << false;
+        QTest::newRow("svg-with-stylesheet-file") << "logo.svg"
+            << QByteArray("<?xml-stylesheet type=\"text/css\" href=\"/tmp/x.css\"?>"
+                          "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='10'/>") << QSize(0, 0) << false;
+        // Illustrator wraps its metadata in xpacket instructions.
+        QTest::newRow("svg-with-xpacket") << "logo.svg"
+            << QByteArray("<svg xmlns='http://www.w3.org/2000/svg' width='40' height='10'>"
+                          "<?xpacket begin='' id='x'?><?xpacket end='w'?></svg>") << QSize(960, 240) << true;
+        QTest::newRow("svg-with-broken-png") << "logo.svg"
+            << svgShowing("data:image/png;base64," + png(small).first(40).toBase64()) << QSize(0, 0) << false;
+        QTest::newRow("svg-with-embedded-png") << "logo.svg"
+            << svgShowing("data:image/png;base64," + png(small).toBase64()) << QSize(960, 240) << true;
+        // Random text does not compress: left in, it alone would exceed the limit at any size.
+        QImage tagged = small;
+        QString metadata;
+        for (int i = 0; i < 100 * 1024; ++i) metadata += QChar(33 + random.bounded(90));
+        tagged.setText(QStringLiteral("Software"), metadata);
+        QTest::newRow("large-metadata-dropped") << "logo.png" << png(tagged) << QSize(20, 5) << true;
+        QTest::newRow("small-png-kept") << "logo.png" << png(small) << QSize(20, 5) << true;
+        QTest::newRow("incompressible-alpha") << "logo.png" << png(noise) << QSize() << true;
+        QTest::newRow("incompressible-opaque") << "photo.png"
+            << png(noise.convertToFormat(QImage::Format_RGB32)) << QSize() << false;
+        QTest::newRow("not-an-image") << "logo.png" << QByteArray("text") << QSize(0, 0) << false;
+    }
+
+    void uploadedImageBecomesASmallPictureInTheLayout()
+    {
+        QFETCH(QString, fileName);
+        QFETCH(QByteArray, bytes);
+        QFETCH(QSize, size);
+        QFETCH(bool, alpha);
+        SettingsNetwork settings;
+        settings.setLayoutConfiguration(QStringLiteral(
+            R"({"zones":{"topLeft":[{"type":"custom","id":"custom1"}]},"offsets":{},"scales":{},"zoneOptions":{}})"));
+        NativeLayoutServiceSource source(settings);
+        source.setTakeTransfer([&](const QString& id, const QString& kind) -> std::unique_ptr<QTemporaryDir> {
+            if (id != QLatin1String("upload") || kind != QLatin1String("widgetImage")) return {};
+            auto dir = std::make_unique<QTemporaryDir>();
+            QFile file(dir->filePath(fileName));
+            if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size()) return {};
+            return dir;
+        });
+        QRemoteObjectHost host;
+        QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
+        QVERIFY(host.enableRemoting<LayoutStateSourceAPI>(&source));
+        QRemoteObjectNode clientNode;
+        QVERIFY(clientNode.connectToNode(host.hostUrl()));
+        RemoteService::setPublishedNode(&clientNode);
+        QQmlEngine engine;
+        auto* service = LayoutServiceForeign::create(&engine, &engine);
+        QTRY_VERIFY(service->ready());
+        QSignalSpy prepared(service, &LayoutService::imagePrepared);
+
+        const QString requestId = service->prepareImage(QStringLiteral("upload"));
+        QTRY_COMPARE(prepared.size(), 1);
+        QCOMPARE(prepared.first().at(0).toString(), requestId);
+        const QString dataUrl = prepared.first().at(1).toString();
+        if (size == QSize(0, 0)) {
+            QCOMPARE(dataUrl, QString());
+            QCOMPARE(prepared.first().at(2).toString(), QStringLiteral("invalidImage"));
+            return;
+        }
+        const QByteArray stored = QByteArray::fromBase64(dataUrl.section(QLatin1Char(','), 1).toLatin1());
+        QVERIFY2(!stored.isEmpty() && stored.size() <= 48 * 1024, qPrintable(QString::number(stored.size())));
+        const QImage image = QImage::fromData(stored);
+        QCOMPARE(image.hasAlphaChannel(), alpha);
+        if (size.isValid())
+            QCOMPARE(image.size(), size);
+        else
+            QVERIFY2(qAbs(double(image.width()) / image.height() - 4.0) < 0.2,
+                     qPrintable(QStringLiteral("%1x%2").arg(image.width()).arg(image.height())));
+
+        QSignalSpy completed(service, &LayoutService::operationCompleted);
+        service->execute(QStringLiteral("setItemProperties"), {
+            {QStringLiteral("itemId"), QStringLiteral("custom1")},
+            {QStringLiteral("properties"), QVariantMap{{QStringLiteral("image"), dataUrl}}}});
+        QTRY_COMPARE(completed.size(), 1);
+        QVERIFY2(completed.first().at(2).toBool(), qPrintable(completed.first().at(5).toString()));
+        QCOMPARE(settings.getItemProperties(QStringLiteral("custom1")).value(QStringLiteral("image")).toString(), dataUrl);
+    }
+
+    void oneEditMayReplaceAZoneHoldingSeveralImages()
+    {
+        SettingsNetwork settings;
+        settings.setLayoutConfiguration(QStringLiteral(
+            R"({"zones":{"topLeft":[]},"offsets":{},"scales":{},"zoneOptions":{}})"));
+        NativeLayoutServiceSource source(settings);
+        QSignalSpy completed(&source, &LayoutStateSource::operationCompleted);
+        QVariantList items;
+        for (int i = 0; i < 3; ++i)
+            items.append(QVariantMap{{QStringLiteral("type"), QStringLiteral("custom")},
+                                     {QStringLiteral("id"), QStringLiteral("custom%1").arg(i)},
+                                     {QStringLiteral("image"), QString(64 * 1024, QLatin1Char('x'))}});
+        source.execute(QStringLiteral("zone"), source.revision(), QStringLiteral("setZoneItems"), {
+            {QStringLiteral("zoneName"), QStringLiteral("topLeft")}, {QStringLiteral("items"), items}});
+        QCOMPARE(completed.size(), 1);
+        QVERIFY2(completed.first().at(2).toBool(), qPrintable(completed.first().at(5).toString()));
+        QCOMPARE(settings.getZoneItems(QStringLiteral("topLeft")).size(), 3);
     }
 
     void facadeDisconnectFailsPendingWithoutReplay()

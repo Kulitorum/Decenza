@@ -181,6 +181,7 @@ set(shared_qml_files
     layout/items/SpacerItem.qml
     layout/LayoutActions.qml
     layout/GestureActionRow.qml
+    layout/WidgetImage.qml
     layout/items/CustomItem.qml
     layout/items/WeatherItem.qml
     layout/items/PageTitleItem.qml

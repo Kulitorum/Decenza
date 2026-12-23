@@ -902,6 +902,7 @@ set(SOURCES
     src/remote/recipecontextservicesource.h
     src/remote/recipecontextservicesource.cpp
     src/remote/beanuiservicesource.h
+    src/remote/completedtransfer.h
     src/remote/beanuiservicesource.cpp
     src/remote/comparisonservicesource.h
     src/remote/comparisonservicesource.cpp
@@ -1983,6 +1984,7 @@ set(QML_FILES
     qml/components/layout/items/SpacerItem.qml
     qml/components/layout/LayoutActions.qml
     qml/components/layout/GestureActionRow.qml
+    qml/components/layout/WidgetImage.qml
     qml/components/layout/items/CustomItem.qml
     qml/components/layout/items/WeatherItem.qml
     qml/components/layout/items/PageTitleItem.qml
