@@ -202,6 +202,8 @@ Rectangle {
 
                             Drag.active: dragMa.drag.active
                             Drag.source: chipDelegate
+                            // A zone's slots take only its own chips: itemIndex counts within one zone.
+                            Drag.keys: [root.zoneName]
                             Drag.hotSpot.x: width / 2
                             Drag.hotSpot.y: height / 2
 
@@ -355,6 +357,13 @@ Rectangle {
                                 property int _startIndex: -1
                                 property bool _held: false
 
+                                // Undo the live swaps so the DelegateModel order matches the backing list.
+                                function rollBack() {
+                                    let cur = chipDelegate.itemIndex
+                                    if (root._dragging && _startIndex >= 0 && cur !== _startIndex)
+                                        visualModel.items.move(cur, _startIndex, 1)
+                                }
+
                                 onPressed: {
                                     _startIndex = chipDelegate.itemIndex
                                     _held = false
@@ -371,8 +380,10 @@ Rectangle {
                                         root.editCustomRequested(chipDelegate.modelData.id, root.zoneName)
                                     }
                                 }
-                                onReleased: {
-                                    if (root._dragging) {
+                                onReleased: function(mouse) {
+                                    if (!root.contains(dragMa.mapToItem(root, mouse.x, mouse.y))) {
+                                        rollBack()
+                                    } else if (root._dragging) {
                                         let endIndex = chipDelegate.itemIndex
                                         if (_startIndex >= 0 && endIndex !== _startIndex)
                                             root.reorder(_startIndex, endIndex)
@@ -381,13 +392,7 @@ Rectangle {
                                     _startIndex = -1
                                 }
                                 onCanceled: {
-                                    // Roll back any live swaps so the DelegateModel
-                                    // order matches the unchanged backing list.
-                                    if (root._dragging) {
-                                        let cur = chipDelegate.itemIndex
-                                        if (_startIndex >= 0 && cur !== _startIndex)
-                                            visualModel.items.move(cur, _startIndex, 1)
-                                    }
+                                    rollBack()
                                     root._dragging = false
                                     _startIndex = -1
                                 }
@@ -397,6 +402,7 @@ Rectangle {
                         // Live swap as the dragged chip enters this slot.
                         DropArea {
                             anchors.fill: parent
+                            keys: [root.zoneName]
                             onEntered: function(drag) {
                                 var src = drag.source as RepeaterDelegateItem
                                 if (!src || src === chipDelegate) return

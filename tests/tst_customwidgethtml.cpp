@@ -30,6 +30,7 @@
 #include <QTextCharFormat>
 #include <QQmlComponent>
 #include <QQmlEngine>
+#include <QQmlExpression>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QAccessible>
@@ -90,6 +91,7 @@ private slots:
     void clearColorLeavesOtherRunsAlone();
     void homePresetActionsRunShippingSelectionAndStartPolicy();
     void barPopupsOpenOneAtATime();
+    void layoutChipsReorderOnlyWithinTheirZone();
     void browserPixelWheelUsesQtGestureUnderPage();
     void browserFullscreenUsesWindowScreen();
     void sharedMediaImportRunsShippingAdmissionCancelAndCompletionHandlers();
@@ -157,6 +159,7 @@ const auto kLayoutActions   = QStringLiteral("/qml/components/layout/LayoutActio
 const auto kCustomItem      = QStringLiteral("/qml/components/layout/items/CustomItem.qml");
 const auto kCustomEditor    = QStringLiteral("/qml/components/layout/CustomEditorPopup.qml");
 const auto kReadoutOptions  = QStringLiteral("/qml/components/layout/ReadoutOptionsPopup.qml");
+const auto kEditorZone      = QStringLiteral("/qml/pages/settings/LayoutEditorZone.qml");
 const auto kItemDelegate    = QStringLiteral("/qml/components/layout/LayoutItemDelegate.qml");
 const auto kShotHistoryPage = QStringLiteral("/qml/pages/ShotHistoryPage.qml");
 const auto kWaterVesselDialog = QStringLiteral("/qml/components/WaterVesselDialog.qml");
@@ -3090,6 +3093,111 @@ void TestCustomWidgetHtml::sharedEscapeWaitsForPageReleaseGuard()
 // Bar items that take a double-tap hold a tap for that window, so two tapped in quick
 // succession both reach open(). Runs the shipping popup handlers against real popups,
 // whose exit outlasts the next one's entry as on the device.
+// A chip dragged across another zone reordered that zone's chips, by its index in its own.
+void TestCustomWidgetHtml::layoutChipsReorderOnlyWithinTheirZone()
+{
+    const QString source = readSource(SrcPath::kEditorZone);
+    const QString slot = liftFunction(source, QStringLiteral("DropArea {"));
+    QString released = liftHandler(source, QStringLiteral("id: dragMa"),
+                                   QStringLiteral("onReleased:"), QStringLiteral("release"));
+    const QString rollBack = liftFunction(source, QStringLiteral("function rollBack("));
+    const QString keys = QRegularExpression(QStringLiteral("Drag\\.keys:[^\n]*")).match(source).captured();
+    QVERIFY(!slot.isEmpty() && !released.isEmpty() && !rollBack.isEmpty() && !keys.isEmpty());
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(QStringLiteral(R"QML(
+        import QtQuick
+        import "%5"
+        Item {
+            width: 400; height: 100
+            component Zone: Item {
+                id: root
+                width: 200; height: 100
+                property string zoneName
+                property int slotIndex: 1
+                property bool _dragging: false
+                property var moves: []
+                property var reorders: []
+                function reorder(from, to) { reorders = reorders.concat([from + ">" + to]) }
+                function startDrag() {
+                    dragMa._startIndex = source.itemIndex
+                    _dragging = true
+                    chipBody.x = 0
+                    chipBody.Drag.active = true
+                }
+                function dragTo(item) { let p = item.mapToItem(root, 25, 25); chipBody.x = p.x - 5; chipBody.y = p.y - 5 }
+                function drop() { dragMa.release({ x: 5, y: 5 }); chipBody.Drag.active = false; _dragging = false }
+                property alias slot: chipDelegate
+                QtObject {
+                    id: visualModel
+                    property QtObject items: QtObject {
+                        function move(from, to, count) {
+                            root.moves = root.moves.concat([from + ">" + to])
+                            source.itemIndex = to
+                        }
+                    }
+                }
+                RepeaterDelegateItem { id: source; itemIndex: 0 }
+                RepeaterDelegateItem {
+                    id: chipDelegate
+                    itemIndex: root.slotIndex
+                    x: 100; width: 50; height: 50
+                    %1
+                }
+                Item {
+                    id: chipBody
+                    width: 10; height: 10
+                    Drag.source: source
+                    Drag.hotSpot.x: 5
+                    Drag.hotSpot.y: 5
+                    %2
+                    Item {
+                        id: dragMa
+                        property int _startIndex: -1
+                        %3
+                        %4
+                    }
+                }
+            }
+            Zone { id: zoneA; zoneName: "topLeft" }
+            Zone { id: zoneB; zoneName: "statusBar"; slotIndex: 2; x: 200 }
+        }
+    )QML").arg(slot, keys,
+               QString(rollBack).replace(QStringLiteral("chipDelegate."), QStringLiteral("source.")),
+               released.replace(QStringLiteral("chipDelegate."), QStringLiteral("source.")),
+               // The slot's cast needs a type loaded from a file: an inline one here casts to null.
+               QUrl::fromLocalFile(QStringLiteral(DECENZA_SOURCE_DIR) + QStringLiteral("/qml/components")).toString())
+               .toUtf8(),
+        QUrl(QStringLiteral("qrc:/layoutchips.qml")));
+    QQuickWindow window;
+    QScopedPointer<QObject> page(component.create());
+    QVERIFY2(page, qPrintable(component.errorString()));
+    qobject_cast<QQuickItem*>(page.data())->setParentItem(window.contentItem());
+    const auto run = [&](const QString& script) {
+        QQmlExpression expression(qmlContext(page.data()), page.data(), script);
+        const QVariant value = expression.evaluate();
+        if (expression.hasError()) qWarning() << expression.error();
+        // Drag moves are posted (qquickdrag.cpp), so deliver them before the next step.
+        QCoreApplication::processEvents();
+        return value.toString();
+    };
+
+    run(QStringLiteral("zoneA.startDrag()"));
+    run(QStringLiteral("zoneA.dragTo(zoneA.slot)"));
+    QCOMPARE(run(QStringLiteral("zoneA.moves.join()")), QStringLiteral("0>1"));
+    run(QStringLiteral("zoneA.dragTo(zoneB.slot)"));
+    QCOMPARE(run(QStringLiteral("zoneB.moves.join()")), QString());
+    run(QStringLiteral("zoneA.drop()"));
+    QCOMPARE(run(QStringLiteral("zoneA.reorders.join()")), QString());
+    QCOMPARE(run(QStringLiteral("zoneA.moves.join()")), QStringLiteral("0>1,1>0"));
+
+    run(QStringLiteral("zoneA.startDrag()"));
+    run(QStringLiteral("zoneA.dragTo(zoneA.slot)"));
+    run(QStringLiteral("zoneA.drop()"));
+    QCOMPARE(run(QStringLiteral("zoneA.reorders.join()")), QStringLiteral("0>1"));
+}
+
 void TestCustomWidgetHtml::barPopupsOpenOneAtATime()
 {
     const QString actionsSource = readSource(QStringLiteral("/qml/components/HomePresetActions.qml"));
