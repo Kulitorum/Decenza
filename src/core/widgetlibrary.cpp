@@ -439,96 +439,97 @@ QVariantMap WidgetLibrary::getEntryData(const QString& entryId) const
 
 // --- Apply to layout ---
 
-bool WidgetLibrary::applyItem(const QString& entryId, const QString& targetZone)
+static QJsonObject currentLayout(const SettingsNetwork& network)
+{
+    return QJsonDocument::fromJson(network.layoutConfiguration().toUtf8()).object();
+}
+
+// Adds a saved item to the end of the zone, under a new id.
+static void appendSavedItem(SettingsNetwork& layout, const QJsonObject& item, const QString& zone)
+{
+    layout.addItem(item["type"].toString(), zone);
+    QVariantMap properties = item.toVariantMap();
+    properties.remove(QStringLiteral("type"));
+    properties.remove(QStringLiteral("id"));
+    if (!properties.isEmpty())
+        layout.setItemProperties(layout.getZoneItems(zone).last().toMap()["id"].toString(), properties);
+}
+
+QString WidgetLibrary::commitLayout(const QString& layoutJson)
+{
+    if (layoutJson.toUtf8().size() > SettingsNetwork::MaximumLayoutBytes)
+        return QStringLiteral("tooLarge");
+    m_settings->network()->setLayoutConfiguration(layoutJson);
+    return {};
+}
+
+QString WidgetLibrary::applyItem(const QString& entryId, const QString& targetZone)
 {
     QJsonObject entry = readEntryFile(entryId);
     if (entry.isEmpty() || entry["type"].toString() != "item") {
         DIAG_WARN(APP, "WidgetLibrary") << "Invalid item entry:" << entryId;
-        return false;
+        return QStringLiteral("operationFailed");
     }
 
     QJsonObject data = entry["data"].toObject();
     QJsonObject item = data["item"].toObject();
-    QString type = item["type"].toString();
 
-    m_settings->network()->addItem(type, targetZone);
-
-    // The newly added item gets the last position - find it
-    QVariantList zoneItems = m_settings->network()->getZoneItems(targetZone);
-    if (zoneItems.isEmpty())
-        return false;
-
-    QString newItemId = zoneItems.last().toMap()["id"].toString();
-
-    QStringList skipKeys = {"type", "id"};
-    for (auto it = item.begin(); it != item.end(); ++it) {
-        if (!skipKeys.contains(it.key())) {
-            m_settings->network()->setItemProperty(newItemId, it.key(), it.value().toVariant());
-        }
-    }
+    SettingsNetwork layout(currentLayout(*m_settings->network()));
+    appendSavedItem(layout, item, targetZone);
+    const QString reason = commitLayout(layout.layoutConfiguration());
+    if (!reason.isEmpty())
+        return reason;
 
     DIAG_DEBUG(APP, "WidgetLibrary") << "Applied item" << entryId
-             << "to zone" << targetZone << "as" << newItemId;
-    return true;
+             << "to zone" << targetZone;
+    return {};
 }
 
-bool WidgetLibrary::applyZone(const QString& entryId, const QString& targetZone)
+QString WidgetLibrary::applyZone(const QString& entryId, const QString& targetZone)
 {
     QJsonObject entry = readEntryFile(entryId);
     if (entry.isEmpty() || entry["type"].toString() != "zone") {
         DIAG_WARN(APP, "WidgetLibrary") << "Invalid zone entry:" << entryId;
-        return false;
+        return QStringLiteral("operationFailed");
     }
 
     QJsonObject data = entry["data"].toObject();
     QJsonArray items = data["items"].toArray();
 
-    QVariantList existingItems = m_settings->network()->getZoneItems(targetZone);
-    for (qsizetype i = existingItems.size() - 1; i >= 0; --i) {
-        QString itemId = existingItems[i].toMap()["id"].toString();
-        m_settings->network()->removeItem(itemId, targetZone);
-    }
+    SettingsNetwork layout(currentLayout(*m_settings->network()));
+    const QVariantList existingItems = layout.getZoneItems(targetZone);
+    for (const QVariant& existing : existingItems)
+        layout.removeItem(existing.toMap()["id"].toString(), targetZone);
 
-    for (const QJsonValue& val : items) {
-        QJsonObject item = val.toObject();
-        QString type = item["type"].toString();
-
-        m_settings->network()->addItem(type, targetZone);
-
-        QVariantList zoneItems = m_settings->network()->getZoneItems(targetZone);
-        if (zoneItems.isEmpty()) continue;
-        QString newItemId = zoneItems.last().toMap()["id"].toString();
-
-        QStringList skipKeys = {"type", "id"};
-        for (auto it = item.begin(); it != item.end(); ++it) {
-            if (!skipKeys.contains(it.key())) {
-                m_settings->network()->setItemProperty(newItemId, it.key(), it.value().toVariant());
-            }
-        }
-    }
+    for (const QJsonValue& val : items)
+        appendSavedItem(layout, val.toObject(), targetZone);
 
     if (data.contains("yOffset")) {
-        m_settings->network()->setZoneYOffset(targetZone, data["yOffset"].toInt());
+        layout.setZoneYOffset(targetZone, data["yOffset"].toInt());
     }
+
+    const QString reason = commitLayout(layout.layoutConfiguration());
+    if (!reason.isEmpty())
+        return reason;
 
     DIAG_DEBUG(APP, "WidgetLibrary") << "Applied zone" << entryId
              << "to" << targetZone << "with" << items.size() << "items";
-    return true;
+    return {};
 }
 
-bool WidgetLibrary::applyLayout(const QString& entryId, bool applyTheme)
+QString WidgetLibrary::applyLayout(const QString& entryId, bool applyTheme)
 {
     QJsonObject entry = readEntryFile(entryId);
     if (entry.isEmpty() || entry["type"].toString() != "layout") {
         DIAG_WARN(APP, "WidgetLibrary") << "Invalid layout entry:" << entryId;
-        return false;
+        return QStringLiteral("operationFailed");
     }
 
     QJsonObject data = entry["data"].toObject();
     QJsonObject layoutObj = data["layout"].toObject();
 
     if (layoutObj.isEmpty())
-        return false;
+        return QStringLiteral("operationFailed");
 
     QJsonObject zones = layoutObj["zones"].toObject();
     int counter = 1;
@@ -545,7 +546,9 @@ bool WidgetLibrary::applyLayout(const QString& entryId, bool applyTheme)
     layoutObj["zones"] = zones;
 
     QString layoutJson = QString::fromUtf8(QJsonDocument(layoutObj).toJson(QJsonDocument::Compact));
-    m_settings->network()->setLayoutConfiguration(layoutJson);
+    const QString reason = commitLayout(layoutJson);
+    if (!reason.isEmpty())
+        return reason;
 
     if (applyTheme && !data["theme"].isNull()) {
         QVariantMap themeColors = data["theme"].toObject().toVariantMap();
@@ -556,7 +559,7 @@ bool WidgetLibrary::applyLayout(const QString& entryId, bool applyTheme)
 
     DIAG_DEBUG(APP, "WidgetLibrary") << "Applied layout" << entryId
              << "(theme:" << applyTheme << ")";
-    return true;
+    return {};
 }
 
 // --- Thumbnails ---

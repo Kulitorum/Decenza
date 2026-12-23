@@ -201,6 +201,45 @@ private slots:
         QCOMPARE(settings.theme()->backgroundPreset(), QStringLiteral("espresso"));
         QCOMPARE(settings.theme()->backgroundPattern(), QStringLiteral("dots"));
     }
+
+    void applyingAnItemWritesOnceAndNeverOverfillsTheLayout()
+    {
+        Settings settings;
+        SettingsNetwork* network = settings.network();
+        const QString previousLayout = network->layoutConfiguration();
+        const auto restore = qScopeGuard([&] { network->setLayoutConfiguration(previousLayout); });
+        network->setLayoutConfiguration(QStringLiteral(
+            R"({"zones":{"topLeft":[{"type":"custom","id":"custom1"}]},"offsets":{}})"));
+        const QString image(100 * 1024, QLatin1Char('x'));
+        QVERIFY(network->setItemProperties(QStringLiteral("custom1"),
+            {{QStringLiteral("image"), image}, {QStringLiteral("content"), QStringLiteral("Logo")}}));
+        WidgetLibrary library(&settings);
+        const QString entryId = library.addItemFromLayout(QStringLiteral("custom1"));
+        QVERIFY(!entryId.isEmpty());
+        const auto cleanup = qScopeGuard([&] { library.removeEntry(entryId); });
+        NativeLibraryServiceSource source(library, settings);
+        QSignalSpy completed(&source, &NativeLibraryServiceSource::operationCompleted);
+        QSignalSpy written(network, &SettingsNetwork::layoutConfigurationChanged);
+        const auto apply = [&](const QString& requestId) {
+            source.execute(requestId, QStringLiteral("applyItem"),
+                {{QStringLiteral("entryId"), entryId}, {QStringLiteral("targetZone"), QStringLiteral("statusBar")},
+                 {QStringLiteral("expectedLayout"), network->layoutConfiguration()}});
+            return completed.takeLast();
+        };
+
+        QCOMPARE(apply(QStringLiteral("fits")).at(2).toBool(), true);
+        QCOMPARE(written.size(), 1);
+        const QVariantMap added = network->getZoneItems(QStringLiteral("statusBar")).last().toMap();
+        QCOMPARE(added.value(QStringLiteral("image")).toString(), image);
+        QCOMPARE(added.value(QStringLiteral("content")).toString(), QStringLiteral("Logo"));
+        QCOMPARE(added.value(QStringLiteral("id")).toString(), QStringLiteral("custom2"));
+
+        const QString full = network->layoutConfiguration();
+        const QList<QVariant> refused = apply(QStringLiteral("too-large"));
+        QCOMPARE(refused.at(2).toBool(), false);
+        QCOMPARE(refused.at(4).toString(), QStringLiteral("tooLarge"));
+        QCOMPARE(network->layoutConfiguration(), full);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestLibraryService)

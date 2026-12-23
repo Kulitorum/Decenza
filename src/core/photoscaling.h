@@ -33,13 +33,14 @@ inline bool isEmbeddedPhoto(QStringView href)
 
 // Qt opens whatever file or network share an SVG's <image> names
 // (Qt 6.12, qtsvg/src/svg/qsvghandler.cpp:1970-1983) or its xml-stylesheet instruction names
-// (:4205-4239), so only embedded pictures and no instructions pass.
+// (:4205-4239), so only embedded pictures and no stylesheets pass.
 inline bool svgIsSelfContained(QIODevice& svg)
 {
     QXmlStreamReader xml(&svg);
     while (!xml.atEnd()) {
         const auto token = xml.readNext();
-        if (token == QXmlStreamReader::ProcessingInstruction)
+        if (token == QXmlStreamReader::ProcessingInstruction
+            && xml.processingInstructionTarget() == QLatin1String("xml-stylesheet"))
             return false;
         if (token != QXmlStreamReader::StartElement || xml.name() != QLatin1String("image"))
             continue;

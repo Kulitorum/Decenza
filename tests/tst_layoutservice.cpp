@@ -462,6 +462,10 @@ private slots:
         QTest::newRow("svg-with-stylesheet-file") << "logo.svg"
             << QByteArray("<?xml-stylesheet type=\"text/css\" href=\"/tmp/x.css\"?>"
                           "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='10'/>") << QSize(0, 0) << false;
+        // Illustrator wraps its metadata in xpacket instructions.
+        QTest::newRow("svg-with-xpacket") << "logo.svg"
+            << QByteArray("<svg xmlns='http://www.w3.org/2000/svg' width='40' height='10'>"
+                          "<?xpacket begin='' id='x'?><?xpacket end='w'?></svg>") << QSize(960, 240) << true;
         QTest::newRow("svg-with-broken-png") << "logo.svg"
             << svgShowing("data:image/png;base64," + png(small).first(40).toBase64()) << QSize(0, 0) << false;
         QTest::newRow("svg-with-embedded-png") << "logo.svg"

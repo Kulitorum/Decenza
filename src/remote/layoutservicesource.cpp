@@ -16,7 +16,6 @@
 
 namespace {
 constexpr qint64 kMaximumSafeRevision = 9007199254740991LL;
-constexpr qsizetype kMaximumConfigurationBytes = 256 * 1024;
 constexpr qsizetype kMaximumItemsPerZone = 128;
 
 bool boundedString(const QVariant& value, QString* output, qsizetype maxLength = 128)
@@ -76,7 +75,7 @@ bool validFieldsSize(const QVariantMap& fields)
 {
     if (!validJsonValue(QVariant::fromValue(fields))) return false;
     return QJsonDocument(QJsonObject::fromVariantMap(fields)).toJson(QJsonDocument::Compact).size()
-        <= kMaximumConfigurationBytes;
+        <= SettingsNetwork::MaximumLayoutBytes;
 }
 
 bool validZone(const QVariantMap& fields, const QString& key, QString* value,
@@ -277,7 +276,7 @@ void NativeLayoutServiceSource::publishSnapshot(bool advanceRevision)
 {
     if (advanceRevision && m_revision < kMaximumSafeRevision) ++m_revision;
     const QString configuration = m_settings.layoutConfiguration();
-    if (configuration.toUtf8().size() > kMaximumConfigurationBytes) {
+    if (configuration.toUtf8().size() > SettingsNetwork::MaximumLayoutBytes) {
         setReady(false);
         setErrorMessage(QStringLiteral("Layout configuration exceeds 256 KiB."));
         setLayoutConfiguration({});
@@ -301,7 +300,7 @@ void NativeLayoutServiceSource::complete(const QString& requestId, const QString
 {
     QString configuration = m_settings.layoutConfiguration();
     QString finalReason = reason;
-    if (configuration.toUtf8().size() > kMaximumConfigurationBytes) {
+    if (configuration.toUtf8().size() > SettingsNetwork::MaximumLayoutBytes) {
         configuration.clear();
         success = false;
         finalReason = QStringLiteral("responseTooLarge");
@@ -335,7 +334,7 @@ void NativeLayoutServiceSource::execute(QString requestId, qint64 expectedRevisi
         complete(requestId, operation, false, reason);
         return;
     }
-    if (preview.layoutConfiguration().toUtf8().size() > kMaximumConfigurationBytes) {
+    if (preview.layoutConfiguration().toUtf8().size() > SettingsNetwork::MaximumLayoutBytes) {
         complete(requestId, operation, false, QStringLiteral("tooLarge"));
         return;
     }

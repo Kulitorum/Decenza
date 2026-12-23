@@ -3092,9 +3092,6 @@ void TestCustomWidgetHtml::sharedEscapeWaitsForPageReleaseGuard()
     item->setParentItem(nullptr);
 }
 
-// Bar items that take a double-tap hold a tap for that window, so two tapped in quick
-// succession both reach open(). Runs the shipping popup handlers against real popups,
-// whose exit outlasts the next one's entry as on the device.
 // Drives the shipping zone editor with the mouse; only its services and controls are stand-ins.
 void TestCustomWidgetHtml::layoutChipsMoveOnlyWhereTheyAreDropped()
 {
@@ -3223,6 +3220,9 @@ void TestCustomWidgetHtml::layoutChipsMoveOnlyWhereTheyAreDropped()
     QCOMPARE(drag(a0, {a1, QPoint(500, a1.y())}), QStringLiteral("topLeft 0>1"));
 }
 
+// Bar items that take a double-tap hold a tap for that window, so two tapped in quick
+// succession both reach open(). Runs the shipping popup handlers against real popups,
+// whose exit outlasts the next one's entry as on the device.
 void TestCustomWidgetHtml::barPopupsOpenOneAtATime()
 {
     const QString actionsSource = readSource(QStringLiteral("/qml/components/HomePresetActions.qml"));

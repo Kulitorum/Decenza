@@ -43,3 +43,7 @@ The host SHALL reduce the image to at most 960×240 pixels and 48 KB and SHALL s
 #### Scenario: Layout is full
 - **WHEN** saving an image would take the layout over its size limit
 - **THEN** the save SHALL be refused with a message that the layout has no room for the image
+
+#### Scenario: Applying a saved widget to a full layout
+- **WHEN** applying a library entry would take the layout over its size limit
+- **THEN** it SHALL be refused with that message and the layout SHALL be unchanged

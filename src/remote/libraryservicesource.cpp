@@ -175,14 +175,14 @@ void NativeLibraryServiceSource::execute(QString requestId, QString operation,
             finish(requestId, false, {}, QStringLiteral("conflict"));
             return;
         }
-        bool ok = false;
+        QString reason;
         if (operation == QLatin1String("applyItem"))
-            ok = m_library.applyItem(id, args.value(QStringLiteral("targetZone")).toString());
+            reason = m_library.applyItem(id, args.value(QStringLiteral("targetZone")).toString());
         else if (operation == QLatin1String("applyZone"))
-            ok = m_library.applyZone(id, args.value(QStringLiteral("targetZone")).toString());
+            reason = m_library.applyZone(id, args.value(QStringLiteral("targetZone")).toString());
         else
-            ok = m_library.applyLayout(id, args.value(QStringLiteral("applyTheme")).toBool());
-        finish(requestId, ok, {{QStringLiteral("entryId"), id}}, ok ? QString() : QStringLiteral("operationFailed"));
+            reason = m_library.applyLayout(id, args.value(QStringLiteral("applyTheme")).toBool());
+        finish(requestId, reason.isEmpty(), {{QStringLiteral("entryId"), id}}, reason);
     } else if (operation == QLatin1String("applyTheme")) {
         const QVariantMap expected = args.value(QStringLiteral("expectedTheme")).toMap();
         if (expected != m_settings.theme()->customThemeColors()) {
