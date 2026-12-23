@@ -269,7 +269,6 @@ extern "C" const char* __ubsan_default_options()
 #include "history/shotprojection.h"
 #include "mcp/mcpserver.h"
 #include "network/remoteaccess.h"
-#include "network/relayclient.h"
 #include "weather/weathermanager.h"
 #include "models/flowcalibrationmodel.h"
 
@@ -1585,21 +1584,6 @@ int main(int argc, char *argv[])
     mainController.shotServer()->setRemoteMcpAccess(&remoteAccess);
     // registerAllTools() is deferred until after AccessibilityManager is created (below)
 
-    // Relay client for Pocket app remote control via AWS WebSocket
-    RelayClient relayClient(&de1Device, &machineState, &settings);
-    mainController.shotServer()->setRelayClient(&relayClient);
-    if (!settings.app()->pocketPairingToken().isEmpty() && settings.app()->screenCaptureEnabled()) {
-        relayClient.setEnabled(true);
-    }
-
-    QObject::connect(settings.app(), &SettingsApp::screenCaptureEnabledChanged, [&relayClient, &settings]() {
-        if (settings.app()->screenCaptureEnabled() && !settings.app()->pocketPairingToken().isEmpty()) {
-            relayClient.setEnabled(true);
-        } else {
-            relayClient.setEnabled(false);
-        }
-    });
-
 #ifdef Q_OS_ANDROID
     // Quiet anything that owns a long-lived QSocketNotifier before Android's
     // PackageInstaller takes over: the system reaps our fds during the handover
@@ -1608,11 +1592,10 @@ int main(int argc, char *argv[])
     // so AutoConnection resolves to Direct and the teardown finishes before the JNI
     // dispatch. Keep both emit sites on the main thread, or it silently goes queued.
     // No restore on cancel. CrashReporter is wired separately below.
-    auto quietNetworkForApkInstall = [&mainController, &sharedNetworkManager, &relayClient]() {
+    auto quietNetworkForApkInstall = [&mainController, &sharedNetworkManager]() {
         DIAG_DEBUG(APP, "main") << "Quieting network services for APK install handover";
         mainController.shotServer()->stop();
         sharedNetworkManager.clearConnectionCache();
-        relayClient.shutdown();
     };
     QObject::connect(mainController.updateChecker(), &UpdateChecker::aboutToDispatchInstall,
                      &mainController, quietNetworkForApkInstall);
@@ -3362,7 +3345,6 @@ int main(int argc, char *argv[])
     if (!engine.rootObjects().isEmpty()) {
         QQuickWindow* window = qobject_cast<QQuickWindow*>(engine.rootObjects().constFirst());
         if (window) {
-            relayClient.setWindow(window);
             // Which backend the device picked (Vulkan/GL/Metal/D3D) — for field reports of
             // rendering faults. Queued: the signal comes from the render thread. Logged now if
             // the first expose already initialised it.
@@ -3869,17 +3851,11 @@ int main(int argc, char *argv[])
     });
 
     // Cleanup on exit
-    QObject::connect(&app, &QCoreApplication::aboutToQuit, [&accessibilityManager, &batteryManager, &de1Device, &de1ReconnectTimer, &physicalScale, &engine, &weightThread, &relayClient, &machineStatusSnapshot, &mainController, &scaleReconnectTimer, &bleManager, &shotHistoryExporter, &settings]() {
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, [&accessibilityManager, &batteryManager, &de1Device, &de1ReconnectTimer, &physicalScale, &engine, &weightThread, &machineStatusSnapshot, &mainController, &scaleReconnectTimer, &bleManager, &shotHistoryExporter, &settings]() {
         DIAG_DEBUG(APP, "main") << "Application exiting - shutting down devices";
 
         // So the Home Screen widget doesn't keep showing the last live state.
         machineStatusSnapshot.publishDisconnected();
-
-        // Stop screen capture FIRST: if it fires during the BLE drain wait below,
-        // grabWindow() can deadlock against a stopping render thread (especially
-        // Android/Samsung A8). shutdown(), not setEnabled(false), which is a no-op
-        // when already disabled and closes the socket asynchronously.
-        relayClient.shutdown();
 
         // Prevents the screensaver activating. Qt.quit() does NOT trigger
         // ApplicationWindow.onClosing, so this covers all exit paths.
