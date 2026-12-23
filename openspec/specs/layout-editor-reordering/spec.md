@@ -7,7 +7,7 @@ Defines how widgets are reordered within a zone in the in-app and web layout edi
 
 ### Requirement: Drag-and-drop reordering of widgets within a zone
 
-Both the in-app layout editor and the web layout editor SHALL let a user reorder the widgets within a zone by dragging a widget to a new position in that zone. Dragging SHALL replace the prior select-then-arrow interaction as the primary reordering method. Reordering SHALL persist through the existing reorder mechanism (through the shared layout service) so existing layouts and storage are unchanged.
+Both the in-app layout editor and the web layout editor SHALL let a user reorder the widgets within a zone by dragging a widget to a new position in that zone, and move a widget to another zone by dropping it there. Dragging SHALL replace the prior select-then-arrow interaction as the primary reordering method. Reordering SHALL persist through the existing reorder mechanism (through the shared layout service) so existing layouts and storage are unchanged.
 
 #### Scenario: Drag a widget to a new position in-app
 
@@ -28,9 +28,19 @@ Both the in-app layout editor and the web layout editor SHALL let a user reorder
 
 #### Scenario: Drag within a zone only
 
-- **WHEN** a user drags a widget
-- **THEN** reordering SHALL be constrained to the widget's own zone (this change does not introduce cross-zone dragging)
-- **AND** a drag released outside any valid position SHALL leave the order unchanged
+- **WHEN** a user drags a widget and drops it in its own zone
+- **THEN** only that zone's order SHALL change
+
+#### Scenario: Drag to another zone
+
+- **WHEN** a user drops a widget on another zone
+- **THEN** the widget SHALL move to that zone, at the marked position, and SHALL keep its options
+- **AND** the zone and position SHALL be marked while the widget is held over them
+
+#### Scenario: Dropped outside every zone
+
+- **WHEN** a user releases a dragged widget outside every zone, including after crossing one
+- **THEN** every zone SHALL keep its order
 
 ### Requirement: Removal of the arrow-based reordering controls
 
