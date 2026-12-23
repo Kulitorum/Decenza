@@ -13,6 +13,8 @@ and a bundled icon or emoji, so there is no way to put a picture of one's own on
   and saved widgets, and is not part of the screensaver's pictures.
 - The layout service accepts one edit as large as the layout itself (256 KB, was 64 KB), since an
   image, or a saved zone holding several, exceeds the old limit.
+- Dragging a widget over another zone in the layout editor shuffled that zone and moved nothing. A
+  widget dropped on another zone now moves there; dropped elsewhere, it goes back.
 
 ## Capabilities
 
@@ -22,7 +24,7 @@ and a bundled icon or emoji, so there is no way to put a picture of one's own on
 
 ### Modified Capabilities
 
-None.
+- `layout-editor-reordering`: a widget can be dropped on another zone to move it there.
 
 ## Impact
 

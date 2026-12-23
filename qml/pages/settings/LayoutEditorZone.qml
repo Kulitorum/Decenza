@@ -20,6 +20,8 @@ Rectangle {
     property bool showPositionControls: false
     property int yOffset: 0
     property real zoneScale: 1.0
+    // Hosts a chip while it is dragged. Outside the zones, so the chip stays above all of them.
+    required property Item dragLayer
 
     // True while a chip is being dragged for reorder (suppresses selection
     // highlight so it doesn't jump during live swaps).
@@ -31,8 +33,8 @@ Rectangle {
     implicitHeight: zoneContent.implicitHeight + Theme.scaled(20)
     color: Theme.surfaceColor
     radius: Theme.cardRadius
-    border.color: zoneSelected ? Theme.primaryColor : Theme.borderColor
-    border.width: zoneSelected ? 2 : 1
+    border.color: zoneSelected || zoneDrop.containsDrag ? Theme.primaryColor : Theme.borderColor
+    border.width: zoneSelected || zoneDrop.containsDrag ? 2 : 1
 
     ColumnLayout {
         id: zoneContent
@@ -151,6 +153,7 @@ Rectangle {
 
         // Items in zone
         Flow {
+            id: chipFlow
             Layout.fillWidth: true
             spacing: Theme.spacingSmall
 
@@ -161,6 +164,7 @@ Rectangle {
             // Drag-to-reorder chips: the DelegateModel live-swaps during the drag and
             // reorder(from,to) persists on release. Pattern from FavoritesListView.qml.
             Repeater {
+                id: chips
                 model: DelegateModel {
                     id: visualModel
                     model: root.items
@@ -202,8 +206,9 @@ Rectangle {
 
                             Drag.active: dragMa.drag.active
                             Drag.source: chipDelegate
-                            // A zone's slots take only its own chips: itemIndex counts within one zone.
-                            Drag.keys: [root.zoneName]
+                            // A zone's slots take only its own chips (itemIndex counts within one zone);
+                            // the other zones take the chip whole, through their ZoneDrop.
+                            Drag.keys: [root.zoneName, "layoutChip"]
                             Drag.hotSpot.x: width / 2
                             Drag.hotSpot.y: height / 2
 
@@ -211,7 +216,7 @@ Rectangle {
                             // renders above siblings and moves freely.
                             states: State {
                                 when: dragMa.drag.active
-                                ParentChange { target: chipBody; parent: dragLayer }
+                                ParentChange { target: chipBody; parent: root.dragLayer }
                             }
 
                             RowLayout {
@@ -381,7 +386,11 @@ Rectangle {
                                     }
                                 }
                                 onReleased: function(mouse) {
-                                    if (!root.contains(dragMa.mapToItem(root, mouse.x, mouse.y))) {
+                                    let target = chipBody.Drag.target as ZoneDrop
+                                    if (target && root._dragging) {
+                                        rollBack()
+                                        root.movedToZone(chipDelegate.modelData.id, target.zoneName, target.dropIndex)
+                                    } else if (!root.contains(dragMa.mapToItem(root, mouse.x, mouse.y))) {
                                         rollBack()
                                     } else if (root._dragging) {
                                         let endIndex = chipDelegate.itemIndex
@@ -572,10 +581,59 @@ Rectangle {
         onClicked: root.zoneTapped()
     }
 
-    Item {
-        id: dragLayer
+    component ZoneDrop: DropArea {
+        property string zoneName
+        property int dropIndex: -1
+    }
+
+    // Takes chips from the other zones. Behind the slots, which refuse those chips.
+    ZoneDrop {
+        id: zoneDrop
         anchors.fill: parent
-        z: 100
+        z: -1
+        keys: ["layoutChip"]
+        zoneName: root.zoneName
+        onEntered: function(drag) {
+            if (drag.keys.includes(root.zoneName))
+                drag.accepted = false
+            else
+                root.updateDrop(drag.x, drag.y)
+        }
+        onPositionChanged: function(drag) { root.updateDrop(drag.x, drag.y) }
+        onExited: dropIndex = -1
+    }
+
+    // Where a chip from another zone would land.
+    Rectangle {
+        id: dropMarker
+        visible: zoneDrop.containsDrag
+        width: Theme.scaled(3)
+        height: Theme.scaled(36)
+        radius: width / 2
+        color: Theme.primaryColor
+    }
+
+    function updateDrop(x: real, y: real): void {
+        let p = chipFlow.mapFromItem(zoneDrop, x, y)
+        // Over the zone's title or margins, aim at the nearest row.
+        let py = Math.max(0, Math.min(p.y, chipFlow.height - 1))
+        let gap = chipFlow.spacing / 2
+        let i = 0
+        let mark = Qt.point(0, 0)
+        for (; i < chips.count; i++) {
+            let chip = chips.itemAt(i)
+            if (py < chip.y - gap)
+                break  // Past the end of the row above: stay there.
+            if (py < chip.y + chip.height + gap && p.x < chip.x + chip.width / 2) {
+                mark = Qt.point(chip.x - gap, chip.y)
+                break
+            }
+            mark = Qt.point(chip.x + chip.width + gap, chip.y)
+        }
+        zoneDrop.dropIndex = i
+        let q = chipFlow.mapToItem(root, mark.x, mark.y)
+        dropMarker.x = q.x - dropMarker.width / 2
+        dropMarker.y = q.y
     }
 
     function getTextChipLabel(item) {
@@ -634,6 +692,7 @@ Rectangle {
     signal moveLeft(string itemId)
     signal moveRight(string itemId)
     signal reorder(int fromIndex, int toIndex)
+    signal movedToZone(string itemId, string toZone, int toIndex)
     signal addItemRequested(string type)
     signal moveUp()
     signal moveDown()
