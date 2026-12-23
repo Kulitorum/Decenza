@@ -24,17 +24,24 @@ inline bool isEmbeddedPhoto(QStringView href)
         return false;
     QByteArray picture = QByteArray::fromBase64(url.sliced(comma + 1));
     QBuffer buffer(&picture);
-    const QByteArray format = QImageReader(&buffer).format();
-    return format == "png" || format == "jpeg" || format == "webp" || format == "gif";
+    QImageReader reader(&buffer);
+    const QByteArray format = reader.format();
+    // It must decode: Qt opens the whole link as a file path when it does not (:1970-1981).
+    return (format == "png" || format == "jpeg" || format == "webp" || format == "gif")
+        && !reader.read().isNull();
 }
 
 // Qt opens whatever file or network share an SVG's <image> names
-// (Qt 6.12, qtsvg/src/svg/qsvghandler.cpp:1970-1983), so only embedded pictures pass.
+// (Qt 6.12, qtsvg/src/svg/qsvghandler.cpp:1970-1983) or its xml-stylesheet instruction names
+// (:4205-4239), so only embedded pictures and no instructions pass.
 inline bool svgIsSelfContained(QIODevice& svg)
 {
     QXmlStreamReader xml(&svg);
     while (!xml.atEnd()) {
-        if (xml.readNext() != QXmlStreamReader::StartElement || xml.name() != QLatin1String("image"))
+        const auto token = xml.readNext();
+        if (token == QXmlStreamReader::ProcessingInstruction)
+            return false;
+        if (token != QXmlStreamReader::StartElement || xml.name() != QLatin1String("image"))
             continue;
         const auto attributes = xml.attributes();
         for (const auto& attribute : attributes) {

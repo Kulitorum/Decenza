@@ -459,6 +459,11 @@ private slots:
         QTest::newRow("svg-naming-a-file") << "logo.svg" << svgNamingFile << QSize(0, 0) << false;
         QTest::newRow("svg-hiding-an-svg") << "logo.svg"
             << svgShowing("data:image/png;base64," + svgNamingFile.toBase64()) << QSize(0, 0) << false;
+        QTest::newRow("svg-with-stylesheet-file") << "logo.svg"
+            << QByteArray("<?xml-stylesheet type=\"text/css\" href=\"/tmp/x.css\"?>"
+                          "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='10'/>") << QSize(0, 0) << false;
+        QTest::newRow("svg-with-broken-png") << "logo.svg"
+            << svgShowing("data:image/png;base64," + png(small).first(40).toBase64()) << QSize(0, 0) << false;
         QTest::newRow("svg-with-embedded-png") << "logo.svg"
             << svgShowing("data:image/png;base64," + png(small).toBase64()) << QSize(960, 240) << true;
         // Random text does not compress: left in, it alone would exceed the limit at any size.
