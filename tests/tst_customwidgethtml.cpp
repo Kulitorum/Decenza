@@ -1100,11 +1100,11 @@ void TestCustomWidgetHtml::roundTripPreservesExplicitColourAndSize()
     const QString html = DocumentFormatter::segmentsToHtml(segments);
     QVERIFY2(html.contains(QStringLiteral("color:#00cc6d")), qPrintable(html));
     QVERIFY2(html.contains(QStringLiteral("font-size:28px")), qPrintable(html));
+    // The editor picks the fallback: a widget showing an image may have no text.
+    QCOMPARE(DocumentFormatter::segmentsToHtml({}), QString());
 }
 
 // The two states must be distinguishable, because they mean opposite things:
-    // The editor picks the fallback: a widget showing an image may have no text.
-    QCOMPARE(DocumentFormatter::segmentsToHtml({}), QString());
 //
 //   - NO stored colour is the "Default" state: the text follows the widget's theme colour.
 //     That absence is load-bearing — emitting a colour here would pin every custom widget
