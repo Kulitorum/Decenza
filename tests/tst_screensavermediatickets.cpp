@@ -294,7 +294,7 @@ void tst_ScreensaverMediaTickets::sharedMediaImportUsesACompleteLeaseAndRejectsD
     const QVariantMap row = manager.getPersonalMediaList().first().toMap();
     QCOMPARE(row.value(QStringLiteral("filename")).toString(), QStringLiteral("Holiday.png"));
     const QString storedPath = row.value(QStringLiteral("path")).toString();
-    QCOMPARE(QImage(storedPath).size(), QSize(1280, 800));
+    QCOMPARE(QImage(storedPath).size(), QSize(4, 3));
     QFile stored(storedPath);
     QVERIFY(stored.open(QIODevice::ReadOnly));
     const QByteArray preserved = stored.readAll();

@@ -9,6 +9,7 @@
 #include <QStandardPaths>
 #include <QScopeGuard>
 #include <QNetworkAccessManager>
+#include <QBuffer>
 #include <QImage>
 #include <QDir>
 #include <QFile>
@@ -336,6 +337,42 @@ private slots:
         QVERIFY(source.backgroundImageId().isEmpty());
         QVERIFY(settings.theme()->backgroundImagePath().isEmpty());
         QVERIFY(source.revision() > selectedRevision);
+    }
+
+    // Black bars or a sideways picture are baked in here, where no display code can undo them.
+    void preparedPhotosKeepTheirShapeRotationAndTransparency()
+    {
+        QTemporaryDir input;
+        QTemporaryDir output;
+        QVERIFY(input.isValid() && output.isValid());
+        const auto prepare = [&](const QString& name) {
+            const auto prepared = PersonalMediaPreparation::prepare(input.filePath(name), name,
+                output.path(), std::make_shared<std::atomic_bool>(false));
+            return QImage(prepared.path);
+        };
+
+        QImage photo(2400, 1600, QImage::Format_RGB32);
+        photo.fill(Qt::blue);
+        QByteArray jpeg;
+        QBuffer buffer(&jpeg);
+        QVERIFY(buffer.open(QIODevice::WriteOnly) && photo.save(&buffer, "JPEG"));
+        // Qt writes no EXIF (qjpeghandler.cpp:1130-1133), so add orientation 6 after the SOI marker.
+        jpeg.insert(2, QByteArray::fromHex("ffe10022" "457869660000" "4d4d002a00000008"
+                                           "0001" "011200030000000100060000" "00000000"));
+        QFile portraitFile(input.filePath(QStringLiteral("portrait.jpg")));
+        QVERIFY(portraitFile.open(QIODevice::WriteOnly));
+        QCOMPARE(portraitFile.write(jpeg), jpeg.size());
+        portraitFile.close();
+        const QImage portrait = prepare(QStringLiteral("portrait.jpg"));
+        QCOMPARE(portrait.size(), QSize(1280, 1920));
+        QVERIFY(portrait.pixelColor(2, 2).blue() > 200);
+
+        QImage logo(300, 100, QImage::Format_ARGB32);
+        logo.fill(Qt::transparent);
+        QVERIFY(logo.save(input.filePath(QStringLiteral("logo.png"))));
+        const QImage savedLogo = prepare(QStringLiteral("logo.png"));
+        QCOMPARE(savedLogo.size(), logo.size());
+        QCOMPARE(savedLogo.pixelColor(0, 0).alpha(), 0);
     }
 
     void appliesSharedMachineThemeAndBackgroundSettingsWithCas()
