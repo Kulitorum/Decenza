@@ -10,8 +10,7 @@
 // No network, settings or QObject ownership.
 namespace PersonalMediaPreparation {
 inline constexpr qint64 MaximumFileBytes = 500 * 1024 * 1024;
-bool resizeImage(const QString& inputPath, const QString& outputPath, int maxWidth, int maxHeight);
-bool resizeVideo(const QString& inputPath, const QString& outputPath, int maxWidth, int maxHeight,
+bool resizeVideo(const QString& inputPath, const QString& outputPath,
                  const std::shared_ptr<std::atomic_bool>& cancelled = {});
 QDateTime extractImageDate(const QString& imagePath, const std::shared_ptr<std::atomic_bool>& cancelled = {});
 QDateTime extractVideoDate(const QString& videoPath, const std::shared_ptr<std::atomic_bool>& cancelled = {});

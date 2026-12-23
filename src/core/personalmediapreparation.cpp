@@ -14,7 +14,6 @@
 #include <QMimeDatabase>
 #include <QMimeType>
 #include <QStringList>
-#include <QPainter>
 #include <exception>
 #ifndef Q_OS_IOS
 #include <QProcess>
@@ -44,64 +43,32 @@ bool finishProcess(QProcess& process, int timeoutMs, const std::shared_ptr<std::
 #endif
 
 namespace {
-bool writeDecodedImage(const QImage& image, const QString& inputPath,
-                       const QString& outputPath, int maxWidth, int maxHeight)
+// The screensaver and background crop to fill (PreserveAspectCrop), so an upload keeps its own
+// shape: large enough to cover this box, never padded to it.
+constexpr QSize CoverSize(1280, 800);
+
+bool writeDecodedImage(const QImage& image, const QString& inputPath, const QString& outputPath)
 {
-    QImage scaled = image.scaled(maxWidth, maxHeight, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    if (scaled.isNull()) {
+    const QSize target = image.size().scaled(CoverSize, Qt::KeepAspectRatioByExpanding);
+    const QImage result = target.width() < image.width()
+        ? image.scaled(target, Qt::IgnoreAspectRatio, Qt::SmoothTransformation) : image;
+    if (result.isNull()) {
         DIAG_WARN(NETWORK, "MediaPreparation") << "Failed to scale image (memory?):" << inputPath;
         return false;
     }
-
-    QImage result(maxWidth, maxHeight, QImage::Format_RGB32);
-    result.fill(Qt::black);
-
-    int x = (maxWidth - scaled.width()) / 2;
-    int y = (maxHeight - scaled.height()) / 2;
-
-    QPainter painter(&result);
-    painter.drawImage(x, y, scaled);
-    painter.end();
-
-    QString ext = QFileInfo(outputPath).suffix().toLower();
-    if (ext == "jpg" || ext == "jpeg") {
-        return result.save(outputPath, "JPEG", 85);
-    } else if (ext == "png") {
-        return result.save(outputPath, "PNG");
-    } else {
-        return result.save(outputPath);
-    }
+    const QString ext = QFileInfo(outputPath).suffix().toLower();
+    return ext == "jpg" || ext == "jpeg" ? result.save(outputPath, "JPEG", 85)
+                                         : result.save(outputPath);
 }
 } // namespace
 
-bool resizeImage(const QString& inputPath, const QString& outputPath, int maxWidth, int maxHeight)
-{
-    try {
-        QImage image(inputPath);
-        if (image.isNull()) {
-            DIAG_WARN(NETWORK, "MediaPreparation") << "Failed to load image:" << inputPath;
-            return false;
-        }
-
-        return writeDecodedImage(image, inputPath, outputPath, maxWidth, maxHeight);
-    } catch (const std::exception& e) {
-        DIAG_WARN(NETWORK, "MediaPreparation") << "Exception in resizeImage:" << e.what();
-        return false;
-    } catch (...) {
-        DIAG_WARN(NETWORK, "MediaPreparation") << "Unknown exception in resizeImage";
-        return false;
-    }
-}
-
-bool resizeVideo(const QString& inputPath, const QString& outputPath, int maxWidth, int maxHeight,
+bool resizeVideo(const QString& inputPath, const QString& outputPath,
                  const std::shared_ptr<std::atomic_bool>& cancelled)
 {
 #ifdef Q_OS_IOS
     // QProcess is not available on iOS - can't run FFmpeg
     Q_UNUSED(inputPath)
     Q_UNUSED(outputPath)
-    Q_UNUSED(maxWidth)
-    Q_UNUSED(maxHeight)
     Q_UNUSED(cancelled)
     DIAG_WARN(NETWORK, "MediaPreparation") << "Video resizing not supported on iOS (no QProcess)";
     return false;
@@ -124,11 +91,10 @@ bool resizeVideo(const QString& inputPath, const QString& outputPath, int maxWid
     }
 #endif
 
-    // Scale to fit, then pad with black to the exact size.
-    QString filterChain = QString(
-        "scale='min(%1,iw)':'min(%2,ih)':force_original_aspect_ratio=decrease,"
-        "pad=%1:%2:(ow-iw)/2:(oh-ih)/2:black"
-    ).arg(maxWidth).arg(maxHeight);
+    // Cover CoverSize without enlarging. libx264 needs even dimensions.
+    const QString filterChain = QStringLiteral(
+        "scale='min(%1,iw)':'min(%2,ih)':force_original_aspect_ratio=increase:force_divisible_by=2"
+    ).arg(CoverSize.width()).arg(CoverSize.height());
 
     QStringList args;
     args << "-y"  // Overwrite output
@@ -334,6 +300,8 @@ Result prepare(const QString& inputPath, const QString& originalName,
             || !size.isValid()) {
             result.reason = QStringLiteral("invalidMedia"); return result;
         }
+        // The saved copy carries no EXIF, so apply the camera's rotation to the pixels.
+        reader.setAutoTransform(true);
         // Decode before accepting: a matching signature with truncated pixels
         // is not a usable image. Keep Qt's existing decoder allocation cap
         // (Qt 6.12, qtbase/src/gui/image/qimageiohandler.cpp:542-550).
@@ -352,14 +320,14 @@ Result prepare(const QString& inputPath, const QString& originalName,
     bool resized = false;
     if (image) {
         try {
-            resized = writeDecodedImage(decoded, inputPath, output, 1280, 800);
+            resized = writeDecodedImage(decoded, inputPath, output);
         } catch (const std::exception& e) {
-            DIAG_WARN(NETWORK, "MediaPreparation") << "Exception in resizeImage:" << e.what();
+            DIAG_WARN(NETWORK, "MediaPreparation") << "Exception while resizing an image:" << e.what();
         } catch (...) {
-            DIAG_WARN(NETWORK, "MediaPreparation") << "Unknown exception in resizeImage";
+            DIAG_WARN(NETWORK, "MediaPreparation") << "Unknown exception while resizing an image";
         }
     } else {
-        resized = resizeVideo(inputPath, output, 1280, 800, cancelled);
+        resized = resizeVideo(inputPath, output, cancelled);
     }
     if (isCancelled()) { result.reason = QStringLiteral("cancelled"); return result; }
     if (!resized) {

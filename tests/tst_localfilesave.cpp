@@ -30,6 +30,7 @@ struct LocalFileSelectionTestAccess
     {
         return selection.m_saveDialogs.value(requestId);
     }
+    static QString path(const QUrl& url) { return LocalFileSelection::pathForUrl(url); }
 };
 
 struct OpaqueFileBundleStoreTestAccess
@@ -387,6 +388,16 @@ private slots:
         QTRY_COMPARE(inspected.size(), 3);
         QVERIFY(!inspected.last().at(1).toBool());
         QCOMPARE(inspected.last().at(3).toString(), QStringLiteral("fileSizeLimit"));
+    }
+
+    // Qt finds a browser file only by the exact name it registered, and QML hands back a QUrl.
+    void browserFileUrlKeepsItsRegisteredName()
+    {
+        const QString registered = QString::fromUtf8("weblocalfile:/1/Gold Coast café #1 50%.png");
+        const QString path = LocalFileSelectionTestAccess::path(QUrl(registered));
+        QCOMPARE(path, registered);
+        // openSelectedFile() passes the inspected path back through a local-file URL.
+        QCOMPARE(LocalFileSelectionTestAccess::path(QUrl::fromLocalFile(path)), registered);
     }
 
     void opaqueBundleUsesSequentialChunksAndReleaseRemovesTemporaryOutput()
