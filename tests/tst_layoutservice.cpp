@@ -451,6 +451,22 @@ private slots:
             << QByteArray(R"(<svg xmlns="http://www.w3.org/2000/svg" width="40" height="10">)"
                           R"(<circle cx="5" cy="5" r="4" fill="red"/></svg>)")
             << QSize(960, 240) << true;
+        const auto svgShowing = [](const QByteArray& href) -> QByteArray {
+            return "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink'"
+                   " width='40' height='10'><image width='40' height='10' xlink:href='" + href + "'/></svg>";
+        };
+        const QByteArray svgNamingFile = svgShowing("/tmp/x.png");
+        QTest::newRow("svg-naming-a-file") << "logo.svg" << svgNamingFile << QSize(0, 0) << false;
+        QTest::newRow("svg-hiding-an-svg") << "logo.svg"
+            << svgShowing("data:image/png;base64," + svgNamingFile.toBase64()) << QSize(0, 0) << false;
+        QTest::newRow("svg-with-embedded-png") << "logo.svg"
+            << svgShowing("data:image/png;base64," + png(small).toBase64()) << QSize(960, 240) << true;
+        // Random text does not compress: left in, it alone would exceed the limit at any size.
+        QImage tagged = small;
+        QString metadata;
+        for (int i = 0; i < 100 * 1024; ++i) metadata += QChar(33 + random.bounded(90));
+        tagged.setText(QStringLiteral("Software"), metadata);
+        QTest::newRow("large-metadata-dropped") << "logo.png" << png(tagged) << QSize(20, 5) << true;
         QTest::newRow("small-png-kept") << "logo.png" << png(small) << QSize(20, 5) << true;
         QTest::newRow("incompressible-alpha") << "logo.png" << png(noise) << QSize() << true;
         QTest::newRow("incompressible-opaque") << "photo.png"
