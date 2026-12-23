@@ -35,6 +35,26 @@ constexpr qint64 MaxDownloadBytes = ServiceValue::MaximumExactInteger;
 constexpr int MaxDirectoryEntriesVisited = 10000;
 constexpr int MaxConcurrentNativeInspections = 2;
 
+bool isBrowserPath(const QString& path)
+{
+    return path.startsWith(QLatin1String("weblocalfile:/"));
+}
+
+// Since Qt 6.12.1 a browser file cannot be opened without JSPI or asyncify
+// (qwasmlocalfileengine.cpp:151-158). It needs no opening here: size() comes from the
+// browser's File, and readNextChunk() reads the File directly.
+bool openForReading(QFile& file)
+{
+    return isBrowserPath(file.fileName()) ? file.exists() : file.open(QIODevice::ReadOnly);
+}
+
+QString displayName(const QString& path)
+{
+    // QFileInfo parses a browser path as a URL, which cuts the name at '#' or '?'.
+    return (isBrowserPath(path) ? path.section(QLatin1Char('/'), 2)
+                                : QFileInfo(path).fileName()).left(255);
+}
+
 bool validSaveFormat(const QString& name, qint64 bytes, const QString& mimeType,
                      const QString& filter)
 {
@@ -165,10 +185,11 @@ QString LocalFileSelection::pathForUrl(const QUrl& url)
 {
     if (url.isLocalFile()) return url.toLocalFile();
     // Qt 6.12 WebAssembly's file dialog returns `weblocalfile:/<id>/<name>`.
-    // Its file engine accepts that full URL as the QFile name; converting it
-    // toLocalFile() would discard the selected browser File handle.
+    // Its file engine looks the file up by that exact string with <name> unencoded
+    // (qwasmlocalfileengine.cpp:38-54, :63-68, Qt 6.12.1), so undo QUrl's encoding or a
+    // name with a space or accent is never found.
     if (url.scheme() == QLatin1String("weblocalfile"))
-        return url.toString(QUrl::FullyEncoded);
+        return QUrl::fromPercentEncoding(url.toEncoded());
 #ifdef Q_OS_ANDROID
     // Android's open picker returns a content:// document. Qt's content file engine opens it
     // for reading and reports its display name as fileName() (qfileinfo.cpp:829,
@@ -291,9 +312,9 @@ QVector<LocalFileSelection::SelectedFile> LocalFileSelection::inspectFileUrls(
         }
         for (const QString& candidate : candidates) {
             QFile file(candidate);
-            if (!file.open(QIODevice::ReadOnly)) { *reason = QStringLiteral("cannotReadFile"); break; }
+            if (!openForReading(file)) { *reason = QStringLiteral("cannotReadFile"); break; }
             const qint64 size = file.size();
-            const QString name = QFileInfo(candidate).fileName().left(255);
+            const QString name = displayName(candidate);
             if (size <= 0 || size > maximumFileBytes || !allowedFile(kind, name)) {
                 *reason = size <= 0 || size > maximumFileBytes
                     ? QStringLiteral("fileSizeLimit") : QStringLiteral("unsupportedFileType");
@@ -510,7 +531,7 @@ void LocalFileSelection::openFileWithLimit(const QString& requestId, const QUrl&
     }
     const QString path = pathForUrl(url);
     auto* file = path.isEmpty() ? nullptr : new QFile(path, this);
-    const bool ok = file && file->open(QIODevice::ReadOnly) && file->size() > 0
+    const bool ok = file && openForReading(*file) && file->size() > 0
         && file->size() <= maximumBytes;
     if (!ok) {
         if (file) { file->close(); file->deleteLater(); }
@@ -520,7 +541,7 @@ void LocalFileSelection::openFileWithLimit(const QString& requestId, const QUrl&
         return;
     }
     m_openFiles.insert(requestId, OpenFile{file, 0, -1, 0});
-    const QString name = QFileInfo(path).fileName().left(255);
+    const QString name = displayName(path);
     const qint64 size = file->size();
     QMetaObject::invokeMethod(this, [this, requestId, name, size] {
         emit fileOpened(requestId, true, name, size, {});
@@ -539,7 +560,7 @@ void LocalFileSelection::readNextChunk(const QString& requestId)
     const qint64 offset = it->nextOffset;
 #ifdef __EMSCRIPTEN__
     const QString path = it->file->fileName();
-    if (QUrl(path).scheme() == QLatin1String("weblocalfile")) {
+    if (isBrowserPath(path)) {
         const qint64 length = qMin<qint64>(ChunkBytes, it->file->size() - offset);
         if (length <= 0) {
             QMetaObject::invokeMethod(this, [this, requestId, offset] {
