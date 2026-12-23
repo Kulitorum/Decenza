@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-custom-widget-image. Update Purpose after archive.
+Let a Custom layout widget show a picture the user chose, such as a roastery logo in the status bar.
 
 ## Requirements
 

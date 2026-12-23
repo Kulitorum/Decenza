@@ -1,3 +1,7 @@
+## Purpose
+
+Let a Custom layout widget show a picture the user chose, such as a roastery logo in the status bar.
+
 ## ADDED Requirements
 
 ### Requirement: A Custom widget can show an image
