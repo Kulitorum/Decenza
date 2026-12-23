@@ -1,6 +1,6 @@
 # Qt workarounds
 
-Every place Decenza works around a Qt defect or missing Qt feature, with the Qt issue that tracks it. CLAUDE.md's rule: no new row without a verified defect and a QTBUG (a missing feature or a build-speed workaround says why instead), and on each Qt upgrade check every issue's status and remove what the new release fixes. Line numbers drift; search for the cited QTBUG.
+Every place Decenza works around a Qt defect or missing Qt feature, with the Qt issue that tracks it, plus the open or unshipped Qt bugs we filed or hit and do not work around. CLAUDE.md's rule: no new row without a verified defect and a QTBUG (a missing feature or a build-speed workaround says why instead), and on each Qt upgrade check every issue's status and remove what the new release fixes. Line numbers drift; search for the cited QTBUG.
 
 Last checked against Qt 6.12.1 (2026-12-15); the bugs we filed, and their fixes, rechecked 2026-12-15. A report is filed when we are at least 75% sure it is a Qt bug rather than intended behaviour.
 
@@ -50,6 +50,18 @@ Last checked against Qt 6.12.1 (2026-12-15); the bugs we filed, and their fixes,
 | `src/webclient/CMakeLists.txt`, `release.yml` | No Multimedia or Remote Objects package for `wasm_singlethread` | QTBUG-137351 (Multimedia); QTBUG-145598 (RO, out of scope) | Closed, still unshipped |
 | `src/main.cpp`, `CMakeLists.txt` (darwin media backend on Apple) | The FFmpeg backend leaked ~10 MB per video transition on macOS (March 2026) | None: a choice, not re-tested. The darwin backend works and keeps FFmpeg out of the iOS app | |
 | `cmake/webclient_bundle.cmake` (Xcode) | `BIG_RESOURCES` does not work with the Xcode generator | QTBUG-103497 | Documented |
+
+## No workaround
+
+Nothing to remove when these are fixed. Add a row when filing or hitting a bug we will not work around; delete it once we ship the fix.
+
+| Qt problem | Seen in Decenza | QTBUG | Status (fix version) |
+|---|---|---|---|
+| Android, FFmpeg backend: each hardware video decoder leaks a `Surface` JNI global reference, until ART aborts at its 51,200 cap | Crash after a very long run of screensaver videos (#2212, #2288) | QTBUG-152285 | Fixed (6.12.2, Gerrit 789028) |
+| Android: `CursorHandle.setPosition()` throws BadTokenException when a text handle is shown while the activity's window is not attached | Crash on returning from Android Settings with a text field focused (#2086, #2313) | QTBUG-153046 | Reported (6.12.2 targeted) |
+| Android: with an accessibility service active, Qt's accessibility calls block the Android UI thread | Keyboard opens 16-26 s after tapping a field (#2313) | QTBUG-146975 (not ours) | In Review |
+| Wasm: a text field's `Accessible.name` never reaches its HTML input | Web client: screen readers find unnamed text fields | QTBUG-151710 | In Progress |
+| Wasm: a checkbox the user has toggled stays checked for assistive technology after the app resets it | Qt-only repro in `tools/webclient/upstream-accessibility.md` | QTBUG-151799 | Reported, but 6.12.1 sets the live `checked` property (`qwasmaccessibility.cpp:953`). Re-run the repro, then delete this row |
 
 ## Removed for 6.12.1, to confirm in the beta
 
