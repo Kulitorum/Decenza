@@ -30,12 +30,7 @@ void SimulatedScale::simulateConnection() {
 }
 
 void SimulatedScale::simulateDisconnection() {
-    // Called unconditionally when the simulated-scale setting is applied at
-    // startup, so report only a disconnect that disconnected something: beneath
-    // a real scale's CONNECTED line it would read as a lost scale.
-    if (isConnected()) {
-        SIMSCALE_INFO(QStringLiteral("Simulated scale disconnected"));
-    }
+    markExpectedDisconnect();
     m_lastTime = 0;
     setConnected(false);
 }

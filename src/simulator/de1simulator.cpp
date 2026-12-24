@@ -5,6 +5,7 @@
 
 #include "de1simulator.h"
 #include "ble/de1logging.h"
+#include "machine/models/machinemodel.h"
 #include <QDebug>
 #include <QDateTime>
 #include <QtMath>
@@ -146,6 +147,28 @@ void DE1Simulator::setGrindSetting(const QString& setting)
     }
 }
 
+void DE1Simulator::setModel(const MachineModel& model)
+{
+    // The Bengle is the only one with a scale of its own.
+    if (model.integratedScale())
+        m_bengle.emplace();
+    else
+        m_bengle.reset();
+    SIM_INFO(QStringLiteral("Simulating a %1").arg(model.name()));
+}
+
+void DE1Simulator::setMilkProbe(bool attached)
+{
+    m_milkProbe = attached;
+    publishSample();
+}
+
+void DE1Simulator::writeRegister(uint32_t address, uint32_t value)
+{
+    if (m_bengle && m_bengle->write(address, value, m_reportedWeight))
+        publishSample();
+}
+
 void DE1Simulator::setState(DE1::State state, DE1::SubState subState)
 {
     bool stateChanged = (m_state != state);
@@ -191,12 +214,10 @@ void DE1Simulator::startEspresso()
 
     SIM_INFO(QStringLiteral("Starting espresso"));
 
+    resetYield();
     m_currentFrameIndex = 0;
     m_frameStartTime = 0.0;
     m_frameVolume = 0.0;
-    m_totalVolume = 0.0;
-    m_outputVolume = 0.0;
-    m_scaleWeight = 0.0;
     m_puckFilled = false;
     m_channelIntensity = 0.0;
     m_lastChannelTime = 0.0;
@@ -217,8 +238,6 @@ void DE1Simulator::startEspresso()
     // Each shot is unique
     initNoisePermutation();
 
-    emit scaleWeightChanged(0.0);
-
     startOperation(DE1::State::Espresso);
     setState(DE1::State::Espresso, DE1::SubState::Heating);
 }
@@ -227,6 +246,7 @@ void DE1Simulator::startSteam()
 {
     if (m_state == DE1::State::Sleep) wakeUp();
     SIM_INFO(QStringLiteral("Starting steam"));
+    if (m_bengle) m_bengle->fillPitcher();
     startOperation(DE1::State::Steam);
     setState(DE1::State::Steam, DE1::SubState::Pouring);
 }
@@ -243,12 +263,10 @@ void DE1Simulator::setTargetSteamTemp(double targetC)
     m_steamTemp = newSteamTemp;
     SIM_LOG(QStringLiteral("Target steam temp %1C -> simulated %2C")
                 .arg(targetC, 0, 'f', 1).arg(m_steamTemp, 0, 'f', 1));
-    // Only emit when idle: during steam the tick loop already produces 5Hz samples,
-    // and this would inject a zero-pressure / zero-flow sample into the steam graph
-    // (the +5s/-5s buttons route through setShotSettings mid-steam). The Steam tick
-    // hardcodes m_steamTemp to 140°C + noise anyway.
+    // The Steam tick replaces m_steamTemp with 140°C + noise, so publishing the target would put
+    // a spike in the steam graph (the +5s/-5s buttons reach this mid-steam).
     if (m_state == DE1::State::Steam) return;
-    emit idleSteamTempChanged(m_steamTemp);
+    publishSample();
 }
 
 void DE1Simulator::startHotWater()
@@ -278,7 +296,18 @@ void DE1Simulator::resetYield()
     m_totalVolume = 0.0;
     m_outputVolume = 0.0;
     m_scaleWeight = 0.0;
+    m_reportedWeight = 0.0;
+    m_weightFlow = 0.0;
+    if (m_bengle) m_bengle->emptyCup();
     emit scaleWeightChanged(0.0);
+}
+
+void DE1Simulator::setCupWeight(double grams, double time)
+{
+    m_weightFlow = (grams - m_scaleWeight) * 1000.0 / TICK_INTERVAL_MS;
+    m_scaleWeight = grams;
+    m_reportedWeight = qMax(0.0, grams + fractalNoise(time * 2.0 + 200, 2) * SCALE_NOISE_AMP);
+    emit scaleWeightChanged(m_reportedWeight);
 }
 
 void DE1Simulator::startDescale()
@@ -379,6 +408,7 @@ void DE1Simulator::stopOperation()
     m_flow = 0.0;
     m_pressureVelocity = 0.0;
     m_flowVelocity = 0.0;
+    m_weightFlow = 0.0;
 
     setState(DE1::State::Idle, DE1::SubState::Ready);
     emit runningChanged();
@@ -400,39 +430,21 @@ void DE1Simulator::onSimulationTimerTick()
         m_pressure = 1.5 + fractalNoise(elapsed * 2.0, 2) * 0.3;
         m_flow = 1.2 + fractalNoise(elapsed * 1.5, 2) * 0.2;
 
-        // 5Hz samples feed SteamDataModel's graph
-        if (m_tickCount % 2 == 0) {
-            ShotSample sample;
-            sample.timestamp = QDateTime::currentMSecsSinceEpoch();
-            sample.timer = m_shotTimer.elapsed() / 1000.0;
-            sample.steamTemp = m_steamTemp;
-            sample.groupPressure = m_pressure;
-            sample.groupFlow = m_flow;
-            emit shotSampleReceived(sample);
+        if (m_bengle && m_milkProbe) {
+            m_bengle->heatMilk(dt);
+            if (m_bengle->endsSteam()) {
+                SIM_INFO(QStringLiteral("Milk is at %1 C, ending steam")
+                             .arg(m_bengle->milkC(), 0, 'f', 1));
+                stopOperation();
+                return;
+            }
         }
     } else if (m_state == DE1::State::HotWater || m_state == DE1::State::HotWaterRinse) {
         m_flow = 40.0 + fractalNoise(elapsed * 1.0, 2) * 5.0;
         m_pressure = 2.0 + fractalNoise(elapsed * 1.5, 2) * 0.3;
 
         m_outputVolume += m_flow * dt;
-        m_scaleWeight = m_outputVolume;  // 1:1 for water
-        double scaleNoise = fractalNoise(elapsed * 2.0 + 200, 2) * SCALE_NOISE_AMP;
-        emit scaleWeightChanged(qMax(0.0, m_scaleWeight + scaleNoise));
-
-        // Feed the same telemetry path as hardware so the host can integrate
-        // water volume even when the simulated scale is switched off.
-        if (m_tickCount % 2 == 0
-            && (m_state == DE1::State::HotWater || m_state == DE1::State::HotWaterRinse)) {
-            ShotSample sample;
-            sample.timestamp = QDateTime::currentMSecsSinceEpoch();
-            sample.timer = m_shotTimer.elapsed() / 1000.0;
-            sample.groupPressure = m_pressure;
-            sample.groupFlow = m_flow;
-            sample.headTemp = m_groupTemp;
-            sample.mixTemp = m_mixTemp;
-            sample.steamTemp = m_steamTemp;
-            emit shotSampleReceived(sample);
-        }
+        setCupWeight(m_outputVolume, elapsed);  // 1:1 for water
     } else if (m_state == DE1::State::Descale || m_state == DE1::State::Clean) {
         // Descale: substates 8→12 (5 steps), Clean: substates 13→16 (4 steps).
         // The simulator advances these states on an accelerated fixed interval;
@@ -474,35 +486,50 @@ void DE1Simulator::onSimulationTimerTick()
         }
     }
 
-    // Send shot samples at 5Hz (every other tick at 10Hz)
+    // 5Hz, every other tick. The app integrates water volume from these when no scale serves.
     m_tickCount++;
-    if (m_tickCount % 2 == 0 && m_state == DE1::State::Espresso) {
-        ShotSample sample;
-        sample.timestamp = QDateTime::currentMSecsSinceEpoch();
-        sample.timer = m_shotTimer.elapsed() / 1000.0;
-        sample.groupPressure = m_pressure;
-        sample.groupFlow = m_flow;
-        sample.mixTemp = m_mixTemp;
-        sample.headTemp = m_groupTemp;
-        sample.steamTemp = m_steamTemp;
-        sample.frameNumber = m_currentFrameIndex;
+    const bool sampled = m_state == DE1::State::Espresso || m_state == DE1::State::Steam
+        || m_state == DE1::State::HotWater || m_state == DE1::State::HotWaterRinse;
+    if (sampled && m_tickCount % 2 == 0)
+        publishSample();
+}
 
+ShotSample DE1Simulator::sample() const
+{
+    ShotSample sample;
+    sample.timestamp = QDateTime::currentMSecsSinceEpoch();
+    if (m_running) sample.timer = m_shotTimer.elapsed() / 1000.0;
+    sample.groupPressure = m_pressure;
+    sample.groupFlow = m_flow;
+    sample.mixTemp = m_mixTemp;
+    sample.headTemp = m_groupTemp;
+    sample.steamTemp = m_steamTemp;
+
+    if (m_state == DE1::State::Espresso) {
+        sample.frameNumber = m_currentFrameIndex;
         if (m_currentFrameIndex < m_profile.steps().size()) {
             const ProfileFrame& frame = m_profile.steps()[m_currentFrameIndex];
             sample.setTempGoal = frame.temperature;
             // Nominal offset so the mix goal is distinguishable from the basket goal.
             sample.setMixTempGoal = frame.temperature + 1.0;
-            if (frame.isFlowControl()) {
+            if (frame.isFlowControl())
                 sample.setFlowGoal = frame.flow;
-                sample.setPressureGoal = 0;
-            } else {
+            else
                 sample.setPressureGoal = frame.pressure;
-                sample.setFlowGoal = 0;
-            }
         }
-
-        emit shotSampleReceived(sample);
     }
+
+    if (m_bengle) {
+        sample.weight = m_bengle->netWeightG(m_reportedWeight);
+        sample.weightFlow = m_weightFlow;
+        if (m_milkProbe) sample.milkTemperature = m_bengle->milkC();
+    }
+    return sample;
+}
+
+void DE1Simulator::publishSample()
+{
+    emit shotSampleReceived(sample());
 }
 
 void DE1Simulator::executeFrame()
@@ -563,7 +590,7 @@ void DE1Simulator::executeFrame()
             setState(DE1::State::Espresso, DE1::SubState::Stabilising);
         }
 
-        if (shotTime >= PREHEAT_DURATION && m_groupTemp >= targetTemp - 2.0) {
+        if (shotTime >= m_preheatSeconds && m_groupTemp >= targetTemp - 2.0) {
             m_frameStartTime = shotTime;
             SIM_LOG(QStringLiteral("Valve opening at %1 bar, releasing into puck")
                         .arg(m_plumbingPressure, 0, 'f', 2));
@@ -586,7 +613,7 @@ void DE1Simulator::executeFrame()
 
     const ProfileFrame& frame = m_profile.steps()[m_currentFrameIndex];
     double frameTime = shotTime - m_frameStartTime;
-    double extractionTime = shotTime - PREHEAT_DURATION;
+    double extractionTime = shotTime - m_preheatSeconds;
 
     // ========== PUCK RESISTANCE ==========
     m_baseResistance = simulatePuckResistance(extractionTime, m_totalVolume);
@@ -697,12 +724,14 @@ void DE1Simulator::executeFrame()
         double outputFlow = m_flow * efficiency * pressureFactor;
         m_outputVolume += outputFlow * dt;
 
-        m_scaleWeight = m_outputVolume * COFFEE_DENSITY;
+        setCupWeight(m_outputVolume * COFFEE_DENSITY, shotTime);
 
-        double scaleNoise = fractalNoise(shotTime * 2.0 + 200, 2) * SCALE_NOISE_AMP;
-        double reportedWeight = qMax(0.0, m_scaleWeight + scaleNoise);
-
-        emit scaleWeightChanged(reportedWeight);
+        if (m_bengle && m_bengle->endsShotAt(m_reportedWeight)) {
+            SIM_INFO(QStringLiteral("Stop weight reached at %1 g, ending the shot")
+                         .arg(m_bengle->netWeightG(m_reportedWeight), 0, 'f', 1));
+            enterEnding();
+            return;
+        }
     }
 
     // ========== FRAME TRANSITIONS ==========
@@ -766,10 +795,7 @@ void DE1Simulator::executeEnding(double dt)
             double outputFlow = m_flow * efficiency;
             m_outputVolume += outputFlow * dt;
 
-            m_scaleWeight = m_outputVolume * COFFEE_DENSITY;
-
-            double scaleNoise = fractalNoise(shotTime * 2.0 + 200, 2) * SCALE_NOISE_AMP;
-            emit scaleWeightChanged(qMax(0.0, m_scaleWeight + scaleNoise));
+            setCupWeight(m_outputVolume * COFFEE_DENSITY, shotTime);
         }
     }
 

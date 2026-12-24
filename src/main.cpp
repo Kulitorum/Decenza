@@ -3157,6 +3157,15 @@ int main(int argc, char *argv[])
     });
 #endif // !Q_OS_IOS
 
+    // What a simulated session leaves behind. The scale built into a simulated machine goes only
+    // if it is still selected; a real one is selected again when its machine connects.
+    if (!settings.app()->simulationMode()) {
+        if (settings.knownScaleAddresses().contains(ScaleAddress::kSimulated)
+            && settings.scaleAddress() == ScaleAddress::kMachine)
+            settings.removeKnownScale(ScaleAddress::kMachine);
+        settings.removeKnownScale(ScaleAddress::kSimulated);
+    }
+
     // Read the canonical primaryScaleAddress (and its knownScales entry) rather than depending on
     // the orphan-heal keeping the legacy scale/* keys in sync: a drift between
     // them once stranded users with no auto-connect.
@@ -3347,17 +3356,12 @@ int main(int argc, char *argv[])
         QObject::connect(&de1Simulator, &DE1Simulator::shotSampleReceived,
                          &de1Device, &DE1Device::emitSimulatedShotSample);
 
-        // Idle-state steam temperature updates (fired when the app commands a
-        // new steam target via setShotSettings — including Off presets).
-        QObject::connect(&de1Simulator, &DE1Simulator::idleSteamTempChanged,
-                         &de1Device, &DE1Device::setSimulatedIdleSteamTemp);
-
         simulatedScalePtr = std::make_unique<SimulatedScale>();
         auto& simulatedScale = *simulatedScalePtr;
 
         // Register as a known scale so UI gated on Settings.knownScales (keepScaleOn
         // toggle, alerts toggle, known-devices picker) is reachable in simulation.
-        // Idempotent: addKnownScale dedupes by address. Removed on non-sim startup below.
+        // Idempotent: addKnownScale dedupes by address. Removed on non-sim startup above.
         settings.addKnownScale(ScaleAddress::kSimulated,
                                QStringLiteral("simulated"),
                                QStringLiteral("Simulated Scale"));
@@ -3365,14 +3369,19 @@ int main(int argc, char *argv[])
             settings.setPrimaryScale(ScaleAddress::kSimulated);
         }
 
-        // Disabled is a real "no external scale": the one that serves without it takes over.
-        auto applySimulatedScaleEnabled = [&de1Simulator, &simulatedScale, &activeScale, &settings]() {
-            if (settings.app()->simulatedScaleEnabled()) {
+        // Not serving is a real "no external scale": the one that serves without it takes over.
+        // Like a real scale, it is let go when the machine's own is selected.
+        const auto applySimulatedScale = [&de1Simulator, &simulatedScale, &builtInScale,
+                                          &activeScale, &settings]() {
+            const bool machineScaleSelected = builtInScale.isConnected()
+                && settings.scaleAddress() == ScaleAddress::kMachine;
+            const bool serves = settings.app()->simulatedScaleEnabled() && !machineScaleSelected;
+            if (serves == simulatedScale.isConnected()) return;
+            if (serves) {
                 simulatedScale.simulateConnection();
                 activeScale.setExternal(&simulatedScale);
                 QObject::connect(&de1Simulator, &DE1Simulator::scaleWeightChanged,
-                                 &simulatedScale, &SimulatedScale::setSimulatedWeight,
-                                 Qt::UniqueConnection);
+                                 &simulatedScale, &SimulatedScale::setSimulatedWeight);
             } else {
                 simulatedScale.simulateDisconnection();
                 activeScale.setExternal(nullptr);
@@ -3381,10 +3390,26 @@ int main(int argc, char *argv[])
             }
         };
         QObject::connect(settings.app(), &SettingsApp::simulatedScaleEnabledChanged,
-                         &simulatedScale, [applySimulatedScaleEnabled]() {
-            applySimulatedScaleEnabled();
-        });
-        applySimulatedScaleEnabled();
+                         &simulatedScale, applySimulatedScale);
+        QObject::connect(&settings, &Settings::scaleAddressChanged, &simulatedScale, applySimulatedScale);
+        QObject::connect(&builtInScale, &ScaleDevice::connectedChanged, &simulatedScale, applySimulatedScale);
+        applySimulatedScale();
+
+        // Only where Settings -> Debug can change it back.
+        if (settings.app()->isDebugBuild()) {
+            const auto applyMilkProbe = [&de1Simulator, &settings]() {
+                de1Simulator.setMilkProbe(settings.app()->simulatedMilkProbe());
+            };
+            const auto applyModel = [&de1Device, &settings]() {
+                de1Device.setSimulatedModel(settings.app()->simulatedModel());
+            };
+            QObject::connect(settings.app(), &SettingsApp::simulatedMilkProbeChanged,
+                             &de1Simulator, applyMilkProbe);
+            QObject::connect(settings.app(), &SettingsApp::simulatedModelChanged,
+                             &de1Simulator, applyModel);
+            applyMilkProbe();
+            applyModel();
+        }
 
         // Other platforms use the GHC layout widget instead of this window.
 #if (defined(Q_OS_WIN) || defined(Q_OS_MACOS)) && defined(QT_DEBUG) && defined(DECENZA_SIMULATOR)
@@ -3416,12 +3441,6 @@ int main(int argc, char *argv[])
 #endif // desktop GHC window
     }
 #endif // DECENZA_SIMULATOR
-
-    // Purge the simulated-scale entry when not running in simulation mode, so a
-    // prior simulation session's placeholder doesn't leak into the real connection UI.
-    if (!settings.app()->simulationMode()) {
-        settings.removeKnownScale(ScaleAddress::kSimulated);
-    }
 
 #ifdef Q_OS_ANDROID
     // After QML is loaded. SCREEN_ORIENTATION_SENSOR_LANDSCAPE = 6; 0 (SCREEN_ORIENTATION_LANDSCAPE)

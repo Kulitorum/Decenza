@@ -153,9 +153,11 @@ The target is one setting in `SettingsBrew`, not one per pitcher: it depends on 
 
 ### 11. The simulator receives real register writes
 
-In simulation, feature writes go to the simulator as address and value. The simulated Bengle therefore ends a shot or a steam only if the app wrote the right register with the right scale.
+In simulation, register writes go to the simulator as address and value, after the same repeat check and log line as on a real machine. The simulated Bengle therefore ends a shot or a steam only if the app wrote the right register with the right scale.
 
 **Which model is simulated is a picker in Settings -> Debug** (Jeff, 2026-12-24), on the card with the Simulated Scale switch. That card already carries the `debug` condition, which hides it in release builds, on the tab and in search. Its rows come from the one list in `machinemodels.cpp`. A choice forgets the model and selects the new one, which is what a real reconnect does, so it takes effect at once and exercises the same path.
+
+The simulated scale steps aside like any other scale: choosing the Bengle selects its built-in scale, and picking Simulated Scale in the Connections list brings that one back. Leaving Simulation Mode drops the built-in scale if it was still selected, and the first real scale in the list takes its place.
 
 ### 12. One UI for the connected machine
 

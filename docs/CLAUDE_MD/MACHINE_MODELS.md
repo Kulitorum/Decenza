@@ -50,7 +50,8 @@ as a DE1, with a warning. The model is forgotten on disconnect and on a Bluetoot
 
 - **A firmware rule:** a pure virtual on `MachineModel`, answered by every model, with the evidence
   (de1app or Decaid file and line, or a measurement) in a comment at the answer.
-- **A model number of a known machine:** a row in `machinemodels.cpp`.
+- **A model number of a known machine:** a row in `machinemodels.cpp`, which also puts it in the
+  Simulated Machine picker (Settings -> Debug, debug builds).
 - **A machine:** a folder beside `de1/` with its `MachineModel`, picked in `forNumber()`. Take byte
   expectations in its tests from de1app or Decaid, never from our own output.
 - **A register every machine has:** `DE1::MMR` in `src/ble/protocol/de1characteristics.h`, as before.
@@ -58,6 +59,7 @@ as a DE1, with a warning. The model is forgotten on disconnect and on a Bluetoot
   it and shows its unit. Log through `m_model->describeRegister()`, which finds both kinds.
 - **A feature one machine has:** a small interface in `machinemodel.h` that turns a request into
   register writes, and a virtual that returns it or null (`integratedScale()`). Callers ask whether
-  it is there. `DE1Device` sends the writes.
+  it is there. `DE1Device` sends the writes. In simulation they reach `DE1Simulator::writeRegister()`,
+  where `simulatedbengle.h` acts on them with its own scaling, so a wrong write shows without a machine.
 - **Data one machine sends:** an optional field on `ShotSample`, empty from the machines without it.
   Code that uses it asks whether the value is there, not which machine sent it.

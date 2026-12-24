@@ -17,8 +17,11 @@
 #include "network/shotreporter.h"
 #include "core/accessibilitymanager.h"
 #include "ai/aimanager.h"
+#include "machine/models/machinemodels.h"
 
 #include <QMetaType>
+
+#include <limits>
 
 
 namespace {
@@ -31,6 +34,18 @@ const QStringList kDomains{
     QStringLiteral("ai"), QStringLiteral("mcp"), QStringLiteral("aiNetwork"),
     QStringLiteral("network"), QStringLiteral("graph")
 };
+
+QVariantList simulatedModels()
+{
+    QVariantList rows;
+    for (const int number : MachineModels::numbers()) {
+        rows.append(QVariantMap{
+            {QStringLiteral("number"), number},
+            {QStringLiteral("label"), MachineModels::name(number)},
+            {QStringLiteral("milkProbe"), MachineModels::forNumber(number).milkTemperatureStop() != nullptr}});
+    }
+    return rows;
+}
 
 bool exactBool(const QVariant& value, bool* result)
 {
@@ -103,6 +118,10 @@ NativeSettingsPreferencesSource::NativeSettingsPreferencesSource(Settings& setti
     connect(app, &SettingsApp::hideGhcSimulatorChanged, this,
             [changed] { changed(QStringLiteral("app")); });
     connect(app, &SettingsApp::simulatedScaleEnabledChanged, this,
+            [changed] { changed(QStringLiteral("app")); });
+    connect(app, &SettingsApp::simulatedModelChanged, this,
+            [changed] { changed(QStringLiteral("app")); });
+    connect(app, &SettingsApp::simulatedMilkProbeChanged, this,
             [changed] { changed(QStringLiteral("app")); });
     connect(app, &SettingsApp::simulationModeChanged, this,
             [changed] { changed(QStringLiteral("app")); });
@@ -420,6 +439,9 @@ QVariantMap NativeSettingsPreferencesSource::capturePreferences() const
         {QStringLiteral("app.developerTranslationUpload"), app->developerTranslationUpload()},
         {QStringLiteral("app.hideGhcSimulator"), app->hideGhcSimulator()},
         {QStringLiteral("app.simulatedScaleEnabled"), app->simulatedScaleEnabled()},
+        {QStringLiteral("app.simulatedModel"), app->simulatedModel()},
+        {QStringLiteral("app.simulatedModels"), simulatedModels()},
+        {QStringLiteral("app.simulatedMilkProbe"), app->simulatedMilkProbe()},
         {QStringLiteral("graph.advancedMode"), m_settings.graph()->advancedMode()},
         {QStringLiteral("graph.flowMultiplier"), m_settings.graph()->flowMultiplier()},
         {QStringLiteral("hardware.steamTwoTapStop"), hardware->steamTwoTapStop()},
@@ -577,6 +599,7 @@ bool NativeSettingsPreferencesSource::validateAndApply(const QString& domain,
             || name == QLatin1String("developerTranslationUpload")
             || name == QLatin1String("hideGhcSimulator")
             || name == QLatin1String("simulatedScaleEnabled")
+            || name == QLatin1String("simulatedMilkProbe")
             || name == QLatin1String("refractometerAutoTest")
             || name == QLatin1String("autoCheckUpdates")
             || name == QLatin1String("betaUpdatesEnabled")
@@ -591,6 +614,7 @@ bool NativeSettingsPreferencesSource::validateAndApply(const QString& domain,
             else if (name == QLatin1String("developerTranslationUpload")) app->setDeveloperTranslationUpload(boolValue);
             else if (name == QLatin1String("hideGhcSimulator")) app->setHideGhcSimulator(boolValue);
             else if (name == QLatin1String("simulatedScaleEnabled")) app->setSimulatedScaleEnabled(boolValue);
+            else if (name == QLatin1String("simulatedMilkProbe")) app->setSimulatedMilkProbe(boolValue);
             else if (name == QLatin1String("refractometerAutoTest")) app->setRefractometerAutoTest(boolValue);
             else if (name == QLatin1String("autoCheckUpdates")) app->setAutoCheckUpdates(boolValue);
             else if (name == QLatin1String("betaUpdatesEnabled")) app->setBetaUpdatesEnabled(boolValue);
@@ -608,6 +632,15 @@ bool NativeSettingsPreferencesSource::validateAndApply(const QString& domain,
                 return false;
             }
             app->setSimulationMode(boolValue);
+            return true;
+        }
+        if (name == QLatin1String("simulatedModel")) {
+            if (!ServiceValue::boundedInteger(value, 0, std::numeric_limits<int>::max(), &intValue)
+                || !MachineModels::numbers().contains(intValue)) {
+                *reason = QStringLiteral("invalidValue");
+                return false;
+            }
+            app->setSimulatedModel(intValue);
             return true;
         }
         if (name == QLatin1String("waterLevelDisplayUnit")) {

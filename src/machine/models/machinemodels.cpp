@@ -43,6 +43,14 @@ QString MachineModels::name(int number)
     return {};
 }
 
+QList<int> MachineModels::numbers()
+{
+    QList<int> numbers;
+    for (const Row& row : kRows) numbers.append(row.number);
+    numbers.append(kFirstBengle);
+    return numbers;
+}
+
 bool MachineModels::isMachineBluetoothName(const QString& name)
 {
     return name.startsWith(QLatin1String("DE1"), Qt::CaseInsensitive)

@@ -442,7 +442,7 @@ void DE1Device::setSimulationMode(bool enabled) {
         m_waterLevelMm = 31.25;
         m_waterLevelMl = 872;
         m_firmwareBuildNumber = 1342;
-        m_firmwareVersion = QStringLiteral("BLE v4.0.0, API v4\nFW v10.5.0, API v250\npcb=1.3, model=DE1PRO, firmware=v1342");
+        m_firmwareVersion = simulatedVersionText();
         // A simulated machine reports a heater voltage like a real one, or the
         // Heater Calibration popup waits forever off hardware. 120 rather than
         // 1120: it MEASURED it (see bucketHeaterVoltage for the >1000 forms).
@@ -463,6 +463,23 @@ void DE1Device::setSimulationMode(bool enabled) {
     emit serialNumberChanged();
     emit connectedChanged();
     emit guiEnabledChanged();
+}
+
+void DE1Device::setSimulatedModel(int number) {
+    if (!m_simulationMode) return;
+#ifdef DECENZA_SIMULATOR
+    // First, so that what the app sends on the change reaches the new machine.
+    if (m_simulator) m_simulator->setModel(MachineModels::forNumber(number));
+#endif
+    // As a reconnect does: nothing is known of the machine, then its model is.
+    m_lastMMRValues.clear();
+    selectModel(0);
+    selectModel(number);
+    m_firmwareVersion = simulatedVersionText();
+    emit firmwareVersionChanged();
+#ifdef DECENZA_SIMULATOR
+    if (m_simulator) m_simulator->publishSample();
+#endif
 }
 
 void DE1Device::setSettings(SettingsHardware* settings) {
@@ -497,21 +514,6 @@ void DE1Device::setSimulatedState(DE1::State state, DE1::SubState subState) {
     if (subStateChanged) {
         emit this->subStateChanged();
     }
-}
-
-void DE1Device::setSimulatedIdleSteamTemp(double steamTempC) {
-    if (!m_simulationMode) return;
-    if (qFuzzyCompare(m_steamTemp, steamTempC)) return;
-    m_steamTemp = steamTempC;
-    // steamTemperature's NOTIFY is shotSampleReceived. The temperatures come
-    // from our cached members; other fields are zero, which is safe because
-    // DE1Simulator::setTargetSteamTemp calls this only when idle.
-    ShotSample sample;
-    sample.timestamp = QDateTime::currentMSecsSinceEpoch();
-    sample.steamTemp = m_steamTemp;
-    sample.headTemp = m_headTemp;
-    sample.mixTemp = m_mixTemp;
-    emit shotSampleReceived(sample);
 }
 
 void DE1Device::emitSimulatedShotSample(const ShotSample& sample) {
@@ -1825,7 +1827,8 @@ bool DE1Device::dropIfFirmwareFlashInProgress(uint32_t address, uint32_t value,
 
 void DE1Device::writeMMR(uint32_t address, uint32_t value,
                          const QString& reason, bool force) {
-    if (!m_transport) return;
+    const bool toSimulator = m_simulationMode && m_simulator;
+    if (!m_transport && !toSimulator) return;
 
     // Dropped noisily during a flash (see setFirmwareFlashInProgress) so a
     // regression shows in the logs. Dual-bank flash makes a corrupted upload
@@ -1891,6 +1894,12 @@ void DE1Device::writeMMR(uint32_t address, uint32_t value,
     }
 
     m_lastMMRValues.insert(address, value);
+#ifdef DECENZA_SIMULATOR
+    if (toSimulator) {
+        m_simulator->writeRegister(address, value);
+        return;
+    }
+#endif
     m_transport->write(DE1::Characteristic::WRITE_TO_MMR, buildMMRPayload(address, value));
 }
 
@@ -1942,8 +1951,13 @@ void DE1Device::writeMMRUrgent(uint32_t address, uint32_t value, const QString& 
 void DE1Device::setSimulatedFirmwareBuild(int build) {
     if (!m_simulationMode) return;
     m_firmwareBuildNumber = build;
-    m_firmwareVersion = QStringLiteral("BLE v4.0.0, API v4\nFW v10.5.0, API v250\npcb=1.3, model=DE1PRO, firmware=v%1").arg(build);
+    m_firmwareVersion = simulatedVersionText();
     emit firmwareVersionChanged();
+}
+
+QString DE1Device::simulatedVersionText() const {
+    return QStringLiteral("BLE v4.0.0, API v4\nFW v10.5.0, API v250\npcb=1.3, model=%1, firmware=v%2")
+        .arg(MachineModels::name(m_machineModel)).arg(m_firmwareBuildNumber);
 }
 
 void DE1Device::requestFirmwareSleep() {

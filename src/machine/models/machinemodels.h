@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QList>
 #include <QString>
 
 #include "machinemodel.h"
@@ -17,6 +18,9 @@ const MachineModel& forNumber(int number);
 // Shown in the version text and sent with shots uploaded to Decent. Empty for a
 // number not in the list.
 QString name(int number);
+
+// One number for every machine with a name, for choosing what to simulate.
+QList<int> numbers();
 
 bool isMachineBluetoothName(const QString& name);
 

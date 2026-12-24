@@ -210,9 +210,8 @@ public:
     // Simulator integration
     void setSimulatedState(DE1::State state, DE1::SubState subState);
     void emitSimulatedShotSample(const ShotSample& sample);
-    // Emits a minimal shot sample so QML bindings on steamTemperature
-    // re-evaluate when the simulator's idle steam temperature moves.
-    void setSimulatedIdleSteamTemp(double steamTempC);
+    // Which machine to simulate, by the number MachineModels lists it under.
+    void setSimulatedModel(int number);
     // Deliberately NOT guarded on DECENZA_SIMULATOR, unlike the branches that
     // dereference m_simulator: it needs only the forward declaration, so
     // callers such as main.cpp's teardown `setSimulator(nullptr)` compile in
@@ -687,6 +686,7 @@ private:
     uint32_t m_serialNumber = 0;  // 0=unknown, read from MMR SERIAL_NUMBER
     bool m_serialNumberRead = false;
     QString m_simulatedSerial;
+    QString simulatedVersionText() const;
 
     // Stored calibration per target, absent until the machine answers a read.
     // Indexed by DE1::Calibration::Target; the flow slot exists because the

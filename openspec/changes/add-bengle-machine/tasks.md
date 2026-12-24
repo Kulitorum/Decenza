@@ -55,8 +55,8 @@ Builds and tests run through Qt Creator, asking first. Byte expectations come fr
 
 ## 8. Simulated Bengle
 
-- [ ] 8.1 Pass feature register writes to the simulator. Add the simulated Bengle: weight, weight flow, an optional milk probe (absent by default), stop at the received weight and milk temperature. Verify in `tst_de1simulator`: it stops only for a correctly scaled value.
-- [ ] 8.2 Add a picker for the simulated model to Settings -> Debug, beside Simulated Scale: every model in `machinemodels.cpp` and the Bengle, DE1PRO by default, applied at once. The version text names the chosen model. Add "Simulated Milk Probe", shown for a model that can have one and also applied at once. Verify: a test that a choice changes the model and is kept; both are absent, and not searchable, in a release build.
+- [x] 8.1 Pass feature register writes to the simulator. Add the simulated Bengle: weight, weight flow, an optional milk probe (absent by default), stop at the received weight and milk temperature. Verify in `tst_de1simulator`: it stops only for a correctly scaled value.
+- [x] 8.2 Add a picker for the simulated model to Settings -> Debug, beside Simulated Scale: every model in `machinemodels.cpp` and the Bengle, DE1PRO by default, applied at once. The version text names the chosen model. Add "Simulated Milk Probe", shown for a model that can have one and also applied at once. Verify: a test that a choice changes the model and is kept; both are absent, and not searchable, in a release build.
 - [ ] 8.3 Ask Jeff to start the desktop app and choose the Bengle. Check a shot, a step with an exit weight, a tare, steam without a probe (ends on the pitcher's time) and with one (ends at 60 C), that the About tab shows one firmware card, selecting another scale and back, and the web client's Steam page.
 
 ## 9. Finish

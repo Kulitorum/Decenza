@@ -1,6 +1,7 @@
 #include "core/diagnosticlogging.h"
 #include "settings_app.h"
 #include "settings.h"
+#include "machine/models/machinemodels.h"
 
 #include <QHash>
 #include <QJsonArray>
@@ -528,6 +529,26 @@ void SettingsApp::setSimulatedScaleEnabled(bool enabled) {
         m_settings.setValue("developer/simulatedScaleEnabled", enabled);
         emit simulatedScaleEnabledChanged();
     }
+}
+
+int SettingsApp::simulatedModel() const {
+    return m_settings.value("developer/simulatedModel", MachineModels::kDe1Pro).toInt();
+}
+
+void SettingsApp::setSimulatedModel(int number) {
+    if (simulatedModel() == number) return;
+    m_settings.setValue("developer/simulatedModel", number);
+    emit simulatedModelChanged();
+}
+
+bool SettingsApp::simulatedMilkProbe() const {
+    return m_settings.value("developer/simulatedMilkProbe", false).toBool();
+}
+
+void SettingsApp::setSimulatedMilkProbe(bool attached) {
+    if (simulatedMilkProbe() == attached) return;
+    m_settings.setValue("developer/simulatedMilkProbe", attached);
+    emit simulatedMilkProbeChanged();
 }
 
 bool SettingsApp::screenCaptureEnabled() const {

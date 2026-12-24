@@ -1337,6 +1337,7 @@ endif()
 list(APPEND HEADERS
     src/simulator/firmwareflashsimulator.h
     src/simulator/de1simulator.h
+    src/simulator/simulatedbengle.h
     src/simulator/simulatedscale.h
     src/simulator/ghcsimulator.h
 )

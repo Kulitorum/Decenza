@@ -949,7 +949,9 @@ void BLEManager::connectToSavedScale() {
     // the user on FlowScale. (These mirror its own guards.) Gated on the SCALE
     // simulator, not the DE1 one.
     if (m_scaleSimulated) {
-        scaleWarn("Scale switch ignored — simulated scale is active");
+        // The simulated scale itself has no link to bring up: main.cpp follows the selection.
+        if (!savedScaleIsSimulated())
+            scaleWarn("Scale switch ignored — simulated scale is active");
         return;
     }
     // The simulator's synthetic entry is selectable in the picker but not
