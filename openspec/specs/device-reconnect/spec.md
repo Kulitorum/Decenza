@@ -2,7 +2,9 @@
 
 ## Purpose
 Defines the BLE reconnect strategy for scales and the DE1: background scale reconnect uses passive scanning rather than a parked `connectToDevice()`, a bounded direct-connect fast path is reserved for foreground-triggered scale connects (aborting the controller on timeout) with duplicate-attempt protection, while the DE1 retains sustained direct-connect for sleep-wake and has its own recovery path for a connect attempt that hangs in `Connecting`.
+
 ## Requirements
+
 ### Requirement: Background scale reconnect uses passive scanning, not parked direct-connect
 
 When a saved BT scale is not connected and no intentional foreground trigger is active, the system SHALL pursue it with a passive BLE scan and SHALL NOT hold an open `connectToDevice()` attempt against the saved address. A direct `connectToDevice()` to the scale SHALL be issued only after the scale is observed advertising in a scan.
@@ -148,3 +150,24 @@ The system SHALL ensure that a DE1 connect which never reaches a terminal outcom
 - **THEN** that abort is a terminal outcome for ordering purposes
 - **AND** a pending scale or refractometer connect proceeds
 
+### Requirement: Only the selected scale is pursued when a machine has its own
+
+While the built-in scale is the selected scale, the system SHALL NOT scan for or connect to an external scale on its own. While an external scale is selected, the system SHALL pursue it as on a machine without a built-in scale.
+
+#### Scenario: Built-in scale selected
+
+- **GIVEN** the built-in scale is selected and a known Bluetooth scale is advertising
+- **WHEN** the machine is connected
+- **THEN** the system does not connect to the Bluetooth scale
+
+#### Scenario: External scale selected
+
+- **GIVEN** the user selected a Bluetooth scale over the built-in scale
+- **WHEN** the Bluetooth scale starts advertising
+- **THEN** the system connects to it
+
+#### Scenario: Saved scale connected first
+
+- **GIVEN** a saved scale connected before the machine was identified for the first time
+- **WHEN** the machine turns out to have a built-in scale
+- **THEN** the system disconnects the saved scale and uses the built-in scale

@@ -345,7 +345,7 @@ Matching SHALL tolerate small typos, SHALL ignore letter case and accents, and S
 - **THEN** the machine connection setting is a result
 
 ### Requirement: Search Offers Only Available Settings
-A setting that exists only on some platforms or builds SHALL declare that condition once. The same declaration SHALL decide both whether the setting is shown on its tab and whether search offers it, so search never offers a result whose card the user cannot see.
+A setting that exists only on some platforms, on some builds, or with a machine that has a certain feature SHALL declare that condition once. The same declaration SHALL decide both whether the setting is shown on its tab and whether search offers it, so search never offers a result whose card the user cannot see. A condition about the machine SHALL follow the connected machine without a restart.
 
 #### Scenario: Android-only setting on desktop
 - **WHEN** user searches for "launcher" on macOS
@@ -354,6 +354,10 @@ A setting that exists only on some platforms or builds SHALL declare that condit
 #### Scenario: Simulator compiled out
 - **WHEN** the build has no simulator and user searches for "simulation"
 - **THEN** Simulation Mode is not offered
+
+#### Scenario: Firmware updates the machine cannot use
+- **WHEN** a machine without firmware updates in Decenza is connected and user searches for "firmware"
+- **THEN** the DE1 firmware update is not offered, and the card with the machine's installed build is
 
 ### Requirement: Network card in Connections
 The Connections tab SHALL show a Network card at the top of its left column, above the Machine card. It SHALL hold the "Enable Network" switch with the LAN address, the "Require authenticator code" switch with its set-up and reset actions, the Tailscale node controls, and the Remote Web Access controls.
