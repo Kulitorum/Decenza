@@ -9,6 +9,8 @@
 // names that go with it, and how a machine is found over Bluetooth and USB.
 namespace MachineModels {
 
+inline constexpr int kDe1Pro = 3;
+
 // The model for a reported number. 0 (not read yet) is a DE1.
 const MachineModel& forNumber(int number);
 

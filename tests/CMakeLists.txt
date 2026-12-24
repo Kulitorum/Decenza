@@ -111,6 +111,7 @@ set(MACHINE_SOURCES
     ${CMAKE_SOURCE_DIR}/src/machine/models/machinemodels.cpp
     ${CMAKE_SOURCE_DIR}/src/machine/models/profilewire.cpp
     ${CMAKE_SOURCE_DIR}/src/machine/models/de1/de1model.cpp
+    ${CMAKE_SOURCE_DIR}/src/machine/models/bengle/benglemodel.cpp
 )
 
 set(BLE_SOURCES

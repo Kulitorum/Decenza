@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include <QtGlobal>
 
 struct ShotSample {
@@ -19,4 +21,9 @@ struct ShotSample {
     double setPressureGoal = 0.0;
     int frameNumber = 0;
     double steamTemp = 0.0;
+    // From a machine with its own scale: g after its tare, and g/s as it measures it.
+    std::optional<double> weight;
+    std::optional<double> weightFlow;
+    // °C. Empty without a milk probe, on any machine.
+    std::optional<double> milkTemperature;
 };

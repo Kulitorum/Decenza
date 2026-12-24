@@ -10,15 +10,17 @@ controllers, QML, web client, MCP     "may auto calibration go above 1.8?"
         |
    MachineModel                       values <-> bytes, firmware rules
         |
-   De1Model                           one class per kind of machine
+   De1Model, BengleModel              one class per kind of machine
 ```
 
 | File | Holds |
 |---|---|
-| `machinemodel.h` | The interface: profile bytes, shot data, firmware rules, descale steps |
+| `machinemodel.h` | The interface: name, profile bytes, shot data, firmware family and rules, descale steps, register names for the log |
 | `machinemodels.{h,cpp}` | The one list of model numbers and names, Bluetooth names and USB ids; `forNumber()` picks the model |
 | `profilewire.{h,cpp}` | The profile layout the machines share, given each one's number format |
 | `de1/de1model.{h,cpp}` | The DE1's answers |
+| `bengle/benglemodel.{h,cpp}` | The Bengle's answers |
+| `bengle/bengleregisters.h` | The Bengle's own characteristic and registers, and their log names |
 
 USB chip ids are written once, in `src/usb/usbids.h`. Android's `device_filter.xml` needs them as
 well, and `tst_usbdecentscale` fails when the two disagree.
@@ -43,3 +45,7 @@ well, and `tst_usbdecentscale` fails when the two disagree.
 - **A machine:** a folder beside `de1/` with its `MachineModel`, picked in `forNumber()`. Take byte
   expectations in its tests from de1app or Decaid, never from our own output.
 - **A register every machine has:** `DE1::MMR` in `src/ble/protocol/de1characteristics.h`, as before.
+- **A register one machine has:** its `<machine>registers.h`, with a `RegisterInfo` row so the log names
+  it and shows its unit. Log through `m_model->describeRegister()`, which finds both kinds.
+- **Data one machine sends:** an optional field on `ShotSample`, empty from the machines without it.
+  Code that uses it asks whether the value is there, not which machine sent it.

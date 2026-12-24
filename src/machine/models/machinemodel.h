@@ -5,6 +5,7 @@
 #include <QBluetoothUuid>
 #include <QByteArray>
 #include <QList>
+#include <QString>
 
 #include "ble/protocol/de1characteristics.h"
 #include "machine/shotsample.h"
@@ -24,6 +25,9 @@ class MachineModel {
 public:
     virtual ~MachineModel() = default;
 
+    // The kind of machine, not its variant: MachineModels::name() has those.
+    virtual QString name() const = 0;
+
     virtual QByteArray profileHeader(const Profile& profile) const = 0;
     // Frames, then extension frames, then the tail.
     virtual QList<QByteArray> profileFrames(const Profile& profile) const = 0;
@@ -32,6 +36,9 @@ public:
     // Empty for a packet too short to be a sample. The timestamp is the caller's.
     virtual std::optional<ShotSample> decodeShotSample(const QByteArray& data) const = 0;
 
+    // As the bundled firmware's manifest names it.
+    virtual QString firmwareFamily() const = 0;
+
     // Firmware rules. Build 0 means the machine has not reported one.
     virtual bool dropsColdMaintenanceRequests(int build) const = 0;
     virtual bool reportsStandbySwitch(int build) const = 0;
@@ -39,4 +46,18 @@ public:
 
     // In the order the machine runs them within one cycle.
     virtual const QList<DescaleStep>& descaleSteps() const = 0;
+
+    // A register for a log line, by name and in its own unit.
+    QString describeAddress(uint32_t address) const {
+        return DE1::MMR::describeAddress(address, registerInfo(address));
+    }
+    QString describeRegister(uint32_t address, uint32_t value) const {
+        return DE1::MMR::describeRegister(address, value, registerInfo(address));
+    }
+
+protected:
+    // Null for an unknown address. A model with registers of its own adds them.
+    virtual const DE1::MMR::RegisterInfo* registerInfo(uint32_t address) const {
+        return DE1::MMR::registerInfo(address);
+    }
 };

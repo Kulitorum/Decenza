@@ -5,6 +5,9 @@
 
 #include "ble/de1device.h"
 #include "ble/protocol/de1characteristics.h"
+#include "machine/models/bengle/benglemodel.h"
+#include "machine/models/bengle/bengleregisters.h"
+#include "machine/models/de1/de1model.h"
 #include "mocks/MockTransport.h"
 
 // Verifies DE1Device::writeMMR per-register dedup (issue #783), modelled on
@@ -452,38 +455,46 @@ private slots:
     // it just prints a confident wrong number into a log a user's AI assistant
     // then reasons from, so pin the two scales against each other.
     void describeRegisterAppliesEachRegistersOwnScale() {
-        QCOMPARE(DE1::MMR::describeRegister(DE1::MMR::STEAM_FLOW, 80),
+        QCOMPARE(De1Model().describeRegister(DE1::MMR::STEAM_FLOW, 80),
                  QStringLiteral("SteamFlow 0x803828 = 80 (0.80 mL/s)"));
-        QCOMPARE(DE1::MMR::describeRegister(DE1::MMR::FLUSH_FLOW_RATE, 80),
+        QCOMPARE(De1Model().describeRegister(DE1::MMR::FLUSH_FLOW_RATE, 80),
                  QStringLiteral("FlushFlowRate 0x803840 = 80 (8.0 mL/s)"));
-        QCOMPARE(DE1::MMR::describeRegister(DE1::MMR::HOT_WATER_IDLE_TEMP, 990),
+        QCOMPARE(De1Model().describeRegister(DE1::MMR::HOT_WATER_IDLE_TEMP, 990),
                  QStringLiteral("HeaterIdleTemp 0x803818 = 990 (99.0 \u00B0C)"));
-        QCOMPARE(DE1::MMR::describeRegister(DE1::MMR::FLUSH_TIMEOUT, 350),
+        QCOMPARE(De1Model().describeRegister(DE1::MMR::FLUSH_TIMEOUT, 350),
                  QStringLiteral("FlushTimeout 0x803848 = 350 (35.0 s)"));
-        QCOMPARE(DE1::MMR::describeRegister(DE1::MMR::FLOW_CALIBRATION, 879),
+        QCOMPARE(De1Model().describeRegister(DE1::MMR::FLOW_CALIBRATION, 879),
                  QStringLiteral("FlowCalibration 0x80383c = 879 (\u00D70.879)"));
     }
 
     // A zero that means "disabled" must not render as a commanded quantity:
     // "0 °C" reads as an instruction to hold the tank at freezing.
     void describeRegisterRendersModeZerosAsModes() {
-        QCOMPARE(DE1::MMR::describeRegister(DE1::MMR::FAN_THRESHOLD, 0),
+        QCOMPARE(De1Model().describeRegister(DE1::MMR::FAN_THRESHOLD, 0),
                  QStringLiteral("FanThreshold 0x803808 = 0 (always on)"));
-        QCOMPARE(DE1::MMR::describeRegister(DE1::MMR::FAN_THRESHOLD, 60),
+        QCOMPARE(De1Model().describeRegister(DE1::MMR::FAN_THRESHOLD, 60),
                  QStringLiteral("FanThreshold 0x803808 = 60 (60 \u00B0C)"));
-        QCOMPARE(DE1::MMR::describeRegister(DE1::MMR::TANK_TEMP_THRESHOLD, 0),
+        QCOMPARE(De1Model().describeRegister(DE1::MMR::TANK_TEMP_THRESHOLD, 0),
                  QStringLiteral("TankTempThreshold 0x80380c = 0 (preheat off)"));
-        QCOMPARE(DE1::MMR::describeRegister(DE1::MMR::USB_CHARGER, 1),
+        QCOMPARE(De1Model().describeRegister(DE1::MMR::USB_CHARGER, 1),
                  QStringLiteral("UsbCharger 0x803854 = 1 (on)"));
+        // A machine's own registers read the same way, and only on that machine.
+        const BengleModel bengle;
+        QCOMPARE(bengle.describeRegister(Bengle::MMR::STOP_WEIGHT, 3600),
+                 QStringLiteral("StopWeight 0x803864 = 3600 (36.00 g)"));
+        QCOMPARE(bengle.describeRegister(Bengle::MMR::STOP_WEIGHT, 0),
+                 QStringLiteral("StopWeight 0x803864 = 0 (off)"));
+        QCOMPARE(De1Model().describeRegister(Bengle::MMR::STOP_WEIGHT, 3600),
+                 QStringLiteral("0x803864 = 3600"));
     }
 
     // An unknown address, and a known one with no evidenced scale, both fall back
     // to the raw value rather than inventing a unit. STEAM_HIGHFLOW_START has no
     // documented scale anywhere in the repo — it must stay bare until it does.
     void describeRegisterNeverInventsAScale() {
-        QCOMPARE(DE1::MMR::describeRegister(DE1::MMR::STEAM_HIGHFLOW_START, 70),
+        QCOMPARE(De1Model().describeRegister(DE1::MMR::STEAM_HIGHFLOW_START, 70),
                  QStringLiteral("SteamHighFlowStart 0x80382c = 70"));
-        QCOMPARE(DE1::MMR::describeRegister(0x809999, 5),
+        QCOMPARE(De1Model().describeRegister(0x809999, 5),
                  QStringLiteral("0x809999 = 5"));
     }
 

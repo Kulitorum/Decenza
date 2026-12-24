@@ -383,7 +383,7 @@ char SerialTransport::uuidToLetter(const QBluetoothUuid& uuid)
 
     bool ok;
     uint16_t shortUuid = uuidStr.mid(hexStart, 4).toUInt(&ok, 16);
-    if (!ok || shortUuid < 0xA001 || shortUuid > 0xA012) {
+    if (!ok || shortUuid < 0xA001 || shortUuid > 0xA013) {
         return '\0';
     }
 
@@ -392,7 +392,7 @@ char SerialTransport::uuidToLetter(const QBluetoothUuid& uuid)
 
 QBluetoothUuid SerialTransport::letterToUuid(char letter)
 {
-    if (letter < 'A' || letter > 'R') {
+    if (letter < 'A' || letter > 'S') {
         return QBluetoothUuid();
     }
 

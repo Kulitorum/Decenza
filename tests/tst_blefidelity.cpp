@@ -10,6 +10,7 @@
 #include "profile/profileparams.h"
 #include "ble/protocol/binarycodec.h"
 #include "ble/protocol/de1characteristics.h"
+#include "machine/models/bengle/benglemodel.h"
 #include "machine/models/de1/de1model.h"
 
 // Test BLE fidelity: load every built-in JSON profile, encode to BLE bytes,
@@ -426,6 +427,55 @@ private slots:
             checked++;
         }
         QVERIFY2(checked > 0, "No profiles with limiters found");
+    }
+
+    // Profile and expected bytes from Decaid
+    // (test/models/device/unified_de1_bengle_profile_v2_test.dart); de1app's
+    // convert_float_to_U8D1 (binary.tcl) rounds and clamps the same way.
+    void bengleProfileDiffersOnlyInHeaderAndPressureAndFlow() {
+        ProfileFrame preinfuse;
+        preinfuse.pump = QStringLiteral("flow");
+        preinfuse.flow = 6.0;
+        preinfuse.seconds = 15;
+        preinfuse.temperature = 92;
+        preinfuse.transition = QStringLiteral("smooth");
+        preinfuse.exitIf = true;
+        preinfuse.exitType = QStringLiteral("flow_over");
+        preinfuse.exitFlowOver = 4.0;
+        preinfuse.maxFlowOrPressure = 8.0;
+        preinfuse.maxFlowOrPressureRange = 2.0;
+        ProfileFrame pour;
+        pour.pressure = 9.0;
+        pour.seconds = 30;
+        pour.temperature = 92;
+        Profile p;
+        p.setSteps({preinfuse, pour});
+
+        QCOMPARE(BengleModel().profileHeader(p).toHex(), QByteArray("0202000078"));
+
+        const QList<QByteArray> frames = BengleModel().profileFrames(p);
+        const QList<QByteArray> de1 = De1Model().profileFrames(p);
+        QCOMPARE(frames.size(), qsizetype(4));  // two frames, one extension, tail
+        QCOMPARE(de1.size(), frames.size());
+        const auto byte = [&frames](qsizetype frame, qsizetype at) { return uint8_t(frames[frame][at]); };
+        QCOMPARE(byte(0, 2), uint8_t(60));  // 6.0 mL/s
+        QCOMPARE(byte(0, 5), uint8_t(40));  // exit over 4.0 mL/s
+        QCOMPARE(byte(1, 2), uint8_t(90));  // 9.0 bar
+        QCOMPARE(byte(2, 1), uint8_t(80));  // limit 8.0 bar
+        QCOMPARE(byte(2, 2), uint8_t(20));  // its range, 2.0
+
+        // Those five aside, each byte is the DE1's.
+        const QSet<std::pair<qsizetype, qsizetype>> scaled{{0, 2}, {0, 5}, {1, 2}, {2, 1}, {2, 2}};
+        for (qsizetype f = 0; f < frames.size(); ++f) {
+            for (qsizetype b = 0; b < frames[f].size(); ++b) {
+                if (!scaled.contains({f, b})) QCOMPARE(frames[f][b], de1[f][b]);
+            }
+        }
+
+        QCOMPARE(BinaryCodec::encodeU8D1(9.25), uint8_t(93));
+        QCOMPARE(BinaryCodec::encodeU8D1(25.5), uint8_t(255));
+        QCOMPARE(BinaryCodec::encodeU8D1(30.0), uint8_t(255));
+        QCOMPARE(BinaryCodec::encodeU8D1(-1.0), uint8_t(0));
     }
 
     void volumeEncodingU10P0() {

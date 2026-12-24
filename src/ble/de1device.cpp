@@ -195,7 +195,7 @@ void DE1Device::onTransportDisconnected() {
         bool keyIsAddress = false;
         const uint32_t address = addressKey.toUInt(&keyIsAddress, 16);
         MMR_LOG(QStringLiteral("keepalive %1%2")
-                    .arg(keyIsAddress ? DE1::MMR::describeAddress(address) : addressKey,
+                    .arg(keyIsAddress ? m_model->describeAddress(address) : addressKey,
                          LogCollapse::suffix(collapsed)));
     }
 
@@ -948,7 +948,7 @@ void DE1Device::checkMMRReadTimeouts() {
         // DEBUG: a retry usually succeeds, and exhaustion below is the WARN.
         MMR_LOG(QStringLiteral("read timeout, retrying (%1 left): %2 [%3]")
                      .arg(QString::number(it.value().attemptsRemaining),
-                          DE1::MMR::describeAddress(address),
+                          m_model->describeAddress(address),
                           it.value().reason));
         sendMMRReadRequest(address);
         it.value().deadlineMs = now + MMR_READ_TIMEOUT_MS;
@@ -958,7 +958,7 @@ void DE1Device::checkMMRReadTimeouts() {
         const QString reason = m_pendingMMRReads.value(address).reason;
         MMR_WARN(QStringLiteral("read FAILED after retries: %1 [%2] — leaving "
                                 "existing/default value")
-                     .arg(DE1::MMR::describeAddress(address), reason));
+                     .arg(m_model->describeAddress(address), reason));
 
         // GHC_INFO is the one exhausted read with a behavioral consequence:
         // isHeadless stays at its permissive default. The others only affect
@@ -1572,7 +1572,7 @@ void DE1Device::onWriteAbandoned(const QBluetoothUuid& uuid, const QByteArray& d
     MMR_WARN(QStringLiteral("write ABANDONED for %1 — the setting did not reach "
                             "the machine. Cached value dropped so a later write of "
                             "the same value is not skipped as unchanged.")
-                 .arg(DE1::MMR::describeAddress(address)));
+                 .arg(m_model->describeAddress(address)));
 }
 
 qsizetype DE1Device::discardQueuedProfileWrites() {
@@ -1765,7 +1765,7 @@ bool DE1Device::dropIfFirmwareFlashInProgress(uint32_t address, uint32_t value,
     if (!m_firmwareFlashInProgress) return false;
     MMR_WARN(QStringLiteral("%1 DROPPED (firmware flash in progress): %2%3")
                         .arg(QString::fromLatin1(label),
-                             DE1::MMR::describeRegister(address, value),
+                             m_model->describeRegister(address, value),
                              reason.isEmpty() ? QString()
                                               : QStringLiteral(" [%1]").arg(reason)));
     return true;
@@ -1799,7 +1799,7 @@ void DE1Device::writeMMR(uint32_t address, uint32_t value,
         // on the caller would also re-emit on every alternation, since shouldLog
         // emits whenever the text changes (logcollapse.h:81).
         const QString text = QStringLiteral("write skipped: %1 unchanged%2")
-                                 .arg(DE1::MMR::describeRegister(address, value),
+                                 .arg(m_model->describeRegister(address, value),
                                       reasonSuffix);
         LogCollapse::Collapsed collapsed;
         if (m_mmrSkipLog.shouldLog(text, text, QDateTime::currentMSecsSinceEpoch(), &collapsed)) {
@@ -1825,7 +1825,7 @@ void DE1Device::writeMMR(uint32_t address, uint32_t value,
         tag = QStringLiteral("keepalive");
     }
     const QString msg = QStringLiteral("%1: %2%3")
-        .arg(tag, DE1::MMR::describeRegister(address, value), reasonSuffix);
+        .arg(tag, m_model->describeRegister(address, value), reasonSuffix);
 
     // Only the keepalive tag is collapsed; the other two are rare and are what a
     // wedge investigation reads (#1309).
@@ -1852,7 +1852,7 @@ void DE1Device::writeMMRUrgent(uint32_t address, uint32_t value, const QString& 
     const QString reasonSuffix = reason.isEmpty()
         ? QString() : QStringLiteral(" [%1]").arg(reason);
     MMR_LOG(QStringLiteral("write urgent: %1%2")
-                .arg(DE1::MMR::describeRegister(address, value), reasonSuffix));
+                .arg(m_model->describeRegister(address, value), reasonSuffix));
 
     m_lastMMRValues.insert(address, value);
     m_transport->writeUrgent(DE1::Characteristic::WRITE_TO_MMR, buildMMRPayload(address, value));

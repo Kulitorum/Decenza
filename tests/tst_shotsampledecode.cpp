@@ -1,6 +1,8 @@
 #include <QtTest>
 
 #include "ble/de1device.h"
+#include "machine/models/bengle/benglemodel.h"
+#include "machine/models/bengle/bengleregisters.h"
 
 // Guards the two temperature setpoints in the DE1 ShotSample packet.
 //
@@ -81,6 +83,42 @@ private slots:
 
         QVERIFY(qAbs(s.mixTemp - 91.0) < 0.01);
         QVERIFY(qAbs(s.setMixTempGoal - 91.0) > 1.0);
+        QVERIFY(!s.weight && !s.weightFlow && !s.milkTemperature);
+    }
+
+    // Decaid's golden packet and values
+    // (test/unit/models/device/impl/de1/unified_de1/bengle_telemetry_test.dart).
+    void bengleSampleDecodes() {
+        QByteArray packet = QByteArray::fromHex(
+            "12340384028a00fa00af00b42422226024542328024807" "34ee109a01");
+        QCOMPARE(packet.size(), qsizetype(28));
+        const BengleModel bengle;
+
+        const std::optional<ShotSample> s = bengle.decodeShotSample(packet);
+        QVERIFY(s);
+        QCOMPARE(s->timer, 46.60);
+        QCOMPARE(s->groupPressure, 9.0);
+        QCOMPARE(s->setPressureGoal, 6.5);
+        QCOMPARE(s->groupFlow, 2.5);
+        QCOMPARE(s->setFlowGoal, 1.75);
+        QCOMPARE(s->weightFlow.value(), 1.8);
+        QCOMPARE(s->mixTemp, 92.5);
+        QCOMPARE(s->headTemp, 88.0);
+        QCOMPARE(s->setMixTempGoal, 93.0);
+        QCOMPARE(s->setTempGoal, 90.0);
+        QCOMPARE(s->weight.value(), 36.5);
+        QCOMPARE(s->frameNumber, 7);
+        QCOMPARE(s->steamTemp, 135.5);
+        QCOMPARE(s->milkTemperature.value(), 42.5);
+
+        // -196 sixteenths: the cup lifted after a tare. No probe reads as 0.
+        packet.replace(20, 2, QByteArray::fromHex("ff3c"));
+        packet.replace(25, 2, QByteArray::fromHex("0000"));
+        const std::optional<ShotSample> lifted = bengle.decodeShotSample(packet);
+        QCOMPARE(lifted->weight.value(), -12.25);
+        QVERIFY(!lifted->milkTemperature);
+
+        QVERIFY(!bengle.decodeShotSample(packet.first(27)));
     }
 };
 

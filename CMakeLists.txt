@@ -776,6 +776,7 @@ set(SOURCES
     src/machine/models/machinemodels.cpp
     src/machine/models/profilewire.cpp
     src/machine/models/de1/de1model.cpp
+    src/machine/models/bengle/benglemodel.cpp
     src/machine/stepexitarbiter.cpp
     src/profile/profile.cpp
     src/profile/de1apptclfields.cpp
@@ -1200,6 +1201,8 @@ set(HEADERS
     src/machine/models/machinemodels.h
     src/machine/models/profilewire.h
     src/machine/models/de1/de1model.h
+    src/machine/models/bengle/benglemodel.h
+    src/machine/models/bengle/bengleregisters.h
     src/usb/usbids.h
     src/machine/frameexitreason.h
     src/machine/weightprocessor.h
