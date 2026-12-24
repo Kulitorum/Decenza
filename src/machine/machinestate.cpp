@@ -1166,7 +1166,7 @@ void MachineState::checkStopAtVolumeHotWater() {
 
         DIAG_DEBUG(DE1, "MachineState") << "Hot water volume stop -" << m_pourVolume
                  << "ml /" << target << "ml"
-                 << (scaleConfigured ? "(safety net)" : "(no scale)");
+                 << (scaleConfigured() ? "(safety net)" : "(no scale)");
 
         if (m_device) {
             m_device->stopOperation();
