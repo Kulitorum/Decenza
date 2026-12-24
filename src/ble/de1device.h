@@ -16,6 +16,7 @@
 #include <QTimer>
 
 #include "../core/logcollapse.h"
+#include "../machine/shotsample.h"
 #include "protocol/de1characteristics.h"
 
 // Posted by WeightProcessor at Qt::HighEventPriority so, on slow devices, it
@@ -37,27 +38,9 @@ class Profile;
 class SettingsHardware;
 class DE1Transport;
 class BleTransport;
+class MachineModel;
 
 class DE1Simulator;
-
-struct ShotSample {
-    qint64 timestamp = 0;
-    double timer = 0.0;
-    double groupPressure = 0.0;
-    double groupFlow = 0.0;
-    double mixTemp = 0.0;
-    double headTemp = 0.0;
-    // Two adjacent °C setpoints; a swap decodes to plausible values either way.
-    // setTempGoal is SetHeadTemp (basket target); setMixTempGoal is SetMixTemp,
-    // water entering the group, which typically runs above the basket target
-    // to offset group heat loss.
-    double setTempGoal = 0.0;
-    double setMixTempGoal = 0.0;
-    double setFlowGoal = 0.0;
-    double setPressureGoal = 0.0;
-    int frameNumber = 0;
-    double steamTemp = 0.0;
-};
 
 class DE1Device : public QObject {
     Q_OBJECT
@@ -176,7 +159,9 @@ public:
     int descaleCycle() const { return m_descaleCycle; }
     Q_INVOKABLE void setIsHeadless(bool headless);  // Debug toggle
     int refillKitDetected() const { return m_refillKitDetected; }  // -1=unknown, 0=not detected, 1=detected
-    int machineModel() const { return m_machineModel; }  // 0=unknown, 1=DE1, 2=DE1+, 3=PRO, 4=XL, 5=CAFE, 6=XXL, 7=XXXL
+    int machineModel() const { return m_machineModel; }  // 0 = unknown; names in MachineModels
+    // What this machine's bytes and firmware mean. Never null.
+    const MachineModel& model() const { return *m_model; }
     int firmwareBuildNumber() const { return m_firmwareBuildNumber; }  // 0 = unknown
     int heaterVoltage() const { return m_heaterVoltage; }  // 0=unknown, otherwise volts (e.g. 110, 220)
     // Read from MMR SERIAL_NUMBER on connect. Empty when unread or when the machine
@@ -477,6 +462,7 @@ private:
     void updateSteamPurgeRequest();
     void trackSteamPurgeRequest(DE1::State requestedState);
     void parseShotSample(const QByteArray& data);
+    void publishShotSample(const ShotSample& sample);
     void parseShotSettings(const QByteArray& data);
     qsizetype indexOfPendingShotSettings(const ShotSettingsValues& v) const;
     void pushPendingShotSettings(const ShotSettingsValues& v);
@@ -669,6 +655,7 @@ private:
     int m_firmwareBuildBeforeSimulation = 0;
     QString m_firmwareVersionBeforeSimulation;
     int m_machineModel = 0;
+    const MachineModel* m_model;
     int m_heaterVoltage = 0;  // 0=unknown, read from MMR HEATER_VOLTAGE
     uint32_t m_serialNumber = 0;  // 0=unknown, read from MMR SERIAL_NUMBER
     bool m_serialNumberRead = false;

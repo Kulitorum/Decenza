@@ -2,30 +2,23 @@
 
 #include <QObject>
 
+#include "machine/models/machinemodels.h"
+#include "usbids.h"
+
 class UsbScaleManager;
 class USBManager;
 
 // Which manager(s) a hotplug event belongs to. NOT either/or: the Half Decent
-// Scale ships with a CH9102 (0x55D3), the same bridge chip the DE1 uses, so that
-// id alone cannot tell them apart (observed on hardware: an HDS at vid=0x1a86
-// pid=0x55d3, serial HDS-900910).
+// Scale ships with a CH9102, the same bridge chip the DE1 uses, so that id alone
+// cannot tell them apart (observed on hardware: an HDS at vid=0x1a86 pid=0x55d3,
+// serial HDS-900910).
 //
 // So an ambiguous id notifies both, and the protocol probes decide: each manager's
 // pass gives up on a device that does not answer its own handshake.
-constexpr int kUsbScalePidCh340a = 0x7522;
-constexpr int kUsbScalePidCh340b = 0x7523;
-constexpr int kUsbSharedPidCh9102 = 0x55D3;   // DE1 *and* HDS
+inline constexpr UsbId kUsbScaleIds[] = {UsbIds::kCh340a, UsbIds::kCh340b, UsbIds::kCh9102};
 
-constexpr bool usbPidMayBeScale(int pid)
-{
-    return pid == kUsbScalePidCh340a || pid == kUsbScalePidCh340b
-        || pid == kUsbSharedPidCh9102;
-}
-
-constexpr bool usbPidMayBeDe1(int pid)
-{
-    return pid == kUsbSharedPidCh9102;
-}
+constexpr bool usbIdMayBeScale(const UsbId& id) { return usbIdIn(id, kUsbScaleIds); }
+constexpr bool usbIdMayBeMachine(const UsbId& id) { return usbIdIn(id, MachineModels::kUsbIds); }
 
 /**
  * Android USB attach/detach, delivered to the two USB managers.

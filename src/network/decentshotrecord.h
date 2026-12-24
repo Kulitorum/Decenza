@@ -22,7 +22,4 @@ namespace DecentShotRecord {
 
 QByteArray build(const ShotProjection& shot, const DecentMachineIdentity& machine);
 
-// DE1Device::machineModel() → the model string Decaid sends ("" for unknown).
-QString modelName(int machineModel);
-
 }

@@ -1,6 +1,7 @@
 #include "de1device.h"
 #include "bledeviceid.h"
 #include "de1logging.h"
+#include "machine/models/machinemodels.h"
 #include "machine/sawlogging.h"
 #include "../controllers/calibrationlogging.h"
 #include "de1transport.h"
@@ -16,7 +17,6 @@
 #include <QBluetoothAddress>
 #include <QDateTime>
 #include <cmath>
-#include <iterator>
 #include <QDebug>
 
 // Alias the shared DE1 helpers (src/ble/de1logging.h) — never copy a body.
@@ -53,6 +53,7 @@ qint64 monotonicMsNow()
 
 DE1Device::DE1Device(QObject* parent)
     : QObject(parent)
+    , m_model(&MachineModels::forNumber(0))
 {
     // A full upload is header + ~5–10 writes-with-response; past 10 s the link
     // is wedged, so fail rather than hang.
@@ -323,7 +324,7 @@ void DE1Device::oweWakeToConnect() {
 void DE1Device::onTransportDataReceived(const QBluetoothUuid& uuid, const QByteArray& data) {
     if (uuid == DE1::Characteristic::STATE_INFO) {
         parseStateInfo(data);
-    } else if (uuid == DE1::Characteristic::SHOT_SAMPLE) {
+    } else if (uuid == m_model->shotSampleCharacteristic()) {
         parseShotSample(data);
     } else if (uuid == DE1::Characteristic::SHOT_SETTINGS) {
         parseShotSettings(data);
@@ -505,17 +506,7 @@ void DE1Device::setSimulatedIdleSteamTemp(double steamTempC) {
 
 void DE1Device::emitSimulatedShotSample(const ShotSample& sample) {
     if (!m_simulationMode) return;
-
-    m_pressure = sample.groupPressure;
-    m_flow = sample.groupFlow;
-    m_headTemp = sample.headTemp;
-    m_mixTemp = sample.mixTemp;
-    m_steamTemp = sample.steamTemp;
-    m_goalPressure = sample.setPressureGoal;
-    m_goalFlow = sample.setFlowGoal;
-    m_goalTemperature = sample.setTempGoal;
-
-    emit shotSampleReceived(sample);
+    publishShotSample(sample);
 }
 
 // -- Connection management --
@@ -587,59 +578,6 @@ void DE1Device::disconnect() {
     emit connectedChanged();
     emit guiEnabledChanged();
 }
-
-namespace {
-
-// The DE1 runs each descale step for a FIXED time. Measured on firmware 1358 over
-// two full descales, which agreed to the tenth of a second (720.1 s and 720.2 s
-// total), with each step landing on a round number:
-//
-//     DescaleInit       30 s     DescaleGroup   120 s
-//     DescaleFillGroup  30 s     DescaleSteam   420 s
-//     DescaleReturn    120 s     ------------------------
-//                               total          720 s
-//
-// So progress is a schedule, resynced at each substate boundary. The two runs were
-// on different days from different starting levels. The boundaries are logged
-// ([DE1][Descale]) on every run, so a machine that disagrees shows in its log.
-struct DescaleStep {
-    DE1::SubState subState;
-    int seconds;
-};
-constexpr DescaleStep kDescaleSchedule[] = {
-    {DE1::SubState::DescaleInit,      30},
-    {DE1::SubState::DescaleFillGroup, 30},
-    {DE1::SubState::DescaleReturn,   120},
-    {DE1::SubState::DescaleGroup,    120},
-    {DE1::SubState::DescaleSteam,    420},
-};
-constexpr int kDescaleStepCount = static_cast<int>(std::size(kDescaleSchedule));
-
-constexpr int descaleSecondsBefore(int index) {
-    int total = 0;
-    for (int i = 0; i < index && i < kDescaleStepCount; ++i) {
-        total += kDescaleSchedule[i].seconds;
-    }
-    return total;
-}
-constexpr int kDescaleTotalSeconds = descaleSecondsBefore(kDescaleStepCount);
-
-int descaleStepPosition(DE1::SubState subState) {
-    for (int i = 0; i < kDescaleStepCount; ++i) {
-        if (kDescaleSchedule[i].subState == subState) return i;
-    }
-    return -1;
-}
-
-// First firmware build that honours a cold maintenance request (descale / clean /
-// air purge) on a machine with a GHC. Below it the firmware silently DROPS the
-// request while the machine is still heating, so the button appears to do nothing.
-// Matches Decaid's _kColdMaintenancePromotionMinFwBuild and de1app's onestep_cold
-// workaround (machine.tcl:702-706, "the first (cold) Descale request is sometimes
-// refused").
-constexpr int kColdMaintenanceMinFirmwareBuild = 1356;
-
-}  // namespace
 
 // -- Parse methods --
 
@@ -764,7 +702,7 @@ void DE1Device::updateDescaleProgressState(DE1::State previousState,
 }
 
 int DE1Device::descaleStepCount() const {
-    return kDescaleStepCount;
+    return static_cast<int>(m_model->descaleSteps().size());
 }
 
 void DE1Device::updateDescaleProgress() {
@@ -772,29 +710,35 @@ void DE1Device::updateDescaleProgress() {
     const int oldStep = m_descaleStepIndex;
     const int oldRemaining = m_descaleSecondsRemaining;
 
-    const int position = (m_state == DE1::State::Descale) ? descaleStepPosition(m_subState) : -1;
+    // The machine reports no percentage, so progress is its model's step schedule,
+    // resynced at each substate boundary.
+    int position = -1;
+    int stepDuration = 0;
+    int secondsBeforeStep = 0;
+    int totalDuration = 0;
+    if (m_state == DE1::State::Descale) {
+        const QList<DescaleStep>& steps = m_model->descaleSteps();
+        for (int i = 0; i < steps.size(); ++i) {
+            int seconds = steps[i].seconds;
+#ifdef DECENZA_SIMULATOR
+            if (m_simulationMode && m_simulator)
+                seconds = DE1Simulator::DESCALE_STEP_DURATION_SECONDS;
+#endif
+            if (steps[i].subState == m_subState) {
+                position = i;
+                stepDuration = seconds;
+                secondsBeforeStep = totalDuration;
+            }
+            totalDuration += seconds;
+        }
+    }
+
     if (position < 0 || !m_descaleTimer.isValid()) {
         // Includes Descale/Ready at the very start and end of a descale.
         m_descaleProgress = 0.0;
         m_descaleStepIndex = 0;
         m_descaleSecondsRemaining = 0;
     } else {
-#ifdef DECENZA_SIMULATOR
-        const bool simulatedRun = m_simulationMode && m_simulator;
-        const int stepDuration = simulatedRun
-            ? DE1Simulator::DESCALE_STEP_DURATION_SECONDS
-            : kDescaleSchedule[position].seconds;
-        const int totalDuration = simulatedRun
-            ? DE1Simulator::DESCALE_STEP_DURATION_SECONDS * kDescaleStepCount
-            : kDescaleTotalSeconds;
-        const int secondsBeforeStep = simulatedRun
-            ? position * DE1Simulator::DESCALE_STEP_DURATION_SECONDS
-            : descaleSecondsBefore(position);
-#else
-        const int stepDuration = kDescaleSchedule[position].seconds;
-        const int totalDuration = kDescaleTotalSeconds;
-        const int secondsBeforeStep = descaleSecondsBefore(position);
-#endif
         const double stepElapsed =
             qBound(0.0,
                    (m_descaleTimer.elapsed() - m_descaleStepStartMs) / 1000.0,
@@ -815,44 +759,13 @@ void DE1Device::updateDescaleProgress() {
 }
 
 void DE1Device::parseShotSample(const QByteArray& data) {
-    // DE1 has two BLE specs with different packet formats:
-    // Old spec (< 1.0): 17 bytes, pressure/flow are 1 byte each (U8P4)
-    // New spec (>= 1.0): 19 bytes, pressure/flow are 2 bytes each (U16P12), temp is 3 bytes
+    std::optional<ShotSample> sample = m_model->decodeShotSample(data);
+    if (!sample) return;
+    sample->timestamp = QDateTime::currentMSecsSinceEpoch();
+    publishShotSample(*sample);
+}
 
-    const uint8_t* d = reinterpret_cast<const uint8_t*>(data.constData());
-    ShotSample sample;
-    sample.timestamp = QDateTime::currentMSecsSinceEpoch();
-
-    bool newSpec = (data.size() >= 19);
-
-    if (newSpec) {
-        sample.timer = BinaryCodec::decodeShortBE(data, 0) / 100.0;
-        sample.groupPressure = BinaryCodec::decodeShortBE(data, 2) / 4096.0;
-        sample.groupFlow = BinaryCodec::decodeShortBE(data, 4) / 4096.0;
-        sample.mixTemp = BinaryCodec::decodeShortBE(data, 6) / 256.0;
-        sample.headTemp = BinaryCodec::decode3CharToU24P16(d[8], d[9], d[10]);
-        sample.setMixTempGoal = BinaryCodec::decodeShortBE(data, 11) / 256.0;  // SetMixTemp
-        sample.setTempGoal = BinaryCodec::decodeShortBE(data, 13) / 256.0;  // SetHeadTemp
-        sample.setPressureGoal = d[15] / 16.0;
-        sample.setFlowGoal = d[16] / 16.0;
-        sample.frameNumber = d[17];
-        sample.steamTemp = d[18];
-    } else if (data.size() >= 17) {
-        sample.timer = BinaryCodec::decodeShortBE(data, 0) / 100.0;
-        sample.groupPressure = d[2] / 16.0;
-        sample.groupFlow = d[3] / 16.0;
-        sample.mixTemp = BinaryCodec::decodeShortBE(data, 4) / 256.0;
-        sample.headTemp = BinaryCodec::decodeShortBE(data, 6) / 256.0;
-        sample.setMixTempGoal = BinaryCodec::decodeShortBE(data, 8) / 256.0;  // SetMixTemp
-        sample.setTempGoal = BinaryCodec::decodeShortBE(data, 10) / 256.0;  // SetHeadTemp
-        sample.setPressureGoal = d[12] / 16.0;
-        sample.setFlowGoal = d[13] / 16.0;
-        sample.frameNumber = d[14];
-        sample.steamTemp = BinaryCodec::decodeShortBE(data, 15) / 256.0;
-    } else {
-        return;
-    }
-
+void DE1Device::publishShotSample(const ShotSample& sample) {
     m_pressure = sample.groupPressure;
     m_flow = sample.groupFlow;
     m_mixTemp = sample.mixTemp;
@@ -978,23 +891,12 @@ void DE1Device::rebuildVersionLine3() {
     if (cutPos >= 0)
         m_firmwareVersion = m_firmwareVersion.left(cutPos);
 
-    static const QStringList modelNames = {
-        QStringLiteral("unknown"),  // 0
-        QStringLiteral("DE1"),      // 1
-        QStringLiteral("DE1+"),     // 2
-        QStringLiteral("DE1PRO"),   // 3
-        QStringLiteral("DE1XL"),    // 4
-        QStringLiteral("DE1CAFE"),  // 5
-        QStringLiteral("DE1XXL"),   // 6
-        QStringLiteral("DE1XXXL")   // 7
-    };
-
     QStringList parts;
     if (m_cpuBoardModel > 0) {
         parts << QString("pcb=%1").arg(m_cpuBoardModel / 1000.0, 0, 'f', 1);
     }
-    if (m_machineModel > 0 && m_machineModel < modelNames.size()) {
-        parts << QString("model=%1").arg(modelNames[m_machineModel]);
+    if (const QString name = MachineModels::name(m_machineModel); !name.isEmpty()) {
+        parts << QString("model=%1").arg(name);
     }
     parts << QString("firmware=v%1").arg(m_firmwareBuildNumber);
 
@@ -1422,23 +1324,19 @@ bool DE1Device::isMachineHeating() const {
 // de1app and Decaid both then wait a fixed second; we wait for the machine to SAY it
 // left preheat, so a slow machine is not raced.
 bool DE1Device::applyColdMaintenanceWorkaround(DE1::State state) {
-    // firmwareBuildNumber() is 0 until the MMR identity read returns (MMR::FIRMWARE_VERSION
-    // in parseMMRResponse), or never on a machine whose MMR reads fail. Unknown counts as
-    // OLD, matching Decaid and de1app: a machine new enough to honour the request is new
-    // enough to report its build. Wrongly assuming old only uploads a throwaway 1C profile
-    // and waits for preheat; DescalingPage re-uploads the real profile on exit.
+    // Wrongly assuming old firmware only uploads a throwaway 1C profile and waits for
+    // preheat; DescalingPage re-uploads the real profile on exit.
     const int build = firmwareBuildNumber();
-    const bool firmwareDropsColdRequests = build < kColdMaintenanceMinFirmwareBuild;
     const bool ghcPresent = !m_ghcStatusKnown || !isHeadless();
-    if (!firmwareDropsColdRequests || !ghcPresent || !isMachineHeating()) {
+    if (!m_model->dropsColdMaintenanceRequests(build) || !ghcPresent || !isMachineHeating()) {
         return false;
     }
 
-    DEVICE_INFO(QStringLiteral("Cold maintenance (%1) on GHC machine, firmware build %2 < %3: "
-                               "loading 1C profile and deferring the request until preheat ends")
+    DEVICE_INFO(QStringLiteral("Cold maintenance (%1) on GHC machine, firmware build %2 ignores it "
+                               "while heating: loading 1C profile and deferring the request until "
+                               "preheat ends")
                     .arg(DE1::stateToString(state))
-                    .arg(build == 0 ? QStringLiteral("unknown") : QString::number(build))
-                    .arg(kColdMaintenanceMinFirmwareBuild));
+                    .arg(build == 0 ? QStringLiteral("unknown") : QString::number(build)));
 
     Profile coldProfile;
     coldProfile.setTitle(QStringLiteral("Decenza cold maintenance"));
@@ -1651,10 +1549,10 @@ void DE1Device::uploadProfile(const Profile& profile) {
 
     // Attach the ACK listener BEFORE queuing writes so we observe every
     // writeComplete for this upload.
-    QList<QByteArray> frames = profile.toFrameBytes();
+    const QList<QByteArray> frames = m_model->profileFrames(profile);
     startProfileUploadTracking(profile.title(), frames);
 
-    m_transport->write(DE1::Characteristic::HEADER_WRITE, profile.toHeaderBytes());
+    m_transport->write(DE1::Characteristic::HEADER_WRITE, m_model->profileHeader(profile));
     for (const QByteArray& frame : frames) {
         m_transport->write(DE1::Characteristic::FRAME_WRITE, frame);
     }

@@ -52,17 +52,6 @@ QVector<int> frameForSamples(const QVariantList& phases, const QVector<QPointF>&
 
 }  // namespace
 
-QString DecentShotRecord::modelName(int machineModel) {
-    switch (machineModel) {
-        case 1: return QStringLiteral("DE1");
-        case 2: return QStringLiteral("DE1+");
-        case 3: return QStringLiteral("DE1PRO");
-        case 4: return QStringLiteral("DE1XL");
-        case 5: return QStringLiteral("DE1CAFE");
-        default: return QString();
-    }
-}
-
 QByteArray DecentShotRecord::build(const ShotProjection& shot, const DecentMachineIdentity& machine) {
     // The saved timestamp, as Decenza's history and the Visualizer upload use it,
     // so the shot shows the same time on every surface.

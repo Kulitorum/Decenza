@@ -135,6 +135,4 @@ private:
     static constexpr int POLL_INTERVAL_MS = 2000;
 #endif
     static constexpr int PROBE_TIMEOUT_MS = 3000;
-    static constexpr uint16_t VENDOR_ID_WCH = 0x1A86;
-    static bool isScalePid(uint16_t pid) { return usbPidMayBeScale(static_cast<int>(pid)); }
 };

@@ -108,6 +108,9 @@ endfunction()
 # Source file sets for reuse across tests
 set(MACHINE_SOURCES
     ${CMAKE_SOURCE_DIR}/src/machine/machinestate.cpp
+    ${CMAKE_SOURCE_DIR}/src/machine/models/machinemodels.cpp
+    ${CMAKE_SOURCE_DIR}/src/machine/models/profilewire.cpp
+    ${CMAKE_SOURCE_DIR}/src/machine/models/de1/de1model.cpp
 )
 
 set(BLE_SOURCES

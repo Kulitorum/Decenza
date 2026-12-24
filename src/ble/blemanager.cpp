@@ -8,6 +8,7 @@
 #include "core/deviceinfo.h"
 #include "core/logfields.h"
 #include "core/permissionrequests.h"
+#include "machine/models/machinemodels.h"
 #include "refractometers/refractometerlogging.h"
 #include "de1logging.h"
 #include "scales/scalelogging.h"
@@ -1497,12 +1498,8 @@ void BLEManager::onScanError(QBluetoothDeviceDiscoveryAgent::Error error) {
 }
 
 bool BLEManager::isDE1Device(const QBluetoothDeviceInfo& device) const {
-    // "BENGLE" is a developer/debug unit.
-    QString name = device.name();
-    if (name.startsWith("DE1", Qt::CaseInsensitive) ||
-        name.startsWith("BENGLE", Qt::CaseInsensitive)) {
+    if (MachineModels::isMachineBluetoothName(device.name()))
         return true;
-    }
 
     QList<QBluetoothUuid> uuids = device.serviceUuids();
     for (const auto& uuid : uuids) {

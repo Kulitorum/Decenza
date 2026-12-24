@@ -9,6 +9,7 @@
 #include "profile/profileframe.h"
 #include "profile/profilegenerator.h"
 #include "profile/profileparams.h"
+#include "machine/models/de1/de1model.h"
 
 // Test Profile JSON/TCL parsing, frame generation, and BLE encoding.
 // Expected values derived from de1app procs. Profile is not a QObject — no friend access needed.
@@ -1903,21 +1904,21 @@ private slots:
     void headerBytesLength() {
         QJsonObject obj = makeAdvancedProfileJson();
         Profile p = Profile::fromJson(QJsonDocument(obj));
-        QByteArray header = p.toHeaderBytes();
+        QByteArray header = De1Model().profileHeader(p);
         QCOMPARE(header.size(), 5);
     }
 
     void headerBytesVersion() {
         QJsonObject obj = makeAdvancedProfileJson();
         Profile p = Profile::fromJson(QJsonDocument(obj));
-        QByteArray header = p.toHeaderBytes();
+        QByteArray header = De1Model().profileHeader(p);
         QCOMPARE(uint8_t(header[0]), uint8_t(1));  // HeaderV = 1
     }
 
     void frameBytesCount() {
         QJsonObject obj = makeAdvancedProfileJson();
         Profile p = Profile::fromJson(QJsonDocument(obj));
-        QList<QByteArray> frames = p.toFrameBytes();
+        QList<QByteArray> frames = De1Model().profileFrames(p);
         // 1 frame + possible extension frames + 1 tail frame
         QVERIFY(frames.size() >= 2);  // At minimum: 1 frame + 1 tail
     }
@@ -1925,7 +1926,7 @@ private slots:
     void frameBytesSize() {
         QJsonObject obj = makeAdvancedProfileJson();
         Profile p = Profile::fromJson(QJsonDocument(obj));
-        QList<QByteArray> frames = p.toFrameBytes();
+        QList<QByteArray> frames = De1Model().profileFrames(p);
         // Each frame is 8 bytes
         for (const QByteArray& frame : frames) {
             QCOMPARE(frame.size(), 8);

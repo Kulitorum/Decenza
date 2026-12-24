@@ -4,6 +4,7 @@
 
 #include <QJniObject>
 #include <QJniEnvironment>
+#include <QList>
 
 // A missing class or a Java exception yields false/empty: QJniObject clears any pending
 // exception before returning (qjniobject.h:146-149, Qt 6.12.1).
@@ -16,6 +17,19 @@ QJniObject getContext()
         "getContext",
         "()Landroid/content/Context;");
 }
+
+// vendor id, product id, vendor id, product id, ... (UsbDeviceFinder.java)
+QJniObject toJavaIds(const UsbId* ids, int count)
+{
+    QList<jint> flat;
+    for (int i = 0; i < count; ++i) flat << ids[i].vendorId << ids[i].productId;
+
+    QJniEnvironment env;
+    const jsize size = static_cast<jsize>(flat.size());
+    jintArray array = env->NewIntArray(size);
+    env->SetIntArrayRegion(array, 0, size, flat.constData());
+    return QJniObject::fromLocalRef(array);
+}
 } // anonymous namespace
 
 bool AndroidUsbBridge::hasDevice() const
@@ -25,8 +39,8 @@ bool AndroidUsbBridge::hasDevice() const
 
     return QJniObject::callStaticMethod<jboolean>(
         m_javaClass, "hasDevice",
-        "(Landroid/content/Context;)Z",
-        ctx.object());
+        "(Landroid/content/Context;[I)Z",
+        ctx.object(), toJavaIds(m_ids, m_idCount).object());
 }
 
 bool AndroidUsbBridge::hasPermission() const
@@ -36,8 +50,8 @@ bool AndroidUsbBridge::hasPermission() const
 
     return QJniObject::callStaticMethod<jboolean>(
         m_javaClass, "hasPermission",
-        "(Landroid/content/Context;)Z",
-        ctx.object());
+        "(Landroid/content/Context;[I)Z",
+        ctx.object(), toJavaIds(m_ids, m_idCount).object());
 }
 
 void AndroidUsbBridge::requestPermission() const
@@ -47,8 +61,8 @@ void AndroidUsbBridge::requestPermission() const
 
     QJniObject::callStaticMethod<void>(
         m_javaClass, "requestPermission",
-        "(Landroid/content/Context;)V",
-        ctx.object());
+        "(Landroid/content/Context;[I)V",
+        ctx.object(), toJavaIds(m_ids, m_idCount).object());
 }
 
 QString AndroidUsbBridge::deviceInfo() const
@@ -58,8 +72,8 @@ QString AndroidUsbBridge::deviceInfo() const
 
     QJniObject result = QJniObject::callStaticObjectMethod(
         m_javaClass, "getDeviceInfo",
-        "(Landroid/content/Context;)Ljava/lang/String;",
-        ctx.object());
+        "(Landroid/content/Context;[I)Ljava/lang/String;",
+        ctx.object(), toJavaIds(m_ids, m_idCount).object());
 
     return result.isValid() ? result.toString() : QString();
 }
@@ -71,8 +85,8 @@ bool AndroidUsbBridge::open() const
 
     return QJniObject::callStaticMethod<jboolean>(
         m_javaClass, "open",
-        "(Landroid/content/Context;)Z",
-        ctx.object());
+        "(Landroid/content/Context;[I)Z",
+        ctx.object(), toJavaIds(m_ids, m_idCount).object());
 }
 
 void AndroidUsbBridge::close() const

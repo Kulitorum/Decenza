@@ -3,6 +3,8 @@
 #include <QByteArray>
 #include <QString>
 
+#include "usb/usbhotplug.h"
+
 /**
  * JNI bridge to one of the Android USB Host Java classes: AndroidUsbSerial (the DE1)
  * or AndroidUsbScale (the Half Decent Scale). Both share this static interface.
@@ -15,7 +17,10 @@
  */
 class AndroidUsbBridge {
 public:
-    explicit constexpr AndroidUsbBridge(const char* javaClass) : m_javaClass(javaClass) {}
+    /** @param ids the devices this class may open. */
+    template <int N>
+    constexpr AndroidUsbBridge(const char* javaClass, const UsbId (&ids)[N])
+        : m_javaClass(javaClass), m_ids(ids), m_idCount(N) {}
 
     bool hasDevice() const;
     bool hasPermission() const;
@@ -43,8 +48,13 @@ public:
     QString lastError() const;
 
 private:
-    [[maybe_unused]] const char* m_javaClass;  // read only by the Android half
+    // Read only by the Android half.
+    [[maybe_unused]] const char* m_javaClass;
+    [[maybe_unused]] const UsbId* m_ids;
+    [[maybe_unused]] int m_idCount;
 };
 
-inline constexpr AndroidUsbBridge androidUsbSerial{"io/github/kulitorum/decenza_de1/AndroidUsbSerial"};
-inline constexpr AndroidUsbBridge androidUsbScale{"io/github/kulitorum/decenza_de1/AndroidUsbScale"};
+inline constexpr AndroidUsbBridge androidUsbSerial{
+    "io/github/kulitorum/decenza_de1/AndroidUsbSerial", MachineModels::kUsbIds};
+inline constexpr AndroidUsbBridge androidUsbScale{
+    "io/github/kulitorum/decenza_de1/AndroidUsbScale", kUsbScaleIds};

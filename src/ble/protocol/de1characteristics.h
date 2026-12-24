@@ -214,18 +214,9 @@ enum class SubState : uint8_t {
     UserNotPresent  = 19,
     Puffing         = 20,
     // Front standby switch is cutting AC power to the machine (no power, cannot make
-    // coffee). Firmware < 1337 reports this unreliably — gate any use of it on
-    // firmwareBuildNumber() >= 1337, matching de1app.
+    // coffee). Some firmware reports this unreliably: gate any use of it on
+    // MachineModel::reportsStandbySwitch().
     Error_NoAC      = 217
-};
-
-// Machine models (from MMR 0x80000C)
-enum class MachineModel : uint8_t {
-    DE1       = 1,
-    DE1Plus   = 2,
-    DE1Pro    = 3,
-    DE1XL     = 4,
-    DE1Cafe   = 5
 };
 
 // MMR Addresses (Memory-Mapped Registers)

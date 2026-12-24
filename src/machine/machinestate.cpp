@@ -2,6 +2,7 @@
 #include "machinestate.h"
 
 #include "core/logtags.h"
+#include "models/machinemodel.h"
 #include "sawlogging.h"
 #include "../ble/de1logging.h"
 #include "../ble/de1device.h"
@@ -415,9 +416,10 @@ void MachineState::updatePhase() {
     DE1::SubState previousSubState = m_previousSubState;
     m_previousSubState = subState;
 
-    // Standby switch (Error_NoAC). Firmware < 1337 reports it spuriously (de1app's gate);
-    // >= 1337 does too, briefly, while waking or heating (field reports on v1363). Both read
-    // "Idle, Error_NoAC", so DURATION is the only discriminator, whatever preceded it.
+    // Standby switch (Error_NoAC). Older firmware reports it spuriously (see
+    // MachineModel::reportsStandbySwitch); newer does too, briefly, while waking or heating
+    // (field reports on v1363). Both read "Idle, Error_NoAC", so DURATION is the only
+    // discriminator, whatever preceded it.
     //
     // de1app does NOT do this, and why is unexplained: it warns immediately
     // (machine.tcl:1354; commit 04d3b02e: "page appears ~1ms after the switch is flipped" on
@@ -453,7 +455,7 @@ void MachineState::updatePhase() {
     // m_noAcSettled, not the timer, is what the firmware-arrival re-run reads: the
     // build number can land after the wait has already elapsed.
     const bool standbySwitchOpen = noAc && m_noAcSettled
-        && m_device->firmwareBuildNumber() >= 1337;
+        && m_device->model().reportsStandbySwitch(m_device->firmwareBuildNumber());
     if (standbySwitchOpen != m_standbySwitchOpen) {
         m_standbySwitchOpen = standbySwitchOpen;
         if (standbySwitchOpen) {

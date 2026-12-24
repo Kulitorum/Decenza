@@ -773,6 +773,9 @@ set(SOURCES
     src/core/asynclogger.cpp
     src/machine/machinestate.cpp
     src/machine/weightprocessor.cpp
+    src/machine/models/machinemodels.cpp
+    src/machine/models/profilewire.cpp
+    src/machine/models/de1/de1model.cpp
     src/machine/stepexitarbiter.cpp
     src/profile/profile.cpp
     src/profile/de1apptclfields.cpp
@@ -1192,6 +1195,12 @@ set(HEADERS
     src/ble/transport/qtscalebletransport.h
     src/core/asynclogger.h
     src/machine/machinestate.h
+    src/machine/shotsample.h
+    src/machine/models/machinemodel.h
+    src/machine/models/machinemodels.h
+    src/machine/models/profilewire.h
+    src/machine/models/de1/de1model.h
+    src/usb/usbids.h
     src/machine/frameexitreason.h
     src/machine/weightprocessor.h
     src/machine/scaleflow.h
@@ -2711,7 +2720,6 @@ if(NOT ANDROID AND NOT IOS)
         src/profile/profilegenerator.cpp
         src/profile/profileanalyzer.cpp
         src/profile/profileparams.cpp
-        src/ble/protocol/binarycodec.cpp
     )
     target_link_libraries(profile_sync PRIVATE Qt6::Core Qt6::Sql Qt6::Network Qt6::Gui Qt6::Bluetooth)
     target_include_directories(profile_sync PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -2748,7 +2756,6 @@ if(NOT ANDROID AND NOT IOS)
         src/profile/profilegenerator.cpp
         src/profile/profileanalyzer.cpp
         src/profile/profileparams.cpp
-        src/ble/protocol/binarycodec.cpp
     )
     target_link_libraries(shot_eval PRIVATE Qt6::Core Qt6::Sql Qt6::Network Qt6::Gui Qt6::Bluetooth)
     target_include_directories(shot_eval PRIVATE ${CMAKE_SOURCE_DIR}/src)

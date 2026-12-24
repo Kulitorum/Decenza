@@ -38,6 +38,7 @@
 #include "../src/profile/profileparams.h"
 #include "../src/profile/profilegenerator.h"
 #include "../src/profile/profileanalyzer.h"
+#include "../src/machine/models/de1/de1model.h"
 
 namespace {
 
@@ -1265,8 +1266,8 @@ private slots:
 
         // Same shape as the oracle emits: "header <hex>", then "<i> <hex>".
         QStringList got;
-        got << QStringLiteral("header %1").arg(QString::fromLatin1(p.toHeaderBytes().toHex()));
-        const QList<QByteArray> frames = p.toFrameBytes();
+        got << QStringLiteral("header %1").arg(QString::fromLatin1(De1Model().profileHeader(p).toHex()));
+        const QList<QByteArray> frames = De1Model().profileFrames(p);
         for (qsizetype i = 0; i < frames.size(); ++i)
             got << QStringLiteral("%1 %2").arg(i).arg(QString::fromLatin1(frames[i].toHex()));
 
@@ -1344,8 +1345,8 @@ private slots:
             ++compared;
 
             QStringList got;
-            got << QStringLiteral("header %1").arg(QString::fromLatin1(p.toHeaderBytes().toHex()));
-            const QList<QByteArray> frames = p.toFrameBytes();
+            got << QStringLiteral("header %1").arg(QString::fromLatin1(De1Model().profileHeader(p).toHex()));
+            const QList<QByteArray> frames = De1Model().profileFrames(p);
             for (qsizetype i = 0; i < frames.size(); ++i)
                 got << QStringLiteral("%1 %2").arg(i).arg(QString::fromLatin1(frames[i].toHex()));
 
@@ -1411,8 +1412,8 @@ private slots:
             ++compared;
 
             QStringList got;
-            got << QStringLiteral("header %1").arg(QString::fromLatin1(p.toHeaderBytes().toHex()));
-            const QList<QByteArray> frames = p.toFrameBytes();
+            got << QStringLiteral("header %1").arg(QString::fromLatin1(De1Model().profileHeader(p).toHex()));
+            const QList<QByteArray> frames = De1Model().profileFrames(p);
             for (qsizetype i = 0; i < frames.size(); ++i)
                 got << QStringLiteral("%1 %2").arg(i).arg(QString::fromLatin1(frames[i].toHex()));
 
@@ -1682,8 +1683,8 @@ private slots:
 
             QStringList got;
             got << QStringLiteral("header %1")
-                       .arg(QString::fromLatin1(reloaded.toHeaderBytes().toHex()));
-            const QList<QByteArray> frames = reloaded.toFrameBytes();
+                       .arg(QString::fromLatin1(De1Model().profileHeader(reloaded).toHex()));
+            const QList<QByteArray> frames = De1Model().profileFrames(reloaded);
             for (qsizetype i = 0; i < frames.size(); ++i)
                 got << QStringLiteral("%1 %2").arg(i).arg(QString::fromLatin1(frames[i].toHex()));
 

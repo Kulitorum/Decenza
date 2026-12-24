@@ -36,6 +36,7 @@
 #include "../ble/de1device.h"
 #include "../ble/de1logging.h"
 #include "../machine/machinestate.h"
+#include "../machine/models/machinemodels.h"
 #include "../machine/frameexitreason.h"
 #include "../models/shotdatamodel.h"
 #include "../models/shotcomparisonmodel.h"
@@ -502,7 +503,7 @@ MainController::MainController(QNetworkAccessManager* networkManager,
             id.serialUnreported = id.serialNumber.isEmpty();
         }
         if (m_device->firmwareBuildNumber() > 0) id.firmwareVersion = QString::number(m_device->firmwareBuildNumber());
-        id.model = DecentShotRecord::modelName(m_device->machineModel());
+        id.model = MachineModels::uploadName(m_device->machineModel());
         return id;
     });
     m_decentUploader->setMinDurationProvider([this]() { return m_settings->upload()->minDuration(); });
@@ -3137,9 +3138,10 @@ void MainController::noteAutoFlowCalRejection(const QString& profileName,
 }
 
 void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
-    if (!m_settings || !m_shotDataModel || !m_profileManager) {
+    if (!m_settings || !m_shotDataModel || !m_profileManager || !m_device) {
         CAL_WARN("AutoFlow") << "skipped due to null pointer"
                    << "(settings:" << (m_settings != nullptr)
+                   << "device:" << (m_device != nullptr)
                    << "shotDataModel:" << (m_shotDataModel != nullptr)
                    << "profileManager:" << (m_profileManager != nullptr) << ")";
         return;
@@ -3214,15 +3216,11 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
     // setProfileFlowCalibration() enforces. (The UPPER bound is deliberately not
     // shared: it is firmware-dependent and tighter.)
     constexpr double kCalibrationMin = SettingsCalibration::kProfileFlowCalMin;
-    // Sanity upper bound. Keeps auto-cal ~10% below the firmware-side cap so the algorithm
-    // has headroom before hitting the hard firmware limit:
-    //   - Pre-v1337 firmware: 1.8 (firmware cap 2.0 × 0.9)
-    //   - v1337+ firmware:    2.7 (firmware cap 3.0 × 0.9, newer pump hardware)
-    // Values above the old 1.8 ceiling are legitimate on newer firmware but worth flagging
-    // to the user; on older firmware they almost always indicate scale artefacts.
-    const int kFirmwareCapBumped = 1337;
-    const int fwBuild = m_device ? m_device->firmwareBuildNumber() : 0;
-    const double kCalibrationMax = (fwBuild >= kFirmwareCapBumped) ? 2.7 : 1.8;
+    // Sanity upper bound, set by the machine and its firmware. Values above the classic
+    // 1.8 are legitimate on newer firmware but worth flagging to the user; on older
+    // firmware they almost always indicate scale artefacts.
+    const int fwBuild = m_device->firmwareBuildNumber();
+    const double kCalibrationMax = m_device->model().maxAutoFlowCalibration(fwBuild);
     constexpr double kChangeThreshold = 0.03;        // 3% relative change required to update
     constexpr double kMaxSampleRatio = 2.5;          // per-sample machine/weight ratio — break window on extreme outliers
     constexpr double kMinSampleRatio = 0.4;          // (generous bounds: window-level check is tighter)
@@ -3569,14 +3567,13 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
                    << kCalibrationMax << "]";
     }
 
-    // On v1337+ firmware, legitimate multipliers can exceed the classic 1.8 ceiling
+    // On newer firmware, legitimate multipliers can exceed the classic 1.8 ceiling
     // (better pumps → higher genuine ratios). Warn so telemetry / user-visible UI can
     // flag shots where the computed value looks unusually high — helps catch scale bias
     // before it walks the calibration to absurd values.
     //
-    // Tested against the RAW value, so the magnitude survives. Suppressed on
-    // pre-1337 firmware, where kCalibrationMax IS 1.8 and the clamp warning
-    // above already reported the same event.
+    // Tested against the RAW value, so the magnitude survives. Suppressed where
+    // kCalibrationMax IS 1.8: the clamp warning above already reported the event.
     constexpr double kClassicCeiling = 1.8;
     if (rawIdeal > kClassicCeiling && kCalibrationMax > kClassicCeiling) {
         CAL_WARN("AutoFlow") << "computed multiplier" << rawIdeal

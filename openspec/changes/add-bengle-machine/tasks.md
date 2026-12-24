@@ -4,13 +4,13 @@ Builds and tests run through Qt Creator, asking first. Byte expectations come fr
 
 ## 1. Move the DE1 behind the machine-model layer (no behaviour change)
 
-- [ ] 1.1 Record the bytes the current code sends for every built-in profile, as a fixture for `tst_blefidelity`. Verify: the test passes on unchanged code.
+- [ ] 1.1 Confirm what already pins the DE1's profile bytes. `tst_profileeditorparity` compares the encoder byte for byte with de1app's own packer (92 profiles in `tests/data/de1app_packed`, 2 boundary cases in `tests/data/pack_property`), and `tst_blefidelity` covers the built-in profiles' flags, so a second fixture of our own output would add nothing. Verify: both pass after the move with only their calls changed.
 - [ ] 1.2 Move `ShotSample` to `src/machine/shotsample.h`. Verify: builds; no other change in the diff.
 - [ ] 1.3 Add `MachineModel`, the model list, `profilewire` and `De1Model`; move profile encoding out of `Profile` and both sample formats out of `DE1Device`. Verify: 1.1, `tst_profile`, `tst_profileeditorparity` and `tst_shotsampledecode` pass with only their calls changed.
 - [ ] 1.4 Move the three firmware build rules and the descale schedule into `De1Model`. Verify: existing tests for cold maintenance, the standby warning and descale progress pass; no build threshold remains outside the layer.
 - [ ] 1.5 Use the one model list for the version text, the "Machine info" log line, `DecentShotRecord::modelName`, Bluetooth name matching and USB ids. Verify: existing tests pass; the version text and the uploaded model names are unchanged for every model number.
 - [ ] 1.6 Remove the duplication listed in design decision 3, and any other met in the moved code, one commit per item. Verify: 1.1 and the `MockTransport` tests show the same writes in the same order; a simplification that would change bytes, outgoing text or behaviour is raised with Jeff before it is made.
-- [ ] 1.7 Add `scripts/check_machine_model_isolation.py` with a self-test, and run it in `text-invariants.yml`. It also checks that the Android filter file names the same USB ids as the one list. Verify: it passes on the tree, and fails when a build comparison is put back into `machinestate.cpp`.
+- [ ] 1.7 Add `scripts/check_machine_model_isolation.py` with a self-test, and run it in `text-invariants.yml`. The Android filter file is held to the one USB list by `tst_usbdecentscale`, which already compared product ids and now compares vendor ids too. Verify: it passes on the tree, and fails when a build comparison is put back into `machinestate.cpp`.
 - [ ] 1.8 Write `docs/CLAUDE_MD/MACHINE_MODELS.md` (what belongs where, how to add a register, a feature or a machine), list it in `CLAUDE.md`, and update `PROJECT_STRUCTURE.md`.
 - [ ] 1.9 Run the full suite and commit the group before starting group 2.
 

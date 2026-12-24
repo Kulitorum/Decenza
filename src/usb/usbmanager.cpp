@@ -1,6 +1,7 @@
 #include "usb/usbmanager.h"
 #include "ble/de1logging.h"
 #include "usb/serialtransport.h"
+#include "usb/usbhotplug.h"
 
 #ifdef Q_OS_ANDROID
 #include "usb/androidusbbridge.h"
@@ -301,7 +302,7 @@ void USBManager::onAndroidProbeTimeout()
     // DEBUG, not WARN: the Half Decent Scale enumerates through the same WCH CH9102
     // (0x55D3) the DE1 uses, so an HDS is probed here on every plug-in and never
     // answers <+M> (observed on the tablet). Giving up is the dual-routing design
-    // working (usbPidMayBeScale/MayBeDe1 in usbhotplug.h). Re-raise this only if a
+    // working (usbIdMayBeScale/MayBeMachine in usbhotplug.h). Re-raise this only if a
     // DE1-EXCLUSIVE id ever exists to gate it on.
     USB_LOG(QStringLiteral("Android USB probe timeout — device did not answer <+M> "
                             "(received %1 bytes: %2)")
@@ -359,8 +360,7 @@ void USBManager::onPollTimerTickDesktop()
 
     for (const auto& port : ports) {
         // An HDS on the shared CH9102 still passes this (usbhotplug.h).
-        if (port.vendorIdentifier() == VENDOR_ID_WCH
-            && port.productIdentifier() == PRODUCT_ID_DE1) {
+        if (usbIdMayBeMachine({port.vendorIdentifier(), port.productIdentifier()})) {
             currentPorts.insert(port.portName());
 
             if (!m_knownPorts.contains(port.portName())

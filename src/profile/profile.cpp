@@ -4,7 +4,6 @@
 #include "profilejson.h"
 #include "profilegenerator.h"
 #include "profileanalyzer.h"
-#include "../ble/protocol/binarycodec.h"
 #include <QFile>
 #include <QSaveFile>
 #include <QJsonArray>
@@ -1943,81 +1942,6 @@ int Profile::applyDefaultPressureFlowLimit() {
     }
 
     return changed;
-}
-
-QByteArray Profile::toHeaderBytes() const {
-    // Profile header: 5 bytes
-    // HeaderV (1), NumberOfFrames (1), NumberOfPreinfuseFrames (1),
-    // MinimumPressure (U8P4, 1), MaximumFlow (U8P4, 1)
-
-    QByteArray header(5, 0);
-    header[0] = 1;  // HeaderV
-    header[1] = static_cast<char>(m_steps.size());  // NumberOfFrames
-    header[2] = static_cast<char>(m_preinfuseFrameCount);  // NumberOfPreinfuseFrames
-    // De1app defaults to IgnoreLimit, so MinimumPressure and MaximumFlow are not
-    // used as constraints. Hardcode to match de1app (binary.tcl:867-868).
-    header[3] = 0;  // MinimumPressure
-    header[4] = BinaryCodec::encodeU8P4(6.0);  // MaximumFlow
-
-    return header;
-}
-
-QList<QByteArray> Profile::toFrameBytes() const {
-    QList<QByteArray> frames;
-
-    // Regular frames
-    for (int i = 0; i < m_steps.size(); i++) {
-        const ProfileFrame& step = m_steps[i];
-
-        // Frame: 8 bytes
-        // FrameToWrite (1), Flag (1), SetVal (U8P4, 1), Temp (U8P1, 1),
-        // FrameLen (F8_1_7, 1), TriggerVal (U8P4, 1), MaxVol (U10P0, 2)
-
-        QByteArray frame(8, 0);
-        frame[0] = static_cast<char>(i);  // FrameToWrite
-        frame[1] = static_cast<char>(step.computeFlags());  // Flag
-        frame[2] = BinaryCodec::encodeU8P4(step.getSetVal());  // SetVal
-        frame[3] = BinaryCodec::encodeU8P1(step.temperature);  // Temp
-        frame[4] = BinaryCodec::encodeF8_1_7(step.seconds);  // FrameLen
-        frame[5] = BinaryCodec::encodeU8P4(step.getTriggerVal());  // TriggerVal
-
-        uint16_t maxVol = BinaryCodec::encodeU10P0(step.volume);
-        frame[6] = static_cast<char>((maxVol >> 8) & 0xFF);
-        frame[7] = static_cast<char>(maxVol & 0xFF);
-
-        frames.append(frame);
-    }
-
-    // Extension frames (for max flow/pressure limits)
-    for (int i = 0; i < m_steps.size(); i++) {
-        const ProfileFrame& step = m_steps[i];
-
-        if (step.maxFlowOrPressure > 0) {
-            QByteArray extFrame(8, 0);
-            extFrame[0] = static_cast<char>(i + 32);  // FrameToWrite + 32 for extension
-            extFrame[1] = BinaryCodec::encodeU8P4(step.maxFlowOrPressure);
-            extFrame[2] = BinaryCodec::encodeU8P4(step.maxFlowOrPressureRange);
-            // Bytes 3-7 are padding (zeros)
-
-            frames.append(extFrame);
-        }
-    }
-
-    // Tail frame
-    QByteArray tailFrame(8, 0);
-    tailFrame[0] = static_cast<char>(m_steps.size());  // FrameToWrite = number of frames
-
-    // MaxTotalVolume as a bare 16-bit 0, NOT encodeU10P0 (which ORs in the bit-10
-    // marker 0x0400): de1app sends 0x0000 (binary.tcl:1001, finding WIRE-1), and
-    // its comment there says the high bit toggles preinfusion tracking, so the
-    // firmware may act on it. The per-frame MaxVol keeps the marker.
-    tailFrame[1] = 0;
-    tailFrame[2] = 0;
-    // Bytes 3-7 are padding (zeros)
-
-    frames.append(tailFrame);
-
-    return frames;
 }
 
 void Profile::regenerateSimpleFrames() {

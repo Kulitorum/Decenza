@@ -54,7 +54,7 @@ class MachineState : public QObject {
     Q_PROPERTY(double pourVolume READ pourVolume NOTIFY pourVolumeChanged)
     // The front standby switch is cutting AC power (Error_NoAC). False while disconnected
     // and for the first seconds of any Error_NoAC episode — the machine reports it briefly
-    // while waking or heating. Firmware < 1337 reports it spuriously (de1app's same gate).
+    // while waking or heating — and on firmware that reports it unreliably.
     Q_PROPERTY(bool standbySwitchOpen READ standbySwitchOpen NOTIFY standbySwitchOpenChanged)
 public:
     enum class Phase {

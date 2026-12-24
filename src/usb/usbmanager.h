@@ -106,6 +106,4 @@ private:
 
     static constexpr int POLL_INTERVAL_MS = 2000;
     static constexpr int PROBE_TIMEOUT_MS = 2000;
-    static constexpr uint16_t VENDOR_ID_WCH = 0x1A86;
-    static constexpr uint16_t PRODUCT_ID_DE1 = 0x55D3;  // CH9102 — shared with the HDS (usbhotplug.h)
 };

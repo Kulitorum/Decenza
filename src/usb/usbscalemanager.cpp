@@ -470,8 +470,7 @@ void UsbScaleManager::onPollTimerTickDesktop()
     if (!m_hasLoggedInitialPorts && !ports.isEmpty()) {
         m_hasLoggedInitialPorts = true;
         for (const auto& port : ports) {
-            if (port.vendorIdentifier() == VENDOR_ID_WCH
-                && isScalePid(port.productIdentifier())) {
+            if (usbIdMayBeScale({port.vendorIdentifier(), port.productIdentifier()})) {
                 log(QStringLiteral("Found %1 (VID:%2 PID:%3)")
                         .arg(port.portName())
                         .arg(port.vendorIdentifier(), 4, 16, QLatin1Char('0'))
@@ -484,8 +483,7 @@ void UsbScaleManager::onPollTimerTickDesktop()
     QList<QSerialPortInfo> candidatePorts;
 
     for (const auto& port : ports) {
-        if (port.vendorIdentifier() == VENDOR_ID_WCH
-            && isScalePid(port.productIdentifier())) {
+        if (usbIdMayBeScale({port.vendorIdentifier(), port.productIdentifier()})) {
             currentPorts.insert(port.portName());
 
             if (!m_knownPorts.contains(port.portName())

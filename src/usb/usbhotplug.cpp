@@ -30,20 +30,20 @@ QPointer<USBManager> s_de1Manager;
 // manager: both own QTimers and emit signals that drive QML.
 void nativeOnUsbDeviceChanged(JNIEnv*, jclass, jint vendorId, jint productId, jboolean attached)
 {
-    const int pid = static_cast<int>(productId);
-    const int vid = static_cast<int>(vendorId);
+    const UsbId id{static_cast<int>(vendorId), static_cast<int>(productId)};
     const bool isAttach = (attached == JNI_TRUE);
 
-    QMetaObject::invokeMethod(qApp, [vid, pid, isAttach]() {
+    QMetaObject::invokeMethod(qApp, [id, isAttach]() {
         const QString what = QStringLiteral("Hotplug: %1 (vid=0x%2 pid=0x%3)")
                                  .arg(isAttach ? QStringLiteral("attached")
                                                : QStringLiteral("detached"),
-                                      QString::number(vid, 16), QString::number(pid, 16));
-        if (usbPidMayBeDe1(pid)) {
+                                      QString::number(id.vendorId, 16),
+                                      QString::number(id.productId, 16));
+        if (usbIdMayBeMachine(id)) {
             DE1_INFO_TAGGED("USB", what);
             if (s_de1Manager) s_de1Manager->onHotplugEvent();
         }
-        if (usbPidMayBeScale(pid)) {
+        if (usbIdMayBeScale(id)) {
             HOTPLUG_INFO(what);
             if (s_scaleManager) s_scaleManager->onHotplugEvent();
         }
