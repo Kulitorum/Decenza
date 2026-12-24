@@ -2328,22 +2328,9 @@ int main(int argc, char *argv[])
     // setScaleSimulated(true) stopped the connection timer and dropped the physical
     // scale. Mirrors the R2 disabledChanged re-arm further down.
     QObject::connect(&bleManager, &BLEManager::scaleSimulatedChanged,
-                     handlerScope.get(), [&bleManager, &settings, &scaleReconnectTimer,
-                                   &scaleReconnectAttempt, &reconnectDelays,
-                                   &scaleAutoReconnectSuppressed]() {
-        if (bleManager.isScaleSimulated())
-            return;  // rising edge — the teardown in setScaleSimulated is correct
-        // Armed against "sim:", the ladder ends in a "No Scale Found" dialog every 60 s.
-        if (!ScaleAddress::isDialable(settings.scaleAddress())
-            || scaleAutoReconnectSuppressed
-            || scaleReconnectTimer.isActive())
-            return;
-        scaleReconnectAttempt = 0;
-        scaleReconnectTimer.start(reconnectDelays[0]);
-        bleManager.scaleInfo(
-            QStringLiteral("Simulated scale switched off — resuming reconnect in %1 s")
-                .arg(reconnectDelays[0] / 1000),
-            QStringLiteral("main"));
+                     handlerScope.get(), [&bleManager]() {
+        if (!bleManager.isScaleSimulated())
+            bleManager.requestScaleReconnectRampRestart(QStringLiteral("Simulated scale switched off"));
     });
 
     // Re-arm the reconnect ladder on EVERY scale-connection failure. flowScaleFallback

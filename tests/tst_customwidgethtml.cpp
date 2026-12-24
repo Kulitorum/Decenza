@@ -2259,7 +2259,7 @@ void TestCustomWidgetHtml::hotWaterAndFlushInputsStayBoundToSharedDrafts()
              "Flush must update its draft source, not imperatively assign ValueInput.value");
 
     for (const QString& binding : {
-             QStringLiteral("value: page.liveFlowRateDraft"),
+             QStringLiteral("value: Number(RecipeContext.preferences.hotWaterFlowRate"),
              QStringLiteral("value: page.getCurrentVesselVolume()"),
              QStringLiteral("value: Theme.cToDisplay(page.vesselTemperature)"),
              QStringLiteral("value: Number(presetDraft.values.flowRate")}) {

@@ -28,19 +28,6 @@ T.Page {
     property double addDialogRevision: 0
     property int pendingSelectionIndex: -1
     property bool pendingBackAfterDraft: false
-    property real liveFlowRateDraft: Number(RecipeContext.preferences.hotWaterFlowRate ?? 10)
-    property bool liveFlowEditing: false
-
-    function syncLiveFlowRate() {
-        if (RecipeContext.ready && !liveFlowEditing)
-            liveFlowRateDraft = Number(RecipeContext.preferences.hotWaterFlowRate)
-    }
-
-    Connections {
-        target: RecipeContext
-        function onPreferencesChanged() { page.syncLiveFlowRate() }
-        function onStateChanged() { page.syncLiveFlowRate() }
-    }
 
     function reportActionFailure() {
         actionToast.show(TranslationManager.translate(
@@ -152,8 +139,6 @@ T.Page {
                 }
                 if (action === "back" || action === "stop")
                     AppShell.browserBackCancelled()
-                if (action === "flow")
-                    page.syncLiveFlowRate()
                 page.reportActionFailure()
                 return
             }
@@ -469,7 +454,7 @@ T.Page {
                 saving: page.pendingPageActionId !== ""
                 Layout.alignment: Qt.AlignHCenter
                 Layout.preferredWidth: Theme.scaled(180)
-                value: page.liveFlowRateDraft
+                value: Number(RecipeContext.preferences.hotWaterFlowRate ?? 10)
                 from: 5
                 to: 100
                 stepSize: 5
@@ -479,14 +464,7 @@ T.Page {
                 KeyNavigation.tab: page.liveFocusNeighbour(liveFlowRateInput, true)
                 KeyNavigation.backtab: page.liveFocusNeighbour(liveFlowRateInput, false)
 
-                // Keep the local control responsive while the native host
-                // applies the value once on release.
-                onValueModified: function(newValue) {
-                    page.liveFlowEditing = true
-                    page.liveFlowRateDraft = Math.round(newValue)
-                }
                 onValueCommitted: function(newValue) {
-                    page.liveFlowEditing = false
                     page.pendingPageActionId = MachineControlService.setHotWaterFlow(
                                 SteamService.state.controlContextId, Math.round(newValue))
                     page.pendingPageAction = "flow"
