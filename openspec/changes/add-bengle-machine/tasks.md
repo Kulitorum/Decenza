@@ -57,7 +57,9 @@ Builds and tests run through Qt Creator, asking first. Byte expectations come fr
 
 - [x] 8.1 Pass feature register writes to the simulator. Add the simulated Bengle: weight, weight flow, an optional milk probe (absent by default), stop at the received weight and milk temperature. Verify in `tst_de1simulator`: it stops only for a correctly scaled value.
 - [x] 8.2 Add a picker for the simulated model to Settings -> Debug, beside Simulated Scale: every model in `machinemodels.cpp` and the Bengle, DE1PRO by default, applied at once. The version text names the chosen model. Add "Simulated Milk Probe", shown for a model that can have one and also applied at once. Verify: a test that a choice changes the model and is kept; both are absent, and not searchable, in a release build.
-- [ ] 8.3 Ask Jeff to start the desktop app and choose the Bengle. Check a shot, a step with an exit weight, a tare, steam without a probe (ends on the pitcher's time) and with one (ends at 60 C), that the About tab shows one firmware card, selecting another scale and back, and the web client's Steam page.
+- [x] 8.3 Ask Jeff to start the desktop app and choose the Bengle. Check a shot, a step with an exit weight, a tare, steam without a probe (ends on the pitcher's time) and with one (ends at 60 C), that the About tab shows one firmware card, selecting another scale and back, and the web client's Steam page.
+- [ ] 8.4 Fix what 8.3 found. The live view's -1/+1 degree buttons send a step, so quick taps in the web client all count, as the time buttons' do. A simulated shot is no longer sent to the public Shot Map. Verify: `tst_settings` for the step; five quick taps in the web client move the target five degrees after the next build.
+- [ ] 8.5 Value boxes in the web client lose quick taps too: four taps on the steam page's Duration box moved it 1 s. Each tap starts from the last value the browser received. The control is shared, so agree the fix with Jeff first.
 
 ## 9. Finish
 

@@ -169,6 +169,7 @@ public:
     static constexpr double MaxMilkTargetC = 85.0;
     double milkTargetC() const;
     void setMilkTargetC(double celsius);  // below the minimum is off
+    void stepMilkTargetC(double delta);   // stops at the minimum, never turns it off
 
     int steamAutoFlushSeconds() const;
     void setSteamAutoFlushSeconds(int seconds);

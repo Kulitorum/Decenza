@@ -437,6 +437,10 @@ void SettingsBrew::setMilkTargetC(double celsius) {
     }
 }
 
+void SettingsBrew::stepMilkTargetC(double delta) {
+    setMilkTargetC(qMax(MinMilkTargetC, milkTargetC() + delta));
+}
+
 int SettingsBrew::steamAutoFlushSeconds() const {
     return m_settings.value("steam/autoFlushSeconds", 0).toInt();
 }

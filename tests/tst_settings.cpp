@@ -596,6 +596,11 @@ private slots:
         m_settings.brew()->setMilkTargetC(29.0);
         QCOMPARE(m_settings.brew()->milkTargetC(), 0.0);
 
+        m_settings.brew()->setMilkTargetC(31.0);
+        m_settings.brew()->stepMilkTargetC(-1.0);
+        m_settings.brew()->stepMilkTargetC(-1.0);
+        QCOMPARE(m_settings.brew()->milkTargetC(), 30.0);
+
         m_settings.brew()->setMilkTargetC(65.0);
         const auto steam = SettingsSerializer::exportToJson(&m_settings, false)["steam"].toObject();
         m_settings.brew()->setMilkTargetC(0.0);

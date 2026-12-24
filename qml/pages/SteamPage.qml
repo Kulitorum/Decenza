@@ -297,9 +297,9 @@ T.Page {
         // A debug live preview must not dispatch a machine operation.
         if (AppShell.debugLiveView && !SteamService.state.isSteaming)
             return
+        // Both send a step: quick taps in the web client outrun the value it shows.
         if (milkStopActive)
-            requestMilkTarget(Math.max(minMilkTargetC, Theme.displayToC(
-                Theme.cToDisplay(SteamService.state.milkTargetC) + direction)))
+            SteamService.request("step-milk-target", { delta: Theme.displayToCDelta(direction) }, "")
         else
             requestPageAction("steam-adjust-time", { delta: 5 * direction })
     }

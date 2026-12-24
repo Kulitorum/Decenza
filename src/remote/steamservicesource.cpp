@@ -432,6 +432,12 @@ QVariantMap NativeSteamServiceSource::execute(QString operation,
         } else {
             message = QStringLiteral("The milk temperature target changed or is invalid.");
         }
+    } else if (operation == QStringLiteral("step-milk-target")
+               && ServiceValue::hasExactKeys(fields, {QStringLiteral("delta")})) {
+        double delta = 0.0;
+        success = ServiceValue::finiteNumber(fields.value(QStringLiteral("delta")), &delta);
+        if (success)
+            m_settings.brew()->stepMilkTargetC(delta);
     } else if (operation == QStringLiteral("set-steam-view-mode")
                && ServiceValue::hasExactKeys(fields, {QStringLiteral("value"), QStringLiteral("expectedValue")})) {
         const QVariant value = fields.value(QStringLiteral("value"));

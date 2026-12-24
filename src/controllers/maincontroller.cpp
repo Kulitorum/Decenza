@@ -4434,7 +4434,8 @@ void MainController::onShotEnded() {
         }
     }
 
-    if (m_shotReporter && m_shotReporter->isEnabled()) {
+    // The Shot Map is public: a simulated shot must not reach it.
+    if (m_shotReporter && m_shotReporter->isEnabled() && !m_device->simulationMode()) {
         m_shotReporter->reportShot(m_profileManager->currentProfile().title(),
                                    QStringLiteral("Decent %1").arg(m_device->model().name()));
     }
