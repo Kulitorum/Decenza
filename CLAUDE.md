@@ -28,6 +28,7 @@ Detailed documentation lives in `docs/CLAUDE_MD/`. Read these when working in th
 | `PROFILE_EDITORS.md` | Profile editors (D-Flow/A-Flow/Pressure/Flow), profile types, frame generation, JSON format, stop limits, profile_sync tool |
 | `RECIPES.md` | Drink recipes (add-recipes): data model, recipe-owned grind, steam block, single activation path, promote-from-shot, MCP/web surfaces. NOT the profile editors — that is `PROFILE_EDITORS.md` |
 | `TESTING.md` | Test framework, mock strategy, adding new tests, **`shot_eval` harness + regression corpus** |
+| `MACHINE_MODELS.md` | **Before any code that depends on which Decent machine or firmware build is connected:** the machine layer in `src/machine/models/`, what belongs in it, and the per-PR check that keeps it there |
 | `BLE_PROTOCOL.md` | BLE UUIDs, retry mechanism, shot debug logging, battery/steam control, **why a BALANCED-latched device never re-tests** |
 | `VISUALIZER.md` | DYE metadata, profile import/export, ProfileSaveHelper, filename generation |
 | `DECENT_UPLOAD.md` | Shot upload to the owner's decentespresso.com account: login_test auth, serial at upload time, response classes, cleaning up test uploads |

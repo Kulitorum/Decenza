@@ -150,7 +150,7 @@ bool SettingsCalibration::setProfileFlowCalibration(const QString& profileFilena
         return false;
     }
     // Only rejects obviously-corrupt values; MainController::computeAutoFlowCalibration
-    // applies the firmware-dependent ceiling (1.8 on older firmware, 2.7 on v1337+).
+    // applies the machine's own ceiling (MachineModel::maxAutoFlowCalibration).
     if (multiplier < kProfileFlowCalMin || multiplier > kProfileFlowCalMax) {
         DIAG_WARN(CALIBRATION, "SettingsCalibration") << "rejecting per-profile flow calibration"
                    << multiplier << "for" << profileFilename

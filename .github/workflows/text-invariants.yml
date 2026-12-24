@@ -77,6 +77,11 @@ name: Text invariants
 #     results, and the picker's result crashed the app (#2176). Blocking: the fix is mechanical
 #     (use the Decenza wrapper), and nothing else sees it before a user does.
 #
+#   check_machine_model_isolation.py — no code outside src/machine/models/ compares a firmware
+#     build or model number, or names a machine. Such a line compiles and works on the machine it
+#     was written on, and is wrong on another one nobody here owns. Blocking: the fix is always a
+#     named rule on MachineModel.
+#
 #   check_qml_aot_declarations.py — no QML function with typed parameters lacks a return
 #     annotation, and no root object declares a signal above a property. Qt 6.12's compiler and
 #     run time disagree on both, and the run time then runs every calling unit interpreted,
@@ -242,6 +247,11 @@ jobs:
         run: |
           python3 scripts/check_qml_banned_types.py --self-test
           python3 scripts/check_qml_banned_types.py
+
+      - name: Machine differences stay in the machine layer
+        run: |
+          python3 scripts/check_machine_model_isolation.py --self-test
+          python3 scripts/check_machine_model_isolation.py
 
       - name: Every settings card and adjustment is searchable
         run: |
