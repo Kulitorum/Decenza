@@ -272,7 +272,7 @@ private slots:
     }
 
     // stopTime() is SAW-only, and silently so. It is written by exactly one
-    // caller — markStopAt(), wired to WeightProcessor::stopNow — so a shot that
+    // caller — markStopAt(), wired to ShotTimingController::stoppedAtWeight — so a shot that
     // ends any other way (manual stop, profile end, volume stop, or SAW blocked
     // by an oscillating scale) finishes with a full data set and stopTime still
     // at its -1 sentinel. Nothing about the getter's name says that, and the

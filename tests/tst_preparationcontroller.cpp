@@ -190,6 +190,14 @@ private slots:
         QVERIFY(f.proxy.target() == &f.flow);
     }
 
+    void theBuiltInScaleOfASimulatedMachineIsSimulated()
+    {
+        ScalesFixture f;
+        QVERIFY(!f.builtIn.isSimulated());
+        f.machine.setSimulationMode(true);
+        QVERIFY(f.builtIn.isSimulated());
+    }
+
     void theBuiltInScaleWeighsAndTaresThroughItsMachine()
     {
         ScalesFixture f;
@@ -207,7 +215,7 @@ private slots:
         const QList<QByteArray> tares = f.transport.writesFor(DE1::Characteristic::WRITE_TO_MMR);
         QCOMPARE(tares.size(), 2);
         for (const QByteArray& tare : tares)
-            QCOMPARE(tare.mid(1, 7), QByteArray::fromHex("80388c01000000"));
+            QCOMPARE(tare.first(8), QByteArray::fromHex("0480388c01000000"));
 
         f.active.setExternal(&f.external);
         f.external.mockSetConnected(true);

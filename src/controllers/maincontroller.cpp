@@ -4953,16 +4953,12 @@ void MainController::onScaleWeightChanged(double weight) {
         if (phase == MachineState::Phase::Preinfusion ||
             phase == MachineState::Phase::Pouring ||
             phase == MachineState::Phase::Ending) {
-            double estimatedWeight = m_flowScale->weight();
             double rawFlow = m_flowScale->rawFlowIntegral();
-            double error = estimatedWeight - weight;
             // Unbracketed: "[token]" is subsystem-marker grammar.
             DIAG_DEBUG(SHOT, "MainController").nospace() << "FlowScale Compare: "
                 << "time=" << QString::number(m_lastShotTime, 'f', 1) << "s"
-                << " scale=" << QString::number(weight, 'f', 1) << "g"
-                << " est=" << QString::number(estimatedWeight, 'f', 1) << "g"
+                << " est=" << QString::number(weight, 'f', 1) << "g"
                 << " raw=" << QString::number(rawFlow, 'f', 1) << "g"
-                << " err=" << QString::number(error, 'f', 1) << "g"
                 << " phase=" << (phase == MachineState::Phase::Preinfusion ? "PI" : "Pour");
         }
     }

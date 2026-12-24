@@ -1390,12 +1390,11 @@ int main(int argc, char *argv[])
     // targetWeight() for the rest of the session. Idempotent.
     //
     // Ordering: release runs BEFORE the save path on every shot, guaranteed by
-    // delivery mode, not settling. espressoCycleEnded is emitted SYNCHRONOUSLY
-    // (machinestate.cpp:721); shotEnded, which reaches onShotEnded via
-    // ShotTimingController::endShot() -> shotProcessingReady, is emitted inside a
-    // Qt::QueuedConnection invokeMethod (machinestate.cpp:763-778). SAW settling
-    // widens the gap to ~1.4 s but does not establish it: with no SAW trigger,
-    // endShot() emits immediately (shottimingcontroller.cpp:197-202).
+    // delivery mode, not settling. MachineState::updatePhase() emits
+    // espressoCycleEnded SYNCHRONOUSLY; shotEnded, which reaches onShotEnded via
+    // ShotTimingController::endShot() -> shotProcessingReady, it emits inside a
+    // Qt::QueuedConnection invokeMethod. SAW settling widens the gap to ~1.4 s but
+    // does not establish it: with no SAW trigger, endShot() emits immediately.
     //
     // Harmless for the yield snapshot, which survives release. It is why
     // ProfileManager's flow-calibration latch, which does NOT survive, is taken

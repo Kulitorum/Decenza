@@ -1054,7 +1054,8 @@ void BleTransport::failRequiredStream(const QBluetoothUuid& uuid) {
     // Drops the ready marker with the rest, which is how "do not report
     // connected" is expressed.
     m_gattQueue->forget(this);
-    // Baselined by the ready marker, so valid means connected() has gone out.
+    // Valid once connected() has gone out or any notification has arrived. A failure
+    // before both leaves the link up, never reported as connected.
     if (m_notificationLiveness.isValid()) tearDownForReconnect();
 }
 

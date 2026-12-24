@@ -16,6 +16,8 @@ public:
     void connectToDevice(const QBluetoothDeviceInfo&) override {}
     QString name() const override { return ScaleTypeIds::scaleTypeName(ScaleType::Integrated); }
     QString type() const override { return ScaleTypeIds::scaleTypeId(ScaleType::Integrated); }
+    // Keeps a simulated shot out of the saved flow calibration.
+    bool isSimulated() const override;
 
 public slots:
     void tare() override;

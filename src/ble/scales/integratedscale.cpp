@@ -12,6 +12,11 @@ IntegratedScale::IntegratedScale(DE1Device* machine, QObject* parent)
     followMachine();
 }
 
+bool IntegratedScale::isSimulated() const
+{
+    return m_machine->simulationMode();
+}
+
 void IntegratedScale::tare()
 {
     m_machine->tareIntegratedScale();

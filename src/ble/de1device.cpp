@@ -238,8 +238,9 @@ void DE1Device::onTransportDisconnected() {
     emit guiEnabledChanged();
 }
 
-// Everything known about the machine and this connection, for both ways one ends:
-// disconnect() cuts the transport's signals, so onTransportDisconnected() never follows it.
+// For both ways a connection ends: disconnect() cuts the transport's signals, so
+// onTransportDisconnected() never follows it. The firmware build, version and heater voltage
+// stay until the next machine reports its own.
 void DE1Device::forgetMachine() {
     // The keepalive run ends here, or the first keepalive after a reconnect
     // would print the PREVIOUS session's count.

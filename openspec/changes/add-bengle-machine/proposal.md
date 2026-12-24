@@ -20,6 +20,7 @@ Duplication and needless complexity found in the code being moved is removed in 
 - Never offer a Bengle the bundled DE1 firmware.
 - Let a debug build choose which model to simulate, a Bengle among them, so all of this can be used without the machine.
 - In the web client, count every quick tap on a number box or a live -/+ button. Checking the milk target there showed that taps made before the host answered were lost, on every page.
+- For a DE1, now that one place decides which scale is in use: automatic flow calibration works with a USB scale, the flow estimate keeps serving while a saved scale is away, a dropped scale is no longer announced as "connected Flow Scale", and MQTT reports a simulated scale as connected.
 
 **Not included:** Bengle firmware updates, the raw EBus debug port, and pump shaping. Decaid limits firmware updates to testers, a failed one could leave a machine unusable, and nobody here can test it. No profile or screen in Decaid sets pump shaping.
 

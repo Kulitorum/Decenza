@@ -42,8 +42,8 @@ as a DE1, with a warning. The model is forgotten on disconnect and on a Bluetoot
 - **Name the rule, not the build.** `reportsStandbySwitch(build)` rather than `build >= 1337` at the
   place that needs it. Build 0 means the machine has not reported one; each rule decides what that means.
 - **Never ask which machine it is.** `scripts/check_machine_model_isolation.py` fails a PR that names
-  a machine, or compares a build or model number, outside this folder and the simulator. Comparing
-  with 0 ("has it told us?") is fine.
+  a machine, or compares a build number, model number or model name, outside this folder and the
+  simulator. Comparing a number with 0 ("has it told us?") is fine.
 - **The model number decides**, from register `0x80000C`. A Bluetooth name, USB name or firmware
   build finds a machine or describes it, but does not identify it.
 
