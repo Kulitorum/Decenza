@@ -741,10 +741,8 @@ void MachineState::updatePhase() {
             emit shotFlowEnded(wasInEspresso);
         }
 
-        if (wasInEspresso != isInEspresso)
-            syncStopWeight();
-
         if (wasInEspresso && !isInEspresso) {
+            syncStopWeight();
             if (m_scale) {
                 m_scale->stopTimer();
                 DIAG_DEBUG(SCALE, "MachineState") << "SCALE TIMER: Stopped (espresso cycle ended)";
@@ -784,6 +782,8 @@ void MachineState::updatePhase() {
             // NOT deferred: MainController must reset its m_shotStartTime before any shot
             // sample arrives.
             emit espressoCycleStarted();
+            // After it: MainController clears the command queue there.
+            syncStopWeight();
         }
 
         // After espressoCycleStarted, so a start that skipped preheating carries the new

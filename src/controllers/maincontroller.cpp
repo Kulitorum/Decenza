@@ -4059,10 +4059,16 @@ void MainController::onEspressoCycleStarted() {
     if (m_timingController) {
         m_timingController->setCurrentProfile(m_profileManager->currentProfilePtr());
         m_timingController->startShot();
-        m_timingController->tare();
     } else {
         DIAG_WARN(SHOT, "MainController") << "No timing controller!";
     }
+
+    // Dispatch is queued, so stale profile commands go before anything this shot sends.
+    // The tare counts: a built-in scale is zeroed through the machine's own queue.
+    if (m_device)
+        m_device->clearCommandQueue();
+    if (m_timingController)
+        m_timingController->tare();
 
     // Elapsed time comes from m_timingController->shotTime(), reset by
     // startShot() above, so there is no parallel anchor here.
@@ -4092,13 +4098,9 @@ void MainController::onEspressoCycleStarted() {
         m_flowScale->setDose(dose);
     }
 
-    // Dispatch is queued. Drop stale profile commands before sending
-    // first-shot heat or replacing a pitcher write lost in the clear.
-    if (m_device) {
-        m_device->clearCommandQueue();
-        if (m_steamHeaterPolicy->espressoStarted() || m_device->shotSettingsNeedRetry())
-            pushShotSettings(m_steamHeaterPolicy->commandedTemperatureC(), QStringLiteral("espresso-start"));
-    }
+    // First-shot heat, or a pitcher write lost in the clear above.
+    if (m_device && (m_steamHeaterPolicy->espressoStarted() || m_device->shotSettingsNeedRetry()))
+        pushShotSettings(m_steamHeaterPolicy->commandedTemperatureC(), QStringLiteral("espresso-start"));
 
     if (m_shotDebugLogger) {
         m_shotDebugLogger->startCapture();

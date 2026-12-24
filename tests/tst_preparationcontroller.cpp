@@ -262,9 +262,13 @@ private slots:
         f.connectMachine(128);
         f.stopWeights();
 
-        // A cleared queue may have held the stop weight, so the shot start sends it again.
-        f.transport.pendingQueueSize = 1;
-        f.machine.clearCommandQueue();
+        // MainController clears the queue as the shot starts, and the stop weight may still
+        // be waiting in it.
+        QObject::connect(&f.state, &MachineState::espressoCycleStarted, &f.state, [&f] {
+            f.transport.pendingQueueSize = 1;
+            f.machine.clearCommandQueue();
+            f.transport.clearWrites();
+        });
         f.reportState(DE1::State::Espresso, DE1::SubState::Heating);
         QCOMPARE(f.stopWeights(), Weights{3600});
 
