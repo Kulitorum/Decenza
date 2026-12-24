@@ -3,6 +3,9 @@
 
 import QtQuick
 import QtGraphs
+// Unused here: GraphsView loads this module from C++ and crashes without it, and QtGraphs' qmldir
+// does not declare it, so only this import makes windeployqt ship it (QTBUG-153582).
+import QtGraphs2D.impl // qmllint disable unused-imports
 import Decenza
 
 GraphsTheme {

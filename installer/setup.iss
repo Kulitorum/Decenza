@@ -16,6 +16,13 @@
 #expr Exec("cmd.exe", "/c copy /y """ + OpenSslDir + "\libcrypto-3-x64.dll"" """ + AppDeployDir + "\""", , , SW_HIDE)
 #endif
 
+; Without either of these every chart crashes the app at startup (#2476, QTBUG-153582).
+#if !FileExists(AppDeployDir + "\qml\QtGraphs2D\impl\qtgraphs2dimplplugin.dll")
+  #error Missing Qt Graphs QML module: qml\QtGraphs2D\impl. Check the import in DecenzaGraphsTheme.qml.
+#endif
+#if !FileExists(AppDeployDir + "\Qt6Graphs2DImpl.dll")
+  #error Missing Qt Graphs runtime: Qt6Graphs2DImpl.dll
+#endif
 #if !FileExists(AppDeployDir + "\tls\qopensslbackend.dll")
   #error Missing Qt OpenSSL TLS plugin: tls\qopensslbackend.dll
 #endif
