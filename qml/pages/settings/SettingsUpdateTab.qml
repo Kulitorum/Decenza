@@ -425,6 +425,11 @@ Item {
                                     .arg(updateTab.fw.availableVersion)
                                     .arg(updateTab.fw.installedVersion > 0 ? updateTab.fw.installedVersion : "—")
                             }
+                            if (updateTab.fw.unsupportedMachine) {
+                                return TranslationManager.translate(
+                                    "firmware.tab.unsupportedMachine",
+                                    "Firmware updates for this machine are not available in Decenza.")
+                            }
                             if (updateTab.fw.installedVersion > 0) {
                                 return TranslationManager.translate(
                                     "firmware.card.upToDate",

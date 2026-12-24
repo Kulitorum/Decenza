@@ -50,6 +50,7 @@ Item {
     readonly property int stateFailed:         8
     readonly property int stateAwaitingReboot: 9
 
+    readonly property bool unsupportedMachine: !!fw && !!fw.unsupportedMachine
     readonly property bool isWorking: fw && (fw.state === stateChecking ||
                                              fw.state === stateDownloading ||
                                              fw.state === stateErasing ||
@@ -87,9 +88,10 @@ Item {
                     Layout.fillWidth: true
                     spacing: Theme.scaled(4)
 
-                    Tr {
-                        key: "firmware.tab.title"
-                        fallback: "DE1 Firmware"
+                    Text {
+                        text: firmwareTab.unsupportedMachine
+                              ? TranslationManager.translate("firmware.tab.machineTitle", "Machine Firmware")
+                              : TranslationManager.translate("firmware.tab.title", "DE1 Firmware")
                         color: Theme.textColor
                         font.pixelSize: Theme.scaled(16)
                         font.bold: true
@@ -101,6 +103,16 @@ Item {
                                    ? firmwareTab.fw.installedVersion : "—")
                         color: Theme.textColor
                         font.pixelSize: Theme.scaled(13)
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        visible: firmwareTab.unsupportedMachine
+                        text: TranslationManager.translate(
+                                  "firmware.tab.unsupportedMachine",
+                                  "Firmware updates for this machine are not available in Decenza.")
+                        color: Theme.textSecondaryColor
+                        font.pixelSize: Theme.scaled(13)
+                        wrapMode: Text.Wrap
                     }
                     Text {
                         visible: firmwareTab.fw && firmwareTab.fw.availableVersion > 0
@@ -130,7 +142,7 @@ Item {
                     text: TranslationManager.translate(
                               "firmware.tab.checkNow", "Check now")
                     accessibleName: text
-                    enabled: UpdateService.ready && firmwareTab.fw && !firmwareTab.isWorking && firmwareTab.pendingRequest === ""
+                    enabled: UpdateService.ready && firmwareTab.fw && !firmwareTab.unsupportedMachine && !firmwareTab.isWorking && firmwareTab.pendingRequest === ""
                     onClicked: firmwareTab.requestFirmware("checkFirmware")
                 }
 
@@ -153,8 +165,9 @@ Item {
                     // No version gate, as in de1app, which flashes whatever is in
                     // bootfwupdate.dat. A same-build re-flash is warned about below,
                     // not blocked: it is the only recovery for a bank that verified
-                    // but did not take. Only a known bundled version is required.
-                    enabled: UpdateService.ready && firmwareTab.fw && firmwareTab.fw.availableVersion > 0 && !firmwareTab.isWorking && firmwareTab.pendingRequest === ""
+                    // but did not take. Only a known bundled version, and a machine
+                    // it is for, are required.
+                    enabled: UpdateService.ready && firmwareTab.fw && firmwareTab.fw.availableVersion > 0 && firmwareTab.fw.canInstall && !firmwareTab.isWorking && firmwareTab.pendingRequest === ""
                     onClicked: firmwareTab.requestFirmware("startFirmware")
                 }
             }

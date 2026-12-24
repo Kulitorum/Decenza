@@ -27,7 +27,7 @@ The system SHALL identify a connected machine by the model number the machine re
 
 ### Requirement: Settings wait for the model number
 
-After connecting, the system SHALL read the model number before it sends any setting or profile. If the read is not answered after its retries, the system SHALL continue as with a DE1 and log a warning.
+After connecting, the system SHALL read the model number before it sends any setting or profile. The request to wake or sleep, and the tablet charger switch, are the same on every machine and SHALL NOT wait. If the read is not answered after its retries, the system SHALL continue as with a DE1 and log a warning.
 
 #### Scenario: The model number is answered
 
@@ -94,7 +94,7 @@ The system SHALL apply DE1 firmware build thresholds only to a DE1. On a Bengle 
 
 ### Requirement: The machine's identity is visible
 
-The system SHALL name a Bengle wherever it shows or logs the machine's model, together with its firmware build. On identifying a Bengle, the log SHALL carry one line with the raw model number, firmware build and connection type.
+The system SHALL name a Bengle wherever it shows or logs the machine's model, together with its firmware build. For every machine, the log SHALL carry one line per connection with the raw model number, firmware build and connection type.
 
 #### Scenario: Reading a submitted log
 

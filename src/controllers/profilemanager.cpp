@@ -2064,7 +2064,8 @@ void ProfileManager::uploadCurrentProfile() {
         }
     }
 
-    if (m_device && m_device->isConnected()) {
+    // While the model is awaited, initialSettingsComplete uploads afterwards.
+    if (m_device && m_device->isConnected() && !m_device->awaitingModel()) {
         // Deferred rather than flooding the Android BLE GATT write queue;
         // profileUploaded triggers the follow-up with the latest m_currentProfile.
         if (m_uploadInFlight) {
@@ -2111,7 +2112,7 @@ void ProfileManager::uploadCurrentProfile() {
             DIAG_DEBUG(PROFILES, "ProfileManager") << "Set group temp to" << groupTemp << "C for profile" << m_currentProfile.title();
         }
     } else if (m_profileUploadPending) {
-        DIAG_DEBUG(PROFILES, "ProfileManager") << "uploadCurrentProfile: device not connected, keeping pending flag for later retry";
+        DIAG_DEBUG(PROFILES, "ProfileManager") << "uploadCurrentProfile: device not ready, keeping pending flag for later retry";
     }
 }
 

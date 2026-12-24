@@ -120,6 +120,21 @@ private slots:
 
         QVERIFY(!bengle.decodeShotSample(packet.first(27)));
     }
+
+    // A Bengle also sends the DE1's samples; using both would draw each moment twice.
+    void aBengleIsReadFromItsOwnSamplesOnly() {
+        DE1Device device;
+        device.selectModel(128);
+        QList<ShotSample> samples;
+        connect(&device, &DE1Device::shotSampleReceived, this,
+                [&samples](const ShotSample& s) { samples.append(s); });
+
+        device.onTransportDataReceived(DE1::Characteristic::SHOT_SAMPLE, QByteArray(19, '\0'));
+        device.onTransportDataReceived(Bengle::SHOT_SAMPLE, QByteArray(28, '\0'));
+
+        QCOMPARE(samples.size(), qsizetype(1));
+        QVERIFY(samples.first().weight);
+    }
 };
 
 QTEST_MAIN(tst_ShotSampleDecode)

@@ -183,7 +183,10 @@ void DE1Device::onTransportConnected() {
     // service is still RemoteServiceDiscovering, and MMR writes then silently
     // fail. Here Qt has reached RemoteServiceDiscovered. Verified on Linux only.
     // The VERSION read is still queued behind subscribeAll().
-    sendInitialSettings();
+    //
+    // The model read goes alone: what follows is in that machine's format.
+    m_awaitingModel = true;
+    issueMMRReadWithRetry(DE1::MMR::MACHINE_MODEL, QStringLiteral("machine model"));
 }
 
 void DE1Device::onTransportDisconnected() {
@@ -273,7 +276,9 @@ void DE1Device::onTransportDisconnected() {
         m_serialNumberRead = false;
         emit serialNumberChanged();
     }
-    // A reconnect re-issues these via sendInitialSettings().
+    m_awaitingModel = false;
+    selectModel(0);
+    // A reconnect re-issues these once the machine is identified.
     m_pendingMMRReads.clear();
     m_mmrReadRetryTimer.stop();
     // The settle window belongs to the dead connection's upload; stopping the
@@ -421,6 +426,8 @@ void DE1Device::setSimulationMode(bool enabled) {
     if (enabled) {
         m_firmwareBuildBeforeSimulation = m_firmwareBuildNumber;
         m_firmwareVersionBeforeSimulation = m_firmwareVersion;
+        m_machineModelBeforeSimulation = m_machineModel;
+        selectModel(MachineModels::kDe1Pro);
         m_state = DE1::State::Idle;
         m_subState = DE1::SubState::Ready;
         m_pressure = 0.0;
@@ -447,6 +454,7 @@ void DE1Device::setSimulationMode(bool enabled) {
     } else {
         m_firmwareBuildNumber = m_firmwareBuildBeforeSimulation;
         m_firmwareVersion = m_firmwareVersionBeforeSimulation;
+        selectModel(m_machineModelBeforeSimulation);
         emit firmwareVersionChanged();
     }
 
@@ -560,6 +568,8 @@ void DE1Device::disconnect() {
     // USBManager::de1Discovered handler) and the Android dead-binder BLE
     // recovery, possibly onto a different machine.
     clearCalibrationCache();
+    m_awaitingModel = false;
+    selectModel(0);
 
     if (m_transport) {
         // Disconnect signals FIRST: BleTransport::disconnect() emits
@@ -903,10 +913,6 @@ void DE1Device::rebuildVersionLine3() {
 
     m_firmwareVersion += QStringLiteral("\n") + parts.join(QStringLiteral(", "));
     emit firmwareVersionChanged();
-
-    // INFO: firmware version, serial and model are the first thing anyone asks
-    // for when triaging a machine report.
-    DEVICE_INFO(QStringLiteral("Machine info: %1").arg(parts.join(QStringLiteral(", "))));
 }
 
 void DE1Device::sendMMRReadRequest(uint32_t address) const {
@@ -975,6 +981,27 @@ void DE1Device::checkMMRReadTimeouts() {
     if (m_pendingMMRReads.isEmpty()) {
         m_mmrReadRetryTimer.stop();
     }
+
+    if (toExpire.contains(DE1::MMR::MACHINE_MODEL))
+        finishIdentification();
+}
+
+void DE1Device::selectModel(int number) {
+    m_model = &MachineModels::forNumber(number);
+    if (m_machineModel == number) return;
+    m_machineModel = number;
+    emit machineModelChanged();
+}
+
+void DE1Device::finishIdentification() {
+    if (!std::exchange(m_awaitingModel, false)) return;
+    if (m_machineModel == 0)
+        DEVICE_WARN(QStringLiteral("Machine model unknown — continuing as a DE1"));
+    // subscribeAll() has already enabled the DE1's.
+    if (const QBluetoothUuid samples = m_model->shotSampleCharacteristic();
+        m_transport && samples != DE1::Characteristic::SHOT_SAMPLE)
+        m_transport->subscribe(samples);
+    sendInitialSettings();
 }
 
 void DE1Device::parseMMRResponse(const QByteArray& data) {
@@ -1029,12 +1056,22 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
         rebuildVersionLine3();
     }
     else if (address == DE1::MMR::MACHINE_MODEL && hasValue) {
-        m_machineModel = static_cast<int>(value);
+        const MachineModel* previous = m_model;
+        selectModel(static_cast<int>(value));
         rebuildVersionLine3();
+        // An answer after the read was given up on: the settings and profile
+        // already sent were in the wrong format.
+        if (m_model != previous) m_awaitingModel = true;
     }
     else if (address == DE1::MMR::FIRMWARE_VERSION && hasValue) {
         m_firmwareBuildNumber = static_cast<int>(value);
         rebuildVersionLine3();
+        // INFO: what anyone asks for first when triaging a machine report. The raw
+        // number, since a variant this app does not know yet has no name of its own.
+        DEVICE_INFO(QStringLiteral("Machine info: %1, model number=%2, connection=%3")
+                        .arg(m_firmwareVersion.section(QLatin1Char('\n'), -1))
+                        .arg(m_machineModel)
+                        .arg(connectionType()));
     }
     else if (address == DE1::MMR::HEATER_VOLTAGE && hasValue) {
         const int voltage = static_cast<int>(value);
@@ -1078,6 +1115,9 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
             m_mmrReadRetryTimer.stop();
         }
     }
+
+    if (address == DE1::MMR::MACHINE_MODEL)
+        finishIdentification();
 }
 
 // -- Machine control methods (delegate through transport) --
@@ -2219,7 +2259,6 @@ void DE1Device::sendInitialSettings() {
 
     // Identity reads populate the third line of the firmware version string.
     issueMMRReadWithRetry(DE1::MMR::CPU_BOARD_MODEL, QStringLiteral("CPU board model"));
-    issueMMRReadWithRetry(DE1::MMR::MACHINE_MODEL, QStringLiteral("machine model"));
     issueMMRReadWithRetry(DE1::MMR::FIRMWARE_VERSION, QStringLiteral("firmware build number"));
     issueMMRReadWithRetry(DE1::MMR::HEATER_VOLTAGE, QStringLiteral("heater voltage"));
     issueMMRReadWithRetry(DE1::MMR::SERIAL_NUMBER, QStringLiteral("serial number"));

@@ -16,14 +16,14 @@ Builds and tests run through Qt Creator, asking first. Byte expectations come fr
 
 ## 2. Identify the machine first
 
-- [ ] 2.1 Read the model number before `sendInitialSettings`; select the model; reset on disconnect and on a transport switch. Verify in `tst_de1device_mmrreads` with `MockTransport`: nothing but the read is written before the answer; an unanswered read ends in the DE1 path with a warning; a second machine is identified afresh.
-- [ ] 2.2 Offer and start bundled firmware only for an identified machine whose family matches the manifest, leaving the retry of a started update alone. Show the build and a short explanation on the Firmware tab for a Bengle. Verify in `tst_firmwareupdater`: Bengle, unknown model, DE1, and retry after a failed flash.
+- [x] 2.1 Read the model number before `sendInitialSettings`; select the model; reset on disconnect and on a transport switch. Verify in `tst_de1device_mmrreads` with `MockTransport`: nothing but the read and the wake is written before the answer; an unanswered read ends in the DE1 path with a warning; a second machine is identified afresh.
+- [x] 2.2 Offer and start bundled firmware only for an identified machine whose family matches the manifest, leaving the retry of a started update alone. Show the build and a short explanation on the Firmware tab for a Bengle. Verify in `tst_firmwareupdater`: Bengle, unknown model, DE1, and retry after a failed flash.
 
 ## 3. Bengle profile and shot data
 
-- [ ] 3.1 Add `BengleModel` and `bengleregisters.h`, with its firmware rules and log names. Verify: `tst_blefidelity` covers header, frames, limits and rounding against expected bytes from both references, including 9.0 bar, 8.0 mL/s and 25.5.
-- [ ] 3.2 Decode 0xA013, subscribe to it after identification on Bluetooth and USB, and ignore 0xA00D from then on. Verify in `tst_shotsampledecode`: a full packet, a negative weight, no probe, and a 27-byte packet; and one point per moment when both kinds arrive.
-- [ ] 3.3 Log one line on identifying a Bengle: raw model number, build, serial presence and connection type. Follow `LOGGING.md`. Verify: `check_log_markers.py` passes.
+- [x] 3.1 Add `BengleModel` and `bengleregisters.h`, with its firmware rules and log names. Verify: `tst_blefidelity` covers header, frames, limits and rounding against expected bytes from both references, including 9.0 bar, 8.0 mL/s and 25.5.
+- [x] 3.2 Decode 0xA013, subscribe to it after identification on Bluetooth and USB, and ignore 0xA00D from then on. Verify in `tst_shotsampledecode`: a full packet, a negative weight, no probe, and a 27-byte packet; and one point per moment when both kinds arrive.
+- [x] 3.3 Log one line per connection, for every machine: raw model number, build and connection type (the serial number has its own line). Follow `LOGGING.md`. Verify: `check_log_markers.py` passes.
 
 ## 4. Built-in scale
 

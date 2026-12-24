@@ -1,10 +1,12 @@
 #pragma once
 
 #include "ble/de1transport.h"
+#include "ble/protocol/de1characteristics.h"
 #include <QBluetoothUuid>
 #include <QByteArray>
 #include <QList>
 #include <QPair>
+#include <QtEndian>
 
 // Mock transport that captures BLE writes instead of sending them. Shared
 // across the BLE-facing test suite: tst_shotsettings (wire format),
@@ -131,6 +133,19 @@ public:
         for (const auto& w : writes)
             if (w.first == uuid) payloads.append(w.second);
         return payloads;
+    }
+
+    // The machine's answer to a register read: length, big-endian address, little-endian value.
+    static QByteArray registerReply(uint32_t address, uint32_t value) {
+        QByteArray reply(20, 0);
+        reply[1] = static_cast<char>(address >> 16);
+        reply[2] = static_cast<char>(address >> 8);
+        reply[3] = static_cast<char>(address);
+        qToLittleEndian(value, reply.data() + 4);
+        return reply;
+    }
+    void answerRegister(uint32_t address, uint32_t value) {
+        emit dataReceived(DE1::Characteristic::READ_FROM_MMR, registerReply(address, value));
     }
 
     // Simulate the BLE stack ACKing every captured write in order, mirroring

@@ -160,6 +160,9 @@ public:
     Q_INVOKABLE void setIsHeadless(bool headless);  // Debug toggle
     int refillKitDetected() const { return m_refillKitDetected; }  // -1=unknown, 0=not detected, 1=detected
     int machineModel() const { return m_machineModel; }  // 0 = unknown; names in MachineModels
+    // From connect until the model read is answered or given up on. A profile
+    // must not be uploaded meanwhile: its format is not known yet.
+    bool awaitingModel() const { return m_awaitingModel; }
     // What this machine's bytes and firmware mean. Never null.
     const MachineModel& model() const { return *m_model; }
     int firmwareBuildNumber() const { return m_firmwareBuildNumber; }  // 0 = unknown
@@ -388,6 +391,7 @@ signals:
     void shotSampleReceived(const ShotSample& sample);
     void waterLevelChanged();
     void firmwareVersionChanged();
+    void machineModelChanged();
     // On failure, `reason` matches the qWarning text so listeners can tell
     // retryable transients (frame sequence mismatch, ACK timeout) from
     // non-retryable events (supersede, queue clear, BLE disconnect). Empty on
@@ -484,6 +488,9 @@ private:
     void sendMMRReadRequest(uint32_t address) const;
     void checkMMRReadTimeouts();
 
+    void selectModel(int number);
+    // Ends the wait for the model number and sends the initial settings, once.
+    void finishIdentification();
     void sendInitialSettings();
 
     // Profile upload tracking (frame-ACK verification, modeled on de1app's
@@ -658,7 +665,9 @@ private:
     int m_firmwareBuildBeforeSimulation = 0;
     QString m_firmwareVersionBeforeSimulation;
     int m_machineModel = 0;
+    int m_machineModelBeforeSimulation = 0;
     const MachineModel* m_model;
+    bool m_awaitingModel = false;
     int m_heaterVoltage = 0;  // 0=unknown, read from MMR HEATER_VOLTAGE
     uint32_t m_serialNumber = 0;  // 0=unknown, read from MMR SERIAL_NUMBER
     bool m_serialNumberRead = false;

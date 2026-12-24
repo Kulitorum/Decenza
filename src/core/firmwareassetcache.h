@@ -110,6 +110,8 @@ public:
     std::optional<FirmwareCatalogEntry> selectedEntry(QString* error = nullptr) const;
     QString selectedChannelLabel() const;
     QString selectedReleaseNotes() const;
+    // The machine family the bundled builds are for; every channel has the same.
+    QString machineFamily() const;
     bool usesBundledSource() const { return !hasCacheOverride(); }
 
 public slots:

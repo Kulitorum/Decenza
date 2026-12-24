@@ -304,6 +304,11 @@ QString FirmwareAssetCache::selectedReleaseNotes() const {
     return entry ? entry->releaseNotes : QString();
 }
 
+QString FirmwareAssetCache::machineFamily() const {
+    const auto entry = selectedEntry();
+    return entry ? entry->machineFamily : QString();
+}
+
 void FirmwareAssetCache::checkForUpdate(uint32_t installedVersion) {
     m_installedVersion = installedVersion;
 

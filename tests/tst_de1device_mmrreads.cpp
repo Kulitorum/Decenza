@@ -6,6 +6,8 @@
 #include "ble/de1device.h"
 #include "ble/protocol/de1characteristics.h"
 #include "core/settings_hardware.h"
+#include "machine/models/bengle/bengleregisters.h"
+#include "machine/models/machinemodel.h"
 #include "profile/profile.h"
 #include "profile/profileframe.h"
 #include "mocks/MockTransport.h"
@@ -31,21 +33,8 @@ private:
         TestFixture() { device.setTransport(&transport); }
     };
 
-    // An MMR read response for `address`: len byte, 3 address bytes (big
-    // endian), then the value byte(s). parseMMRResponse reads d[4] for the
-    // single-byte GHC/refill status and d[4..7] (LE) for the 4-byte reads.
-    static QByteArray mmrResponse(uint32_t address, uint8_t value0) {
-        QByteArray r(20, 0);
-        r[1] = static_cast<char>((address >> 16) & 0xFF);
-        r[2] = static_cast<char>((address >> 8) & 0xFF);
-        r[3] = static_cast<char>(address & 0xFF);
-        r[4] = static_cast<char>(value0);
-        return r;
-    }
-
-    // A GHC_INFO read response: len byte, 3 address bytes (big endian), status byte.
     static QByteArray ghcResponse(uint8_t status) {
-        return mmrResponse(DE1::MMR::GHC_INFO, status);
+        return MockTransport::registerReply(DE1::MMR::GHC_INFO, status);
     }
 
     // Force every pending read's deadline into the past and run one sweep,
@@ -161,7 +150,7 @@ private slots:
         // One response arrives: only that entry clears, the other stays pending,
         // and the sweep timer keeps running (not stopped while work remains).
         emit f.transport.dataReceived(DE1::Characteristic::READ_FROM_MMR,
-                                      mmrResponse(DE1::MMR::REFILL_KIT, 1));
+                                      MockTransport::registerReply(DE1::MMR::REFILL_KIT, 1));
         QVERIFY(!f.device.m_pendingMMRReads.contains(DE1::MMR::REFILL_KIT));
         QVERIFY(f.device.m_pendingMMRReads.contains(DE1::MMR::GHC_INFO));
         QVERIFY(f.device.m_mmrReadRetryTimer.isActive());
@@ -496,7 +485,7 @@ private slots:
         // A first Decent upload is filed under this serial, so it must be this
         // machine's: cleared on disconnect, and never reported while simulating.
         TestFixture f;
-        QByteArray reply = mmrResponse(DE1::MMR::SERIAL_NUMBER, 0x14);
+        QByteArray reply = MockTransport::registerReply(DE1::MMR::SERIAL_NUMBER, 0x14);
         reply[5] = 0x07;   // 0x0714 = 1812, little-endian
         emit f.transport.dataReceived(DE1::Characteristic::READ_FROM_MMR, reply);
         QCOMPARE(f.device.serialNumber(), QStringLiteral("1812"));
@@ -637,6 +626,74 @@ private slots:
         for (const auto& w : f.transport.writes)
             if (w.first == DE1::Characteristic::WRITE_TO_MMR) ++mmrWrites;
         QCOMPARE(mmrWrites, accepted ? qsizetype(1) : qsizetype(0));
+    }
+
+    // ===== Identifying the machine =====
+
+    // What follows the model read is in that machine's format, so nothing but the
+    // wake, which is the same on every machine, may go out before the answer.
+    void settingsWaitForTheModelNumber() {
+        TestFixture f;
+        QSignalSpy settled(&f.device, &DE1Device::initialSettingsComplete);
+
+        f.transport.emitConnectedSim();
+        QVERIFY(f.device.awaitingModel());
+        QCOMPARE(f.transport.writesFor(DE1::Characteristic::REQUESTED_STATE).size(), qsizetype(1));
+        QCOMPARE(countReadRequests(f.transport), qsizetype(1));
+        QCOMPARE(f.transport.writes.size(), qsizetype(2));
+
+        f.transport.answerRegister(DE1::MMR::MACHINE_MODEL, 3);
+        QVERIFY(!f.device.awaitingModel());
+        QCOMPARE(settled.count(), 1);
+        QVERIFY(!registerWrites(f.transport).isEmpty());
+        // A DE1's samples are part of subscribeAll().
+        QVERIFY(f.transport.subscribes.isEmpty());
+    }
+
+    void anUnansweredModelReadContinuesAsADe1() {
+        TestFixture f;
+        QSignalSpy settled(&f.device, &DE1Device::initialSettingsComplete);
+        f.transport.emitConnectedSim();
+
+        expireAndSweep(f.device);
+        expireAndSweep(f.device);
+        QCOMPARE(settled.count(), 0);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("read FAILED after retries: MachineModel"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Machine model unknown"));
+        expireAndSweep(f.device);
+        QCOMPARE(settled.count(), 1);
+        QCOMPARE(f.device.model().name(), QStringLiteral("DE1"));
+
+        // An answer after all: what was sent was in the wrong format.
+        f.transport.answerRegister(DE1::MMR::MACHINE_MODEL, 128);
+        QCOMPARE(f.device.model().name(), QStringLiteral("Bengle"));
+        QCOMPARE(settled.count(), 2);
+    }
+
+    void eachMachineIsIdentifiedAfresh() {
+        TestFixture f;
+        const QList<QBluetoothUuid> bengleSamples{Bengle::SHOT_SAMPLE};
+
+        f.transport.emitConnectedSim();
+        f.transport.answerRegister(DE1::MMR::MACHINE_MODEL, 128);
+        QCOMPARE(f.device.model().name(), QStringLiteral("Bengle"));
+        QCOMPARE(f.transport.subscribes, bengleSamples);
+        // The one line a submitted log is identified by.
+        QTest::ignoreMessage(QtInfoMsg, QRegularExpression(
+            "Machine info: model=Bengle, firmware=v472, model number=128, connection=Mock"));
+        f.transport.answerRegister(DE1::MMR::FIRMWARE_VERSION, 472);
+
+        f.transport.setConnectedSim(false);
+        QCOMPARE(f.device.machineModel(), 0);
+        f.transport.setConnectedSim(true);
+        f.transport.answerRegister(DE1::MMR::MACHINE_MODEL, 3);
+        QCOMPARE(f.device.model().name(), QStringLiteral("DE1"));
+        QCOMPARE(f.transport.subscribes, bengleSamples);
+
+        // The Bluetooth to USB switch replaces the transport without a drop.
+        f.transport.answerRegister(DE1::MMR::MACHINE_MODEL, 128);
+        f.device.disconnect();
+        QCOMPARE(f.device.machineModel(), 0);
     }
 
     // ===== Connect-time register writes =====

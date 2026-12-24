@@ -10,6 +10,7 @@
 #include "ble/de1device.h"
 #include "ble/de1transport.h"
 #include "ble/protocol/firmwarepackets.h"
+#include "machine/models/machinemodel.h"
 
 #include <memory>
 
@@ -44,6 +45,7 @@ FirmwareUpdater::FirmwareUpdater(DE1Device* device, FirmwareAssetCache* cache,
     : QObject(parent)
     , m_device(device)
     , m_cache(cache)
+    , m_bundledFamily(cache ? cache->machineFamily() : QString())
     , m_postEraseWaitMs(DEFAULT_POST_ERASE_WAIT_MS)
 {
     m_postEraseWaitTimer.setSingleShot(true);
@@ -92,6 +94,8 @@ FirmwareUpdater::FirmwareUpdater(DE1Device* device, FirmwareAssetCache* cache,
                 this, &FirmwareUpdater::onDeviceFirmwareVersionChanged);
         connect(m_device, &DE1Device::simulationModeChanged,
                 this, &FirmwareUpdater::isSimulatedChanged);
+        connect(m_device, &DE1Device::machineModelChanged,
+                this, &FirmwareUpdater::availabilityChanged);
         // The writeComplete subscription is deferred to beginErasePhase:
         // m_device->transport() is still null here, so a connect would no-op.
     }
@@ -229,6 +233,15 @@ int FirmwareUpdater::installedVersion() const {
     return static_cast<int>(m_installedVersion);
 }
 
+bool FirmwareUpdater::canInstall() const {
+    return m_device && m_device->machineModel() != 0
+        && m_device->model().firmwareFamily() == m_bundledFamily;
+}
+
+bool FirmwareUpdater::unsupportedMachine() const {
+    return m_device && m_device->machineModel() != 0 && !canInstall();
+}
+
 bool FirmwareUpdater::isSimulated() const {
     return m_device && m_device->simulationMode();
 }
@@ -328,6 +341,17 @@ void FirmwareUpdater::checkForUpdate() {
 }
 
 void FirmwareUpdater::startUpdate() {
+    if (!canInstall()) {
+        DIAG_CWARN(DE1, "Firmware", firmwareLog)
+            << "startUpdate refused (the bundled firmware is for" << m_bundledFamily
+            << "and the connected machine's model is"
+            << (m_device ? m_device->machineModel() : 0) << ")";
+        return;
+    }
+    beginUpdate();
+}
+
+void FirmwareUpdater::beginUpdate() {
     if (!m_cache || !m_device) return;
 
     // Refuse to re-enter while a flash is running (a stray MCP call or
@@ -369,11 +393,11 @@ void FirmwareUpdater::startUpdate() {
 }
 
 void FirmwareUpdater::retry() {
-    if (!m_retryAvailable) return;
+    if (!retryAvailable()) return;
     m_errorMessage.clear();
     m_retryAvailable = false;
     setProgress(0.0);
-    startUpdate();
+    beginUpdate();
 }
 
 void FirmwareUpdater::dismissLingeringFailure() {
@@ -441,7 +465,7 @@ void FirmwareUpdater::onCheckFinished(FirmwareAssetCache::CheckResult result) {
                        : result.kind == FirmwareAssetCache::CheckResult::Older ? "Older"
                        : result.kind == FirmwareAssetCache::CheckResult::Same  ? "Same"
                                                                                 : "Error")
-        << " updateAvailable=" << m_updateAvailable
+        << " updateAvailable=" << updateAvailable()
         << " isDowngrade=" << m_isDowngrade
         << " isReflash=" << m_isReflash
         << (result.errorDetail.isEmpty() ? QString() : QStringLiteral(" err=") + result.errorDetail);

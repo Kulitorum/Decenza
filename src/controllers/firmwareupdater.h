@@ -31,6 +31,8 @@ class FirmwareUpdater : public QObject {
     Q_PROPERTY(bool updateAvailable READ updateAvailable NOTIFY availabilityChanged)
     Q_PROPERTY(bool isDowngrade READ isDowngrade NOTIFY availabilityChanged)
     Q_PROPERTY(bool isReflash READ isReflash NOTIFY availabilityChanged)
+    Q_PROPERTY(bool canInstall READ canInstall NOTIFY availabilityChanged)
+    Q_PROPERTY(bool unsupportedMachine READ unsupportedMachine NOTIFY availabilityChanged)
     // Under the simulator only the flash itself is blocked.
     Q_PROPERTY(bool isSimulated READ isSimulated NOTIFY isSimulatedChanged)
     // Root QML suppresses the sleep countdown and screensaver while true,
@@ -85,13 +87,19 @@ public:
 
     State state() const { return m_state; }
     QString stateText() const;
-    bool updateAvailable() const { return m_updateAvailable; }
+    // The connected machine has reported its model, and the bundled firmware is
+    // for it.
+    bool canInstall() const;
+    // The connected machine has reported a model the bundled firmware is not for.
+    // Nothing about the bundled build is offered or shown while true.
+    bool unsupportedMachine() const;
+    bool updateAvailable() const { return m_updateAvailable && canInstall(); }
     // Mirrors de1app's "Firmware downgrade available": flashable, but labelled.
-    bool isDowngrade() const { return m_isDowngrade; }
+    bool isDowngrade() const { return m_isDowngrade && !unsupportedMachine(); }
     // Still flashable: de1app has no version gate (every check in
     // start_firmware_update is commented out), and a re-flash is the only way
     // to recover a bank that verified but did not take.
-    bool isReflash() const { return m_isReflash; }
+    bool isReflash() const { return m_isReflash && !unsupportedMachine(); }
     bool isSimulated() const;
     bool isFlashing() const {
         return m_state == State::Erasing ||
@@ -100,7 +108,7 @@ public:
                m_state == State::AwaitingReboot;
     }
     bool needsManualReboot() const { return m_needsManualReboot; }
-    int availableVersion() const { return static_cast<int>(m_availableVersion); }
+    int availableVersion() const { return unsupportedMachine() ? 0 : static_cast<int>(m_availableVersion); }
     QString availableVersionLabel() const { return m_availableVersionLabel; }
     QString availableChannelLabel() const { return m_availableChannelLabel; }
     QString availableReleaseNotes() const { return m_availableReleaseNotes; }
@@ -110,7 +118,9 @@ public:
     // -1 until ACKs establish a rate, and outside Uploading.
     int estimatedUploadSecondsRemaining() const;
     QString errorMessage() const { return m_errorMessage; }
-    bool retryAvailable() const { return m_retryAvailable; }
+    // Stays available when a reconnect leaves the model unread: a failed flash
+    // may be why.
+    bool retryAvailable() const { return m_retryAvailable && !unsupportedMachine(); }
 
     // User-invocable actions ----------------------------------------
 
@@ -151,6 +161,7 @@ private:
     void setState(State newState);
     void setProgress(double p);
     void failWith(const QString& reason, bool retryable);
+    void beginUpdate();
     void beginErasePhase();
     void sendEraseRequest();
     DE1Transport* flashTransport() const;
@@ -166,6 +177,8 @@ private:
     bool m_simulatedFlash = false;
     DE1Device* m_device = nullptr;
     DE1::Firmware::FirmwareAssetCache* m_cache = nullptr;
+    // Read once: the getters that need it run on every acknowledged packet.
+    const QString m_bundledFamily;
 
     State       m_state            = State::Idle;
     bool        m_updateAvailable  = false;

@@ -4435,7 +4435,8 @@ void MainController::onShotEnded() {
     }
 
     if (m_shotReporter && m_shotReporter->isEnabled()) {
-        m_shotReporter->reportShot(m_profileManager->currentProfile().title(), "Decent DE1");
+        m_shotReporter->reportShot(m_profileManager->currentProfile().title(),
+                                   QStringLiteral("Decent %1").arg(m_device->model().name()));
     }
 
     const auto& pressureData = m_shotDataModel->pressureData();

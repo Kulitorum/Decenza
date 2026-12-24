@@ -116,6 +116,8 @@ QVariantMap NativeUpdateServiceSource::capture() const
         {QStringLiteral("updateAvailable"), m_firmwareUpdater.updateAvailable()},
         {QStringLiteral("isDowngrade"), m_firmwareUpdater.isDowngrade()},
         {QStringLiteral("isReflash"), m_firmwareUpdater.isReflash()},
+        {QStringLiteral("canInstall"), m_firmwareUpdater.canInstall()},
+        {QStringLiteral("unsupportedMachine"), m_firmwareUpdater.unsupportedMachine()},
         {QStringLiteral("isSimulated"), m_firmwareUpdater.isSimulated()},
         {QStringLiteral("isFlashing"), m_firmwareUpdater.isFlashing()},
         {QStringLiteral("availableVersion"), m_firmwareUpdater.availableVersion()},
@@ -240,7 +242,7 @@ void NativeUpdateServiceSource::execute(QString id, QString operation, QVariantM
         m_firmwareUpdater.checkForUpdate();
     } else if (operation == QLatin1String("startFirmware")) {
         const auto state = m_firmwareUpdater.state();
-        if (m_firmwareUpdater.availableVersion() <= 0) {
+        if (m_firmwareUpdater.availableVersion() <= 0 || !m_firmwareUpdater.canInstall()) {
             finish(id, operation, false, {}, QStringLiteral("unavailable")); return;
         }
         if (state == FirmwareUpdater::State::Checking || state == FirmwareUpdater::State::Downloading
