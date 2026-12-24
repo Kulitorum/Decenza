@@ -157,13 +157,16 @@ private slots:
         // As after a launch: the vessel comes from the settings, and nothing has selected it.
         f.water = std::make_unique<RecipeWaterController>(&f.settings, &f.device, &f.state, &f.sequence,
                                                           [] {}, &f.state);
+        QSignalSpy phases(&f.state, &MachineState::phaseChanged);
         for (int pour = 0; pour < 2; ++pour) {
             f.notify(DE1::State::HotWater, DE1::SubState::Pouring);
+            QVERIFY(phases.wait()); // Queued: an end before it is delivered is no phase change.
             QCOMPARE(hardware->hotWaterFlowRate(), 40);
             f.water->adjustLiveFlow(50);
             f.water->adjustLiveFlow(60);
             QCOMPARE(hardware->hotWaterFlowRate(), 60);
             f.notify(DE1::State::Idle, DE1::SubState::Ready);
+            QVERIFY(phases.wait());
             QCOMPARE(hardware->hotWaterFlowRate(), 40);
             QCOMPARE(brew->getWaterVesselPreset(index).value("flowRate").toInt(), 40);
         }
