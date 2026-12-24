@@ -647,7 +647,7 @@ private slots:
         QCOMPARE(settled.count(), 1);
         QVERIFY(!registerWrites(f.transport).isEmpty());
         // A DE1's samples are part of subscribeAll().
-        QVERIFY(f.transport.subscribes.isEmpty());
+        QVERIFY(f.transport.requiredSubscribes.isEmpty());
     }
 
     void anUnansweredModelReadContinuesAsADe1() {
@@ -677,7 +677,7 @@ private slots:
         f.transport.emitConnectedSim();
         f.transport.answerRegister(DE1::MMR::MACHINE_MODEL, 128);
         QCOMPARE(f.device.model().name(), QStringLiteral("Bengle"));
-        QCOMPARE(f.transport.subscribes, bengleSamples);
+        QCOMPARE(f.transport.requiredSubscribes, bengleSamples);
         // The one line a submitted log is identified by.
         QTest::ignoreMessage(QtInfoMsg, QRegularExpression(
             "Machine info: model=Bengle, firmware=v472, model number=128, connection=Mock"));
@@ -688,7 +688,7 @@ private slots:
         f.transport.setConnectedSim(true);
         f.transport.answerRegister(DE1::MMR::MACHINE_MODEL, 3);
         QCOMPARE(f.device.model().name(), QStringLiteral("DE1"));
-        QCOMPARE(f.transport.subscribes, bengleSamples);
+        QCOMPARE(f.transport.requiredSubscribes, bengleSamples);
 
         // The Bluetooth to USB switch replaces the transport without a drop.
         f.transport.answerRegister(DE1::MMR::MACHINE_MODEL, 128);

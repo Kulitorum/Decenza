@@ -29,7 +29,8 @@ names, and `tst_usbdecentscale` fails when the two disagree.
 ## On connection
 
 `DE1Device` reads the model number first and sends nothing in a machine's own format until it has the
-answer: `finishIdentification()` subscribes to that machine's shot data and sends the settings, and
+answer: `finishIdentification()` subscribes to that machine's shot data (failing that ends the
+connection) and sends the settings, and
 the profile upload waits on `awaitingModel()`. The wake or sleep request and the tablet charger switch
 are the same on every machine and go out at once. A machine that never answers (about 12 s) is treated
 as a DE1, with a warning. The model is forgotten on disconnect and on a Bluetooth to USB switch.

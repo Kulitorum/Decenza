@@ -166,6 +166,11 @@ void BleTransport::subscribe(const QBluetoothUuid& uuid) {
     submitSubscribe(uuid, /*required=*/false);
 }
 
+void BleTransport::subscribeRequired(const QBluetoothUuid& uuid) {
+    const QScopedValueRollback<bool> setup(m_submittingConnectSetup, true);
+    submitSubscribe(uuid, /*required=*/true);
+}
+
 void BleTransport::subscribeAll() {
     if (!m_service) return;
     const QScopedValueRollback<bool> setup(m_submittingConnectSetup, true);
@@ -843,29 +848,30 @@ void BleTransport::evaluateLinkLiveness() {
     const qint64 silentMs = m_notificationLiveness.elapsed();
     if (!shouldRecoverAfterAbandonedWrite(silentMs)) return;
 
-    m_livenessTeardownStarted = true;
     warn(QString("DE1 has sent nothing for %1 ms and a write has just been abandoned, "
                  "while the link still reports itself connected. Reconnecting it — the "
                  "machine is not receiving commands in this state.")
              .arg(silentMs));
+    // Deliberately NO de1LinkFault: it feeds the dual-HIGH scale-priority
+    // latch, which persists across restarts and is KNOWN OVER-EAGER (#1691:
+    // one keepalive exhaustion latched it on a desktop). A threshold on an
+    // unmeasured cadence could permanently demote every scale to BALANCED.
+    tearDownForReconnect();
+}
 
+void BleTransport::tearDownForReconnect() {
+    m_livenessTeardownStarted = true;
     // Queued, never inline: this runs inside a GATT operation's failure
     // callback, and disconnect() tears down the controller it is unwinding from.
     QMetaObject::invokeMethod(this, [this]() {
         if (!isConnected()) {
             // The platform reported the drop first; its path owns the reconnect.
-            log(QStringLiteral("liveness teardown skipped — the link already went "
-                               "away on its own"));
+            log(QStringLiteral("teardown skipped — the link already went away on its own"));
             return;
         }
         disconnect();
         // No recovery line here: DE1Device::connectToDevice() builds a NEW
         // BleTransport per reconnect, and the reconnect is already at INFO.
-        //
-        // Deliberately NO de1LinkFault: it feeds the dual-HIGH scale-priority
-        // latch, which persists across restarts and is KNOWN OVER-EAGER (#1691:
-        // one keepalive exhaustion latched it on a desktop). A threshold on an
-        // unmeasured cadence could permanently demote every scale to BALANCED.
     }, Qt::QueuedConnection);
 }
 
@@ -1048,6 +1054,8 @@ void BleTransport::failRequiredStream(const QBluetoothUuid& uuid) {
     // Drops the ready marker with the rest, which is how "do not report
     // connected" is expressed.
     m_gattQueue->forget(this);
+    // Baselined by the ready marker, so valid means connected() has gone out.
+    if (m_notificationLiveness.isValid()) tearDownForReconnect();
 }
 
 void BleTransport::submitDiscovery() {

@@ -1003,7 +1003,7 @@ void DE1Device::finishIdentification() {
     // subscribeAll() has already enabled the DE1's.
     if (const QBluetoothUuid samples = m_model->shotSampleCharacteristic();
         m_transport && samples != DE1::Characteristic::SHOT_SAMPLE)
-        m_transport->subscribe(samples);
+        m_transport->subscribeRequired(samples);
     sendInitialSettings();
 }
 

@@ -37,6 +37,7 @@ public:
     void writeUrgent(const QBluetoothUuid& uuid, const QByteArray& data) override;
     void read(const QBluetoothUuid& uuid) override;
     void subscribe(const QBluetoothUuid& uuid) override;
+    void subscribeRequired(const QBluetoothUuid& uuid) override;
     void subscribeAll() override;
     void disconnect() override;
     qsizetype clearQueue() override;
@@ -103,7 +104,7 @@ private:
     void submitRead(const QBluetoothUuid& uuid);
     /**
      * @param required  A stream the machine is unusable without: STATE_INFO and
-     *                  SHOT_SAMPLE. With either missing there is no phase
+     *                  the shot samples. With either missing there is no phase
      *                  detection, chart or stop-at-weight — the state #1819
      *                  reported as CONNECTED. Failing one fails the connection.
      * @return False when the stream is permanently unavailable on this connection.
@@ -124,7 +125,7 @@ private:
      * subscription was confirmed.
      */
     void submitReadyMarker();
-    // Set while subscribeAll() and submitDiscovery() submit, so operationFor()
+    // Set while a connect's own operations are submitted, so operationFor()
     // tags their operations connectSetup and clearQueue() keeps them.
     bool m_submittingConnectSetup = false;
 
@@ -258,8 +259,7 @@ private:
     // logging is post-dedup. See tasks 5.2 / 8.5 in harden-de1-ble-reliability.
     QElapsedTimer m_notificationLiveness;
     static constexpr int NOTIFICATION_STALE_MS = 30000;
-    // Silence measured when a write has just exhausted its retries — the ONLY
-    // thing this transport acts on of its own accord.
+    // Silence measured when a write has just exhausted its retries.
     //
     // Not silence alone: the cadence is unmeasured, and it would be evaluated
     // on every keepalive, ~5850 times across the 97.6 h source log, each able
@@ -274,6 +274,7 @@ private:
     // the link is established again.
     bool m_livenessTeardownStarted = false;
     void evaluateLinkLiveness();
+    void tearDownForReconnect();
     // The decision alone, with no link state, because isConnected() needs a
     // real connected QLowEnergyController a unit test cannot produce.
     static bool shouldRecoverAfterAbandonedWrite(qint64 silentMs);

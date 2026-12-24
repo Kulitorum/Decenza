@@ -30,6 +30,7 @@ public:
     // subscription (not always-on) — tests verify subscribe/unsubscribe
     // timing by looking at this list.
     QList<QBluetoothUuid> subscribes;
+    QList<QBluetoothUuid> requiredSubscribes;
 
     // Simulated connection state. Default true so tests that never touch it
     // behave as if the transport is always up (existing behaviour). Tests
@@ -55,6 +56,7 @@ public:
     // write and comes back as dataReceived() later, which tests drive by hand.
     void read(const QBluetoothUuid& uuid) override { reads.append(uuid); }
     void subscribe(const QBluetoothUuid& uuid) override { subscribes.append(uuid); }
+    void subscribeRequired(const QBluetoothUuid& uuid) override { requiredSubscribes.append(uuid); }
     void subscribeAll() override {}
     void disconnect() override {
         if (m_connected) {
