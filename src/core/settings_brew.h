@@ -286,8 +286,7 @@ public:
     void setWaterVolumeMode(const QString& mode);
 
     // 0 in "weight" mode, disabling the DE1 flowmeter auto-stop (the scale
-    // stops it). Every setShotSettings() call site must use this, or the
-    // ShotSettings drift detector trips on BLE echo reordering.
+    // stops it). Only sendShotSettings() (controllers/shotsettings.h) sends it.
     int effectiveHotWaterVolume() const;
 
     double hotWaterSawOffset() const;

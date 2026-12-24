@@ -4,6 +4,7 @@
 #include <optional>
 #include "core/settings_app.h"
 #include "profilemanager.h"
+#include "shotsettings.h"
 #include "steamheaterpolicy.h"
 #include "../core/drinktypes.h"
 #include "../core/profilecataloglogic.h"
@@ -2104,15 +2105,9 @@ void ProfileManager::uploadCurrentProfile() {
                               " upload's ShotSettings write rather than guessing a steam target";
                 return;
             }
-            double steamTemp = m_steamHeaterPolicy->commandedTemperatureC();
-            m_device->setShotSettings(
-                steamTemp,
-                m_settings->brew()->steamTimeout(),
-                m_settings->brew()->waterTemperature(),
-                m_settings->brew()->effectiveHotWaterVolume(),
-                groupTemp,
-                QStringLiteral("uploadCurrentProfile")
-            );
+            sendShotSettings(*m_device, *m_settings->brew(),
+                             m_steamHeaterPolicy->commandedTemperatureC(), groupTemp,
+                             QStringLiteral("uploadCurrentProfile"));
             DIAG_DEBUG(PROFILES, "ProfileManager") << "Set group temp to" << groupTemp << "C for profile" << m_currentProfile.title();
         }
     } else if (m_profileUploadPending) {

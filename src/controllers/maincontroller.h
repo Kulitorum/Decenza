@@ -10,6 +10,7 @@
 #include <QMap>
 #include <QQueue>
 #include <QTimer>
+#include <optional>
 #include "profilemanager.h"
 #include "preparationcontroller.h"
 #include "steampageeditor.h"
@@ -810,7 +811,8 @@ private:
     // a half-stale payload. Returns false when the payload never left the app
     // (no device, or disconnected) so callers do not log success for a dropped
     // command; the return-from-dormant re-assert covers reconnect.
-    bool pushShotSettings(double steamTempC, const QString& reason);
+    bool pushShotSettings(double steamTempC, const QString& reason,
+                          std::optional<int> steamSeconds = std::nullopt);
 
     void reconcileRecipeHeaterOff();
     void setRecipeSteamPitcherOverride(int index);

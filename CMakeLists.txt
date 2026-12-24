@@ -1219,6 +1219,7 @@ set(HEADERS
     src/models/steamdatamodel.h
     src/machine/steamhealthtracker.h
     src/controllers/maincontroller.h
+    src/controllers/shotsettings.h
     src/controllers/profilemanager.h
     src/controllers/steamheaterpolicy.h
     src/controllers/shottimingcontroller.h

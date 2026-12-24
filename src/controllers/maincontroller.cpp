@@ -6,6 +6,7 @@
 #include "core/wateramount.h"
 #include "history/shotwaterresult.h"
 #include <QScopeGuard>
+#include "shotsettings.h"
 #include "steamautoflushcontroller.h"
 #include "drinksequencecontroller.h"
 #include "recipewatercontroller.h"
@@ -2678,25 +2679,12 @@ void MainController::flushDriftGiveUpLog()
 void MainController::sendMachineSettings(const QString& reason) {
     if (!m_device || !m_device->isConnected() || !m_settings) return;
 
-    // Resolved, never derived here — SteamHeaterPolicy is the only place the
-    // rule lives, and this SEND path must not mutate the inputs it reads.
-    const double steamTemp = m_steamHeaterPolicy->commandedTemperatureC();
-
-    double groupTemp = getGroupTemperature();
-
-    // DE1Device::setShotSettings() records the write so onShotSettingsReported()
-    // can score the DE1's answer against it.
-    m_device->setShotSettings(
-        steamTemp,
-        m_settings->brew()->steamTimeout(),
-        m_settings->brew()->waterTemperature(),
-        m_settings->brew()->effectiveHotWaterVolume(),
-        groupTemp,
-        reason.isEmpty() ? QStringLiteral("sendMachineSettings") : reason
-    );
-
     const QString mmrReason = reason.isEmpty()
         ? QStringLiteral("sendMachineSettings") : reason;
+
+    // Resolved, never derived here — SteamHeaterPolicy is the only place the
+    // rule lives, and this SEND path must not mutate the inputs it reads.
+    pushShotSettings(m_steamHeaterPolicy->commandedTemperatureC(), mmrReason);
 
     m_device->writeMMR(DE1::MMR::STEAM_FLOW, m_settings->brew()->steamFlow(), mmrReason);
 
@@ -3711,7 +3699,8 @@ double MainController::getGroupTemperature() const {
     return m_profileManager->getGroupTemperature();
 }
 
-bool MainController::pushShotSettings(double steamTempC, const QString& reason) {
+bool MainController::pushShotSettings(double steamTempC, const QString& reason,
+                                      std::optional<int> steamSeconds) {
     if (!m_device || !m_device->isConnected() || !m_settings) {
         // Say so, so the log never claims a command that did not leave the app.
         DIAG_DEBUG(DE1, "MainController") << "pushShotSettings: skipped," << reason
@@ -3719,14 +3708,10 @@ bool MainController::pushShotSettings(double steamTempC, const QString& reason) 
         return false;
     }
 
-    m_device->setShotSettings(
-        steamTempC,
-        m_settings->brew()->steamTimeout(),
-        m_settings->brew()->waterTemperature(),
-        m_settings->brew()->effectiveHotWaterVolume(),
-        getGroupTemperature(),
-        reason
-    );
+    // DE1Device records the write so onShotSettingsReported() can score the
+    // machine's answer against it.
+    sendShotSettings(*m_device, *m_settings->brew(), steamTempC, getGroupTemperature(),
+                     reason, steamSeconds);
     return true;
 }
 
@@ -3921,16 +3906,8 @@ void MainController::setSteamTimeoutImmediate(int timeout) {
 
     m_settings->brew()->setSteamTimeout(timeout);
 
-    double groupTemp = getGroupTemperature();
-
-    m_device->setShotSettings(
-        m_settings->brew()->steamTemperature(),
-        timeout,
-        m_settings->brew()->waterTemperature(),
-        m_settings->brew()->effectiveHotWaterVolume(),
-        groupTemp,
-        QStringLiteral("setSteamTimeoutImmediate")
-    );
+    pushShotSettings(m_settings->brew()->steamTemperature(),
+                     QStringLiteral("setSteamTimeoutImmediate"));
 
     DIAG_DEBUG(STEAM, "MainController") << "Steam timeout set to:" << timeout;
 }
@@ -3938,18 +3915,10 @@ void MainController::setSteamTimeoutImmediate(int timeout) {
 void MainController::softStopSteam() {
     if (!m_device || !m_device->isConnected() || !m_settings) return;
 
-    double groupTemp = getGroupTemperature();
-
     // This stops steam without triggering the purge sequence (which requestIdle() would do)
     // Does NOT save to settings - just sends the command
-    m_device->setShotSettings(
-        m_settings->brew()->steamTemperature(),
-        1,  // 1 second - any elapsed time > 1 will trigger stop
-        m_settings->brew()->waterTemperature(),
-        m_settings->brew()->effectiveHotWaterVolume(),
-        groupTemp,
-        QStringLiteral("softStopSteam")
-    );
+    pushShotSettings(m_settings->brew()->steamTemperature(), QStringLiteral("softStopSteam"),
+                     1);  // 1 second - any elapsed time > 1 will trigger stop
 
     DIAG_DEBUG(STEAM, "MainController") << "Soft stop steam: sent 1-second timeout to trigger natural stop";
 }
