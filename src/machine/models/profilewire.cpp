@@ -9,8 +9,8 @@ QByteArray ProfileWire::header(const Profile& profile, const Format& format)
     header[0] = static_cast<char>(format.headerVersion);
     header[1] = static_cast<char>(profile.steps().size());
     header[2] = static_cast<char>(profile.preinfuseFrameCount());
-    // MinimumPressure and MaximumFlow are not constraints, since every frame sets
-    // IgnoreLimit. Fixed values, as de1app sends (binary.tcl:867-868).
+    // MinimumPressure and MaximumFlow, fixed per machine as de1app sends them
+    // (binary.tcl:867-868). They limit no frame, since every one sets IgnoreLimit.
     header[3] = 0;
     header[4] = static_cast<char>(format.encodePressureOrFlow(format.headerMaximumFlow));
     return header;

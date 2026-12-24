@@ -66,8 +66,8 @@ static UploadFailureFollowUp classifyUploadFailure(const QString& reason) {
         return UploadFailureFollowUp::Defer;
     // Queue cleared: flow started mid-upload. A timer retry would fight the
     // shot, and Defer is wrong too: nothing else re-uploads. Frames are indexed
-    // slot writes with no commit step (profile.cpp:1977) under a header that
-    // already declared the new frame COUNT (profile.cpp:1955), so the machine
+    // slot writes with no commit step (ProfileWire::frames) under a header that
+    // already declared the new frame COUNT (ProfileWire::header), so the machine
     // may now run a MIX of new and previous frames, which the group-head button
     // extracts without the app. ReArm re-uploads via phaseChanged once the
     // machine is Idle/Ready again, never during the flow.

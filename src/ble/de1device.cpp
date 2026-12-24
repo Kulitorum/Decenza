@@ -39,6 +39,20 @@
 #include <utility>
 
 namespace {
+// Length, big-endian address, little-endian value.
+QByteArray registerPacket(uint8_t length, uint32_t address, uint32_t value)
+{
+    QByteArray packet(20, 0);
+    qToBigEndian(uint32_t{length} << 24 | address, packet.data());
+    qToLittleEndian(value, packet.data() + 4);
+    return packet;
+}
+
+uint32_t registerAddress(const QByteArray& packet)
+{
+    return qFromBigEndian<uint32_t>(packet.constData()) & 0xFFFFFF;
+}
+
 bool isSteamPurgeWrite(const QBluetoothUuid& uuid, const QByteArray& data)
 {
     return uuid == DE1::Characteristic::REQUESTED_STATE && data.size() == 1
@@ -920,12 +934,8 @@ void DE1Device::rebuildVersionLine3() {
 
 void DE1Device::sendMMRReadRequest(uint32_t address) const {
     if (!m_transport) return;
-    QByteArray req(20, 0);
-    req[0] = 0x00;  // Len = 0 means "read 4 bytes"
-    req[1] = static_cast<char>((address >> 16) & 0xFF);
-    req[2] = static_cast<char>((address >> 8) & 0xFF);
-    req[3] = static_cast<char>(address & 0xFF);
-    m_transport->write(DE1::Characteristic::READ_FROM_MMR, req);
+    // Length 0 means "read 4 bytes".
+    m_transport->write(DE1::Characteristic::READ_FROM_MMR, registerPacket(0, address, 0));
 }
 
 void DE1Device::issueMMRReadWithRetry(uint32_t address, const QString& reason) {
@@ -1012,9 +1022,7 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
 
     const uint8_t* d = reinterpret_cast<const uint8_t*>(data.constData());
 
-    uint32_t address = (static_cast<uint32_t>(d[1]) << 16) |
-                       (static_cast<uint32_t>(d[2]) << 8) |
-                       static_cast<uint32_t>(d[3]);
+    const uint32_t address = registerAddress(data);
 
     // Four-byte registers answer little-endian; a shorter reply carries no value.
     const bool hasValue = data.size() >= 8;
@@ -1607,10 +1615,7 @@ void DE1Device::onWriteAbandoned(const QBluetoothUuid& uuid, const QByteArray& d
     // a false claim: the next write of that value would be elided as unchanged
     // and the setting unreachable for the connection. Dropping the entry turns
     // a permanent loss back into a transient one.
-    const uint32_t address = (static_cast<uint32_t>(static_cast<uint8_t>(data[1])) << 16)
-                           | (static_cast<uint32_t>(static_cast<uint8_t>(data[2])) << 8)
-                           |  static_cast<uint32_t>(static_cast<uint8_t>(data[3]));
-
+    const uint32_t address = registerAddress(data);
     m_lastMMRValues.remove(address);
 
     // The transport's own line can only say "20 bytes to a005"; this is the
@@ -1778,16 +1783,7 @@ void DE1Device::finishProfileUpload(bool success, const QString& reason)
 }
 
 QByteArray DE1Device::buildMMRPayload(uint32_t address, uint32_t value) {
-    QByteArray data(20, 0);
-    data[0] = 0x04;
-    data[1] = (address >> 16) & 0xFF;
-    data[2] = (address >> 8) & 0xFF;
-    data[3] = address & 0xFF;
-    data[4] = value & 0xFF;
-    data[5] = (value >> 8) & 0xFF;
-    data[6] = (value >> 16) & 0xFF;
-    data[7] = (value >> 24) & 0xFF;
-    return data;
+    return registerPacket(4, address, value);
 }
 
 void DE1Device::setFirmwareFlashInProgress(bool inProgress) {

@@ -8,9 +8,8 @@
 #include <QString>
 
 #include "ble/protocol/de1characteristics.h"
+#include "machine/models/profilewire.h"
 #include "machine/shotsample.h"
-
-class Profile;
 
 struct RegisterWrite {
     uint32_t address;
@@ -53,9 +52,13 @@ public:
     // The kind of machine, not its variant: MachineModels::name() has those.
     virtual QString name() const = 0;
 
-    virtual QByteArray profileHeader(const Profile& profile) const = 0;
+    QByteArray profileHeader(const Profile& profile) const {
+        return ProfileWire::header(profile, profileFormat());
+    }
     // Frames, then extension frames, then the tail.
-    virtual QList<QByteArray> profileFrames(const Profile& profile) const = 0;
+    QList<QByteArray> profileFrames(const Profile& profile) const {
+        return ProfileWire::frames(profile, profileFormat());
+    }
 
     virtual QBluetoothUuid shotSampleCharacteristic() const = 0;
     // Empty for a packet too short to be a sample. The timestamp is the caller's.
@@ -84,6 +87,8 @@ public:
     }
 
 protected:
+    virtual ProfileWire::Format profileFormat() const = 0;
+
     // Null for an unknown address. A model with registers of its own adds them.
     virtual const DE1::MMR::RegisterInfo* registerInfo(uint32_t address) const {
         return DE1::MMR::registerInfo(address);

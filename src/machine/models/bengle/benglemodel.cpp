@@ -3,26 +3,12 @@
 #include "bengleregisters.h"
 #include "ble/protocol/binarycodec.h"
 #include "machine/models/de1/de1model.h"
-#include "machine/models/profilewire.h"
-
-namespace {
 
 // de1app found that a Bengle will not pour with the DE1's 6.0 in the header
 // (binary.tcl, de1_packed_shot).
-constexpr ProfileWire::Format kProfileFormat{2, 12.0, &BinaryCodec::encodeU8D1};
-
-constexpr qsizetype kShotSampleBytes = 28;
-
-}  // namespace
-
-QByteArray BengleModel::profileHeader(const Profile& profile) const
+ProfileWire::Format BengleModel::profileFormat() const
 {
-    return ProfileWire::header(profile, kProfileFormat);
-}
-
-QList<QByteArray> BengleModel::profileFrames(const Profile& profile) const
-{
-    return ProfileWire::frames(profile, kProfileFormat);
+    return {2, 12.0, &BinaryCodec::encodeU8D1};
 }
 
 QBluetoothUuid BengleModel::shotSampleCharacteristic() const
@@ -32,7 +18,7 @@ QBluetoothUuid BengleModel::shotSampleCharacteristic() const
 
 std::optional<ShotSample> BengleModel::decodeShotSample(const QByteArray& data) const
 {
-    if (data.size() < kShotSampleBytes) return std::nullopt;
+    if (data.size() < 28) return std::nullopt;
 
     const auto hundredths = [&data](int offset) {
         return BinaryCodec::decodeShortBE(data, offset) / 100.0;

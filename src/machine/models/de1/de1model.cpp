@@ -1,22 +1,10 @@
 #include "de1model.h"
 
 #include "ble/protocol/binarycodec.h"
-#include "machine/models/profilewire.h"
 
-namespace {
-
-constexpr ProfileWire::Format kProfileFormat{1, 6.0, &BinaryCodec::encodeU8P4};
-
-}  // namespace
-
-QByteArray De1Model::profileHeader(const Profile& profile) const
+ProfileWire::Format De1Model::profileFormat() const
 {
-    return ProfileWire::header(profile, kProfileFormat);
-}
-
-QList<QByteArray> De1Model::profileFrames(const Profile& profile) const
-{
-    return ProfileWire::frames(profile, kProfileFormat);
+    return {1, 6.0, &BinaryCodec::encodeU8P4};
 }
 
 QBluetoothUuid De1Model::shotSampleCharacteristic() const
