@@ -99,6 +99,7 @@ QVariantMap NativeCalibrationSource::capture() const
         {QStringLiteral("ignoreVolumeWithScale"), m_settings.brew()->ignoreVolumeWithScale()},
         {QStringLiteral("sawLearnedLag"), cal->sawLearnedLagFor(profile, scale)},
         {QStringLiteral("sawModelSource"), cal->sawModelSource(profile, scale)},
+        {QStringLiteral("machineStopsAtWeight"), m_machineState.machineStopsAtWeight()},
         {QStringLiteral("hasSawLearningForProfile"), cal->hasSawLearningForProfile(profile, scale)},
         {QStringLiteral("heaterIdleTemp"), hardware->heaterIdleTemp()},
         {QStringLiteral("heaterWarmupFlow"), hardware->heaterWarmupFlow()},

@@ -149,6 +149,7 @@ void ShotTimingController::startShot()
     // Reset SAW learning state
     m_sawSettling = false;
     m_sawTriggeredThisShot = false;
+    m_machineStopped = false;
     m_flowRateAtStop = 0.0;
     m_weightAtStop = 0.0;
     m_targetWeightAtStop = 0.0;
@@ -582,16 +583,35 @@ void ShotTimingController::onSawTriggered(double weightAtStop, double flowRateAt
                                           double expectedDrip)
 {
     // Queued from WeightProcessor. Settling runs after the shot ends.
+    m_expectedDripAtStop = expectedDrip;
+    recordStop(weightAtStop, flowRateAtStop, targetWeight);
+    // The worker already logs the stop decision at INFO. Only trace delivery here.
+    SAWT_LOG(QStringLiteral("Recorded stop from worker: weight=%1 g flow=%2 g/s target=%3 g")
+                 .arg(weightAtStop, 0, 'f', 2).arg(flowRateAtStop, 0, 'f', 2)
+                 .arg(targetWeight, 0, 'f', 2));
+}
+
+void ShotTimingController::recordMachineStop(double targetWeight)
+{
+    if (std::abs(targetWeight - m_weight) > maxPlausibleDripG(m_flowRate))
+        return;
+    m_machineStopped = true;
+    // INFO: the answer to "why did my shot stop where it did", as for an app stop.
+    SAWT_INFO(QStringLiteral("The machine ended the shot at its stop weight: weight=%1 g "
+                             "target=%2 g flow=%3 g/s")
+                  .arg(m_weight, 0, 'f', 2).arg(targetWeight, 0, 'f', 2)
+                  .arg(m_flowRate, 0, 'f', 2));
+    recordStop(m_weight, m_flowRate, targetWeight);
+}
+
+void ShotTimingController::recordStop(double weightAtStop, double flowRateAtStop, double targetWeight)
+{
     m_stopAtWeightTriggered = true;
     m_sawTriggeredThisShot = true;
     m_flowRateAtStop = flowRateAtStop;
     m_weightAtStop = weightAtStop;
     m_targetWeightAtStop = targetWeight;
-    m_expectedDripAtStop = expectedDrip;
-    // The worker already logs the stop decision at INFO. Only trace delivery here.
-    SAWT_LOG(QStringLiteral("Recorded stop from worker: weight=%1 g flow=%2 g/s target=%3 g")
-                 .arg(weightAtStop, 0, 'f', 2).arg(flowRateAtStop, 0, 'f', 2)
-                 .arg(targetWeight, 0, 'f', 2));
+    emit stoppedAtWeight();
 }
 
 void ShotTimingController::recordWeightExit(int frameNumber)
@@ -727,6 +747,11 @@ void ShotTimingController::onSettlingComplete()
     // the per-shot log (SAW_LEARNING.md) before the downstream slot closes the
     // capture window. Relies on direct (same-thread) connections.
     auto deferProcessing = qScopeGuard([this] { emit shotProcessingReady(); });
+
+    if (m_machineStopped) {
+        SAWT_LOG(QStringLiteral("The machine timed this stop, so there is nothing to learn"));
+        return;
+    }
 
     // Check a REAL scale is still serving. isConnected() alone is not enough: a
     // dropped physical scale is replaced by FlowScale, which is permanently

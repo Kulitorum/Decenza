@@ -124,9 +124,9 @@ The model answers three questions for a build: must a heating machine be prepare
 
 ### 8. Who stops the shot is decided once, at shot start
 
-When the built-in scale is active at `espressoCycleStarted`, `WeightProcessor` is configured with no target weight, which turns off the app's stop and leaves step exits working. The machine's stop weight is written by one function that listens to the target weight, the active scale and the connection. It writes 0 when there is no target or an external scale is active.
+When the built-in scale is active at `espressoCycleStarted`, `WeightProcessor` is configured with no target weight, which turns off the app's stop and leaves step exits working. The machine's stop weight is written by one function that listens to the target weight, the active scale and the connection. It writes 0 when there is no target or an external scale is active. The decision holds until the shot is over: a scale that connects mid-shot would otherwise clear the machine's stop when the app has no target of its own. It is written again as each shot starts, since a cleared Bluetooth queue may have dropped it.
 
-At the end of the shot, a machine stop counts as a weight stop when the cup is within `maxPlausibleDripG(flow)` of the target. That helper already bounds what a stop can still add: three seconds of the current flow, at least 5 g and at most 12 g. The shot then settles as an app stop does, with the learning step skipped. The Bengle does not say why a shot ended, so this is inferred.
+At the end of the shot, a machine stop counts as a weight stop when the cup is within `maxPlausibleDripG(flow)` of the target. That helper already bounds what a stop can still add: three seconds of the current flow, at least 5 g and at most 12 g. The shot then settles as an app stop does, with the learning step skipped. The Bengle does not say why a shot ended, so this is inferred, and never for a shot the app itself asked to end (Stop button, volume, MQTT, MCP). A stop at the machine near the target therefore reads as a weight stop.
 
 ### 9. Steam: the machine owns the temperature stop, time becomes the limit
 

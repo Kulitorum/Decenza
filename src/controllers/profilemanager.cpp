@@ -209,13 +209,7 @@ ProfileManager::ProfileManager(Settings* settings, DE1Device* device,
             // is extracting a stale or half-uploaded profile: stop it, as when
             // the saved scale is not connected.
             if (m_machineState && m_device) {
-                auto phase = m_machineState->phase();
-                const bool isEspressoShot =
-                    (phase == MachineState::Phase::EspressoPreheating ||
-                     phase == MachineState::Phase::Preinfusion ||
-                     phase == MachineState::Phase::Pouring ||
-                     phase == MachineState::Phase::Ending);
-                if (isEspressoShot) {
+                if (MachineState::isEspressoPhase(m_machineState->phase())) {
                     DIAG_WARN(PROFILES, "ProfileManager") << "aborting in-progress shot "
                                   "because profile upload is retrying (DE1 may "
                                   "be running stale frames). Phase was:"

@@ -21,6 +21,8 @@ struct RegisterWrite {
 class IntegratedScaleFeature {
 public:
     virtual RegisterWrite tare() const = 0;
+    // Where the machine ends the shot by itself. 0 turns that off.
+    virtual RegisterWrite stopWeight(double grams) const = 0;
 
 protected:
     ~IntegratedScaleFeature() = default;

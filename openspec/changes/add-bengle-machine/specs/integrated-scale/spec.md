@@ -94,6 +94,13 @@ The machine keeps its stop weight across power cycles. The system SHALL therefor
 - **THEN** the machine's stop weight is cleared
 - **AND** the app stops shots at the target weight itself, as on a DE1
 
+#### Scenario: External scale connects during a shot
+
+- **GIVEN** a shot that started with the built-in scale active
+- **WHEN** an external scale connects before the shot ends
+- **THEN** the machine keeps its stop weight and ends the shot
+- **AND** the stop weight is cleared once the shot is over
+
 ### Requirement: Steps that advance by weight stay with the app
 
 The system SHALL advance profile steps that end at a weight from the built-in scale's readings, as it does with an external scale.

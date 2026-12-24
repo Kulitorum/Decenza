@@ -268,8 +268,9 @@ public slots:
     bool goToSleep();
     void wakeUp();
 
-    // Zeroes the machine's own scale. Nothing happens on a machine without one.
+    // For the machine's own scale. Nothing happens on a machine without one.
     void tareIntegratedScale();
+    void setIntegratedScaleStopWeight(double grams);  // 0 = the machine does not stop by weight
 
     // Profile upload
     void uploadProfile(const Profile& profile);
@@ -401,6 +402,8 @@ signals:
     // success.
     void profileUploaded(bool success, const QString& reason = QString());
     void initialSettingsComplete();
+    // The app asked the machine to stop, for whatever reason.
+    void idleRequested();
     void errorOccurred(const QString& error);
     // Forwarded from the transport so consumers bind once to the stable
     // DE1Device and survive transport swaps.

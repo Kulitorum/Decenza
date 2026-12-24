@@ -817,8 +817,7 @@ MainController::MainController(QNetworkAccessManager* networkManager,
             m_device->requestIdle();
             return;
         }
-        if (phase == Phase::EspressoPreheating || phase == Phase::Preinfusion
-            || phase == Phase::Pouring || phase == Phase::Ending)
+        if (MachineState::isEspressoPhase(phase))
             reportShotStopReason(QStringLiteral("manual"));
         m_device->stopOperation();
     });

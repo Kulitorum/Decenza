@@ -23,6 +23,7 @@ public:
 
 private:
     RegisterWrite tare() const override;
+    RegisterWrite stopWeight(double grams) const override;
 
 protected:
     const DE1::MMR::RegisterInfo* registerInfo(uint32_t address) const override;

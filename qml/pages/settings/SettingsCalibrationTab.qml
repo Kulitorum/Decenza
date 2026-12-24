@@ -183,6 +183,7 @@ Item {
                         Item { Layout.fillWidth: true }
 
                         Text {
+                            visible: !sawSourceRow._machineStops
                             // The host's sawLearnedLagFor(profile, scale): per-pair data once graduated, else
                             // global bootstrap / global pool / scale default.
                             text: CalibrationService.snapshot.sawLearnedLag.toFixed(2)
@@ -196,6 +197,8 @@ Item {
                     RowLayout {
                         id: sawSourceRow
                         Layout.fillWidth: true
+                        // A machine with its own scale ends the shot itself, so nothing is learned.
+                        property bool _machineStops: CalibrationService.snapshot.machineStopsAtWeight
                         property string _modelSource: CalibrationService.snapshot.sawModelSource
                         // The lag is keyed on (profile, scale, basket), so the label names all three.
                         property string _profileLabel: {
@@ -220,7 +223,9 @@ Item {
                         Text {
                             // Scale name, not scaleType (a canonical id like "decent"); likewise the package's
                             // brand/model, not the basket's normalized slug.
-                            text: sawSourceRow._profileLabel
+                            text: sawSourceRow._machineStops
+                                  ? TranslationManager.translate("settings.calibration.machineStopsAtWeight", "Your machine stops the shot at the target weight with its built-in scale")
+                                  : sawSourceRow._profileLabel
                                   + (CalibrationService.snapshot.activeScaleName || TranslationManager.translate("settings.options.none", "none"))
                                   + sawSourceRow._basketLabel
                                   + sawSourceRow._sourceSuffix

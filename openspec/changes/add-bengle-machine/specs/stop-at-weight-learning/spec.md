@@ -17,3 +17,8 @@ When the machine itself ended a shot at the target weight, the system SHALL wait
 - **GIVEN** learned stop timing for a saved external scale
 - **WHEN** ten shots are stopped by a machine with a built-in scale
 - **THEN** the learned timing for the external scale is unchanged
+
+#### Scenario: Stop timing in settings
+
+- **WHEN** the machine ends shots from its own scale
+- **THEN** the calibration settings say so instead of showing a learned stop time

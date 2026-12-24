@@ -74,6 +74,8 @@ public:
     bool isFlowing() const;
     bool isHeating() const;
     bool isReady() const;
+    // From preheating until the machine has finished with the shot, flowing or not.
+    static bool isEspressoPhase(Phase phase);
     // Refill is not an operation: it can stay latched while the user tops up the tank.
     bool isOperating() const;
     double shotTime() const;
@@ -82,6 +84,10 @@ public:
     // extraction buttons and MainController::bumpTargetWeight() both gate on this one rule.
     static constexpr double MinLiveTargetWeightG = 1.0;
     bool canDecreaseTargetWeight() const { return m_targetWeight > MinLiveTargetWeightG; }
+    // True when the machine ends the shot at the target weight by itself, from its own scale.
+    bool machineStopsAtWeight() const { return m_machineStopsAtWeight; }
+    // The weight the APP has to stop at: none when the machine does it.
+    double appStopWeight() const { return m_machineStopsAtWeight ? 0.0 : m_targetWeight; }
     double targetVolume() const { return m_targetVolume; }
     double hotWaterTargetWeight() const;
     // The weight range of the vessel editor (HotWaterPage.qml volumeInput).
@@ -176,6 +182,7 @@ private:
     // Installs the SAW pool-key provider on SettingsCalibration. Called once, from
     // setSettings(): the provider closes over m_scale, so it follows every later setScale().
     void syncServingScale();
+    void syncStopWeight();
 
     void updatePhase();
     void updateControlContextId();
@@ -227,6 +234,8 @@ private:
     QTimer* m_shotTimer = nullptr;
     qint64 m_shotStartTime = 0;
     bool m_steamFlowStopPending = false;
+    bool m_machineStopsAtWeight = false;
+    bool m_appStoppedShot = false;  // the app asked for this shot to end
     bool m_stopAtWeightTriggered = false;
     bool m_stopAtVolumeTriggered = false;
     bool m_stopAtTimeTriggered = false;

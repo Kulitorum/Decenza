@@ -36,9 +36,9 @@ Builds and tests run through Qt Creator, asking first. Byte expectations come fr
 
 ## 5. The machine ends the shot
 
-- [ ] 5.1 Write the stop weight from one function on connection, target change and scale change; write 0 without a target or with an external scale. Verify with `MockTransport`: each trigger, and a target change during a shot.
-- [ ] 5.2 Configure `WeightProcessor` without a target when the built-in scale is active at shot start. Verify in `tst_saw`: no stop is sent, and a step with an exit weight still advances.
-- [ ] 5.3 Record the stop as weight, settle, and skip learning. Verify in `tst_settling`: machine stop near the target, profile end well short of it, manual stop, and learning data unchanged.
+- [x] 5.1 Write the stop weight from one function on connection, target change and scale change; write 0 without a target or with an external scale. Verify with `MockTransport`: each trigger, and a target change during a shot.
+- [x] 5.2 Configure `WeightProcessor` without a target when the built-in scale is active at shot start. Verify in `tst_saw`: no stop is sent, and a step with an exit weight still advances.
+- [x] 5.3 Record the stop as weight, settle, and skip learning. Verify in `tst_preparationcontroller`: machine stop near the target, profile end well short of it, and a stop from the app; in `tst_settling`: learning data unchanged.
 
 ## 6. Milk temperature
 

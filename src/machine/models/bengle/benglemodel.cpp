@@ -90,6 +90,11 @@ RegisterWrite BengleModel::tare() const
     return {Bengle::MMR::SCALE_TARE, 1};
 }
 
+RegisterWrite BengleModel::stopWeight(double grams) const
+{
+    return {Bengle::MMR::STOP_WEIGHT, static_cast<uint32_t>(qRound(grams * 100))};
+}
+
 const DE1::MMR::RegisterInfo* BengleModel::registerInfo(uint32_t address) const
 {
     for (const auto& info : Bengle::MMR::kRegisters) {

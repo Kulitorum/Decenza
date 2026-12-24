@@ -1123,8 +1123,10 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
 // -- Machine control methods (delegate through transport) --
 
 void DE1Device::requestState(DE1::State state) {
-    if (state == DE1::State::Idle)
+    if (state == DE1::State::Idle) {
         m_connectSleep = ConnectSleep::None;
+        emit idleRequested();
+    }
     if (!m_simulationMode) {
         if (!m_transport) return;
         if (dropDeviceWriteIfFirmwareFlash("requestState")) return;
@@ -1419,6 +1421,7 @@ void DE1Device::customEvent(QEvent* event) {
 }
 
 void DE1Device::stopOperationUrgent(qint64 sawTriggerMs) {
+    emit idleRequested();
 #ifdef DECENZA_SIMULATOR
     if (m_simulationMode && m_simulator) {
         m_simulator->stop();
@@ -1889,6 +1892,13 @@ void DE1Device::tareIntegratedScale() {
     // A command, not a setting: a repeat must not be skipped as unchanged.
     m_lastMMRValues.remove(tare.address);
     writeMMR(tare.address, tare.value, QStringLiteral("tare"));
+}
+
+void DE1Device::setIntegratedScaleStopWeight(double grams) {
+    const IntegratedScaleFeature* scale = m_model->integratedScale();
+    if (!scale) return;
+    const RegisterWrite stop = scale->stopWeight(grams);
+    writeMMR(stop.address, stop.value, QStringLiteral("stop-weight"));
 }
 
 void DE1Device::writeMMRUrgent(uint32_t address, uint32_t value, const QString& reason) {

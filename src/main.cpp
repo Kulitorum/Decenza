@@ -1204,11 +1204,9 @@ int main(int argc, char *argv[])
                              Qt::HighEventPriority);
                      }, Qt::DirectConnection);
 
-    // For QML "Target reached" display
-    QObject::connect(&weightProcessor, &WeightProcessor::stopNow,
-                     &machineState, [&machineState](qint64) {
-                         emit machineState.targetWeightReached();
-                     });
+    // For QML "Target reached" display, whoever stopped the shot.
+    QObject::connect(&timingController, &ShotTimingController::stoppedAtWeight,
+                     &machineState, &MachineState::targetWeightReached);
 
     // SAW bypassed (untared cup). A main-thread context (&machineState) runs the lambda there.
     QObject::connect(&weightProcessor, &WeightProcessor::untaredCupDetected,
@@ -1223,8 +1221,8 @@ int main(int argc, char *argv[])
     QObject::connect(&weightProcessor, &WeightProcessor::tareLanded,
                      &shotDataModel, [&shotDataModel]() { shotDataModel.clearWeightData(); });
 
-    QObject::connect(&weightProcessor, &WeightProcessor::stopNow,
-                     &shotDataModel, [&timingController, &shotDataModel](qint64) {
+    QObject::connect(&timingController, &ShotTimingController::stoppedAtWeight,
+                     &shotDataModel, [&timingController, &shotDataModel]() {
                          shotDataModel.markStopAt(timingController.shotTime());
                      });
 
@@ -1276,6 +1274,12 @@ int main(int argc, char *argv[])
                          // the ungated forwarder below and move the live SAW target.
                          mainController.profileManager()->latchForShot();
 
+                         double targetWeight = machineState.appStopWeight();
+                         QString scaleType = machineState.activeScaleType();
+                         sawScaleKeyForShot = scaleType;  // latched for the learning path
+                         const QString basketKey = settings.calibration()->currentBasketKey();
+                         sawBasketKeyForShot = basketKey;  // latched for the same reason
+
                          // Per-(profile, scale, basket) lookup falls back to the global
                          // bootstrap / pool / scale default until the triple graduates
                          // (kSawMinMediansForGraduation committed batches). The "Model:" log
@@ -1283,27 +1287,31 @@ int main(int argc, char *argv[])
                          //
                          // The committed (drip, flow) pairs go straight into the snapshot that
                          // fires the stop (see addSawPerPairEntry's commit step).
-                         double targetWeight = machineState.targetWeight();
-                         QString scaleType = machineState.activeScaleType();
-                         sawScaleKeyForShot = scaleType;  // latched for the learning path
-                         const QString basketKey = settings.calibration()->currentBasketKey();
-                         sawBasketKeyForShot = basketKey;  // latched for the same reason
-                         QString profileFilename = mainController.profileManager()->baseProfileName();
-                         bool converged = settings.calibration()->isSawConverged(scaleType);
-                         int maxEntries = converged ? 12 : 8;
-                         const auto entries = settings.calibration()->sawLearningEntriesFor(profileFilename, scaleType, maxEntries, basketKey);
-                         const QString modelSource = settings.calibration()->sawModelSource(profileFilename, scaleType, basketKey);
-                         const double currentLag = settings.calibration()->sawLearnedLagFor(profileFilename, scaleType, basketKey);
-                         SAW_LOG_STDERR("Learning",
-                             QStringLiteral("Model: source=%1 lag=%2 s profile=%3 scale=%4 basket=%5 historyN=%6")
-                                 .arg(modelSource).arg(currentLag, 0, 'f', 3)
-                                 .arg(profileFilename, scaleType, basketKey).arg(entries.size()));
                          QVector<double> drips, flows;
-                         drips.reserve(entries.size());
-                         flows.reserve(entries.size());
-                         for (const auto& e : entries) {
-                             drips.append(e.first);
-                             flows.append(e.second);
+                         bool converged = false;
+                         double sensorLagSeconds = 0.0;
+                         if (machineState.machineStopsAtWeight()) {
+                             SAW_LOG_STDERR("Learning",
+                                 QStringLiteral("The machine does this shot's weight stop (target=%1 g), so there is nothing to predict")
+                                     .arg(machineState.targetWeight(), 0, 'f', 1));
+                         } else {
+                             const QString profileFilename = mainController.profileManager()->baseProfileName();
+                             converged = settings.calibration()->isSawConverged(scaleType);
+                             int maxEntries = converged ? 12 : 8;
+                             const auto entries = settings.calibration()->sawLearningEntriesFor(profileFilename, scaleType, maxEntries, basketKey);
+                             const QString modelSource = settings.calibration()->sawModelSource(profileFilename, scaleType, basketKey);
+                             const double currentLag = settings.calibration()->sawLearnedLagFor(profileFilename, scaleType, basketKey);
+                             SAW_LOG_STDERR("Learning",
+                                 QStringLiteral("Model: source=%1 lag=%2 s profile=%3 scale=%4 basket=%5 historyN=%6")
+                                     .arg(modelSource).arg(currentLag, 0, 'f', 3)
+                                     .arg(profileFilename, scaleType, basketKey).arg(entries.size()));
+                             drips.reserve(entries.size());
+                             flows.reserve(entries.size());
+                             for (const auto& e : entries) {
+                                 drips.append(e.first);
+                                 flows.append(e.second);
+                             }
+                             sensorLagSeconds = SettingsCalibration::sensorLag(scaleType);
                          }
 
                          QVector<double> frameExitWeights;
@@ -1327,7 +1335,6 @@ int main(int argc, char *argv[])
                          }
 
                          bool tareComplete = timingController.isTareComplete();
-                         double sensorLagSeconds = SettingsCalibration::sensorLag(scaleType);
 
                          QMetaObject::invokeMethod(&weightProcessor,
                              [&weightProcessor, targetWeight, preinfuseFrameCount, frameExitWeights, frameExitConditions, drips, flows, converged, tareComplete, sensorLagSeconds]() {
@@ -1437,7 +1444,7 @@ int main(int argc, char *argv[])
     // directly, so it still flows.
     QObject::connect(&machineState, &MachineState::targetWeightChanged,
                      [&weightProcessor, &machineState]() {
-                         const double w = machineState.targetWeight();
+                         const double w = machineState.appStopWeight();
                          QMetaObject::invokeMethod(&weightProcessor, [&weightProcessor, w]() {
                              weightProcessor.setTargetWeight(w);
                          }, Qt::QueuedConnection);
