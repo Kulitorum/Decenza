@@ -12,10 +12,9 @@ namespace MachineModels {
 // The model for a reported number. 0 (not read yet) is a DE1.
 const MachineModel& forNumber(int number);
 
-// Empty for a number not in the list.
+// Shown in the version text and sent with shots uploaded to Decent. Empty for a
+// number not in the list.
 QString name(int number);
-// The model string Decent's shot upload carries, "" where it carries none.
-QString uploadName(int number);
 
 bool isMachineBluetoothName(const QString& name);
 

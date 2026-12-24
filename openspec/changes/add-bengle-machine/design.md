@@ -95,7 +95,7 @@ Group 1 of the tasks moves the DE1 code and nothing else. Tests that hold expect
 | Heater settings written out twice in `sendInitialSettings`, once with fixed defaults for a missing settings object | one list |
 | Four callers assemble the same steam, water and group values for `setShotSettings` | one function; each caller passes only what it changes |
 
-Anything else met on the way is treated the same, within the files the move touches. Three limits: the bytes sent to a DE1 stay the same; text that leaves the app (upload model names, the version line) stays the same; and nothing a user can do is removed. The old 17-byte sample format of early DE1 firmware therefore stays. If a simplification would need one of these to change, Jeff decides first.
+Anything else met on the way is treated the same, within the files the move touches. Three limits: the bytes sent to a DE1 stay the same; text that leaves the app (upload model names, the version line) stays the same; and nothing a user can do is removed. The old 17-byte sample format of early DE1 firmware therefore stays. If a simplification would need one of these to change, Jeff decides first. He has decided one: shots uploaded to Decent now name the DE1XXL and DE1XXXL, which the shorter of the two name lists left out.
 
 ### 4. A check keeps other code out
 

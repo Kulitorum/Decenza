@@ -504,7 +504,7 @@ MainController::MainController(QNetworkAccessManager* networkManager,
             id.serialUnreported = id.serialNumber.isEmpty();
         }
         if (m_device->firmwareBuildNumber() > 0) id.firmwareVersion = QString::number(m_device->firmwareBuildNumber());
-        id.model = MachineModels::uploadName(m_device->machineModel());
+        id.model = MachineModels::name(m_device->machineModel());
         return id;
     });
     m_decentUploader->setMinDurationProvider([this]() { return m_settings->upload()->minDuration(); });
