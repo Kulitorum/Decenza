@@ -172,7 +172,7 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
         QJsonObject{{"type", "object"}, {"properties", QJsonObject{
             {"confirmed", QJsonObject{{"type", "boolean"}, {"description", "Set to true after user confirms this action in chat"}}}
         }}},
-        [device, machineState](const QJsonObject&) -> QJsonObject {
+        [device, machineState, mainController](const QJsonObject&) -> QJsonObject {
             QJsonObject result;
             if (!device || !device->isConnected()) {
                 result["error"] = "Machine not connected";
@@ -185,6 +185,8 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
                 result["error"] = "No operation in progress";
                 return result;
             }
+            if (mainController && MachineState::isEspressoPhase(machineState->phase()))
+                mainController->reportShotStopReason(QStringLiteral("manual"));
             device->requestIdle();
             result["success"] = true;
             result["message"] = "Stop command sent";
