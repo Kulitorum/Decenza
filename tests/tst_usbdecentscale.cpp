@@ -115,12 +115,16 @@ private:
     // One table drives both slots. Two independent lists made the pair satisfiable
     // by the careless repair it exists to prevent — add an id to the XML, append it
     // to the other slot's list, green, with no routing row.
-    struct SupportedId { int vid; int pid; bool mayBeScale; bool mayBeMachine; const char* name; };
+    struct SupportedId {
+        int vid; int pid; QString productName; bool mayBeScale; bool mayBeMachine; const char* name;
+    };
     static QList<SupportedId> supportedIds() {
         return {
-            {0x1A86, 0x7522, true,  false, "scale CH340 0x7522"},
-            {0x1A86, 0x7523, true,  false, "scale CH340 0x7523"},
-            {0x1A86, 0x55D3, true,  true,  "shared CH9102 0x55D3 (DE1 and HDS)"},
+            {0x1A86, 0x7522, QString(), true,  false, "scale CH340 0x7522"},
+            {0x1A86, 0x7523, QString(), true,  false, "scale CH340 0x7523"},
+            {0x1A86, 0x55D3, QString(), true,  true,  "shared CH9102 0x55D3 (DE1 and HDS)"},
+            {0x2E8A, 0x000A, QStringLiteral("Bengle"), false, true, "Bengle"},
+            {0x2E8A, 0x000A, QStringLiteral("USB Serial"), false, true, "Bengle, generic name"},
         };
     }
 
@@ -128,21 +132,33 @@ private slots:
     void deviceFilterIdsRouteToTheRightManager_data() {
         QTest::addColumn<int>("vendorId");
         QTest::addColumn<int>("productId");
+        QTest::addColumn<QString>("productName");
         QTest::addColumn<bool>("mayBeScale");
         QTest::addColumn<bool>("mayBeMachine");
-        for (const auto& id : supportedIds())
-            QTest::newRow(id.name) << id.vid << id.pid << id.mayBeScale << id.mayBeMachine;
+        for (const auto& id : supportedIds()) {
+            QTest::newRow(id.name)
+                << id.vid << id.pid << id.productName << id.mayBeScale << id.mayBeMachine;
+        }
     }
 
     void deviceFilterIdsRouteToTheRightManager() {
         QFETCH(int, vendorId);
         QFETCH(int, productId);
+        QFETCH(QString, productName);
         QFETCH(bool, mayBeScale);
         QFETCH(bool, mayBeMachine);
-        QCOMPARE(usbIdMayBeScale({vendorId, productId}), mayBeScale);
-        QCOMPARE(usbIdMayBeMachine({vendorId, productId}), mayBeMachine);
+        QCOMPARE(usbIdMayBeScale(vendorId, productId), mayBeScale);
+        QCOMPARE(usbIdMayBeMachine(vendorId, productId, productName), mayBeMachine);
         // Every supported id must reach at least one manager, or its events vanish.
         QVERIFY(mayBeScale || mayBeMachine);
+
+        // Another product with the same numbers is refused only where the app declares a name.
+        QCOMPARE(usbIdMayBeMachine(vendorId, productId, QStringLiteral("Pico")),
+                 mayBeMachine && productName.isEmpty());
+        // Names that say nothing leave it to the probe.
+        QCOMPARE(usbIdMayBeMachine(vendorId, productId, QString()), mayBeMachine);
+        QCOMPARE(usbIdMayBeMachine(vendorId, productId, QStringLiteral("USB Serial Device")),
+                 mayBeMachine);
     }
 
     // The rows above are only meaningful while they ARE the supported ids. This
@@ -156,19 +172,20 @@ private slots:
         QVERIFY2(f.open(QIODevice::ReadOnly),
                  qPrintable(QStringLiteral("cannot open %1").arg(path)));
 
-        QRegularExpression re(QStringLiteral("vendor-id=\"(\\d+)\" product-id=\"(\\d+)\""));
+        QRegularExpression re(QStringLiteral(
+            "vendor-id=\"(\\d+)\" product-id=\"(\\d+)\"(?: product-name=\"([^\"]*)\")?"));
         auto it = re.globalMatch(QString::fromUtf8(f.readAll()));
-        QList<std::pair<int, int>> found;
+        QList<std::tuple<int, int, QString>> found;
         while (it.hasNext()) {
             const auto m = it.next();
-            found.append({m.captured(1).toInt(), m.captured(2).toInt()});
+            found.append({m.captured(1).toInt(), m.captured(2).toInt(), m.captured(3)});
         }
         std::sort(found.begin(), found.end());
 
         // From the routing table, not a second literal list — that is what makes an
         // id added to the XML reach the predicates rather than stopping here.
-        QList<std::pair<int, int>> expected;
-        for (const auto& id : supportedIds()) expected.append({id.vid, id.pid});
+        QList<std::tuple<int, int, QString>> expected;
+        for (const auto& id : supportedIds()) expected.append({id.vid, id.pid, id.productName});
         std::sort(expected.begin(), expected.end());
         QCOMPARE(found, expected);
     }

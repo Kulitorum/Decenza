@@ -147,7 +147,9 @@ The target is one setting in `SettingsBrew`, not one per pitcher: it depends on 
 
 - The Bengle's ids are those of any Raspberry Pi Pico-style board. The Android filter also names the product, so plugging in another board does not open Decenza.
 - `AndroidUsbSerial` keeps the last serial interface pair it finds. On a Bengle that is a debug port. It must take the first.
-- On a computer the three ports are probed one at a time with the existing `<+M>` probe, and only the machine answers. Windows reports a generic description, so there the ids alone select the candidates.
+- On a computer the three ports are probed one after the other with the existing `<+M>` probe, and only the machine answers. The scan used to try only the first port of a device. The name is used here too, but a missing or generic one ("USB Serial Device") leaves it to the probe, as in Decaid: Windows can report the driver's text, and de1app says a Bengle reports "USB Serial".
+- Android's filter matches exact names only, so it lists the two that are known: "Bengle" (Decaid) and "USB Serial" (de1app). A Bengle that reports another name connects over Bluetooth.
+- The DE1's chip is also in some scales, and a port can be open only once. On a computer the scale scan lost that race at launch and did not try again until a manual scan. The machine scan now hands the port over when the device is not a machine, as it already did on Android.
 
 ### 11. The simulator receives real register writes
 

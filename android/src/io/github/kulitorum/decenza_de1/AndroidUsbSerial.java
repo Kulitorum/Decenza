@@ -14,7 +14,7 @@ import android.util.Log;
 import java.io.ByteArrayOutputStream;
 
 /**
- * Android USB Host API wrapper for DE1 serial communication.
+ * Android USB Host API wrapper for serial communication with the machine.
  *
  * QSerialPort/QSerialPortInfo cannot read VID/PID or open serial ports on
  * Android because:
@@ -54,7 +54,7 @@ public class AndroidUsbSerial {
     // -----------------------------------------------------------------------
 
     /**
-     * Check if a WCH USB device is attached.
+     * Check if a machine may be attached by USB.
      * Called from C++ via JNI.
      */
     public static boolean hasDevice(Context context, int[] ids) {
@@ -131,7 +131,7 @@ public class AndroidUsbSerial {
 
         UsbDevice device = UsbDeviceFinder.find(context, ids);
         if (device == null) {
-            sLastError = "No WCH USB device found";
+            sLastError = "No USB machine found";
             return false;
         }
 
@@ -150,6 +150,8 @@ public class AndroidUsbSerial {
         //   - Communication Class (class 2, subclass 2) — control endpoint
         //   - Data Class (class 10 / 0x0A) — bulk IN + bulk OUT endpoints
         // Some chips (WCH) may use vendor-specific class (0xFF) instead.
+        // The FIRST pair: a Bengle has three, and only the first is the machine
+        // (Decaid opens the same one; the others are debug ports).
         UsbInterface controlIface = null;
         UsbInterface dataIface = null;
 
@@ -160,9 +162,10 @@ public class AndroidUsbSerial {
                     + " protocol=" + iface.getInterfaceProtocol()
                     + " endpoints=" + iface.getEndpointCount());
 
-            if (iface.getInterfaceClass() == UsbConstants.USB_CLASS_COMM) {
+            if (controlIface == null && iface.getInterfaceClass() == UsbConstants.USB_CLASS_COMM) {
                 controlIface = iface;
-            } else if (iface.getInterfaceClass() == UsbConstants.USB_CLASS_CDC_DATA) {
+            } else if (dataIface == null
+                    && iface.getInterfaceClass() == UsbConstants.USB_CLASS_CDC_DATA) {
                 dataIface = iface;
             }
         }

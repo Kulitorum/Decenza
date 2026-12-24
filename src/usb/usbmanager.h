@@ -12,7 +12,7 @@
 class SerialTransport;
 
 /**
- * USB discovery for the DE1. On Android it goes through androidUsbSerial, since
+ * USB discovery for the machine. On Android it goes through androidUsbSerial, since
  * Qt's serial classes cannot reach USB devices there.
  */
 class USBManager : public QObject {
@@ -41,7 +41,7 @@ public:
     // signal a denial produces.
     void onPermissionResult();
 
-    // The other USB manager closed a device it probed and rejected (Android).
+    // The other USB manager closed a device it probed and rejected.
     void onPeerReleasedDevice();
 
     Q_INVOKABLE void disconnectUsb();
@@ -52,7 +52,7 @@ signals:
     void de1ConnectedChanged();
     void de1Discovered(SerialTransport* transport);
     void de1Lost();
-    void androidDeviceReleased();
+    void deviceReleased();
 
 private slots:
     void onPollTimerTick();
@@ -97,8 +97,8 @@ private:
     void onProbeTimeout();
     void cleanupProbe();
 
-    QSet<QString> m_knownPorts;
-    QSet<QString> m_probingPorts;
+    // Attached ports not to probe (again): they did not answer, or a machine is connected.
+    QSet<QString> m_settledPorts;
     QSerialPort* m_probePort = nullptr;
     QTimer* m_probeTimer = nullptr;
     QSerialPortInfo m_probingPortInfo;

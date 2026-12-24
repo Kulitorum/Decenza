@@ -51,8 +51,8 @@ void USBManager::discardUnopenedTransport(SerialTransport* transport, const QStr
     // the next probe finds it already open and re-probes against a stale handle.
     androidUsbSerial.close();
 #else
-    // Otherwise the still-plugged-in DE1 is never re-probed.
-    m_knownPorts.remove(portLabel);
+    // Otherwise the still-plugged-in machine is never re-probed.
+    m_settledPorts.remove(portLabel);
 #endif
 }
 
@@ -90,7 +90,7 @@ void USBManager::onPermissionResult()
     onHotplugEvent();
 #ifdef Q_OS_ANDROID
     if (!androidUsbSerial.hasPermission()) {
-        USB_WARN(QStringLiteral("USB permission was not granted — the DE1 cannot be used "
+        USB_WARN(QStringLiteral("USB permission was not granted — the machine cannot be used "
                                 "over USB. Unplug and reconnect it to be asked again."));
     }
 #endif
@@ -271,7 +271,7 @@ void USBManager::onAndroidProbeRead()
         QStringList parts = info.split(QLatin1Char(':'));
         QString sn = (parts.size() > 2) ? parts[2] : QString();
 
-        USB_INFO(QStringLiteral("DE1 found via Android USB (S/N: %1)")
+        USB_INFO(QStringLiteral("Machine found via Android USB (S/N: %1)")
                      .arg(sn.isEmpty() ? QStringLiteral("N/A") : sn));
 
         // Keep the connection open: SerialTransport adopts it.
@@ -327,7 +327,7 @@ void USBManager::cleanupAndroidProbe(bool closeConnection)
 
     if (closeConnection) {
         androidUsbSerial.close();
-        emit androidDeviceReleased();
+        emit deviceReleased();
     }
 
     m_probeBuffer.clear();
@@ -337,6 +337,16 @@ void USBManager::cleanupAndroidProbe(bool closeConnection)
 #endif // Q_OS_ANDROID
 
 #ifndef Q_OS_ANDROID
+
+static bool mayBeMachinePort(const QSerialPortInfo& port)
+{
+#ifdef Q_OS_MACOS
+    // Qt lists each port twice, as cu.* and tty.* (qserialportinfo_osx.cpp:183-191, Qt 6.12.1).
+    if (port.portName().startsWith(QLatin1String("tty."))) return false;
+#endif
+    // An HDS on the shared CH9102 still passes this (usbhotplug.h).
+    return usbIdMayBeMachine(port.vendorIdentifier(), port.productIdentifier(), port.description());
+}
 
 void USBManager::onPollTimerTickDesktop()
 {
@@ -359,15 +369,10 @@ void USBManager::onPollTimerTickDesktop()
     QList<QSerialPortInfo> candidatePorts;
 
     for (const auto& port : ports) {
-        // An HDS on the shared CH9102 still passes this (usbhotplug.h).
-        if (usbIdMayBeMachine({port.vendorIdentifier(), port.productIdentifier()})) {
-            currentPorts.insert(port.portName());
-
-            if (!m_knownPorts.contains(port.portName())
-                && !m_probingPorts.contains(port.portName())) {
-                candidatePorts.append(port);
-            }
-        }
+        if (!mayBeMachinePort(port)) continue;
+        currentPorts.insert(port.portName());
+        if (!m_settledPorts.contains(port.portName()))
+            candidatePorts.append(port);
     }
 
     if (!m_connectedPortName.isEmpty() && !currentPorts.contains(m_connectedPortName)) {
@@ -390,7 +395,7 @@ void USBManager::onPollTimerTickDesktop()
             USB_INFO(QStringLiteral("Device unplugged after user disconnect — ready to "
                                     "reconnect"));
         }
-        m_knownPorts = currentPorts;
+        m_settledPorts = currentPorts;
         return;
     }
 
@@ -400,11 +405,16 @@ void USBManager::onPollTimerTickDesktop()
         cleanupProbe();
     }
 
-    m_knownPorts = currentPorts;
+    if (m_transport) {
+        m_settledPorts = currentPorts;
+        return;
+    }
+    m_settledPorts.intersect(currentPorts);
 
-    // One probe at a time.
-    if (!m_probePort && !candidatePorts.isEmpty() && !m_transport) {
-        probePort(candidatePorts.first());
+    // One probe at a time; onProbeTimeout() comes back for the next port.
+    for (const auto& port : candidatePorts) {
+        if (m_probePort) break;
+        probePort(port);
     }
 }
 
@@ -425,7 +435,7 @@ void USBManager::probePort(const QSerialPortInfo& portInfo)
                 .arg(portInfo.systemLocation()));
 
     m_probingPortInfo = portInfo;
-    m_probingPorts.insert(portInfo.portName());
+    m_settledPorts.insert(portInfo.portName());
     m_probeBuffer.clear();
 
     m_probePort = new QSerialPort(this);
@@ -469,7 +479,7 @@ void USBManager::onProbeReadyRead()
         QString confirmedPortName = m_probingPortInfo.portName();
         QString sn = m_probingPortInfo.serialNumber();
 
-        USB_INFO(QStringLiteral("DE1 found on %1 (S/N: %2)")
+        USB_INFO(QStringLiteral("Machine found on %1 (S/N: %2)")
                      .arg(confirmedPortName, sn.isEmpty() ? QStringLiteral("N/A") : sn));
 
         cleanupProbe();
@@ -508,6 +518,9 @@ void USBManager::onProbeTimeout()
                  .arg(QString::fromLatin1(m_probeBuffer.toHex())));
 
     cleanupProbe();
+    emit deviceReleased();
+    // One cable can bring several ports, and with scanning off no tick follows this one.
+    onPollTimerTickDesktop();
 }
 
 void USBManager::cleanupProbe()
@@ -526,7 +539,6 @@ void USBManager::cleanupProbe()
         m_probePort = nullptr;
     }
 
-    m_probingPorts.remove(m_probingPortInfo.portName());
     m_probeBuffer.clear();
 }
 

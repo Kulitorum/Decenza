@@ -17,8 +17,14 @@ class USBManager;
 // pass gives up on a device that does not answer its own handshake.
 inline constexpr UsbId kUsbScaleIds[] = {UsbIds::kCh340a, UsbIds::kCh340b, UsbIds::kCh9102};
 
-constexpr bool usbIdMayBeScale(const UsbId& id) { return usbIdIn(id, kUsbScaleIds); }
-constexpr bool usbIdMayBeMachine(const UsbId& id) { return usbIdIn(id, MachineModels::kUsbIds); }
+inline bool usbIdMayBeScale(int vendorId, int productId)
+{
+    return usbIdIn(kUsbScaleIds, vendorId, productId, QString());
+}
+inline bool usbIdMayBeMachine(int vendorId, int productId, const QString& productName)
+{
+    return usbIdIn(MachineModels::kUsbIds, vendorId, productId, productName);
+}
 
 /**
  * Android USB attach/detach, delivered to the two USB managers.

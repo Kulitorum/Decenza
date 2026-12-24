@@ -20,7 +20,8 @@ QString name(int number);
 
 bool isMachineBluetoothName(const QString& name);
 
-// The DE1's chip is SHARED with the Half Decent Scale (see usbhotplug.h).
-inline constexpr UsbId kUsbIds[] = {UsbIds::kCh9102};
+// The DE1's chip is SHARED with the Half Decent Scale (see usbhotplug.h). The Bengle's ids are
+// those of any board built with the Raspberry Pi Pico SDK (Decaid usb_ids.dart), hence the name.
+inline constexpr UsbId kUsbIds[] = {UsbIds::kCh9102, {0x2E8A, 0x000A, "Bengle"}};
 
 }  // namespace MachineModels

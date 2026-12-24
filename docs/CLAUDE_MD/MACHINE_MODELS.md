@@ -22,8 +22,9 @@ controllers, QML, web client, MCP     "may auto calibration go above 1.8?"
 | `bengle/benglemodel.{h,cpp}` | The Bengle's answers |
 | `bengle/bengleregisters.h` | The Bengle's own characteristic and registers, and their log names |
 
-USB chip ids are written once, in `src/usb/usbids.h`. Android's `device_filter.xml` needs them as
-well, and `tst_usbdecentscale` fails when the two disagree.
+The ids of shared USB chips are written once, in `src/usb/usbids.h`. An id that other makers' boards
+also use needs the USB product name beside it. Android's `device_filter.xml` repeats the ids and
+names, and `tst_usbdecentscale` fails when the two disagree.
 
 ## On connection
 

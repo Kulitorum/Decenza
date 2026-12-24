@@ -10,4 +10,11 @@
     <!-- Half Decent Scale: WCH CH340 (VID 0x1A86 = 6790, PID 0x7522 or 0x7523) -->
     <usb-device vendor-id="6790" product-id="29986" />
     <usb-device vendor-id="6790" product-id="29987" />
+    <!-- Bengle (VID 0x2E8A = 11914, PID 0x000A = 10). Any board built with the Raspberry Pi Pico
+         SDK can have these ids, so the name is needed. The Android guide does not list
+         product-name, but android.hardware.usb.DeviceFilter reads it and requires an exact
+         match (checked in Android 9 and 16). Decaid knows it as "Bengle"; de1app's usb.tcl says
+         it reports "USB Serial". -->
+    <usb-device vendor-id="11914" product-id="10" product-name="Bengle" />
+    <usb-device vendor-id="11914" product-id="10" product-name="USB Serial" />
 </resources>

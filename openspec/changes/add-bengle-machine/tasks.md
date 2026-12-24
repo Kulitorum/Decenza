@@ -50,8 +50,8 @@ Builds and tests run through Qt Creator, asking first. Byte expectations come fr
 
 ## 7. USB
 
-- [ ] 7.1 Add the Bengle to the USB ids with its product name; use the same list in hotplug matching and desktop polling. Probe its ports one at a time. Verify: the matching test covers a Bengle, a DE1, each scale, and another board with the Bengle's ids.
-- [ ] 7.2 Android: add the Bengle with its product name to `device_filter.xml` after confirming in the Android source that the filter honours it; match it in `AndroidUsbSerial`; open the first interface pair. Verify by reading the interface choice against Decaid's; the DE1 has one pair, so its choice is the same.
+- [x] 7.1 Add the Bengle to the USB ids with its product name; use the same list in hotplug matching and desktop polling. Probe its ports one at a time. Verify: the matching test covers a Bengle, a DE1, each scale, and another board with the Bengle's ids.
+- [x] 7.2 Android: add the Bengle with its product name to `device_filter.xml` after confirming in the Android source that the filter honours it; match it in `AndroidUsbSerial`; open the first interface pair. Verify by reading the interface choice against Decaid's; the DE1 has one pair, so its choice is the same.
 
 ## 8. Simulated Bengle
 

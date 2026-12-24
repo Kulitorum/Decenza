@@ -233,8 +233,12 @@ void UsbScaleManager::onPeerReleasedDevice()
         connectToScale();
         return;
     }
-    onPollTimerTick();
+#else
+    // The port was busy when this side tried it: Qt locks a port while it is open
+    // (qserialport_unix.cpp:307-322, Qt 6.12.1).
+    m_knownPorts.clear();
 #endif
+    onPollTimerTick();
 }
 
 void UsbScaleManager::probeNow()
@@ -452,7 +456,7 @@ void UsbScaleManager::cleanupAndroidProbe(bool closeConnection)
 
     if (closeConnection) {
         androidUsbScale.close();
-        emit androidDeviceReleased();
+        emit deviceReleased();
     }
 
     m_probeBuffer.clear();
@@ -470,7 +474,7 @@ void UsbScaleManager::onPollTimerTickDesktop()
     if (!m_hasLoggedInitialPorts && !ports.isEmpty()) {
         m_hasLoggedInitialPorts = true;
         for (const auto& port : ports) {
-            if (usbIdMayBeScale({port.vendorIdentifier(), port.productIdentifier()})) {
+            if (usbIdMayBeScale(port.vendorIdentifier(), port.productIdentifier())) {
                 log(QStringLiteral("Found %1 (VID:%2 PID:%3)")
                         .arg(port.portName())
                         .arg(port.vendorIdentifier(), 4, 16, QLatin1Char('0'))
@@ -483,7 +487,7 @@ void UsbScaleManager::onPollTimerTickDesktop()
     QList<QSerialPortInfo> candidatePorts;
 
     for (const auto& port : ports) {
-        if (usbIdMayBeScale({port.vendorIdentifier(), port.productIdentifier()})) {
+        if (usbIdMayBeScale(port.vendorIdentifier(), port.productIdentifier())) {
             currentPorts.insert(port.portName());
 
             if (!m_knownPorts.contains(port.portName())

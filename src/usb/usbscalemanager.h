@@ -44,7 +44,7 @@ public:
     // signal a denial produces.
     void onPermissionResult();
 
-    // The other USB manager closed a device it probed and rejected (Android).
+    // The other USB manager closed a device it probed and rejected.
     void onPeerReleasedDevice();
 
     // Exists because "Scan for Devices" means find my devices, not find my
@@ -68,7 +68,7 @@ signals:
     void usbScaleAvailable();
     void usbScaleUnavailable();
     void probeFinished();
-    void androidDeviceReleased();
+    void deviceReleased();
 
 private slots:
     void onPollTimerTick();
