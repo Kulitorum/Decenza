@@ -1838,8 +1838,8 @@ void DE1Device::writeMMR(uint32_t address, uint32_t value,
 
     if (!force && valueUnchanged) {
         // Once per distinct (register, value, caller) per session — see m_mmrSkipLog.
-        // KEY IS THE TEXT: onTransportDisconnected() prints the keys flushAll()
-        // returns (logcollapse.h), so any other key flushes a fragment. Keying
+        // KEY IS THE TEXT: forgetMachine() prints the keys flushAll() returns
+        // (logcollapse.h), so any other key flushes a fragment. Keying
         // on the caller would also re-emit on every alternation, since shouldLog
         // emits whenever the text changes (logcollapse.h:81).
         const QString text = QStringLiteral("write skipped: %1 unchanged%2")

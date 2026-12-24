@@ -1022,10 +1022,10 @@ void MachineState::captureWaterWeight(double weight)
 void MachineState::startWaterSettle()
 {
     // Without a weight to watch there is nothing to wait for. The simulator stops its scale
-    // feed with the pour, and its reading has no tail.
+    // feed with the pour, so its reading has no tail and must not teach the stop offset.
     if (!m_waterScaleValid || !m_scale || !m_scale->realScaleConnected()
         || m_scale->isSimulated()) {
-        finishWaterCapture(false, true);
+        finishWaterCapture();
         return;
     }
     m_waterSettling = true;

@@ -310,6 +310,29 @@ private slots:
         f.simulator.stop();
     }
 
+    // The learned offset is saved, and real pours stop by it.
+    void aSimulatedPourTeachesNoHotWaterStop() {
+        SimFixture f;
+        SettingsBrew* brew = f.settings.brew();
+        brew->setWaterVolumeMode("weight");
+        brew->setWaterVolume(100);
+        brew->setHotWaterSawOffset(2.0);
+        brew->setHotWaterSawSampleCount(0);
+        QSignalSpy stopped(&f.state, &MachineState::targetWeightReached);
+        QSignalSpy result(&f.state, &MachineState::hotWaterResultReady);
+
+        f.device.setSimulatedState(DE1::State::HotWater, DE1::SubState::Pouring);
+        f.state.tareScale();
+        for (double grams : {0.0, 97.5, 98.0})
+            f.scale.setSimulatedWeight(grams);
+        QCOMPARE(stopped.count(), 1);
+        f.device.setSimulatedState(DE1::State::Idle, DE1::SubState::Ready);
+
+        QCOMPARE(result.count(), 1);
+        QCOMPARE(brew->hotWaterSawSampleCount(), 0);
+        QCOMPARE(brew->hotWaterSawOffset(), 2.0);
+    }
+
     // The app's tare and the simulator's per-operation reset are independent
     // events, so either can land first. When the tare lands first — capturing
     // the previous operation's yield as the zero — the reset must re-zero the
