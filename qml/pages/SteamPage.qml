@@ -78,6 +78,7 @@ T.Page {
                     || operation === "steam-select-pitcher"
                     || operation === "steam-adjust-time"
             const settingAction = operation === "set-steam-view-mode"
+                    || operation === "set-milk-target"
                     || operation === "set-steam-coach-visual"
                     || operation === "set-steam-coach-audio"
                     || operation === "set-steam-graph-trace"
@@ -272,6 +273,54 @@ T.Page {
 
     // DE1::SubState::Puffing = 20: waiting for STOP or auto-flush
     readonly property bool isPuffing: SteamService.state.deviceState === 5 && SteamService.state.deviceSubState === 20
+
+    // True while a milk probe reads. Nothing here asks which machine it is.
+    readonly property bool milkProbePresent: SteamService.state.milkProbePresent
+    // The milk temperature ends the steam, not the time.
+    readonly property bool milkStopActive: SteamService.state.milkStopActive
+    // SettingsBrew::MinMilkTargetC and MaxMilkTargetC.
+    readonly property real minMilkTargetC: 30
+    readonly property real maxMilkTargetC: 85
+
+    function milkText(celsius) {
+        return TranslationManager.translate("steam.milk.temperature", "Milk %1")
+            .arg(Theme.formatTemperature(celsius, 0))
+    }
+
+    function requestMilkTarget(celsius) {
+        SteamService.request("set-milk-target",
+            { value: celsius, expectedValue: SteamService.state.milkTargetC }, "")
+    }
+
+    // The live view's -/+ buttons move whatever will end the steam.
+    function adjustSteamEnd(direction) {
+        // A debug live preview must not dispatch a machine operation.
+        if (AppShell.debugLiveView && !SteamService.state.isSteaming)
+            return
+        if (milkStopActive)
+            requestMilkTarget(Math.max(minMilkTargetC, Theme.displayToC(
+                Theme.cToDisplay(SteamService.state.milkTargetC) + direction)))
+        else
+            requestPageAction("steam-adjust-time", { delta: 5 * direction })
+    }
+
+    // Shared by the timer and chart views.
+    readonly property bool flushCountdownShown: isPuffing && SteamService.state.steamAutoFlushCountdown > 0
+    readonly property string elapsedText: SteamService.state.shotTime.toFixed(1) + "s"
+    readonly property string liveProgressText: {
+        if (isSteamHeating)
+            return steamTempPairText
+        if (flushCountdownShown)
+            return SteamService.state.steamAutoFlushCountdown.toFixed(1) + "s / " + SteamService.state.steamAutoFlushSeconds + "s"
+        if (milkStopActive)
+            return SteamLabels.temperaturePairText(false, SteamService.state.milkTemperatureC,
+                                                   SteamService.state.milkTargetC)
+        return elapsedText + " / " + SteamService.state.steamTimeout + "s"
+    }
+    // Shown only with a probe: whichever of time and milk temperature the line above leaves out.
+    readonly property string liveMilkDetailText:
+        milkStopActive && !isSteamHeating && !flushCountdownShown
+            ? elapsedText : milkText(SteamService.state.milkTemperatureC)
 
     // Reads steamPitcherPresets so the binding re-evaluates when the list is edited.
     readonly property var currentPitcher: {
@@ -811,29 +860,21 @@ T.Page {
                     LiveAdjustButton {
                         id: decreaseTimeBtn
                         visible: !steamPage.isSteamHeating && !steamPage.isPuffing
-                        text: TranslationManager.translate("steam.button.subtract5", "-5 s")
-                        accessibleName: TranslationManager.translate("steam.decreaseTime", "Decrease steam time by 5 seconds")
+                        text: steamPage.milkStopActive
+                            ? TranslationManager.translate("steam.button.subtractDegree", "-1°")
+                            : TranslationManager.translate("steam.button.subtract5", "-5 s")
+                        accessibleName: steamPage.milkStopActive
+                            ? TranslationManager.translate("steam.decreaseMilkTarget", "Decrease milk temperature target by 1 degree")
+                            : TranslationManager.translate("steam.decreaseTime", "Decrease steam time by 5 seconds")
                         KeyNavigation.tab: increaseTimeBtn
                         KeyNavigation.backtab: steamPage.lastVisiblePresetPill() ?? steamingFlowSlider
                         enabled: !SteamService.busy
-                        onClicked: {
-                            if (AppShell.debugLiveView && !SteamService.state.isSteaming)
-                                return
-                            steamPage.requestPageAction("steam-adjust-time", { delta: -5 })
-                        }
+                        onClicked: steamPage.adjustSteamEnd(-1)
                     }
 
                     Text {
                         id: steamProgressText
-                        text: {
-                            if (steamPage.isSteamHeating) {
-                                return steamPage.steamTempPairText
-                            } else if (steamPage.isPuffing && SteamService.state.steamAutoFlushCountdown > 0) {
-                                return SteamService.state.steamAutoFlushCountdown.toFixed(1) + "s / " + SteamService.state.steamAutoFlushSeconds + "s"
-                            } else {
-                                return SteamService.state.shotTime.toFixed(1) + "s / " + SteamService.state.steamTimeout + "s"
-                            }
-                        }
+                        text: steamPage.liveProgressText
                         color: Theme.textColor
                         font: Theme.timerFont
                     }
@@ -841,17 +882,25 @@ T.Page {
                     LiveAdjustButton {
                         id: increaseTimeBtn
                         visible: !steamPage.isSteamHeating && !steamPage.isPuffing
-                        text: TranslationManager.translate("steam.button.add5", "+5 s")
-                        accessibleName: TranslationManager.translate("steam.increaseTime", "Increase steam time by 5 seconds")
+                        text: steamPage.milkStopActive
+                            ? TranslationManager.translate("steam.button.addDegree", "+1°")
+                            : TranslationManager.translate("steam.button.add5", "+5 s")
+                        accessibleName: steamPage.milkStopActive
+                            ? TranslationManager.translate("steam.increaseMilkTarget", "Increase milk temperature target by 1 degree")
+                            : TranslationManager.translate("steam.increaseTime", "Increase steam time by 5 seconds")
                         KeyNavigation.tab: steamingFlowSlider
                         KeyNavigation.backtab: decreaseTimeBtn
                         enabled: !SteamService.busy
-                        onClicked: {
-                            if (AppShell.debugLiveView && !SteamService.state.isSteaming)
-                                return
-                            steamPage.requestPageAction("steam-adjust-time", { delta: 5 })
-                        }
+                        onClicked: steamPage.adjustSteamEnd(1)
                     }
+                }
+
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: steamPage.milkProbePresent
+                    text: steamPage.liveMilkDetailText
+                    color: Theme.textSecondaryColor
+                    font: Theme.subtitleFont
                 }
 
                 // Progress bar
@@ -868,6 +917,8 @@ T.Page {
                                 return parent.width * Math.min(1, steamPage.currentSteamTemp / steamPage.targetSteamTemp)
                             } else if (steamPage.isPuffing && SteamService.state.steamAutoFlushSeconds > 0) {
                                 return parent.width * Math.min(1, SteamService.state.steamAutoFlushCountdown / SteamService.state.steamAutoFlushSeconds)
+                            } else if (steamPage.milkStopActive) {
+                                return parent.width * Math.min(1, SteamService.state.milkTemperatureC / SteamService.state.milkTargetC)
                             } else {
                                 return parent.width * Math.min(1, SteamService.state.shotTime / SteamService.state.steamTimeout)
                             }
@@ -955,16 +1006,16 @@ T.Page {
                     spacing: Theme.spacingLarge
 
                     Text {
-                        text: {
-                            if (steamPage.isSteamHeating) {
-                                return steamPage.steamTempPairText
-                            } else if (steamPage.isPuffing && SteamService.state.steamAutoFlushCountdown > 0) {
-                                return SteamService.state.steamAutoFlushCountdown.toFixed(1) + "s / " + SteamService.state.steamAutoFlushSeconds + "s"
-                            } else {
-                                return SteamService.state.shotTime.toFixed(1) + "s / " + SteamService.state.steamTimeout + "s"
-                            }
-                        }
+                        text: steamPage.liveProgressText
                         color: Theme.textColor
+                        font: Theme.subtitleFont
+                        Accessible.ignored: true
+                    }
+
+                    Text {
+                        visible: steamPage.milkProbePresent
+                        text: steamPage.liveMilkDetailText
+                        color: Theme.textSecondaryColor
                         font: Theme.subtitleFont
                         Accessible.ignored: true
                     }
@@ -1372,7 +1423,7 @@ T.Page {
                             activeFocusOnTab: true
                             // Its AccessibleTapHandler carries role/name/focusable.
                             Accessible.ignored: true
-                            KeyNavigation.tab: durationSlider
+                            KeyNavigation.tab: milkTargetInput.visible ? milkTargetInput : durationSlider
                             KeyNavigation.backtab: pitcherRepeater.count > 0
                                 ? steamPage.pitcherFocusTarget(pitcherRepeater.count - 1)
                                 : durationSlider
@@ -1450,13 +1501,70 @@ T.Page {
                         }
                     }
 
+                    // Milk temperature that ends the steam, one for every pitcher
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.scaled(16)
+                        visible: steamPage.milkProbePresent
+
+                        Column {
+                            Layout.fillWidth: true
+                            spacing: Theme.scaled(4)
+                            Tr {
+                                width: parent.width
+                                elide: Text.ElideRight
+                                key: "steam.label.milkTarget"
+                                fallback: "Stop at milk temperature"
+                                color: Theme.textColor
+                                font.pixelSize: Theme.scaled(24)
+                                Accessible.ignored: true
+                            }
+                            Text {
+                                width: parent.width
+                                elide: Text.ElideRight
+                                text: steamPage.milkText(SteamService.state.milkTemperatureC)
+                                color: Theme.textSecondaryColor
+                                font: Theme.labelFont
+                            }
+                        }
+
+                        ValueInput {
+                            id: milkTargetInput
+                            Layout.preferredWidth: Theme.scaled(180)
+                            // One step below the lowest target is Off, which is how the host reads it.
+                            from: Theme.cToDisplay(steamPage.minMilkTargetC) - 1
+                            to: Theme.cToDisplay(steamPage.maxMilkTargetC)
+                            stepSize: 1
+                            decimals: 0
+                            suffix: Theme.tempUnitSuffix()
+                            readonly property bool off: SteamService.state.milkTargetC <= 0
+                            value: off ? from : Theme.cToDisplay(SteamService.state.milkTargetC)
+                            displayText: off ? TranslationManager.translate("common.off", "Off") : ""
+                            rangeText: TranslationManager.translate("common.off", "Off") + " \u2014 "
+                                       + Theme.formatTemperature(steamPage.maxMilkTargetC, 0)
+                            valueColor: off ? Theme.textSecondaryColor : Theme.temperatureColor
+                            accessibleName: TranslationManager.translate("steam.label.milkTarget", "Stop at milk temperature")
+                            KeyNavigation.tab: durationSlider
+                            KeyNavigation.backtab: addPitcherButton
+                            onValueCommitted: function(newValue) {
+                                steamPage.requestMilkTarget(Theme.displayToC(newValue))
+                            }
+                        }
+                    }
+
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.textSecondaryColor; opacity: 0.3; visible: steamPage.milkProbePresent }
+
                     // Duration (per-pitcher, auto-saves)
                     RowLayout {
+                        id: durationRow
                         Layout.fillWidth: true
                         spacing: Theme.scaled(16)
                         visible: !steamPage.currentPitcherDisabled
 
                         Tr { id: durationFallbackHint; key: "steam.hint.durationFallback"; fallback: "Used when milk isn't weighed"; visible: false }
+                        Tr { id: durationMilkStopHint; key: "steam.hint.durationMilkStop"; fallback: "Not used: milk temperature stops the steam"; visible: false }
+                        readonly property string durationHint: steamPage.milkStopActive ? durationMilkStopHint.text
+                            : steamPage.weightTimingActive ? durationFallbackHint.text : ""
 
                         Column {
                             // Fills the row up to the value box, so the hint line elides instead of running under it.
@@ -1471,10 +1579,10 @@ T.Page {
                             }
                             Text {
                                 // Opacity, not visible: the line stays reserved so toggling never shifts the layout.
-                                opacity: steamPage.weightTimingActive ? 1 : 0
+                                opacity: durationRow.durationHint !== "" ? 1 : 0
                                 width: parent.width
                                 elide: Text.ElideRight
-                                text: durationFallbackHint.text
+                                text: durationRow.durationHint || durationFallbackHint.text
                                 color: Theme.textSecondaryColor
                                 font: Theme.labelFont
                                 Accessible.ignored: true
@@ -1495,11 +1603,9 @@ T.Page {
                             value: steamPage.getCurrentPitcherDuration()
                             valueColor: Theme.primaryTextColor
                             accessibleName: TranslationManager.translate("steam.label.duration", "Duration")
-                                + (steamPage.weightTimingActive
-                                   ? ", " + durationFallbackHint.text
-                                   : "")
+                                + (durationRow.durationHint !== "" ? ", " + durationRow.durationHint : "")
                             KeyNavigation.tab: flowSlider
-                            KeyNavigation.backtab: addPitcherButton
+                            KeyNavigation.backtab: milkTargetInput.visible ? milkTargetInput : addPitcherButton
                             onValueCommitted: function(newValue) {
                                 steamPage.requestCurrentPresetDuration(newValue)
                             }
@@ -2040,7 +2146,7 @@ T.Page {
             if (steamPage.StackView.status !== StackView.Active
                     || !SteamService.state.milkAutoCaptureEnabled)
                 return
-            steamPage.captureBannerText = t > 0
+            steamPage.captureBannerText = t > 0 && !steamPage.milkStopActive
                 ? TranslationManager.translate("steam.capture.locked", "Steam time set: %1s for %2g milk").arg(t).arg(milk.toFixed(0))
                 : TranslationManager.translate("scale.milkCaptured", "Milk captured: %1 g").arg(milk.toFixed(0))
             steamPage.captureBannerVisible = true
@@ -2136,7 +2242,8 @@ T.Page {
             font: Theme.bodyFont
         }
         Text {
-            text: durationSlider.value.toFixed(0) + "s"
+            text: steamPage.milkStopActive ? steamPage.milkText(SteamService.state.milkTargetC)
+                                           : durationSlider.value.toFixed(0) + "s"
             visible: !steamPage.currentPitcherDisabled
             color: steamBottomBar.contentColor
             font: Theme.bodyFont

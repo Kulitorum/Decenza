@@ -589,6 +589,21 @@ private slots:
         QCOMPARE(m_settings.brew()->steamTemperature(), 155.0);
     }
 
+    void milkTargetIsOffBelowItsRange() {
+        QCOMPARE(m_settings.brew()->milkTargetC(), 60.0);
+        m_settings.brew()->setMilkTargetC(95.0);
+        QCOMPARE(m_settings.brew()->milkTargetC(), 85.0);
+        m_settings.brew()->setMilkTargetC(29.0);
+        QCOMPARE(m_settings.brew()->milkTargetC(), 0.0);
+
+        m_settings.brew()->setMilkTargetC(65.0);
+        const auto steam = SettingsSerializer::exportToJson(&m_settings, false)["steam"].toObject();
+        m_settings.brew()->setMilkTargetC(0.0);
+        SettingsSerializer::importFromJson(&m_settings, QJsonObject{{"steam",
+            QJsonObject{{"milkTargetC", steam["milkTargetC"]}}}});
+        QCOMPARE(m_settings.brew()->milkTargetC(), 65.0);
+    }
+
     void scaleAddressRoundTrip() {
         m_settings.setScaleAddress("AA:BB:CC:DD:EE:FF");
         QCOMPARE(m_settings.scaleAddress(), QString("AA:BB:CC:DD:EE:FF"));

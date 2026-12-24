@@ -283,6 +283,10 @@ MainController::MainController(QNetworkAccessManager* networkManager,
                 this, &MainController::onShotSettingsReported);
     }
     if (m_settings && m_device) {
+        connect(m_device, &DE1Device::milkProbeChanged,
+                this, &MainController::applySteamSettings);
+        connect(m_settings->brew(), &SettingsBrew::milkTargetCChanged,
+                this, &MainController::applySteamSettings);
         connect(m_settings->app(), &SettingsApp::waterRefillPointChanged,
                 this, &MainController::applyWaterRefillLevel);
     }
@@ -2849,7 +2853,7 @@ bool MainController::adjustSteamPageTimeout(int delta)
     }
 
     const qint64 adjustedTimeout = static_cast<qint64>(brew->steamTimeout()) + delta;
-    const int newTimeout = static_cast<int>(qBound(qint64{5}, adjustedTimeout, qint64{120}));
+    const int newTimeout = static_cast<int>(qBound(qint64{5}, adjustedTimeout, qint64{SteamCalculations::MaximumSteamSeconds}));
     brew->setSteamTimeout(newTimeout);
     m_preparation->setMilkTimeLocked(false);
     if (m_machineState->phase() == MachineState::Phase::Steaming) {
@@ -4736,7 +4740,7 @@ void MainController::onShotSampleReceived(const ShotSample& sample) {
             m_steamDataModel->clear();
             double flowGoal = m_settings->brew()->steamFlow() / 100.0;
             m_steamDataModel->addFlowGoalPoint(0, flowGoal);
-            m_steamDataModel->addFlowGoalPoint(m_settings->brew()->steamTimeout(), flowGoal);
+            m_steamDataModel->addFlowGoalPoint(steamTimeLimit(*m_device, *m_settings->brew()), flowGoal);
             if (m_steamHealthTracker)
                 m_steamHealthTracker->beginSession();
         }

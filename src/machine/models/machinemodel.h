@@ -28,6 +28,15 @@ protected:
     ~IntegratedScaleFeature() = default;
 };
 
+class MilkTemperatureStopFeature {
+public:
+    // Where the machine ends the steam by itself. 0 turns that off.
+    virtual RegisterWrite milkTarget(double celsius) const = 0;
+
+protected:
+    ~MilkTemperatureStopFeature() = default;
+};
+
 struct DescaleStep {
     DE1::SubState subState;
     int seconds;
@@ -64,6 +73,7 @@ public:
     virtual const QList<DescaleStep>& descaleSteps() const = 0;
 
     virtual const IntegratedScaleFeature* integratedScale() const { return nullptr; }
+    virtual const MilkTemperatureStopFeature* milkTemperatureStop() const { return nullptr; }
 
     // A register for a log line, by name and in its own unit.
     QString describeAddress(uint32_t address) const {

@@ -42,11 +42,11 @@ Builds and tests run through Qt Creator, asking first. Byte expectations come fr
 
 ## 6. Milk temperature
 
-- [ ] 6.1 Add the target setting to `SettingsBrew` (default 60 C, 30 to 85 C, off), with backup and restore. Verify: settings tests.
-- [ ] 6.2 Write the target on connection, target change and probe change; clear it otherwise. Send 120 s as the steam time while active, chosen in the one settings function from 1.6. Verify with `MockTransport`: without a probe the steam time sent is the pitcher's and the machine's target is cleared; plugging one in and out switches between the two; and the drift check stays quiet.
-- [ ] 6.3 Steam page: live milk temperature, target control and progress towards the temperature, shown from the reading alone. Follow `SHARED_UI.md` and `ACCESSIBILITY.md`; translate all text. Verify: without a probe the page is the same on a Bengle as on a DE1; nothing on it asks for the machine's model.
-- [ ] 6.4 Treat the session as untimed for the steam coach while active. Verify in `tst_livesteamcoach`.
-- [ ] 6.5 Add probe, temperature and target to `SteamState`, and to the MCP machine state and settings tools within the tool budget; bump `McpSurfaceVersion`. Verify: `tst_steamservice` and `check_mcp_tool_budget.py`.
+- [x] 6.1 Add the target setting to `SettingsBrew` (default 60 C, 30 to 85 C, off), with backup and restore. Verify: settings tests.
+- [x] 6.2 Write the target on connection, target change and probe change; clear it otherwise. Send 120 s as the steam time while active, chosen in the one settings function from 1.6. Verify with `MockTransport`: without a probe the steam time sent is the pitcher's and the machine's target is cleared; plugging one in and out switches between the two; and the drift check stays quiet.
+- [x] 6.3 Steam page: live milk temperature, target control and progress towards the temperature, shown from the reading alone. Follow `SHARED_UI.md` and `ACCESSIBILITY.md`; translate all text. Verify: without a probe the page is the same on a Bengle as on a DE1; nothing on it asks for the machine's model.
+- [x] 6.4 Treat the session as untimed for the steam coach while active. Verify in `tst_livesteamcoach`.
+- [x] 6.5 Add probe, temperature and target to `SteamState`, and to the MCP machine state and settings tools within the tool budget; bump `McpSurfaceVersion`. Verify: `tst_steamservice` and `check_mcp_tool_budget.py`.
 
 ## 7. USB
 

@@ -14,6 +14,7 @@
                                            // only forward-declares the domain sub-objects
 #include "../core/settings_brew.h"
 #include "../core/settings_autowake.h"
+#include "../controllers/shotsettings.h"
 #include "../controllers/shottimingcontroller.h"
 #include <algorithm>
 #include <QDateTime>
@@ -1250,6 +1251,10 @@ void MachineState::onShotTimerTick() {
     checkStopAtTime();
 }
 
+bool MachineState::steamEndsAtMilkTemperature() const {
+    return m_device && m_settings && ::steamEndsAtMilkTemperature(*m_device, *m_settings->brew());
+}
+
 void MachineState::checkStopAtTime() {
     if (m_stopAtTimeTriggered) return;
     if (!m_settings) return;
@@ -1259,7 +1264,7 @@ void MachineState::checkStopAtTime() {
         // Simulator only: the firmware's steamTimeout keeps the machine in Steaming so GHC
         // Stop can still purge, and an app-side stop would exit steaming and lose that.
         if (m_device && m_device->simulationMode()) {
-            target = m_settings->brew()->steamTimeout();
+            target = steamTimeLimit(*m_device, *m_settings->brew());
         }
     } else if (m_phase == Phase::Flushing) {
         target = m_settings->brew()->flushSeconds();

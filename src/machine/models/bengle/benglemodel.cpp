@@ -95,6 +95,11 @@ RegisterWrite BengleModel::stopWeight(double grams) const
     return {Bengle::MMR::STOP_WEIGHT, static_cast<uint32_t>(qRound(grams * 100))};
 }
 
+RegisterWrite BengleModel::milkTarget(double celsius) const
+{
+    return {Bengle::MMR::MILK_TARGET, static_cast<uint32_t>(qRound(celsius * 10))};
+}
+
 const DE1::MMR::RegisterInfo* BengleModel::registerInfo(uint32_t address) const
 {
     for (const auto& info : Bengle::MMR::kRegisters) {

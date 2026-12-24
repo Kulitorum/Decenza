@@ -2,7 +2,9 @@
 
 #include "machine/models/machinemodel.h"
 
-class BengleModel final : public MachineModel, private IntegratedScaleFeature {
+class BengleModel final : public MachineModel,
+                          private IntegratedScaleFeature,
+                          private MilkTemperatureStopFeature {
 public:
     QString name() const override { return QStringLiteral("Bengle"); }
 
@@ -20,10 +22,12 @@ public:
     const QList<DescaleStep>& descaleSteps() const override;
 
     const IntegratedScaleFeature* integratedScale() const override { return this; }
+    const MilkTemperatureStopFeature* milkTemperatureStop() const override { return this; }
 
 private:
     RegisterWrite tare() const override;
     RegisterWrite stopWeight(double grams) const override;
+    RegisterWrite milkTarget(double celsius) const override;
 
 protected:
     const DE1::MMR::RegisterInfo* registerInfo(uint32_t address) const override;

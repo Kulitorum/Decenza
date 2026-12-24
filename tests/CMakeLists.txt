@@ -654,6 +654,7 @@ add_decenza_test(tst_de1simulator
 # --- tst_livesteamcoach: during-steam coaching milestones, gating, completion ---
 add_decenza_test(tst_livesteamcoach
     tst_livesteamcoach.cpp
+    mocks/MockTransport.h
     ${CMAKE_SOURCE_DIR}/src/ai/livesteamcoach.cpp
 )
 

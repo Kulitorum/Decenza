@@ -3,6 +3,7 @@
 #include <array>
 #include <functional>
 #include <cstdint>
+#include <optional>
 
 #include <QObject>
 #include <QBluetoothDeviceInfo>
@@ -115,6 +116,9 @@ public:
     double goalTemperature() const { return m_goalTemperature; }
     double mixTemperature() const { return m_mixTemp; }
     double steamTemperature() const { return m_steamTemp; }
+    // °C. Empty without a milk probe, which can be plugged in at any time.
+    std::optional<double> milkTemperature() const { return m_milkTemperature; }
+    bool canStopAtMilkTemperature() const;
     double deviceSteamTargetC() const { return m_deviceSteamTargetC; }
     int deviceSteamDurationSec() const { return m_deviceSteamDurationSec; }
     double deviceHotWaterTempC() const { return m_deviceHotWaterTempC; }
@@ -271,6 +275,8 @@ public slots:
     // For the machine's own scale. Nothing happens on a machine without one.
     void tareIntegratedScale();
     void setIntegratedScaleStopWeight(double grams);  // 0 = the machine does not stop by weight
+    // Nothing happens on a machine that cannot end steam this way. 0 = off.
+    void setMilkTemperatureTarget(double celsius);
 
     // Profile upload
     void uploadProfile(const Profile& profile);
@@ -393,6 +399,7 @@ signals:
     void stateChanged();
     void subStateChanged();
     void shotSampleReceived(const ShotSample& sample);
+    void milkProbeChanged();
     void waterLevelChanged();
     void firmwareVersionChanged();
     void machineModelChanged();
@@ -495,6 +502,7 @@ private:
     void checkMMRReadTimeouts();
 
     void selectModel(int number);
+    void setMilkTemperature(std::optional<double> celsius);
     // Ends the wait for the model number and sends the initial settings, once.
     void finishIdentification();
     void sendInitialSettings();
@@ -570,6 +578,7 @@ private:
     double m_goalFlow = 0.0;
     double m_goalTemperature = 0.0;
     double m_steamTemp = 0.0;
+    std::optional<double> m_milkTemperature;
     // -1 until first report, so "never heard back" differs from "target is 0".
     double m_deviceSteamTargetC = -1.0;
     int m_deviceSteamDurationSec = -1;

@@ -27,6 +27,7 @@
 
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <utility>
 
 namespace {
@@ -83,6 +84,7 @@ NativeSteamServiceSource::NativeSteamServiceSource(MainController& controller,
                         &SettingsBrew::steamTimeoutChanged,
                         &SettingsBrew::steamFlowChanged,
                         &SettingsBrew::steamAutoFlushSecondsChanged,
+                        &SettingsBrew::milkTargetCChanged,
                         &SettingsBrew::milkAutoCaptureEnabledChanged,
                         &SettingsBrew::lastSteamMilkGChanged,
                         &SettingsBrew::lastSteamTimeSChanged,
@@ -214,6 +216,7 @@ void NativeSteamServiceSource::refreshSnapshot()
         setSteamTimeout(brew->steamTimeout());
         setSteamFlow(brew->steamFlow());
         setSteamAutoFlushSeconds(brew->steamAutoFlushSeconds());
+        setMilkTargetC(brew->milkTargetC());
         setMilkAutoCaptureEnabled(brew->milkAutoCaptureEnabled());
         setLastSteamMilkG(brew->lastSteamMilkG());
         setLastSteamTimeS(brew->lastSteamTimeS());
@@ -251,6 +254,10 @@ void NativeSteamServiceSource::refreshSnapshot()
     setScaleIsFlowScale(m_scale.isFlowScale());
     setScaleWeight(m_machineState.scaleWeight());
     setSteamTemperatureActual(m_device.steamTemperature());
+    const std::optional<double> milk = m_device.milkTemperature();
+    setMilkProbePresent(milk.has_value());
+    setMilkTemperatureC(milk.value_or(0.0));
+    setMilkStopActive(m_machineState.steamEndsAtMilkTemperature());
     setPlannedSteamDurationSec(m_preparation.plannedSteamDurationSec(
         preset, milkAutoCaptureEnabled(), steamTimeout()));
     setSteamHeaterOn(m_controller.steamHeaterOn());
@@ -411,6 +418,19 @@ QVariantMap NativeSteamServiceSource::execute(QString operation,
             success = true;
         } else {
             message = QStringLiteral("A connected scale is required to tare.");
+        }
+    } else if (operation == QStringLiteral("set-milk-target")
+               && ServiceValue::hasExactKeys(fields, {QStringLiteral("value"), QStringLiteral("expectedValue")})) {
+        double value = 0.0;
+        double expected = 0.0;
+        auto* brew = m_settings.brew();
+        if (ServiceValue::finiteNumber(fields.value(QStringLiteral("value")), &value)
+            && ServiceValue::finiteNumber(fields.value(QStringLiteral("expectedValue")), &expected)
+            && expected == brew->milkTargetC()) {
+            brew->setMilkTargetC(value);
+            success = true;
+        } else {
+            message = QStringLiteral("The milk temperature target changed or is invalid.");
         }
     } else if (operation == QStringLiteral("set-steam-view-mode")
                && ServiceValue::hasExactKeys(fields, {QStringLiteral("value"), QStringLiteral("expectedValue")})) {

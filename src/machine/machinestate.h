@@ -88,6 +88,8 @@ public:
     bool machineStopsAtWeight() const { return m_machineStopsAtWeight; }
     // The weight the APP has to stop at: none when the machine does it.
     double appStopWeight() const { return m_machineStopsAtWeight ? 0.0 : m_targetWeight; }
+    // True when the machine ends the steam at the user's milk temperature.
+    bool steamEndsAtMilkTemperature() const;
     double targetVolume() const { return m_targetVolume; }
     double hotWaterTargetWeight() const;
     // The weight range of the vessel editor (HotWaterPage.qml volumeInput).

@@ -242,6 +242,7 @@ void registerSettingsReadTools(McpToolRegistry* registry, Settings* settings,
             if (include("steamTemperature", "steam", "steamTemperatureC")) result["steamTemperatureC"] = settings->brew()->steamTemperature();
             if (include("steamTimeout", "steam", "steamTimeoutSec")) result["steamTimeoutSec"] = settings->brew()->steamTimeout();
             if (include("steamFlow", "steam", "steamFlowMlPerSec")) result["steamFlowMlPerSec"] = settings->brew()->steamFlow() / 100.0;
+            if (include("milkTargetC", "steam")) result["milkTargetC"] = settings->brew()->milkTargetC();
             if (include("steamDisabled", "steam")) result["steamDisabled"] = settings->brew()->steamDisabled();
 
             // === Hot Water ===

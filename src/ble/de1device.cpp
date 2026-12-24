@@ -278,6 +278,7 @@ void DE1Device::onTransportDisconnected() {
     }
     m_awaitingModel = false;
     selectModel(0);
+    setMilkTemperature(std::nullopt);
     // A reconnect re-issues these once the machine is identified.
     m_pendingMMRReads.clear();
     m_mmrReadRetryTimer.stop();
@@ -583,6 +584,7 @@ void DE1Device::disconnect() {
         m_transport = nullptr;
         m_ownsTransport = false;
     }
+    setMilkTemperature(std::nullopt);
 
     m_connecting = false;
     emit connectingChanged();
@@ -785,8 +787,15 @@ void DE1Device::publishShotSample(const ShotSample& sample) {
     m_goalPressure = sample.setPressureGoal;
     m_goalFlow = sample.setFlowGoal;
     m_goalTemperature = sample.setTempGoal;
+    setMilkTemperature(sample.milkTemperature);
 
     emit shotSampleReceived(sample);
+}
+
+void DE1Device::setMilkTemperature(std::optional<double> celsius) {
+    const bool probeChanged = celsius.has_value() != m_milkTemperature.has_value();
+    m_milkTemperature = celsius;
+    if (probeChanged) emit milkProbeChanged();
 }
 
 void DE1Device::parseWaterLevel(const QByteArray& data) {
@@ -1899,6 +1908,17 @@ void DE1Device::setIntegratedScaleStopWeight(double grams) {
     if (!scale) return;
     const RegisterWrite stop = scale->stopWeight(grams);
     writeMMR(stop.address, stop.value, QStringLiteral("stop-weight"));
+}
+
+bool DE1Device::canStopAtMilkTemperature() const {
+    return m_milkTemperature && m_model->milkTemperatureStop();
+}
+
+void DE1Device::setMilkTemperatureTarget(double celsius) {
+    const MilkTemperatureStopFeature* stop = m_model->milkTemperatureStop();
+    if (!stop) return;
+    const RegisterWrite target = stop->milkTarget(celsius);
+    writeMMR(target.address, target.value, QStringLiteral("milk-target"));
 }
 
 void DE1Device::writeMMRUrgent(uint32_t address, uint32_t value, const QString& reason) {

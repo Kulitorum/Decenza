@@ -41,6 +41,12 @@ LiveSteamCoach::LiveSteamCoach(MachineState* machineState, Settings* settings,
     }
 }
 
+int LiveSteamCoach::targetSeconds() const {
+    if (m_machineState->steamEndsAtMilkTemperature() || !m_settings || !m_settings->brew())
+        return 0;
+    return m_settings->brew()->steamTimeout();
+}
+
 void LiveSteamCoach::refreshEnabledFlags() {
     if (!m_settings || !m_settings->app())
         return;
@@ -91,8 +97,7 @@ void LiveSteamCoach::onSteamFlowStopped() {
 
     // Untimed/manual steam: there is no target to complete against, and the user
     // stopped it themselves — no announcement.
-    const int timeout = (m_settings && m_settings->brew())
-                            ? m_settings->brew()->steamTimeout() : 0;
+    const int timeout = targetSeconds();
     if (timeout <= 0)
         return;
 
@@ -129,7 +134,7 @@ void LiveSteamCoach::evaluate() {
     if (m_flowStopped)
         return;
 
-    if (!m_durationMilkDerived) {
+    if (!m_durationMilkDerived && !m_machineState->steamEndsAtMilkTemperature()) {
         if (!m_firedNoCoaching) {
             m_firedNoCoaching = true;
             if (!m_firedStretch) {
@@ -165,11 +170,11 @@ void LiveSteamCoach::evaluate() {
         return;
     }
 
-    const int timeout = m_settings->brew() ? m_settings->brew()->steamTimeout() : 0;
+    const int timeout = targetSeconds();
     if (timeout <= 0) {
         if (!m_loggedUntimed) {
             m_loggedUntimed = true;
-            DIAG_DEBUG(STEAM, "LiveSteamCoach") << "no target duration (manual steam) — stretch cue only";
+            DIAG_DEBUG(STEAM, "LiveSteamCoach") << "no target duration — stretch cue only";
         }
         return;
     }

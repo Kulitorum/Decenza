@@ -79,6 +79,7 @@ QJsonObject SettingsSerializer::exportToJson(Settings* settings, bool includeSen
     steam["letRecipeDecide"] = settings->brew()->letRecipeDecide();
     steam["disabled"] = settings->brew()->steamDisabled();
     steam["autoFlushSeconds"] = settings->brew()->steamAutoFlushSeconds();
+    steam["milkTargetC"] = settings->brew()->milkTargetC();
     steam["twoTapStop"] = settings->hardware()->steamTwoTapStop();
     steam["selectedPitcher"] = settings->brew()->selectedSteamPitcher();
     steam["milkAutoCaptureEnabled"] = settings->brew()->milkAutoCaptureEnabled();
@@ -483,6 +484,7 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
         if (steam.contains("letRecipeDecide")) settings->brew()->setLetRecipeDecide(steam["letRecipeDecide"].toBool());
         if (steam.contains("disabled")) settings->brew()->setSteamDisabled(steam["disabled"].toBool());
         if (steam.contains("autoFlushSeconds")) settings->brew()->setSteamAutoFlushSeconds(steam["autoFlushSeconds"].toInt());
+        if (steam.contains("milkTargetC")) settings->brew()->setMilkTargetC(steam["milkTargetC"].toDouble());
         if (steam.contains("twoTapStop")) settings->hardware()->setSteamTwoTapStop(steam["twoTapStop"].toBool());
 
         if (steam.contains("pitcherPresets")) {

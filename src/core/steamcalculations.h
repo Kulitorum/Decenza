@@ -9,6 +9,8 @@
 
 namespace SteamCalculations {
 
+inline constexpr int MaximumSteamSeconds = 120;
+
 inline QString heaterOffEnglishLabel()
 {
     return QStringLiteral("Heater off");
@@ -88,7 +90,7 @@ inline int scaledSteamTime(const QVariantMap& preset, bool milkAutoCaptureEnable
     if (steamScalingBlocker(preset, milkAutoCaptureEnabled)
         || !std::isfinite(milkG) || milkG <= 0.0)
         return 0;
-    const double bounded = qBound(5.0, presetSecondsPerGram(preset) * milkG, 120.0);
+    const double bounded = qBound(5.0, presetSecondsPerGram(preset) * milkG, double(MaximumSteamSeconds));
     return qRound(bounded);
 }
 

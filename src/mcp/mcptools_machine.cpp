@@ -14,6 +14,7 @@
 #include <QSysInfo>
 #include <QScreen>
 #include <QGuiApplication>
+#include <optional>
 #include "version.h"
 
 struct SteamHealthInfo {
@@ -93,6 +94,13 @@ static SteamHealthInfo computeSteamHealth(SteamHealthTracker* tracker)
     return info;
 }
 
+static void addMilkTemperature(QJsonObject& result, const DE1Device& device)
+{
+    const std::optional<double> celsius = device.milkTemperature();
+    result["milkProbePresent"] = celsius.has_value();
+    if (celsius) result["milkTemperatureC"] = *celsius;
+}
+
 void registerMachineTools(McpToolRegistry* registry, DE1Device* device,
                           MachineState* machineState, MainController* mainController,
                           ProfileManager* profileManager)
@@ -133,6 +141,7 @@ void registerMachineTools(McpToolRegistry* registry, DE1Device* device,
                 result["pressureBar"] = device->pressure();
                 result["temperatureC"] = device->temperature();
                 result["steamTemperatureC"] = device->steamTemperature();
+                addMilkTemperature(result, *device);
             }
 
             // Per MCP 2025-06-18: link the result to the canonical resource so
@@ -222,6 +231,7 @@ void registerMachineTools(McpToolRegistry* registry, DE1Device* device,
                 result["temperatureC"] = device->temperature();
                 result["mixTemperatureC"] = device->mixTemperature();
                 result["steamTemperatureC"] = device->steamTemperature();
+                addMilkTemperature(result, *device);
                 result["goalPressureBar"] = device->goalPressure();
                 result["goalFlowMlPerSec"] = device->goalFlow();
                 result["goalTemperatureC"] = device->goalTemperature();
