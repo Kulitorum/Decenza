@@ -190,31 +190,6 @@ void DE1Device::onTransportConnected() {
 }
 
 void DE1Device::onTransportDisconnected() {
-    // The keepalive run ends here, or the first keepalive after a reconnect
-    // would print the PREVIOUS session's count.
-    for (const auto& [addressKey, collapsed] :
-         m_keepaliveLog.flushAll(QDateTime::currentMSecsSinceEpoch())) {
-        // The collapse key is the address in hex (see writeMMR).
-        bool keyIsAddress = false;
-        const uint32_t address = addressKey.toUInt(&keyIsAddress, 16);
-        MMR_LOG(QStringLiteral("keepalive %1%2")
-                    .arg(keyIsAddress ? m_model->describeAddress(address) : addressKey,
-                         LogCollapse::suffix(collapsed)));
-    }
-
-    // Re-seed the water-level filter and clear the log endpoints, so the next
-    // session neither ramps from the old average nor logs a delta against it.
-    m_waterLevelSeeded = false;
-    m_lastLoggedWaterLevelMm = -1000.0;
-    m_lastLoggedWaterLevelMl = -1;
-
-    // Elided-write runs end here as well; the key IS the line to print.
-    const qint64 skipFlushMs = QDateTime::currentMSecsSinceEpoch();
-    for (const auto& [text, collapsed] : m_mmrSkipLog.flushAll(skipFlushMs))
-        MMR_LOG(text + LogCollapse::suffix(collapsed));
-    for (const auto& [text, collapsed] : m_shotSettingsSkipLog.flushAll(skipFlushMs))
-        SHOTSETTINGS_LOG(text + LogCollapse::suffix(collapsed));
-
     // Tier by whether the machine was BUSY: that separates a fault from a
     // shutdown. No other warning covers a mid-shot drop: de1LinkFault never
     // fires on plain device-absence (a machine switched off at the wall), the
@@ -241,6 +216,48 @@ void DE1Device::onTransportDisconnected() {
         DEVICE_INFO(QStringLiteral("DE1 DISCONNECTED (was %1)")
                         .arg(DE1::stateToString(m_state)));
     }
+    forgetMachine();
+
+    m_connecting = false;
+    emit connectingChanged();
+    emit connectedChanged();
+    emit guiEnabledChanged();
+}
+
+// Everything known about the machine and this connection, for both ways one ends:
+// disconnect() cuts the transport's signals, so onTransportDisconnected() never follows it.
+void DE1Device::forgetMachine() {
+    // The keepalive run ends here, or the first keepalive after a reconnect
+    // would print the PREVIOUS session's count.
+    for (const auto& [addressKey, collapsed] :
+         m_keepaliveLog.flushAll(QDateTime::currentMSecsSinceEpoch())) {
+        // The collapse key is the address in hex (see writeMMR).
+        bool keyIsAddress = false;
+        const uint32_t address = addressKey.toUInt(&keyIsAddress, 16);
+        MMR_LOG(QStringLiteral("keepalive %1%2")
+                    .arg(keyIsAddress ? m_model->describeAddress(address) : addressKey,
+                         LogCollapse::suffix(collapsed)));
+    }
+
+    // Re-seed the water-level filter and clear the log endpoints, so the next
+    // session neither ramps from the old average nor logs a delta against it.
+    m_waterLevelSeeded = false;
+    m_lastLoggedWaterLevelMm = -1000.0;
+    m_lastLoggedWaterLevelMl = -1;
+
+    // Elided-write runs end here as well; the key IS the line to print.
+    const qint64 skipFlushMs = QDateTime::currentMSecsSinceEpoch();
+    for (const auto& [text, collapsed] : m_mmrSkipLog.flushAll(skipFlushMs))
+        MMR_LOG(text + LogCollapse::suffix(collapsed));
+    for (const auto& [text, collapsed] : m_shotSettingsSkipLog.flushAll(skipFlushMs))
+        SHOTSETTINGS_LOG(text + LogCollapse::suffix(collapsed));
+
+    // Before the caches: a listener may answer by writing to the dead link, and the next
+    // connection must not take that for sent.
+    m_awaitingModel = false;
+    selectModel(0);
+    setMilkTemperature(std::nullopt);
+
     m_sawStopWritePending = false;
     m_lastSawTriggerMs = 0;
     m_lastSawWriteMs = 0;
@@ -276,9 +293,6 @@ void DE1Device::onTransportDisconnected() {
         m_serialNumberRead = false;
         emit serialNumberChanged();
     }
-    m_awaitingModel = false;
-    selectModel(0);
-    setMilkTemperature(std::nullopt);
     // A reconnect re-issues these once the machine is identified.
     m_pendingMMRReads.clear();
     m_mmrReadRetryTimer.stop();
@@ -312,15 +326,9 @@ void DE1Device::onTransportDisconnected() {
         emit subStateChanged();
     }
 
-    // Cleared here as well as in disconnect(): a failed attempt reaches here
-    // without it, and a held sleep would suppress the NEXT connect's wake.
+    // A held sleep would suppress the NEXT connect's wake.
     // m_wakeOwed survives: it is owed to whichever attempt finally connects.
     m_connectSleep = ConnectSleep::None;
-
-    m_connecting = false;
-    emit connectingChanged();
-    emit connectedChanged();
-    emit guiEnabledChanged();
 }
 
 void DE1Device::oweWakeToConnect() {
@@ -558,22 +566,6 @@ void DE1Device::connectToDevice(const QBluetoothDeviceInfo& device) {
 }
 
 void DE1Device::disconnect() {
-    if (m_profileUploadInProgress) {
-        finishProfileUpload(false, QStringLiteral("BLE disconnect during upload"));
-    }
-    m_sleepPendingAfterUpload = false;
-    m_connectSleep = ConnectSleep::None;
-    m_sawStopWritePending = false;
-    m_lastSawTriggerMs = 0;
-    m_lastSawWriteMs = 0;
-    // Also cleared in onTransportDisconnected(), which this function prevents
-    // from running. This path is the BLE<->USB transport switch (main.cpp's
-    // USBManager::de1Discovered handler) and the Android dead-binder BLE
-    // recovery, possibly onto a different machine.
-    clearCalibrationCache();
-    m_awaitingModel = false;
-    selectModel(0);
-
     if (m_transport) {
         // Disconnect signals FIRST: BleTransport::disconnect() emits
         // disconnected(), which would double-emit our signals.
@@ -586,7 +578,7 @@ void DE1Device::disconnect() {
         m_transport = nullptr;
         m_ownsTransport = false;
     }
-    setMilkTemperature(std::nullopt);
+    forgetMachine();
 
     m_connecting = false;
     emit connectingChanged();

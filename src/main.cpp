@@ -2154,9 +2154,8 @@ int main(int argc, char *argv[])
 #ifndef Q_OS_IOS
     QObject::connect(&usbManager, &USBManager::de1Discovered,
         [&de1Device, &bleManager](SerialTransport* transport) {
-            if (de1Device.isConnected()) {
-                de1Device.disconnect();
-            }
+            // Also ends a Bluetooth attempt still under way.
+            de1Device.disconnect();
             bleManager.stopScan();
             de1Device.setTransport(transport);
         });

@@ -473,6 +473,7 @@ private:
     void clearTransportQueue();
     void onTransportConnected();
     void onTransportDisconnected();
+    void forgetMachine();
     void onTransportDataReceived(const QBluetoothUuid& uuid, const QByteArray& data);
     void onTransportWriteComplete(const QBluetoothUuid& uuid, const QByteArray& data);
 
@@ -623,7 +624,7 @@ private:
     // refresh; the DE1 auto-disables the port after 10 minutes). Their log line was 3,042 lines in
     // a 48-hour capture, 15% of the log, so it prints only on a value CHANGE (with the count of
     // re-asserts it stood for) and at the disconnect flush.
-    // Episodic: a run is one connected session. Flushed in onTransportDisconnected().
+    // Episodic: a run is one connected session. Flushed in forgetMachine().
     LogCollapse m_keepaliveLog{LogCollapse::kChangesOnly};
 
     // Elided writes (the MMR cache and the ShotSettings payload compare, both above). One line
@@ -633,7 +634,7 @@ private:
     //
     // TWO instances because the flush prints its keys under one tag: a shared table would send
     // [ShotSettings] text out under [MMR].
-    // Episodic: a run is one connected session. Both flushed in onTransportDisconnected().
+    // Episodic: a run is one connected session. Both flushed in forgetMachine().
     LogCollapse m_mmrSkipLog{LogCollapse::kChangesOnly};
     LogCollapse m_shotSettingsSkipLog{LogCollapse::kChangesOnly};
     // Cleared on a response for that address, when retries are exhausted, and

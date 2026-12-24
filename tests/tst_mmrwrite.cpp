@@ -382,21 +382,36 @@ private slots:
 
     // ===== Disconnect invalidates cache =====
 
-    void disconnectClearsCache() {
-        // On disconnect the cache must clear, matching setShotSettings
-        // behaviour — the DE1 may power-cycle or lose state between
-        // sessions, so a stale cache would silently drop real writes after
-        // reconnect.
+    void disconnectForgetsWhatWasSent_data() {
+        QTest::addColumn<bool>("byTheApp");
+        QTest::newRow("the link drops") << false;
+        // Bluetooth to USB, the Disconnect button and the Android Bluetooth recovery.
+        QTest::newRow("the app disconnects") << true;
+    }
+
+    void disconnectForgetsWhatWasSent() {
+        // The DE1 may have power-cycled, or be another machine: a stale cache
+        // would silently drop real writes after the reconnect.
+        QFETCH(bool, byTheApp);
         TestFixture f;
         f.device.writeMMR(DE1::MMR::STEAM_FLOW, 150);
+        f.device.setShotSettings(160, 120, 80, 200, 93.0);
 
-        f.transport.setConnectedSim(false);
-        f.transport.setConnectedSim(true);
+        if (byTheApp) {
+            f.device.disconnect();
+            f.transport.m_connected = true;
+            f.device.setTransport(&f.transport);
+        } else {
+            f.transport.setConnectedSim(false);
+            f.transport.setConnectedSim(true);
+        }
 
         f.transport.clearWrites();
-        f.device.writeMMR(DE1::MMR::STEAM_FLOW, 150);  // same value
+        f.device.writeMMR(DE1::MMR::STEAM_FLOW, 150);
+        f.device.setShotSettings(160, 120, 80, 200, 93.0);
 
-        QCOMPARE(f.transport.writes.size(), 1);  // fired despite same value
+        QCOMPARE(f.transport.writesFor(DE1::Characteristic::WRITE_TO_MMR).size(), 1);
+        QCOMPARE(f.transport.writesFor(DE1::Characteristic::SHOT_SETTINGS).size(), 1);
     }
 
     // ===== Log line tagging =====
