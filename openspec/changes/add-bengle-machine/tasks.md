@@ -66,7 +66,8 @@ Builds and tests run through Qt Creator, asking first. Byte expectations come fr
 ## 9. Finish
 
 - [ ] 9.1 Manual: say in the machine and scale pages that a Bengle works, that its own scale is used, and how to set the milk temperature. Edit existing sentences where possible.
-- [ ] 9.2 Break the code behind this change's new tests, in one run, and see each test fail. Restore it, then run the full suite in Qt Creator and all build-free checks.
+- [x] 9.2 Break the code behind this change's new tests, in one run, and see each test fail. Done 2026-12-24: 41 breaks, and every new test in all 22 test programs failed at its own check. The code is restored.
+- [ ] 9.3 Run the full suite in Qt Creator and all build-free checks on the finished code.
 
 ## Workflow follow-up
 
