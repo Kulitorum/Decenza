@@ -357,25 +357,6 @@ T.Page {
         return (flow / 100).toFixed(2)
     }
 
-    // "Off" presets carry no duration/flow; fall back to the global values so the
-    // sliders don't jump when the user switches to one.
-    function getCurrentPitcherDuration() {
-        var preset = SteamService.getSteamPitcherPreset(SteamService.state.selectedSteamPitcher)
-        if (!preset || preset.disabled) return SteamService.state.steamTimeout ?? 30
-        return preset.duration
-    }
-
-    function getCurrentPitcherFlow() {
-        var preset = SteamService.getSteamPitcherPreset(SteamService.state.selectedSteamPitcher)
-        if (!preset || preset.disabled) return SteamService.state.steamFlow ?? 150
-        return (preset.flow !== undefined) ? preset.flow : 150
-    }
-
-    function getCurrentPitcherName() {
-        return SteamLabels.pitcherName(
-            SteamService.getSteamPitcherPreset(SteamService.state.selectedSteamPitcher))
-    }
-
     // --- Live-view action row focus targets ----------------------------------
     // The row holds only the headless Stop button (empty on GHC machines, which stop
     // from the physical button). Both return null when the row is empty.
@@ -734,7 +715,6 @@ T.Page {
                                             && !SteamService.state.isSteaming)
                                         return
                                     steamPage.requestPageAction("steam-select-pitcher", { index: livePitcherPill.index })
-                                    steamingFlowSlider.value = Qt.binding(function() { return SteamService.state.steamFlow })
                                 }
                             }
                         }
@@ -1604,7 +1584,7 @@ T.Page {
                             decimals: 0
                             suffix: " s"
                             saving: steamPage.saving
-                            value: steamPage.getCurrentPitcherDuration()
+                            value: steamPage.currentPitcher.duration ?? SteamService.state.steamTimeout
                             valueColor: Theme.primaryTextColor
                             accessibleName: TranslationManager.translate("steam.label.duration", "Duration")
                                 + (durationRow.durationHint !== "" ? ", " + durationRow.durationHint : "")
@@ -1652,7 +1632,7 @@ T.Page {
                             stepSize: 5
                             decimals: 0
                             saving: steamPage.saving
-                            value: steamPage.getCurrentPitcherFlow()
+                            value: steamPage.currentPitcher.flow ?? SteamService.state.steamFlow
                             displayText: steamPage.flowToDisplay(effectiveValue)
                             valueColor: Theme.primaryTextColor
                             accessibleName: TranslationManager.translate("steam.label.steamFlow", "Steam Flow")
@@ -2237,7 +2217,7 @@ T.Page {
 
     BottomBar {
         id: steamBottomBar
-        title: steamPage.getCurrentPitcherName() || noPitcherText.text
+        title: SteamLabels.pitcherName(steamPage.currentPitcher) || noPitcherText.text
         backAccessibleName: steamPage.isSteaming || steamPage.steamSoftStopped
                             || steamPage.isSteamHeating || steamPage.isPuffing
             ? TranslationManager.translate("steam.accessible.stopAndGoBack", "Stop steaming and go back")
@@ -2245,9 +2225,8 @@ T.Page {
                                            "Back. Return to previous screen")
         onBackClicked: steamPage.backFromPage()
 
-        // "Heater off" has no duration, flow or temperature, but the hidden sliders keep
-        // the previous pitcher's values. Keyed on the PRESET, not the heater state: an
-        // idle-cold boiler with a real pitcher still steams with these values.
+        // Keyed on the PRESET, not the heater state: an idle-cold boiler with a real pitcher
+        // still steams with these values.
         Text {
             text: steamPage.heaterOffLabel
             visible: steamPage.currentPitcherDisabled
@@ -2256,8 +2235,7 @@ T.Page {
         }
         Text {
             text: steamPage.milkStopActive ? steamPage.milkText(SteamService.state.milkTargetC)
-                                           : (steamPage.isSteaming ? SteamService.state.steamTimeout
-                                                                   : durationSlider.effectiveValue).toFixed(0) + "s"
+                                           : SteamService.state.steamTimeout + "s"
             visible: !steamPage.currentPitcherDisabled
             color: steamBottomBar.contentColor
             font: Theme.bodyFont
@@ -2554,22 +2532,6 @@ T.Page {
                     }
                 }
             }
-        }
-    }
-
-    // SettingsBrew owns the temperature synchronization, so it is not repeated here.
-    Connections {
-        target: SteamService.state
-        function onSelectedSteamPitcherChanged() {
-            durationSlider.value = steamPage.getCurrentPitcherDuration()
-            flowSlider.value = steamPage.getCurrentPitcherFlow()
-        }
-        function onSteamPitcherPresetsChanged() {
-            durationSlider.value = steamPage.getCurrentPitcherDuration()
-            flowSlider.value = steamPage.getCurrentPitcherFlow()
-        }
-        function onSteamTimeoutChanged() {
-            durationSlider.value = SteamService.state.steamTimeout
         }
     }
 }
