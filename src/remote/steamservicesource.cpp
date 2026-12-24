@@ -76,6 +76,8 @@ NativeSteamServiceSource::NativeSteamServiceSource(MainController& controller,
     , m_editor(*controller.steamPageEditor())
     , m_preparation(*controller.preparation())
 {
+    setMinMilkTargetC(SettingsBrew::MinMilkTargetC);
+    setMaxMilkTargetC(SettingsBrew::MaxMilkTargetC);
     auto* brew = m_settings.brew();
     for (auto signal : {&SettingsBrew::steamPitcherPresetsChanged,
                         &SettingsBrew::selectedSteamPitcherChanged,

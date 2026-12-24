@@ -279,9 +279,6 @@ T.Page {
     readonly property bool milkProbePresent: SteamService.state.milkProbePresent
     // The milk temperature ends the steam, not the time.
     readonly property bool milkStopActive: SteamService.state.milkStopActive
-    // SettingsBrew::MinMilkTargetC and MaxMilkTargetC.
-    readonly property real minMilkTargetC: 30
-    readonly property real maxMilkTargetC: 85
 
     function milkText(celsius) {
         return TranslationManager.translate("steam.milk.temperature", "Milk %1")
@@ -1513,8 +1510,8 @@ T.Page {
                             id: milkTargetInput
                             Layout.preferredWidth: Theme.scaled(180)
                             // One step below the lowest target is Off, which is how the host reads it.
-                            from: Theme.cToDisplay(steamPage.minMilkTargetC) - 1
-                            to: Theme.cToDisplay(steamPage.maxMilkTargetC)
+                            from: Theme.cToDisplay(SteamService.state.minMilkTargetC) - 1
+                            to: Theme.cToDisplay(SteamService.state.maxMilkTargetC)
                             stepSize: 1
                             decimals: 0
                             suffix: Theme.tempUnitSuffix()
@@ -1524,7 +1521,7 @@ T.Page {
                                 ? Theme.cToDisplay(SteamService.state.milkTargetC) : from
                             displayText: off ? TranslationManager.translate("common.off", "Off") : ""
                             rangeText: TranslationManager.translate("common.off", "Off") + " \u2014 "
-                                       + Theme.formatTemperature(steamPage.maxMilkTargetC, 0)
+                                       + Theme.formatTemperature(SteamService.state.maxMilkTargetC, 0)
                             valueColor: off ? Theme.textSecondaryColor : Theme.temperatureColor
                             accessibleName: TranslationManager.translate("steam.label.milkTarget", "Stop at milk temperature")
                             KeyNavigation.tab: durationSlider
