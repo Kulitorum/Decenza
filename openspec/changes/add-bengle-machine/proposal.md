@@ -41,6 +41,7 @@ The machine's own features (cup warmer, lights, on-machine schedule, scale calib
 - `settings-ui`: a setting that depends on the connected machine is hidden, on its tab and in search, while the machine lacks it.
 - `stop-at-weight-learning`: a shot the machine stopped still settles for its final weight, but teaches nothing.
 - `wasm-browser-client`: quick taps on a number box or a live -/+ button all count.
+- `water-vessel-editing`: a hot water flow set during a pour lasts for that pour only.
 
 ## Impact
 

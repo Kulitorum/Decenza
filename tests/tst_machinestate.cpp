@@ -146,6 +146,29 @@ private slots:
         QCOMPARE(brew->getWaterVesselPreset(index).value("volume").toInt(), 200);
     }
 
+    void liveFlowChangeLastsForOnePour() {
+        SequenceFixture f("after");
+        auto* brew = f.settings.brew();
+        auto* hardware = f.settings.hardware();
+        brew->addWaterVesselPreset("Live flow cup", 200, "weight", 40, 85);
+        const int index = static_cast<int>(brew->waterVesselPresets().size()) - 1;
+        brew->setSelectedWaterCup(index);
+        hardware->setHotWaterFlowRate(40);
+        // As after a launch: the vessel comes from the settings, and nothing has selected it.
+        f.water = std::make_unique<RecipeWaterController>(&f.settings, &f.device, &f.state, &f.sequence,
+                                                          [] {}, &f.state);
+        for (int pour = 0; pour < 2; ++pour) {
+            f.notify(DE1::State::HotWater, DE1::SubState::Pouring);
+            QCOMPARE(hardware->hotWaterFlowRate(), 40);
+            f.water->adjustLiveFlow(50);
+            f.water->adjustLiveFlow(60);
+            QCOMPARE(hardware->hotWaterFlowRate(), 60);
+            f.notify(DE1::State::Idle, DE1::SubState::Ready);
+            QCOMPARE(hardware->hotWaterFlowRate(), 40);
+            QCOMPARE(brew->getWaterVesselPreset(index).value("flowRate").toInt(), 40);
+        }
+    }
+
     void recipeVesselSwapDeactivatesOnlyForAnotherVessel() {
         SequenceFixture f("after");
         f.setupWater(40);

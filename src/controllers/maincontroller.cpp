@@ -3869,9 +3869,9 @@ void MainController::toggleSteamHeater(const QString& reason) {
 }
 
 void MainController::setHotWaterFlowRateImmediate(int flow) {
-    if (!m_device || !m_device->isConnected() || !m_settings) return;
+    if (!m_device || !m_device->isConnected() || !m_recipeWater) return;
 
-    m_settings->hardware()->setHotWaterFlowRate(flow);
+    m_recipeWater->adjustLiveFlow(flow);
 
     m_device->writeMMR(DE1::MMR::HOT_WATER_FLOW_RATE, flow,
                        QStringLiteral("setHotWaterFlowRateImmediate"));
