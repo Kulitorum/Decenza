@@ -324,7 +324,7 @@ double MachineState::hotWaterTargetWeight() const {
 bool MachineState::adjustHotWaterTarget(double deltaG) {
     if (m_phase != Phase::HotWater || m_stopAtWeightTriggered || !m_settings
         || m_settings->brew()->waterVolumeMode() == QLatin1String("volume")
-        || !m_scale || !m_scale->isConnected() || m_scale->isFlowScale())
+        || !m_scale || !m_scale->realScaleConnected())
         return false;
 
     // The saved volume itself is unbounded (MCP, settings import), so a range-only clamp
@@ -976,7 +976,7 @@ void MachineState::beginWaterCapture()
     m_waterCapturing = true;
     m_waterWeightClosed = false;
     m_waterTareAwaitingZero = false;
-    m_waterScaleValid = m_scale && m_scale->isConnected() && !m_scale->isFlowScale()
+    m_waterScaleValid = m_scale && m_scale->realScaleConnected()
         && std::isfinite(m_scale->weight());
     m_waterWeightReference = m_waterScaleValid ? m_scale->weight() : 0;
     m_waterWeightOffset = 0;
@@ -996,7 +996,7 @@ void MachineState::beginWaterCapture()
 void MachineState::captureWaterWeight(double weight)
 {
     if (!m_waterCapturing || !m_waterScaleValid || m_waterWeightClosed) return;
-    if (!m_scale || !m_scale->isConnected() || m_scale->isFlowScale() || !std::isfinite(weight)) {
+    if (!m_scale || !m_scale->realScaleConnected() || !std::isfinite(weight)) {
         m_waterScaleValid = false;
         return;
     }
@@ -1023,7 +1023,7 @@ void MachineState::startWaterSettle()
 {
     // Without a weight to watch there is nothing to wait for. The simulator stops its scale
     // feed with the pour, and its reading has no tail.
-    if (!m_waterScaleValid || !m_scale || !m_scale->isConnected() || m_scale->isFlowScale()
+    if (!m_waterScaleValid || !m_scale || !m_scale->realScaleConnected()
         || m_scale->isSimulated()) {
         finishWaterCapture(false, true);
         return;
@@ -1123,10 +1123,7 @@ void MachineState::checkStopAtVolume() {
     // scale may have no saved address, so the isConnected() term covers it.
     bool isBasicProfile = (m_profileType == QLatin1String("settings_2a")
                         || m_profileType == QLatin1String("settings_2b"));
-    bool scaleConfigured = (m_settings && !m_settings->scaleAddress().isEmpty())
-                        || (m_settings && m_settings->useFlowScale())
-                        || (m_scale && m_scale->isConnected() && !m_scale->isFlowScale());
-    if (isBasicProfile && scaleConfigured) return;
+    if (isBasicProfile && scaleConfigured()) return;
 
     double target = m_targetVolume;
     if (target <= 0) return;
@@ -1144,6 +1141,11 @@ void MachineState::checkStopAtVolume() {
     }
 }
 
+bool MachineState::scaleConfigured() const {
+    return (m_settings && (!m_settings->scaleAddress().isEmpty() || m_settings->useFlowScale()))
+        || (m_scale && m_scale->realScaleConnected());
+}
+
 void MachineState::checkStopAtVolumeHotWater() {
     if (m_stopAtVolumeTriggered) return;
     if (!m_settings) return;
@@ -1152,10 +1154,7 @@ void MachineState::checkStopAtVolumeHotWater() {
     // With a scale configured, a safety net above the target so SAW stops first (de1app
     // hardcodes 250, too low for large volumes). Without one, volume is the primary stop.
     double target;
-    bool scaleConfigured = (m_settings && !m_settings->scaleAddress().isEmpty())
-                        || (m_settings && m_settings->useFlowScale())
-                        || (m_scale && m_scale->isConnected() && !m_scale->isFlowScale());
-    if (scaleConfigured) {
+    if (scaleConfigured()) {
         target = qMax(hotWaterTargetWeight() + 50.0, 250.0);
     } else {
         target = m_settings->brew()->waterVolume();

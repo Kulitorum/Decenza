@@ -48,6 +48,8 @@ public:
     virtual QString type() const { return QString(); }
     virtual bool isFlowScale() const { return false; }
     virtual bool isSimulated() const { return false; }
+    // The estimate from flow (FlowScale) is always connected and weighs nothing.
+    bool realScaleConnected() const { return isConnected() && !isFlowScale(); }
 
     bool simulationMode() const { return m_simulationMode; }
     void setSimulationMode(bool enabled);

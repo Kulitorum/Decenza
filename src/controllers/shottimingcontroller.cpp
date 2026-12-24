@@ -764,7 +764,7 @@ void ShotTimingController::onSettlingComplete()
     // virtual scale), it would make SAW stop late and overshoot on reconnect.
     //
     // FlowScale still SERVES SAW; it just must never train it.
-    if (!m_scale || !m_scale->isConnected() || m_scale->isFlowScale()) {
+    if (!m_scale || !m_scale->realScaleConnected()) {
         SAWT_WARN(QStringLiteral("No physical scale at settling (scale=%1), skipping learning")
                       .arg(m_scale ? m_scale->type() : QStringLiteral("none")));
         return;

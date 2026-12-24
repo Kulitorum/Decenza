@@ -3156,7 +3156,7 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
     // FlowScale derives weight from the DE1's own pump model, so comparing machine flow
     // against it would be circular.
     const ScaleDevice* scale = m_machineState ? m_machineState->scale() : nullptr;
-    if (!scale || !scale->isConnected() || scale->isFlowScale() || scale->isSimulated()) {
+    if (!scale || !scale->realScaleConnected() || scale->isSimulated()) {
         // Counted (the MCP surface reads the count) but NOT logged: the [Scale]
         // lines already say no scale is connected, and noteAutoFlowCalRejection()'s
         // cumulative line carries the reason.
@@ -4027,10 +4027,8 @@ void MainController::onEspressoCycleStarted() {
     // satisfies hasSavedScale() but is not a real scale.
     if (m_bleManager && !m_bleManager->isScaleSimulated()
         && m_bleManager->hasSavedScale() && !m_bleManager->savedScaleIsSimulated()) {
-        ScaleDevice* activeScale = m_machineState ? m_machineState->scale() : nullptr;
-        bool hasRealScale = activeScale && activeScale->isConnected()
-                            && activeScale->type() != QStringLiteral("flow");
-        if (!hasRealScale) {
+        const ScaleDevice* activeScale = m_machineState ? m_machineState->scale() : nullptr;
+        if (!activeScale || !activeScale->realScaleConnected()) {
             bool profileNeedsScale = (m_profileManager->currentProfile().targetWeight() > 0);
             if (!profileNeedsScale) {
                 for (const auto& step : m_profileManager->currentProfile().steps()) {

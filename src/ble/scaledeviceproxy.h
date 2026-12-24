@@ -30,6 +30,7 @@ class ScaleDeviceProxy : public QObject {
     // name, isFlowScale and isSimulated are CONSTANT on ScaleDevice but not here: they describe
     // *which scale is attached*, which is what this class changes.
     Q_PROPERTY(bool connected READ connected NOTIFY connectedChanged)
+    Q_PROPERTY(bool realScaleConnected READ realScaleConnected NOTIFY connectedChanged)
     Q_PROPERTY(bool simulationMode READ simulationMode WRITE setSimulationMode NOTIFY simulationModeChanged)
     Q_PROPERTY(double weight READ weight NOTIFY weightChanged)
     Q_PROPERTY(double flowRate READ flowRate NOTIFY flowRateChanged)
@@ -49,6 +50,7 @@ public:
     ScaleDevice* target() const { return m_target; }
 
     bool connected() const { return m_target && m_target->isConnected(); }
+    bool realScaleConnected() const { return m_target && m_target->realScaleConnected(); }
     bool simulationMode() const { return m_target && m_target->simulationMode(); }
     double weight() const { return m_target ? m_target->weight() : 0.0; }
     double flowRate() const { return m_target ? m_target->flowRate() : 0.0; }

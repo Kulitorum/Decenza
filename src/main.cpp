@@ -1106,7 +1106,7 @@ int main(int argc, char *argv[])
     QObject::connect(&scaleProxy, &ScaleDeviceProxy::connectedChanged, &mainController,
                      [&mainController, &scaleProxy]() {
                          mainController.mqttClient()->onScaleConnectedChanged(
-                             scaleProxy.connected() && !scaleProxy.isFlowScale());
+                             scaleProxy.realScaleConnected());
                      });
 
     QObject::connect(&timingController, &ShotTimingController::weightSampleReady,

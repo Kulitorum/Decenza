@@ -822,7 +822,7 @@ T.Page {
                     // Bean weight readout
                     Row {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        visible: ScaleDevice && ScaleDevice.connected && !ScaleDevice.isFlowScale
+                        visible: ScaleDevice.realScaleConnected
                                  && idlePage.brewUiPreferences.doseCupTareWeight > 0
                         spacing: Theme.scaled(8)
 

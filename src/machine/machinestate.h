@@ -194,6 +194,8 @@ private:
     void checkStopAtWeightHotWater(double weight);
     void checkStopAtVolume();
     void checkStopAtVolumeHotWater();
+    // A scale is expected to end the pour, whether or not it is connected.
+    bool scaleConfigured() const;
     void checkStopAtTime();
 
     DE1Device* m_device = nullptr;

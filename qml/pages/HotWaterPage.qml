@@ -234,7 +234,7 @@ T.Page {
 
     property bool isVolumeMode: String(presetDraft.values.mode || RecipeContext.preferences.waterVolumeMode) === "volume"
     // The -/+ target buttons are offered only with a physical scale, never the flow-scale estimate.
-    readonly property bool canAdjustTarget: !isVolumeMode && ScaleDevice.connected && !ScaleDevice.isFlowScale
+    readonly property bool canAdjustTarget: !isVolumeMode && ScaleDevice.realScaleConnected
     readonly property real vesselTemperature: Number(presetDraft.values.temperature
         ?? RecipeContext.preferences.waterTemperature ?? 85)
 

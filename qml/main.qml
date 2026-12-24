@@ -1230,7 +1230,7 @@ T.ApplicationWindow {
             if (Settings.primaryScaleAddress === "") return
             if (!Settings.showScaleDialogs) return
             // Another scale (USB, built-in) serves meanwhile
-            if (ScaleDevice.connected && !ScaleDevice.isFlowScale) return
+            if (ScaleDevice.realScaleConnected) return
             // Fires only after a (re)connect has given up. A mid-session drop shows
             // "Scale Disconnected"; a never-connected startup "No scale detected".
             var popupId = root.scaleDropPending ? "scaleDisconnected" : "flowScale"
@@ -2744,7 +2744,7 @@ T.ApplicationWindow {
                     AppShell.scaleDialogDeferred = false
                     // A real scale connected during warmup: discard queued scale popups
                     // (FlowScale is always "connected", so it must not suppress them)
-                    if (ScaleDevice.connected && !ScaleDevice.isFlowScale) {
+                    if (ScaleDevice.realScaleConnected) {
                         root.removeQueuedScalePopups()
                     } else if (Settings.primaryScaleAddress !== "") {
                         root.showNextPendingPopup()
@@ -3374,7 +3374,7 @@ T.ApplicationWindow {
 
         function onConnectedChanged() {
             // The flow estimate is always connected
-            if (ScaleDevice.connected && !ScaleDevice.isFlowScale) {
+            if (ScaleDevice.realScaleConnected) {
                 AccessibilityManager.announce(trAnnounceScaleConnected.text + " " + ScaleDevice.name)
             }
             // Disconnection is handled by scaleDisconnectedDialog
@@ -3386,7 +3386,7 @@ T.ApplicationWindow {
         target: ScaleDevice
 
         function onConnectedChanged() {
-            if (ScaleDevice.connected && !ScaleDevice.isFlowScale) {
+            if (ScaleDevice.realScaleConnected) {
                 root.removeQueuedScalePopups()
             }
         }

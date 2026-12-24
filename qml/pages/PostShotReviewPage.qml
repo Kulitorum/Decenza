@@ -1895,7 +1895,7 @@ T.Page {
                         return SteamService.getSteamPitcherPreset(selected)
                     }
                     readonly property string pitcherName: selectedUsable ? SteamLabels.pitcherName(selectedPreset) : ""
-                    readonly property bool realScale: ScaleDevice && ScaleDevice.connected && !ScaleDevice.isFlowScale
+                    readonly property bool realScale: ScaleDevice.realScaleConnected
                     readonly property real sessionMilk: PreparationService.state.sessionMeasuredMilkG
 
                     readonly property bool armed: PreparationService.state.milkAttemptOpen
