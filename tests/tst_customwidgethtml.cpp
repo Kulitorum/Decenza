@@ -1719,6 +1719,7 @@ void TestCustomWidgetHtml::sharedPresetDraftUsesCapturedRevisionAndExplicitReloa
             // Only the explicit reload replaces the user's draft and captures revision 13.
             root.reload();
             var reloadedHostValue = root.values.volume;
+            var reloadedRevision = root.draftRevision;
             root.setValue("volume", 225);
             root.commit();
             var second = RecipeContext.lastRequest;
@@ -1750,7 +1751,7 @@ void TestCustomWidgetHtml::sharedPresetDraftUsesCapturedRevisionAndExplicitReloa
                 firstRevision: first.expectedRevision,
                 firstVolume: first.fields.volume,
                 staleDraftKept: staleDraftKept,
-                reloadedRevision: root.draftRevision,
+                reloadedRevision: reloadedRevision,
                 reloadedHostValue: reloadedHostValue,
                 secondRevision: second.expectedRevision,
                 secondVolume: second.fields.volume
@@ -2448,6 +2449,9 @@ void TestCustomWidgetHtml::steamBusyEditorReportsRefusal()
     QVERIFY(!begin.isEmpty());
     QVERIFY(!finish.isEmpty());
     QVERIFY(!completed.isEmpty());
+    // Turned off during a save, the column would swallow the taps its number boxes hold.
+    QVERIFY(QRegularExpression(QStringLiteral(
+        R"(id: editorColumn\n(?:\s*//[^\n]*\n)*\s*enabled: SteamService\.ready\n)")).match(source).hasMatch());
     QJSEngine engine;
     const QJSValue result = engine.evaluate(QStringLiteral(R"JS(
         var pendingEditorRequestId = "", pendingEditorOperation = "", pendingEditorPresetName = "";

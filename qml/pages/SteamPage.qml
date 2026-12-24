@@ -1479,7 +1479,8 @@ T.Page {
 
                 ColumnLayout {
                     id: editorColumn
-                    enabled: steamPage.editorReady
+                    // Not editorReady: the number boxes take taps during a save.
+                    enabled: SteamService.ready
                     // The attached scrollbar sits over the Flickable's right edge (qtquicktemplates
                     // qquickscrollbar.cpp:1139-1146); reserved even while hidden so controls never shift.
                     width: editorFlick.width - editorFlick.ScrollBar.vertical.width - Theme.scaled(8)
@@ -1788,6 +1789,7 @@ T.Page {
                         RowLayout {
                             spacing: Theme.scaled(8)
                             visible: steamPage.realScaleConnected
+                            enabled: steamPage.editorReady
 
                             Text {
                                 text: SteamService.state.scaleWeight.toFixed(0) + "g"
@@ -1917,6 +1919,7 @@ T.Page {
                         Layout.fillWidth: true
                         text: TranslationManager.translate("steam.weightTimed.enable", "Enable weight-timed steaming")
                         accessibleName: text
+                        enabled: steamPage.editorReady
                         checked: SteamService.state.milkAutoCaptureEnabled
                         onToggled: {
                             steamPage.beginEditorRequest("set-milk-auto-capture",
@@ -2056,7 +2059,7 @@ T.Page {
                                 text: TranslationManager.translate("steam.lastSteam.use", "Use last steam")
                                 accessibleName: TranslationManager.translate("steam.lastSteam.useAccessiblePitcher", "Calibrate this pitcher's steam rate from your last steam session")
                                 primary: true
-                                enabled: steamRateSection.lastIsThisPitcher
+                                enabled: steamRateSection.lastIsThisPitcher && steamPage.editorReady
                                 onClicked: {
                                     steamPage.beginEditorRequest("calibrate-from-last-steam", {}, "")
                                 }
@@ -2076,6 +2079,7 @@ T.Page {
                             ? TranslationManager.translate("steam.view.timer", "Steam view: Timer")
                             : TranslationManager.translate("steam.view.chart", "Steam view: Chart")
                         accessibleName: text
+                        enabled: steamPage.editorReady
                         onClicked: steamPage.toggleSteamView()
                     }
 
@@ -2111,6 +2115,7 @@ T.Page {
                         visible: !steamPage.currentPitcherDisabled
                         text: TranslationManager.translate("steam.coaching.banner", "Show coaching banner")
                         accessibleName: text
+                        enabled: steamPage.editorReady
                         checked: steamPage.coachVisualChecked
                         onToggled: {
                             SteamService.request("set-steam-coach-visual",
@@ -2128,6 +2133,7 @@ T.Page {
                         visible: !steamPage.currentPitcherDisabled
                         text: TranslationManager.translate("steam.coaching.voice", "Speak coaching cues")
                         accessibleName: text
+                        enabled: steamPage.editorReady
                         checked: steamPage.coachAudioChecked
                         onToggled: {
                             SteamService.request("set-steam-coach-audio",
@@ -2250,7 +2256,8 @@ T.Page {
         }
         Text {
             text: steamPage.milkStopActive ? steamPage.milkText(SteamService.state.milkTargetC)
-                                           : durationSlider.effectiveValue.toFixed(0) + "s"
+                                           : (steamPage.isSteaming ? SteamService.state.steamTimeout
+                                                                   : durationSlider.effectiveValue).toFixed(0) + "s"
             visible: !steamPage.currentPitcherDisabled
             color: steamBottomBar.contentColor
             font: Theme.bodyFont
