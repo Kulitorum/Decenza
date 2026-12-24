@@ -1,9 +1,11 @@
 #include <QtTest>
 #include <QRegularExpression>
 #include <QSignalSpy>
+#include <QtEndian>
 
 #include "ble/de1device.h"
 #include "ble/protocol/de1characteristics.h"
+#include "core/settings_hardware.h"
 #include "profile/profile.h"
 #include "profile/profileframe.h"
 #include "mocks/MockTransport.h"
@@ -637,7 +639,51 @@ private slots:
         QCOMPARE(mmrWrites, accepted ? qsizetype(1) : qsizetype(0));
     }
 
+    // ===== Connect-time register writes =====
+
+    void connectWritesTheHeaterSettings() {
+        using Writes = QList<std::pair<uint32_t, uint32_t>>;
+        namespace MMR = DE1::MMR;
+
+        // Without a Settings object: de1app's documented defaults.
+        TestFixture f;
+        f.device.sendInitialSettings();
+        QCOMPARE(registerWrites(f.transport),
+                 (Writes{{MMR::FAN_THRESHOLD, 60}, {MMR::PHASE1_FLOW_RATE, 20},
+                         {MMR::PHASE2_FLOW_RATE, 40}, {MMR::HOT_WATER_IDLE_TEMP, 990},
+                         {MMR::ESPRESSO_WARMUP_TIMEOUT, 10}, {MMR::HOT_WATER_FLOW_RATE, 10},
+                         {MMR::STEAM_TWO_TAP_STOP, 1}, {MMR::STEAM_HIGHFLOW_START, 70},
+                         {MMR::TANK_TEMP_THRESHOLD, 0}}));
+
+        // A value per setting, so two swapped registers cannot both look right.
+        SettingsHardware settings;
+        settings.setHeaterWarmupFlow(21);
+        settings.setHeaterTestFlow(42);
+        settings.setHeaterIdleTemp(930);
+        settings.setHeaterWarmupTimeout(13);
+        settings.setHotWaterFlowRate(14);
+        settings.setSteamTwoTapStop(false);
+        f.device.setSettings(&settings);
+        f.transport.writes.clear();
+        f.device.writeHeaterTweaks(QStringLiteral("test"));
+        QCOMPARE(registerWrites(f.transport),
+                 (Writes{{MMR::PHASE1_FLOW_RATE, 21}, {MMR::PHASE2_FLOW_RATE, 42},
+                         {MMR::HOT_WATER_IDLE_TEMP, 930}, {MMR::ESPRESSO_WARMUP_TIMEOUT, 13},
+                         {MMR::HOT_WATER_FLOW_RATE, 14}, {MMR::STEAM_TWO_TAP_STOP, 0}}));
+    }
+
 private:
+    // Address and value of every register write, in order.
+    static QList<std::pair<uint32_t, uint32_t>> registerWrites(const MockTransport& t) {
+        QList<std::pair<uint32_t, uint32_t>> out;
+        for (const auto& w : t.writes) {
+            if (w.first != DE1::Characteristic::WRITE_TO_MMR) continue;
+            const auto* d = reinterpret_cast<const uint8_t*>(w.second.constData());
+            out.append({uint32_t(d[1]) << 16 | uint32_t(d[2]) << 8 | d[3],
+                        qFromLittleEndian<uint32_t>(d + 4)});
+        }
+        return out;
+    }
 
     static qsizetype countCalibrationWrites(const MockTransport& t) {
         qsizetype n = 0;

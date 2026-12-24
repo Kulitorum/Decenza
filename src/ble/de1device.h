@@ -283,6 +283,9 @@ public slots:
     // sendMachineSettings() would clobber them.
     void resendLastShotSettings();
 
+    // The user's heater calibration, hot water flow and steam stop mode.
+    void writeHeaterTweaks(const QString& reason);
+
     // MMR write. Identical writes to the same register are deduped against
     // m_lastMMRValues (a session log showed ~30 identical flush-flow MMR bursts
     // in 2.5 s from convergent slider signals). `reason` tags the [DE1][MMR]

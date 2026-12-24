@@ -2203,30 +2203,11 @@ void DE1Device::sendInitialSettings() {
     writeMMR(DE1::MMR::FAN_THRESHOLD, m_settings ? m_settings->fanThreshold() : 60,
              QStringLiteral("connect-setup"));
 
-    // Heater tweaks — matches de1app's set_heater_tweaks()
-    const QString kTweaks = QStringLiteral("heater-tweaks");
-    if (m_settings) {
-        writeMMR(DE1::MMR::PHASE1_FLOW_RATE, m_settings->heaterWarmupFlow(), kTweaks);
-        writeMMR(DE1::MMR::PHASE2_FLOW_RATE, m_settings->heaterTestFlow(), kTweaks);
-        writeMMR(DE1::MMR::HOT_WATER_IDLE_TEMP, m_settings->heaterIdleTemp(), kTweaks);
-        writeMMR(DE1::MMR::ESPRESSO_WARMUP_TIMEOUT, m_settings->heaterWarmupTimeout(), kTweaks);
-        writeMMR(DE1::MMR::HOT_WATER_FLOW_RATE, m_settings->hotWaterFlowRate(), kTweaks);
-        writeMMR(DE1::MMR::STEAM_TWO_TAP_STOP, m_settings->steamTwoTapStop() ? 1 : 0, kTweaks);
-        writeMMR(DE1::MMR::STEAM_HIGHFLOW_START, 70, kTweaks);
-        writeMMR(DE1::MMR::TANK_TEMP_THRESHOLD, 0, kTweaks);
-    } else {
-        // No Settings object: de1app's documented defaults, tagged distinctly
-        // from values a user chose.
-        const QString kDefaults = QStringLiteral("heater-tweaks-defaults");
-        writeMMR(DE1::MMR::PHASE1_FLOW_RATE, 20, kDefaults);
-        writeMMR(DE1::MMR::PHASE2_FLOW_RATE, 40, kDefaults);
-        writeMMR(DE1::MMR::HOT_WATER_IDLE_TEMP, 990, kDefaults);
-        writeMMR(DE1::MMR::ESPRESSO_WARMUP_TIMEOUT, 10, kDefaults);
-        writeMMR(DE1::MMR::HOT_WATER_FLOW_RATE, 10, kDefaults);
-        writeMMR(DE1::MMR::STEAM_TWO_TAP_STOP, 1, kDefaults);
-        writeMMR(DE1::MMR::STEAM_HIGHFLOW_START, 70, kDefaults);
-        writeMMR(DE1::MMR::TANK_TEMP_THRESHOLD, 0, kDefaults);
-    }
+    const QString kTweaks = m_settings ? QStringLiteral("heater-tweaks")
+                                       : QStringLiteral("heater-tweaks-defaults");
+    writeHeaterTweaks(kTweaks);
+    writeMMR(DE1::MMR::STEAM_HIGHFLOW_START, 70, kTweaks);
+    writeMMR(DE1::MMR::TANK_TEMP_THRESHOLD, 0, kTweaks);
 
     // No profile here, unlike de1app (later_new_de1_connection_setup →
     // de1_send_shot_frames): the user's profile and steam/hot-water settings
@@ -2248,6 +2229,17 @@ void DE1Device::sendInitialSettings() {
     // MainController applies user settings (profile upload, steam/hotwater/
     // flush settings, water refill level, flow calibration) on this.
     emit initialSettingsComplete();
+}
+
+// de1app's set_heater_tweaks(), with its documented defaults when there is no Settings object.
+void DE1Device::writeHeaterTweaks(const QString& reason) {
+    const SettingsHardware* s = m_settings;
+    writeMMR(DE1::MMR::PHASE1_FLOW_RATE, s ? s->heaterWarmupFlow() : 20, reason);
+    writeMMR(DE1::MMR::PHASE2_FLOW_RATE, s ? s->heaterTestFlow() : 40, reason);
+    writeMMR(DE1::MMR::HOT_WATER_IDLE_TEMP, s ? s->heaterIdleTemp() : 990, reason);
+    writeMMR(DE1::MMR::ESPRESSO_WARMUP_TIMEOUT, s ? s->heaterWarmupTimeout() : 10, reason);
+    writeMMR(DE1::MMR::HOT_WATER_FLOW_RATE, s ? s->hotWaterFlowRate() : 10, reason);
+    writeMMR(DE1::MMR::STEAM_TWO_TAP_STOP, (!s || s->steamTwoTapStop()) ? 1 : 0, reason);
 }
 
 void DE1Device::setShotSettings(double steamTemp, int steamDuration,
