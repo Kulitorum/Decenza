@@ -27,6 +27,7 @@
 
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <utility>
 
 namespace {
@@ -75,6 +76,8 @@ NativeSteamServiceSource::NativeSteamServiceSource(MainController& controller,
     , m_editor(*controller.steamPageEditor())
     , m_preparation(*controller.preparation())
 {
+    setMinMilkTargetC(SettingsBrew::MinMilkTargetC);
+    setMaxMilkTargetC(SettingsBrew::MaxMilkTargetC);
     auto* brew = m_settings.brew();
     for (auto signal : {&SettingsBrew::steamPitcherPresetsChanged,
                         &SettingsBrew::selectedSteamPitcherChanged,
@@ -83,6 +86,7 @@ NativeSteamServiceSource::NativeSteamServiceSource(MainController& controller,
                         &SettingsBrew::steamTimeoutChanged,
                         &SettingsBrew::steamFlowChanged,
                         &SettingsBrew::steamAutoFlushSecondsChanged,
+                        &SettingsBrew::milkTargetCChanged,
                         &SettingsBrew::milkAutoCaptureEnabledChanged,
                         &SettingsBrew::lastSteamMilkGChanged,
                         &SettingsBrew::lastSteamTimeSChanged,
@@ -214,6 +218,7 @@ void NativeSteamServiceSource::refreshSnapshot()
         setSteamTimeout(brew->steamTimeout());
         setSteamFlow(brew->steamFlow());
         setSteamAutoFlushSeconds(brew->steamAutoFlushSeconds());
+        setMilkTargetC(brew->milkTargetC());
         setMilkAutoCaptureEnabled(brew->milkAutoCaptureEnabled());
         setLastSteamMilkG(brew->lastSteamMilkG());
         setLastSteamTimeS(brew->lastSteamTimeS());
@@ -251,6 +256,10 @@ void NativeSteamServiceSource::refreshSnapshot()
     setScaleIsFlowScale(m_scale.isFlowScale());
     setScaleWeight(m_machineState.scaleWeight());
     setSteamTemperatureActual(m_device.steamTemperature());
+    const std::optional<double> milk = m_device.milkTemperature();
+    setMilkProbePresent(milk.has_value());
+    setMilkTemperatureC(milk.value_or(0.0));
+    setMilkStopActive(m_machineState.steamEndsAtMilkTemperature());
     setPlannedSteamDurationSec(m_preparation.plannedSteamDurationSec(
         preset, milkAutoCaptureEnabled(), steamTimeout()));
     setSteamHeaterOn(m_controller.steamHeaterOn());
@@ -353,8 +362,14 @@ QVariantMap NativeSteamServiceSource::execute(QString operation,
                            {QStringLiteral("operation"), operation}};
     };
 
-    if (operation == QStringLiteral("steam-editor"))
-        return editorOperation(fields, expectedRevision);
+    // Publish changed settings before the reply. The client takes the reply as "saved": it
+    // shows the published value from then on, and its next edit names the published revision.
+    if (operation == QStringLiteral("steam-editor")) {
+        const QVariantMap reply = editorOperation(fields, expectedRevision);
+        if (m_settingsDirty)
+            refreshSnapshot();
+        return reply;
+    }
 
     const bool machineAction = operation == QStringLiteral("steam-prepare")
         || operation == QStringLiteral("steam-select-pitcher")
@@ -412,6 +427,25 @@ QVariantMap NativeSteamServiceSource::execute(QString operation,
         } else {
             message = QStringLiteral("A connected scale is required to tare.");
         }
+    } else if (operation == QStringLiteral("set-milk-target")
+               && ServiceValue::hasExactKeys(fields, {QStringLiteral("value"), QStringLiteral("expectedValue")})) {
+        double value = 0.0;
+        double expected = 0.0;
+        auto* brew = m_settings.brew();
+        if (ServiceValue::finiteNumber(fields.value(QStringLiteral("value")), &value)
+            && ServiceValue::finiteNumber(fields.value(QStringLiteral("expectedValue")), &expected)
+            && expected == brew->milkTargetC()) {
+            brew->setMilkTargetC(value);
+            success = true;
+        } else {
+            message = QStringLiteral("The milk temperature target changed or is invalid.");
+        }
+    } else if (operation == QStringLiteral("step-milk-target")
+               && ServiceValue::hasExactKeys(fields, {QStringLiteral("delta")})) {
+        double delta = 0.0;
+        success = ServiceValue::finiteNumber(fields.value(QStringLiteral("delta")), &delta);
+        if (success)
+            m_settings.brew()->stepMilkTargetC(delta);
     } else if (operation == QStringLiteral("set-steam-view-mode")
                && ServiceValue::hasExactKeys(fields, {QStringLiteral("value"), QStringLiteral("expectedValue")})) {
         const QVariant value = fields.value(QStringLiteral("value"));
@@ -482,7 +516,9 @@ QVariantMap NativeSteamServiceSource::execute(QString operation,
 
     if (!success && message.isEmpty())
         message = QStringLiteral("Unknown Steam operation or invalid fields.");
-    if (success)
+    if (m_settingsDirty)
+        refreshSnapshot();
+    else if (success)
         scheduleRefresh();
     return finish(success, message, result);
 }

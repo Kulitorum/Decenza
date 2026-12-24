@@ -54,6 +54,8 @@ class SettingsBrew : public QObject {
     // SteamHeaterPolicy is the one place they are resolved.
     Q_PROPERTY(bool keepWarmWhenIdle READ keepWarmWhenIdle WRITE setKeepWarmWhenIdle NOTIFY keepWarmWhenIdleChanged FINAL)
     Q_PROPERTY(bool letRecipeDecide READ letRecipeDecide WRITE setLetRecipeDecide NOTIFY letRecipeDecideChanged FINAL)
+    // °C, for every pitcher. 0 = off. Used only while a milk probe reads.
+    Q_PROPERTY(double milkTargetC READ milkTargetC WRITE setMilkTargetC NOTIFY milkTargetCChanged FINAL)
     Q_PROPERTY(int steamAutoFlushSeconds READ steamAutoFlushSeconds WRITE setSteamAutoFlushSeconds NOTIFY steamAutoFlushSecondsChanged FINAL)
 
     // Steam pitcher presets
@@ -161,6 +163,13 @@ public:
 
     bool letRecipeDecide() const;
     void setLetRecipeDecide(bool let);
+
+    // de1app's range (Streamline skin.tcl) and its default, 60 (machine.tcl).
+    static constexpr double MinMilkTargetC = 30.0;
+    static constexpr double MaxMilkTargetC = 85.0;
+    double milkTargetC() const;
+    void setMilkTargetC(double celsius);  // below the minimum is off
+    void stepMilkTargetC(double delta);   // stops at the minimum, never turns it off
 
     int steamAutoFlushSeconds() const;
     void setSteamAutoFlushSeconds(int seconds);
@@ -286,8 +295,7 @@ public:
     void setWaterVolumeMode(const QString& mode);
 
     // 0 in "weight" mode, disabling the DE1 flowmeter auto-stop (the scale
-    // stops it). Every setShotSettings() call site must use this, or the
-    // ShotSettings drift detector trips on BLE echo reordering.
+    // stops it). Only sendShotSettings() (controllers/shotsettings.h) sends it.
     int effectiveHotWaterVolume() const;
 
     double hotWaterSawOffset() const;
@@ -374,6 +382,7 @@ signals:
     void steamDisabledChanged();
     void keepWarmWhenIdleChanged();
     void letRecipeDecideChanged();
+    void milkTargetCChanged();
     void steamAutoFlushSecondsChanged();
     void steamPitcherPresetsChanged();
     void selectedSteamPitcherChanged();

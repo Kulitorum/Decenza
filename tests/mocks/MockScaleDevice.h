@@ -27,6 +27,7 @@ public:
 
     // Test helpers — expose protected setters
     void mockSetConnected(bool connected) { setConnected(connected); }
+    using ScaleDevice::markExpectedDisconnect;
     void mockSetWeight(double weight) { setWeight(weight); }
     // Number of tare() commands issued. Callers that gate WHEN a tare may be sent
     // need to assert on "no tare was sent", which no signal can express.

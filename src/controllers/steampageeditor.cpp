@@ -178,7 +178,7 @@ bool SteamPageEditor::dispatch(const SteamEditRequest::Command& command,
         break;
     case SteamEditRequest::Operation::StoreCurrentPitcherWeight: {
         const auto* scale = m_machineState ? m_machineState->scale() : nullptr;
-        if (!scale || !scale->isConnected() || scale->isFlowScale()) {
+        if (!scale || !scale->realScaleConnected()) {
             message = QStringLiteral("A connected weight scale is required to weigh the pitcher.");
             break;
         }

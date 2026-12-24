@@ -39,6 +39,9 @@ Use `EquipmentService` as a concrete example:
 3. Keep unsaved drafts and normal navigation local to each client. Machine
    operations and preparation workflows belong to the host. Leaving a page or
    closing a browser must not implicitly cancel another client's operation.
+   A `ValueInput` that saves to the host binds `saving` and saves in `onValueCommitted`,
+   and neither it nor anything around it is disabled by that save; a live -/+ button
+   sends a step, not a value. Otherwise quick taps are lost.
 4. For destinations and browser history, follow the single navigation procedure in
    [QML_NAVIGATION.md](QML_NAVIGATION.md).
 5. Add each new shared QML file to the native `CMakeLists.txt` and Wasm

@@ -2,6 +2,7 @@
 
 #include "ble/de1device.h"
 #include "ble/protocol/de1characteristics.h"
+#include "machine/models/machinemodels.h"
 #include "mocks/MockTransport.h"
 
 // Guards the GHC "headless" gate default (PR Kulitorum/Decenza#1470). m_isHeadless means "the
@@ -61,6 +62,12 @@ private slots:
         f.device.parseStateInfo(statePayload(DE1::State::Idle, DE1::SubState::Ready));
         f.device.parseStateInfo(QByteArray(1, '\0'));  // a Sleep byte with no substate
         QCOMPARE(f.device.state(), DE1::State::Idle);
+    }
+
+    void aScanRecognisesTheMachinesByName() {
+        QVERIFY(MachineModels::isMachineBluetoothName(QStringLiteral("DE1")));
+        QVERIFY(MachineModels::isMachineBluetoothName(QStringLiteral("Bengle-1234")));
+        QVERIFY(!MachineModels::isMachineBluetoothName(QStringLiteral("Decent Scale")));
     }
 
     void defaultsToHeadless() {
@@ -199,14 +206,16 @@ private slots:
         QTest::addColumn<bool>("headless");
         QTest::addColumn<bool>("deferred");
         QTest::addColumn<bool>("ghcConfirmed");
-        QTest::newRow("unknown-ghc") << 0 << false << true << true;
-        QTest::newRow("pre-native-ghc") << 1352 << false << true << true;
-        QTest::newRow("native-boundary-ghc") << 1356 << false << false << true;
-        QTest::newRow("post-native-ghc") << 1358 << false << false << true;
-        QTest::newRow("pre-native-no-ghc") << 1352 << true << false << true;
-        QTest::newRow("unknown-firmware-ghc-unread") << 0 << true << true << false;
-        QTest::newRow("old-firmware-ghc-unread") << 1352 << true << true << false;
-        QTest::newRow("native-firmware-ghc-unread") << 1356 << true << false << false;
+        QTest::addColumn<int>("machineModel");
+        QTest::newRow("unknown-ghc") << 0 << false << true << true << 0;
+        QTest::newRow("pre-native-ghc") << 1352 << false << true << true << 0;
+        QTest::newRow("native-boundary-ghc") << 1356 << false << false << true << 0;
+        QTest::newRow("post-native-ghc") << 1358 << false << false << true << 0;
+        QTest::newRow("pre-native-no-ghc") << 1352 << true << false << true << 0;
+        QTest::newRow("unknown-firmware-ghc-unread") << 0 << true << true << false << 0;
+        QTest::newRow("old-firmware-ghc-unread") << 1352 << true << true << false << 0;
+        QTest::newRow("native-firmware-ghc-unread") << 1356 << true << false << false << 0;
+        QTest::newRow("bengle-above-the-de1-threshold") << 1358 << false << true << true << 128;
     }
 
     void coldTransportUsesTheMaintenanceHandler() {
@@ -214,7 +223,9 @@ private slots:
         QFETCH(bool, headless);
         QFETCH(bool, deferred);
         QFETCH(bool, ghcConfirmed);
+        QFETCH(int, machineModel);
         TestFixture f;
+        f.device.selectModel(machineModel);
         f.device.m_firmwareBuildNumber = firmwareBuild;
         if (ghcConfirmed)
             f.device.parseMMRResponse(DE1Device::buildMMRPayload(DE1::MMR::GHC_INFO, headless ? 0 : 7));

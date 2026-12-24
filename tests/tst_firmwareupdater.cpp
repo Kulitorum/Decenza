@@ -20,6 +20,7 @@
 #include "ble/de1device.h"
 #include "ble/protocol/de1characteristics.h"
 #include "ble/protocol/firmwarepackets.h"
+#include "machine/models/machinemodels.h"
 #include "mocks/MockTransport.h"
 #include "remote/updateservicesource.h"
 #include "remote/importservicesource.h"
@@ -136,6 +137,7 @@ private:
 
         Fixture(bool useDeviceVersion = false) : updater(&device, &cache) {
             device.setTransport(&transport);
+            transport.answerRegister(DE1::MMR::MACHINE_MODEL, MachineModels::kDe1Pro);
             cache.m_cacheRoot = tmp.path();
 
             // Fast timings so the test runs in milliseconds.
@@ -997,7 +999,10 @@ private slots:
     }
 
     void bundledDownloadFailure_surfacesGenericNonRetryableError() {
+        MockTransport transport;
         DE1Device device;
+        device.setTransport(&transport);
+        transport.answerRegister(DE1::MMR::MACHINE_MODEL, MachineModels::kDe1Pro);
         DE1::Firmware::FirmwareAssetCache cache;
         FirmwareUpdater updater(&device, &cache);
         updater.setPreconditionProvider([]{ return true; });
@@ -1037,6 +1042,59 @@ private slots:
         QVERIFY(f.updater.updateAvailable());
         QVERIFY(f.updater.isDowngrade());
         QCOMPARE(f.updater.availableVersion(), 1333);
+    }
+
+    // The bundled builds are the DE1's, and model 128 is a Bengle.
+    void bundledFirmwareIsOnlyForTheMachineItWasBuiltFor() {
+        Fixture f;
+        DE1::Firmware::FirmwareAssetCache::CheckResult r;
+        r.kind = DE1::Firmware::FirmwareAssetCache::CheckResult::Newer;
+        r.remoteVersion = 1352;
+        emit f.cache.checkFinished(r);
+        QVERIFY(f.updater.updateAvailable());
+        const auto state = f.updater.state();
+        const QRegularExpression refused(QStringLiteral("startUpdate refused"));
+
+        QSignalSpy changed(&f.updater, &FirmwareUpdater::availabilityChanged);
+        f.transport.answerRegister(DE1::MMR::MACHINE_MODEL, 128);
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(f.updater.unsupportedMachine());
+        QVERIFY(!f.updater.updateAvailable());
+        QCOMPARE(f.updater.availableVersion(), 0);
+        QTest::ignoreMessage(QtWarningMsg, refused);
+        f.updater.startUpdate();
+        QCOMPARE(f.updater.state(), state);
+
+        // Not known yet is not a mismatch, but it is no reason to flash either.
+        f.transport.setConnectedSim(false);
+        QVERIFY(!f.updater.unsupportedMachine());
+        f.transport.setConnectedSim(true);
+        QVERIFY(!f.updater.unsupportedMachine());
+        QCOMPARE(f.updater.availableVersion(), 1352);
+        QVERIFY(!f.updater.updateAvailable());
+        QTest::ignoreMessage(QtWarningMsg, refused);
+        f.updater.startUpdate();
+        QCOMPARE(f.updater.state(), state);
+
+        f.transport.answerRegister(DE1::MMR::MACHINE_MODEL, 3);
+        QVERIFY(!f.updater.unsupportedMachine());
+        QVERIFY(f.updater.updateAvailable());
+    }
+
+    // A failed flash may be the reason the machine no longer says what it is.
+    void aFailedUpdateCanBeRetriedWithTheModelUnread() {
+        Fixture f;
+        writeCachedBlob(&f.updater, &f.cache, makeFirmwareBlob(1352));
+        f.updater.setPreconditionProvider([]{ return false; });
+        f.updater.startUpdate();
+        QCOMPARE(f.updater.state(), FirmwareUpdater::State::Failed);
+
+        f.transport.setConnectedSim(false);
+        f.transport.setConnectedSim(true);
+        QCOMPARE(f.device.machineModel(), 0);
+        f.updater.setPreconditionProvider([]{ return true; });
+        f.updater.retry();
+        QTRY_COMPARE(f.updater.state(), FirmwareUpdater::State::Uploading);
     }
 
     void dismissedBannerReappearsOnNewerVersion() {

@@ -7,6 +7,11 @@ uint8_t BinaryCodec::encodeU8P4(double value) {
     return static_cast<uint8_t>(std::round(value * 16.0));
 }
 
+uint8_t BinaryCodec::encodeU8D1(double value) {
+    value = std::clamp(value, 0.0, 25.5);  // 255/10 — max representable in uint8_t
+    return static_cast<uint8_t>(std::round(value * 10.0));
+}
+
 uint8_t BinaryCodec::encodeU8P1(double value) {
     value = std::clamp(value, 0.0, 127.5);  // 255/2 — max representable in uint8_t
     return static_cast<uint8_t>(std::round(value * 2.0));

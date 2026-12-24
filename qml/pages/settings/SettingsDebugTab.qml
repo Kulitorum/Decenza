@@ -236,6 +236,16 @@ Item {
         onFailed: function(message) { debugActionError.show(message) }
     }
     PreferenceWrite {
+        id: simulatedModelWrite
+        domain: "app"
+        onFailed: function(message) { debugActionError.show(message) }
+    }
+    PreferenceWrite {
+        id: simulatedMilkProbeWrite
+        domain: "app"
+        onFailed: function(message) { debugActionError.show(message) }
+    }
+    PreferenceWrite {
         id: developerTranslationUploadWrite
         domain: "app"
         onFailed: function(message) { debugActionError.show(message) }
@@ -620,6 +630,65 @@ Item {
                             debugTab.debugPreferences["app.simulatedScaleEnabled"] !== false)
                         accessibleName: TranslationManager.translate("debug.simulatedScaleEnabled", "Simulated Scale")
                         onToggled: debugTab.writeDebugPreference(simulatedScaleWrite, "simulatedScaleEnabled", checked)
+                    }
+                }
+
+                RowLayout {
+                    id: simulatedModelRow
+                    readonly property var models: debugTab.debugPreferences["app.simulatedModels"] || []
+                    readonly property int selectedIndex: {
+                        const number = simulatedModelWrite.displayedValue("simulatedModel",
+                            debugTab.debugPreferences["app.simulatedModel"])
+                        return models.findIndex(row => row.number === number)
+                    }
+
+                    Layout.fillWidth: true
+                    spacing: Theme.scaled(20)
+                    visible: debugTab.debugPreferences["app.simulationMode"] === true
+
+                    Tr {
+                        key: "debug.simulatedModel"
+                        fallback: "Simulated Machine"
+                        color: Theme.textColor
+                        font.pixelSize: Theme.scaled(14)
+                        Accessible.ignored: true
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    StyledComboBox {
+                        Layout.preferredWidth: Theme.scaled(200)
+                        accessibleLabel: TranslationManager.translate("debug.simulatedModel", "Simulated Machine")
+                        model: simulatedModelRow.models.map(row => row.label)
+                        currentIndex: simulatedModelRow.selectedIndex
+                        onActivated: function(index) {
+                            debugTab.writeDebugPreference(simulatedModelWrite, "simulatedModel",
+                                                          simulatedModelRow.models[index].number)
+                        }
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.scaled(20)
+                    visible: simulatedModelRow.visible
+                             && simulatedModelRow.models[simulatedModelRow.selectedIndex]?.milkProbe === true
+
+                    Tr {
+                        key: "debug.simulatedMilkProbe"
+                        fallback: "Simulated Milk Probe"
+                        color: Theme.textColor
+                        font.pixelSize: Theme.scaled(14)
+                        Accessible.ignored: true
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    StyledSwitch {
+                        checked: simulatedMilkProbeWrite.displayedValue("simulatedMilkProbe",
+                            debugTab.debugPreferences["app.simulatedMilkProbe"] === true)
+                        accessibleName: TranslationManager.translate("debug.simulatedMilkProbe", "Simulated Milk Probe")
+                        onToggled: debugTab.writeDebugPreference(simulatedMilkProbeWrite, "simulatedMilkProbe", checked)
                     }
                 }
             }

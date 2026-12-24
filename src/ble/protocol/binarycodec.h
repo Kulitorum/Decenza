@@ -10,6 +10,9 @@ public:
     // pressure (bar), flow (mL/s); range 0-15.9375
     static uint8_t encodeU8P4(double value);
 
+    // pressure (bar), flow (mL/s) in decimal steps of 0.1 (D for decimal); range 0-25.5
+    static uint8_t encodeU8D1(double value);
+
     // temperature (Celsius); range 0-127.5
     static uint8_t encodeU8P1(double value);
 

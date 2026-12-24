@@ -108,6 +108,10 @@ endfunction()
 # Source file sets for reuse across tests
 set(MACHINE_SOURCES
     ${CMAKE_SOURCE_DIR}/src/machine/machinestate.cpp
+    ${CMAKE_SOURCE_DIR}/src/machine/models/machinemodels.cpp
+    ${CMAKE_SOURCE_DIR}/src/machine/models/profilewire.cpp
+    ${CMAKE_SOURCE_DIR}/src/machine/models/de1/de1model.cpp
+    ${CMAKE_SOURCE_DIR}/src/machine/models/bengle/benglemodel.cpp
 )
 
 set(BLE_SOURCES
@@ -619,6 +623,8 @@ add_library(decenza_preparationtestlib STATIC
     ${CMAKE_SOURCE_DIR}/src/controllers/steamautoflushcontroller.h
     ${CMAKE_SOURCE_DIR}/src/controllers/steamautoflushcontroller.cpp
     ${CMAKE_SOURCE_DIR}/src/ble/scaledeviceproxy.cpp
+    ${CMAKE_SOURCE_DIR}/src/ble/activescale.cpp
+    ${CMAKE_SOURCE_DIR}/src/ble/scales/integratedscale.cpp
 )
 set_target_properties(decenza_preparationtestlib PROPERTIES AUTOMOC ON AUTOMOC_PATH_PREFIX OFF)
 target_compile_definitions(decenza_preparationtestlib PUBLIC DECENZA_TESTING)
@@ -626,7 +632,7 @@ target_include_directories(decenza_preparationtestlib PUBLIC ${CMAKE_SOURCE_DIR}
 target_link_libraries(decenza_preparationtestlib PUBLIC decenza_testlib Qt6::Qml)
 add_decenza_test(tst_stableweightcapture tst_stableweightcapture.cpp)
 target_link_libraries(tst_stableweightcapture PRIVATE decenza_preparationtestlib)
-add_decenza_test(tst_preparationcontroller tst_preparationcontroller.cpp mocks/MockScaleDevice.h)
+add_decenza_test(tst_preparationcontroller tst_preparationcontroller.cpp mocks/MockScaleDevice.h mocks/MockTransport.h)
 target_link_libraries(tst_preparationcontroller PRIVATE decenza_preparationtestlib)
 add_decenza_test(tst_steamautoflushcontroller tst_steamautoflushcontroller.cpp)
 target_link_libraries(tst_steamautoflushcontroller PRIVATE decenza_preparationtestlib)
@@ -648,6 +654,7 @@ add_decenza_test(tst_de1simulator
 # --- tst_livesteamcoach: during-steam coaching milestones, gating, completion ---
 add_decenza_test(tst_livesteamcoach
     tst_livesteamcoach.cpp
+    mocks/MockTransport.h
     ${CMAKE_SOURCE_DIR}/src/ai/livesteamcoach.cpp
 )
 
@@ -2399,8 +2406,6 @@ add_library(decenza_webclienttestlib STATIC
     ${CMAKE_SOURCE_DIR}/src/webclient/remotescaledevice.cpp
     ${CMAKE_SOURCE_DIR}/src/webclient/remoteblemanager.h
     ${CMAKE_SOURCE_DIR}/src/webclient/remoteblemanager.cpp
-    ${CMAKE_SOURCE_DIR}/src/webclient/remoteusbscalemanager.h
-    ${CMAKE_SOURCE_DIR}/src/webclient/remoteusbscalemanager.cpp
     ${CMAKE_SOURCE_DIR}/src/webclient/remotemachinestate.h
     ${CMAKE_SOURCE_DIR}/src/webclient/remotemachinestate.cpp
     ${CMAKE_SOURCE_DIR}/src/webclient/remotemaincontroller.h

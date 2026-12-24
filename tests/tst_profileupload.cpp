@@ -355,28 +355,11 @@ private slots:
     // reached the machine.
 
 private:
-    // Decode the value from a 20-byte MMR write payload targeting `address`,
-    // or return -1 if the payload addresses a different register.
-    static int mmrValueIfAddress(const QByteArray& payload, uint32_t address) {
-        if (payload.size() != 20) return -1;
-        const uint32_t addr = (static_cast<uint8_t>(payload[1]) << 16)
-                            | (static_cast<uint8_t>(payload[2]) << 8)
-                            |  static_cast<uint8_t>(payload[3]);
-        if (addr != address) return -1;
-        return static_cast<uint8_t>(payload[4])
-             | (static_cast<uint8_t>(payload[5]) << 8)
-             | (static_cast<uint8_t>(payload[6]) << 16)
-             | (static_cast<uint8_t>(payload[7]) << 24);
-    }
-
     // Find the tank-threshold MMR write in the captured transport writes.
     // Returns the decoded value, or -1 if no such write was queued.
     static int queuedTankPreheatValue(const MockTransport& transport) {
-        for (const auto& w : transport.writes) {
-            if (w.first != DE1::Characteristic::WRITE_TO_MMR) continue;
-            const int value = mmrValueIfAddress(w.second, DE1::MMR::TANK_TEMP_THRESHOLD);
-            if (value >= 0) return value;
-        }
+        for (const auto& [address, value] : transport.registerWrites())
+            if (address == DE1::MMR::TANK_TEMP_THRESHOLD) return static_cast<int>(value);
         return -1;
     }
 

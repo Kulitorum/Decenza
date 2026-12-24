@@ -13,9 +13,9 @@ class TranslationManager;
 // advisor) that runs cheap checks on live steam telemetry and emits at most one
 // short cue at a time, favouring silence.
 //
-// The DE1 does not measure milk temperature, so cues follow elapsed steam time
-// against the target duration (Settings.brew.steamTimeout): stretch at the start,
-// roll in the middle, "almost" near the end. The "done" cue fires from
+// Cues follow elapsed steam time against the target duration
+// (Settings.brew.steamTimeout): stretch at the start, roll in the middle,
+// "almost" near the end. The "done" cue fires from
 // MachineState::steamFlowStopped(), not a predicted time, so drift within
 // COMPLETION_WINDOW_SEC cannot miss it. An early manual stop stays silent.
 //
@@ -31,6 +31,9 @@ class TranslationManager;
 // preset is ruined long before "Almost there". Without it the coach shows and
 // speaks one "milk weight not captured" pill, so an audio-only user is not left
 // with unexplained silence, and otherwise behaves as if the feature were off.
+//
+// A steam the machine ends at a milk temperature has no known length, so it gets the
+// stretch cue alone, whether or not the milk was weighed.
 //
 // Each milestone latches once per steam (at most four cues); that is the only
 // rate control.
@@ -101,6 +104,8 @@ private slots:
 
 private:
     bool coachingActive() const { return m_visualEnabled || m_audioEnabled; }
+    // 0 when nothing says how long this steam will be.
+    int targetSeconds() const;
     // Picks at most one cue, in priority order.
     void evaluate();
     // Deduped by `id` against the active cue. `speak` is honored only when the

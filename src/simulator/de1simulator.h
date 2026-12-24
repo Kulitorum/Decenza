@@ -9,9 +9,11 @@
 #include <QTimer>
 #include <QElapsedTimer>
 #include <array>
+#include <optional>
 #include "../ble/protocol/de1characteristics.h"
 #include "../ble/de1device.h"
 #include "../profile/profile.h"
+#include "simulatedbengle.h"
 
 /**
  * Physics model based on research from:
@@ -42,6 +44,14 @@ public:
     void setDose(double grams);
     void setGrindSetting(const QString& setting);
 
+    // Starts over as this model, with nothing written to it yet.
+    void setModel(const MachineModel& model);
+    // Read only by a model that can have one.
+    void setMilkProbe(bool attached);
+    void writeRegister(uint32_t address, uint32_t value);
+    // The tick loop does this during an operation. A real machine also does it when idle.
+    void publishSample();
+
     // The firmware's GHC rule for a request no one tapped for. Models build 1359:
     // HotWater within ESPRESSO_HOT_WATER_WINDOW_MS of an espresso returning to Idle.
     static constexpr qint64 ESPRESSO_HOT_WATER_WINDOW_MS = 5000;
@@ -51,6 +61,7 @@ public:
     bool acceptsUnattendedStart(DE1::State requested) const;
 #ifdef DECENZA_TESTING
     void setSteamPurgeSecondsForTesting(double seconds) { m_steamPurgeSeconds = seconds; }
+    void setPreheatSecondsForTesting(double seconds) { m_preheatSeconds = seconds; }
 #endif
 
 public slots:
@@ -79,7 +90,6 @@ signals:
     void subStateChanged();
     void shotSampleReceived(const ShotSample& sample);
     void scaleWeightChanged(double weight);
-    void idleSteamTempChanged(double steamTempC);
 
 private slots:
     void onSimulationTimerTick();
@@ -90,6 +100,8 @@ private:
     void stopOperation();
     // Also publishes the zero to the scale.
     void resetYield();
+    void setCupWeight(double grams, double time);
+    ShotSample sample() const;
 
     // Profile execution
     void executeFrame();
@@ -148,6 +160,11 @@ private:
     double m_totalVolume = 0.0;     // Total water into puck
     double m_outputVolume = 0.0;    // Water that has exited puck (yield)
     double m_scaleWeight = 0.0;
+    double m_reportedWeight = 0.0;  // with the scale's noise
+    double m_weightFlow = 0.0;      // g/s
+
+    std::optional<SimulatedBengle> m_bengle;
+    bool m_milkProbe = false;
 
     // Plumbing state
     double m_plumbingVolume = 0.0;      // Water accumulated in hoses during preheat
@@ -246,6 +263,7 @@ private:
 
     int m_tickCount = 0;  // For 5Hz sample output
     double m_steamPurgeSeconds = STEAM_PURGE_SECONDS;
+    double m_preheatSeconds = PREHEAT_DURATION;
 };
 
 #endif  // DECENZA_SIMULATOR

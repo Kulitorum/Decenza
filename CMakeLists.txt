@@ -743,6 +743,7 @@ set(SOURCES
     src/ble/bletransport.cpp
     src/ble/scaledevice.cpp
     src/ble/scaledeviceproxy.cpp
+    src/ble/activescale.cpp
     src/ble/scales/scalefactory.cpp
     src/ble/scales/scaletypeids.cpp
     src/ble/scales/decentscale.cpp
@@ -768,11 +769,16 @@ set(SOURCES
     src/ble/scales/variaakuscale.cpp
     src/ble/scales/timemorescale.cpp
     src/ble/scales/flowscale.cpp
+    src/ble/scales/integratedscale.cpp
     src/ble/transport/scalebletransport.cpp
     src/ble/transport/qtscalebletransport.cpp
     src/core/asynclogger.cpp
     src/machine/machinestate.cpp
     src/machine/weightprocessor.cpp
+    src/machine/models/machinemodels.cpp
+    src/machine/models/profilewire.cpp
+    src/machine/models/de1/de1model.cpp
+    src/machine/models/bengle/benglemodel.cpp
     src/machine/stepexitarbiter.cpp
     src/profile/profile.cpp
     src/profile/de1apptclfields.cpp
@@ -1171,8 +1177,10 @@ set(HEADERS
     src/ble/bletransport.h
     src/ble/scaledevice.h
     src/ble/scaledeviceproxy.h
+    src/ble/activescale.h
     src/ble/scales/scalefactory.h
     src/ble/scales/scaletypeids.h
+    src/ble/scales/scaleaddress.h
     src/ble/scales/decentscale.h
     src/ble/scales/acaiascale.h
     src/ble/scales/felicitascale.h
@@ -1188,10 +1196,19 @@ set(HEADERS
     src/ble/scales/weightfeedwatchdog.h
     src/ble/scales/timemorescale.h
     src/ble/scales/flowscale.h
+    src/ble/scales/integratedscale.h
     src/ble/transport/scalebletransport.h
     src/ble/transport/qtscalebletransport.h
     src/core/asynclogger.h
     src/machine/machinestate.h
+    src/machine/shotsample.h
+    src/machine/models/machinemodel.h
+    src/machine/models/machinemodels.h
+    src/machine/models/profilewire.h
+    src/machine/models/de1/de1model.h
+    src/machine/models/bengle/benglemodel.h
+    src/machine/models/bengle/bengleregisters.h
+    src/usb/usbids.h
     src/machine/frameexitreason.h
     src/machine/weightprocessor.h
     src/machine/scaleflow.h
@@ -1210,6 +1227,7 @@ set(HEADERS
     src/models/steamdatamodel.h
     src/machine/steamhealthtracker.h
     src/controllers/maincontroller.h
+    src/controllers/shotsettings.h
     src/controllers/profilemanager.h
     src/controllers/steamheaterpolicy.h
     src/controllers/shottimingcontroller.h
@@ -1319,6 +1337,7 @@ endif()
 list(APPEND HEADERS
     src/simulator/firmwareflashsimulator.h
     src/simulator/de1simulator.h
+    src/simulator/simulatedbengle.h
     src/simulator/simulatedscale.h
     src/simulator/ghcsimulator.h
 )
@@ -1950,6 +1969,7 @@ set(QML_FILES
     qml/components/SettingsSearchEntries.js
     qml/components/SettingsSearchMatcher.mjs
     qml/components/SettingsCard.qml
+    qml/components/MachineSerialNumber.qml
     qml/components/ScrollDownIndicator.qml
     qml/components/SettingsActionRow.qml
 
@@ -2711,7 +2731,6 @@ if(NOT ANDROID AND NOT IOS)
         src/profile/profilegenerator.cpp
         src/profile/profileanalyzer.cpp
         src/profile/profileparams.cpp
-        src/ble/protocol/binarycodec.cpp
     )
     target_link_libraries(profile_sync PRIVATE Qt6::Core Qt6::Sql Qt6::Network Qt6::Gui Qt6::Bluetooth)
     target_include_directories(profile_sync PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -2748,7 +2767,6 @@ if(NOT ANDROID AND NOT IOS)
         src/profile/profilegenerator.cpp
         src/profile/profileanalyzer.cpp
         src/profile/profileparams.cpp
-        src/ble/protocol/binarycodec.cpp
     )
     target_link_libraries(shot_eval PRIVATE Qt6::Core Qt6::Sql Qt6::Network Qt6::Gui Qt6::Bluetooth)
     target_include_directories(shot_eval PRIVATE ${CMAKE_SOURCE_DIR}/src)

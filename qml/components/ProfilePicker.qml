@@ -471,13 +471,12 @@ Item {
                     to: 60
                     stepSize: 1
                     suffix: TranslationManager.translate("profileselector.strip.minutes_short", "min")
-                    displayText: value === 0
+                    displayText: effectiveValue === 0
                         ? TranslationManager.translate("profileselector.strip.off", "off")
-                        : value + " " + TranslationManager.translate("profileselector.strip.minutes_short", "min")
+                        : effectiveValue + " " + TranslationManager.translate("profileselector.strip.minutes_short", "min")
                     accessibleName: TranslationManager.translate("profileselector.strip.revert_after", "revert after")
-                    enabled: !picker.operationPending
-                    onValueModified: function(newValue) {
-                        if (picker.operationPending) return
+                    saving: picker.operationPending
+                    onValueCommitted: function(newValue) {
                         picker.watchOperation(ProfileService.setAutoLoadRevertMinutes(newValue), "autoLoadRevert", "")
                     }
                 }

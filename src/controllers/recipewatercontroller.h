@@ -92,6 +92,16 @@ public:
         if (m_state.setupRecipeId() > 0 && m_state.setupPlan().enabled()) apply();
         else (void)selectVessel(m_settings->brew()->selectedWaterVessel());
     }
+    // For this pour only: the vessel's own flow stays the setup, so finish() puts it back.
+    void adjustLiveFlow(int flow) {
+        auto* brew = m_settings->brew();
+        auto water = livePlan().spec.snapshot;
+        water.insert(QStringLiteral("flowRate"), brew->getWaterVesselPreset(brew->selectedWaterVessel())
+                                                     .value(QStringLiteral("flowRate")).toInt());
+        setupStandalone(water);
+        const QScopedValueRollback<bool> applying(m_applying, true);
+        m_settings->hardware()->setHotWaterFlowRate(flow);
+    }
     QString startError(bool activationPending) const { return m_state.startError(activationPending); }
     QJsonObject historySnapshot() const { return m_state.historySnapshot(); }
     const RecipeWaterState& state() const { return m_state; }
@@ -107,10 +117,12 @@ public:
 
 private:
     void standaloneSettingsEdited() {
-        if (m_applying || (m_state.setupRecipeId() > 0 && m_state.setupPlan().enabled())) return;
-        const auto plan = livePlan();
-        if (plan.spec.snapshot.value(QStringLiteral("vesselName")).toString().isEmpty()) return;
-        m_state.setup(0, plan.spec.snapshot, 0);
+        if (!m_applying) setupStandalone(livePlan().spec.snapshot);
+    }
+    void setupStandalone(const QJsonObject& water) {
+        if (m_state.setupRecipeId() > 0 && m_state.setupPlan().enabled()) return;
+        if (water.value(QStringLiteral("vesselName")).toString().isEmpty()) return;
+        m_state.setup(0, water, 0);
     }
     QJsonObject normalize(QJsonObject water) const {
         water = WaterAmount::writableSnapshot(water);

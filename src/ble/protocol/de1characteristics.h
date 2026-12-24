@@ -214,18 +214,9 @@ enum class SubState : uint8_t {
     UserNotPresent  = 19,
     Puffing         = 20,
     // Front standby switch is cutting AC power to the machine (no power, cannot make
-    // coffee). Firmware < 1337 reports this unreliably — gate any use of it on
-    // firmwareBuildNumber() >= 1337, matching de1app.
+    // coffee). Some firmware reports this unreliably: gate any use of it on
+    // MachineModel::reportsStandbySwitch().
     Error_NoAC      = 217
-};
-
-// Machine models (from MMR 0x80000C)
-enum class MachineModel : uint8_t {
-    DE1       = 1,
-    DE1Plus   = 2,
-    DE1Pro    = 3,
-    DE1XL     = 4,
-    DE1Cafe   = 5
 };
 
 // MMR Addresses (Memory-Mapped Registers)
@@ -267,6 +258,9 @@ struct RegisterInfo {
     const char* name;
     int divisor;
     const char* unit;
+    // What 0 means when it is a MODE, not a quantity: "0 degrees" for a disabled
+    // preheat reads as a commanded temperature.
+    const char* zero = nullptr;
 };
 
 inline const RegisterInfo* registerInfo(uint32_t address) {
@@ -274,8 +268,8 @@ inline const RegisterInfo* registerInfo(uint32_t address) {
         { CPU_BOARD_MODEL,          "CpuBoardModel",         0, "" },
         { MACHINE_MODEL,            "MachineModel",          0, "" },
         { FIRMWARE_VERSION,         "FirmwareVersion",       0, "" },
-        { FAN_THRESHOLD,            "FanThreshold",          1, "\u00B0C" },
-        { TANK_TEMP_THRESHOLD,      "TankTempThreshold",     1, "\u00B0C" },
+        { FAN_THRESHOLD,            "FanThreshold",          1, "\u00B0C", "always on" },
+        { TANK_TEMP_THRESHOLD,      "TankTempThreshold",     1, "\u00B0C", "preheat off" },
         { PHASE1_FLOW_RATE,         "HeaterWarmupFlow",     10, "mL/s" },
         { PHASE2_FLOW_RATE,         "HeaterTestFlow",       10, "mL/s" },
         { HOT_WATER_IDLE_TEMP,      "HeaterIdleTemp",       10, "\u00B0C" },
@@ -302,9 +296,9 @@ inline const RegisterInfo* registerInfo(uint32_t address) {
 
 // "SteamFlow 0x803828" — name plus address, for the paths that have no value to
 // report (a read that timed out, a write that was abandoned, a keepalive flush).
-inline QString describeAddress(uint32_t address) {
+// Call it through the machine's model, which knows that machine's registers.
+inline QString describeAddress(uint32_t address, const RegisterInfo* info) {
     const QString hex = QStringLiteral("0x%1").arg(address, 6, 16, QLatin1Char('0'));
-    const RegisterInfo* info = registerInfo(address);
     return info ? QStringLiteral("%1 %2").arg(QString::fromUtf8(info->name), hex) : hex;
 }
 
@@ -312,19 +306,14 @@ inline QString describeAddress(uint32_t address) {
 // that is what went on the wire; the human quantity in parentheses when we know
 // the scale. The single formatter for every MMR log line that carries a value,
 // so a register that gains a unit gains it in all of them at once.
-inline QString describeRegister(uint32_t address, uint32_t value) {
-    const RegisterInfo* info = registerInfo(address);
+inline QString describeRegister(uint32_t address, uint32_t value, const RegisterInfo* info) {
     const QString hex = QStringLiteral("0x%1").arg(address, 6, 16, QLatin1Char('0'));
     if (!info)
         return QStringLiteral("%1 = %2").arg(hex).arg(value);
 
     QString derived;
-    // The three registers whose zero is a MODE, not a quantity. Printing
-    // "0 degrees" for a disabled preheat reads as a commanded temperature.
-    if (address == FAN_THRESHOLD && value == 0) {
-        derived = QStringLiteral("always on");
-    } else if (address == TANK_TEMP_THRESHOLD && value == 0) {
-        derived = QStringLiteral("preheat off");
+    if (value == 0 && info->zero) {
+        derived = QString::fromLatin1(info->zero);
     } else if (address == USB_CHARGER) {
         derived = value ? QStringLiteral("on") : QStringLiteral("off");
     } else if (address == STEAM_TWO_TAP_STOP) {

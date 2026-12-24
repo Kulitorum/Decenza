@@ -21,6 +21,12 @@ class SteamState
     PROP(bool scaleIsFlowScale READONLY)
     PROP(double scaleWeight READONLY)
     PROP(double steamTemperatureActual READONLY)
+    PROP(bool milkProbePresent READONLY)
+    PROP(double milkTemperatureC READONLY)
+    PROP(double milkTargetC READONLY)
+    PROP(double minMilkTargetC READONLY)
+    PROP(double maxMilkTargetC READONLY)
+    PROP(bool milkStopActive READONLY)
 
     PROP(QVariantList steamPitcherPresets READONLY)
     PROP(int selectedSteamPitcher READONLY)

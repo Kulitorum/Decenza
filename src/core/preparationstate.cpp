@@ -1,4 +1,5 @@
 #include "preparationstate.h"
+#include "steamcalculations.h"
 
 #include <cmath>
 #include <limits>
@@ -103,7 +104,7 @@ bool PreparationSnapshot::parse(const QJsonObject& object, PreparationSnapshot* 
     if (!grams("lastMilkGrams", &state.lastMilkGrams)) return bad("lastMilkGrams");
     if (!readSequence(object, QStringLiteral("beanCaptureSequence"), &state.beanCaptureSequence)) return bad("beanCaptureSequence");
     if (!readSequence(object, QStringLiteral("milkCaptureSequence"), &state.milkCaptureSequence)) return bad("milkCaptureSequence");
-    if (!readSequence(object, QStringLiteral("lastMilkSeconds"), &seconds) || seconds > 120) return bad("lastMilkSeconds");
+    if (!readSequence(object, QStringLiteral("lastMilkSeconds"), &seconds) || seconds > SteamCalculations::MaximumSteamSeconds) return bad("lastMilkSeconds");
     for (const auto& [key, capture] : {std::pair{"bean", &state.bean}, std::pair{"milk", &state.milk}}) {
         const QJsonValue value = object.value(QLatin1String(key));
         if (!value.isObject())

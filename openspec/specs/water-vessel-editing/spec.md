@@ -106,3 +106,11 @@ Vessel editing SHALL have explicit Save and Cancel behavior and reject blank or 
 - **WHEN** a pending vessel save succeeds while another client also changes the preset list
 - **THEN** the caller uses the confirmed saved row and frozen submitted snapshot for that request
 - **AND** it does not select an unrelated row based on the current list's last index
+
+### Requirement: A flow change during a pour lasts for that pour
+Changing the hot water flow while water is being dispensed SHALL apply to that pour only. It SHALL NOT change the vessel's saved flow, and the next pour SHALL use the vessel's saved flow however it is started.
+
+#### Scenario: Next pour from the group head
+- **WHEN** a user raises the flow of a 0.5 mL/s vessel to 2.0 mL/s during a pour, the pour ends, and the next pour is started from the group head
+- **THEN** the next pour runs at 0.5 mL/s
+- **AND** the vessel still shows 0.5 mL/s

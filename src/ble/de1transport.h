@@ -44,6 +44,9 @@ public:
     /** Value changes arrive via dataReceived(). */
     virtual void subscribe(const QBluetoothUuid& uuid) = 0;
 
+    /** For a stream the machine cannot be used without: failing it ends the connection. */
+    virtual void subscribeRequired(const QBluetoothUuid& uuid) { subscribe(uuid); }
+
     virtual void subscribeAll() = 0;
 
     /** Emits disconnected() when complete. */

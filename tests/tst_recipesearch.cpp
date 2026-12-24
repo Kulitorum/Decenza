@@ -320,6 +320,10 @@ void TestRecipeSearch::recipeSortKeyUsesSharedNormalization()
     QCOMPARE(sorted.property(1).property("id").toInt(), 9);
 }
 
+// Every condition SettingsSearchRegistry.qml defines.
+static const QStringList kEveryCondition{"android", "windows", "simulator", "debug", "debugWindows",
+                                         "firmwareUpdates", "noFirmwareUpdates"};
+
 QJSValue TestRecipeSearch::settingsMatcher(const QStringList& available, const QVariantMap& translations)
 {
     const QJSValue tr = m_engine.evaluate(QStringLiteral(
@@ -351,7 +355,7 @@ void TestRecipeSearch::settingsSearchSnapshotStillFound()
     const QJsonArray entries = QJsonDocument::fromJson(
         readSource("/tests/data/settings_search_snapshot.json").toUtf8()).object().value("entries").toArray();
     QVERIFY(entries.size() > 50);
-    const QJSValue matcher = settingsMatcher({"android", "windows", "simulator", "debug", "debugWindows"});
+    const QJSValue matcher = settingsMatcher(kEveryCondition);
     QVERIFY2(!matcher.isError(), qPrintable(matcher.toString()));
     // With every condition met, an empty query lists every entry.
     QCOMPARE(matcher.property("search").call({QString()}).property("length").toInt(),
@@ -464,7 +468,7 @@ void TestRecipeSearch::settingsSearch()
 
 void TestRecipeSearch::settingsRecentIds()
 {
-    const QJSValue all = settingsMatcher({"android", "windows", "simulator", "debug", "debugWindows"});
+    const QJSValue all = settingsMatcher(kEveryCondition);
     QVERIFY2(!all.isError(), qPrintable(all.toString()));
     const QJSValue items = all.property("search").call({QString()});
     QStringList ids, dups;

@@ -6,6 +6,7 @@
 #include "core/wateramount.h"
 #include "history/shotwaterresult.h"
 #include <QScopeGuard>
+#include "shotsettings.h"
 #include "steamautoflushcontroller.h"
 #include "drinksequencecontroller.h"
 #include "recipewatercontroller.h"
@@ -36,6 +37,7 @@
 #include "../ble/de1device.h"
 #include "../ble/de1logging.h"
 #include "../machine/machinestate.h"
+#include "../machine/models/machinemodels.h"
 #include "../machine/frameexitreason.h"
 #include "../models/shotdatamodel.h"
 #include "../models/shotcomparisonmodel.h"
@@ -281,6 +283,10 @@ MainController::MainController(QNetworkAccessManager* networkManager,
                 this, &MainController::onShotSettingsReported);
     }
     if (m_settings && m_device) {
+        connect(m_device, &DE1Device::milkProbeChanged,
+                this, &MainController::applySteamSettings);
+        connect(m_settings->brew(), &SettingsBrew::milkTargetCChanged,
+                this, &MainController::applySteamSettings);
         connect(m_settings->app(), &SettingsApp::waterRefillPointChanged,
                 this, &MainController::applyWaterRefillLevel);
     }
@@ -502,7 +508,7 @@ MainController::MainController(QNetworkAccessManager* networkManager,
             id.serialUnreported = id.serialNumber.isEmpty();
         }
         if (m_device->firmwareBuildNumber() > 0) id.firmwareVersion = QString::number(m_device->firmwareBuildNumber());
-        id.model = DecentShotRecord::modelName(m_device->machineModel());
+        id.model = MachineModels::name(m_device->machineModel());
         return id;
     });
     m_decentUploader->setMinDurationProvider([this]() { return m_settings->upload()->minDuration(); });
@@ -815,8 +821,7 @@ MainController::MainController(QNetworkAccessManager* networkManager,
             m_device->requestIdle();
             return;
         }
-        if (phase == Phase::EspressoPreheating || phase == Phase::Preinfusion
-            || phase == Phase::Pouring || phase == Phase::Ending)
+        if (MachineState::isEspressoPhase(phase))
             reportShotStopReason(QStringLiteral("manual"));
         m_device->stopOperation();
     });
@@ -2677,25 +2682,12 @@ void MainController::flushDriftGiveUpLog()
 void MainController::sendMachineSettings(const QString& reason) {
     if (!m_device || !m_device->isConnected() || !m_settings) return;
 
-    // Resolved, never derived here — SteamHeaterPolicy is the only place the
-    // rule lives, and this SEND path must not mutate the inputs it reads.
-    const double steamTemp = m_steamHeaterPolicy->commandedTemperatureC();
-
-    double groupTemp = getGroupTemperature();
-
-    // DE1Device::setShotSettings() records the write so onShotSettingsReported()
-    // can score the DE1's answer against it.
-    m_device->setShotSettings(
-        steamTemp,
-        m_settings->brew()->steamTimeout(),
-        m_settings->brew()->waterTemperature(),
-        m_settings->brew()->effectiveHotWaterVolume(),
-        groupTemp,
-        reason.isEmpty() ? QStringLiteral("sendMachineSettings") : reason
-    );
-
     const QString mmrReason = reason.isEmpty()
         ? QStringLiteral("sendMachineSettings") : reason;
+
+    // Resolved, never derived here — SteamHeaterPolicy is the only place the
+    // rule lives, and this SEND path must not mutate the inputs it reads.
+    pushShotSettings(m_steamHeaterPolicy->commandedTemperatureC(), mmrReason);
 
     m_device->writeMMR(DE1::MMR::STEAM_FLOW, m_settings->brew()->steamFlow(), mmrReason);
 
@@ -2861,7 +2853,7 @@ bool MainController::adjustSteamPageTimeout(int delta)
     }
 
     const qint64 adjustedTimeout = static_cast<qint64>(brew->steamTimeout()) + delta;
-    const int newTimeout = static_cast<int>(qBound(qint64{5}, adjustedTimeout, qint64{120}));
+    const int newTimeout = static_cast<int>(qBound(qint64{5}, adjustedTimeout, qint64{SteamCalculations::MaximumSteamSeconds}));
     brew->setSteamTimeout(newTimeout);
     m_preparation->setMilkTimeLocked(false);
     if (m_machineState->phase() == MachineState::Phase::Steaming) {
@@ -3137,9 +3129,10 @@ void MainController::noteAutoFlowCalRejection(const QString& profileName,
 }
 
 void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
-    if (!m_settings || !m_shotDataModel || !m_profileManager) {
+    if (!m_settings || !m_shotDataModel || !m_profileManager || !m_device) {
         CAL_WARN("AutoFlow") << "skipped due to null pointer"
                    << "(settings:" << (m_settings != nullptr)
+                   << "device:" << (m_device != nullptr)
                    << "shotDataModel:" << (m_shotDataModel != nullptr)
                    << "profileManager:" << (m_profileManager != nullptr) << ")";
         return;
@@ -3160,13 +3153,10 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
     const double currentEffective =
         m_settings->calibration()->effectiveFlowCalibration(profileName);
 
-    // Require a physical BLE scale (not FlowScale). FlowScale derives weight from
-    // the DE1's own pump model, so comparing machine flow against FlowScale weight
-    // would be circular and produce meaningless calibration values.
-    bool hasPhysicalScale = m_bleManager && m_bleManager->scaleDevice()
-                            && m_bleManager->scaleDevice()->isConnected()
-                            && m_bleManager->scaleDevice()->type() != "flow";
-    if (!hasPhysicalScale) {
+    // FlowScale derives weight from the DE1's own pump model, so comparing machine flow
+    // against it would be circular.
+    const ScaleDevice* scale = m_machineState ? m_machineState->scale() : nullptr;
+    if (!scale || !scale->realScaleConnected() || scale->isSimulated()) {
         // Counted (the MCP surface reads the count) but NOT logged: the [Scale]
         // lines already say no scale is connected, and noteAutoFlowCalRejection()'s
         // cumulative line carries the reason.
@@ -3214,15 +3204,11 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
     // setProfileFlowCalibration() enforces. (The UPPER bound is deliberately not
     // shared: it is firmware-dependent and tighter.)
     constexpr double kCalibrationMin = SettingsCalibration::kProfileFlowCalMin;
-    // Sanity upper bound. Keeps auto-cal ~10% below the firmware-side cap so the algorithm
-    // has headroom before hitting the hard firmware limit:
-    //   - Pre-v1337 firmware: 1.8 (firmware cap 2.0 × 0.9)
-    //   - v1337+ firmware:    2.7 (firmware cap 3.0 × 0.9, newer pump hardware)
-    // Values above the old 1.8 ceiling are legitimate on newer firmware but worth flagging
-    // to the user; on older firmware they almost always indicate scale artefacts.
-    const int kFirmwareCapBumped = 1337;
-    const int fwBuild = m_device ? m_device->firmwareBuildNumber() : 0;
-    const double kCalibrationMax = (fwBuild >= kFirmwareCapBumped) ? 2.7 : 1.8;
+    // Sanity upper bound, set by the machine and its firmware. Values above the classic
+    // 1.8 are legitimate on newer firmware but worth flagging to the user; on older
+    // firmware they almost always indicate scale artefacts.
+    const int fwBuild = m_device->firmwareBuildNumber();
+    const double kCalibrationMax = m_device->model().maxAutoFlowCalibration(fwBuild);
     constexpr double kChangeThreshold = 0.03;        // 3% relative change required to update
     constexpr double kMaxSampleRatio = 2.5;          // per-sample machine/weight ratio — break window on extreme outliers
     constexpr double kMinSampleRatio = 0.4;          // (generous bounds: window-level check is tighter)
@@ -3569,14 +3555,13 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
                    << kCalibrationMax << "]";
     }
 
-    // On v1337+ firmware, legitimate multipliers can exceed the classic 1.8 ceiling
+    // On newer firmware, legitimate multipliers can exceed the classic 1.8 ceiling
     // (better pumps → higher genuine ratios). Warn so telemetry / user-visible UI can
     // flag shots where the computed value looks unusually high — helps catch scale bias
     // before it walks the calibration to absurd values.
     //
-    // Tested against the RAW value, so the magnitude survives. Suppressed on
-    // pre-1337 firmware, where kCalibrationMax IS 1.8 and the clamp warning
-    // above already reported the same event.
+    // Tested against the RAW value, so the magnitude survives. Suppressed where
+    // kCalibrationMax IS 1.8: the clamp warning above already reported the event.
     constexpr double kClassicCeiling = 1.8;
     if (rawIdeal > kClassicCeiling && kCalibrationMax > kClassicCeiling) {
         CAL_WARN("AutoFlow") << "computed multiplier" << rawIdeal
@@ -3706,12 +3691,7 @@ void MainController::applyHeaterTweaks() {
     }
 
     const QString reason = QStringLiteral("applyHeaterTweaks");
-    m_device->writeMMR(DE1::MMR::PHASE1_FLOW_RATE, m_settings->hardware()->heaterWarmupFlow(), reason);
-    m_device->writeMMR(DE1::MMR::PHASE2_FLOW_RATE, m_settings->hardware()->heaterTestFlow(), reason);
-    m_device->writeMMR(DE1::MMR::HOT_WATER_IDLE_TEMP, m_settings->hardware()->heaterIdleTemp(), reason);
-    m_device->writeMMR(DE1::MMR::ESPRESSO_WARMUP_TIMEOUT, m_settings->hardware()->heaterWarmupTimeout(), reason);
-    m_device->writeMMR(DE1::MMR::HOT_WATER_FLOW_RATE, m_settings->hardware()->hotWaterFlowRate(), reason);
-    m_device->writeMMR(DE1::MMR::STEAM_TWO_TAP_STOP, m_settings->hardware()->steamTwoTapStop() ? 1 : 0, reason);
+    m_device->writeHeaterTweaks(reason);
     m_device->writeMMR(DE1::MMR::FAN_THRESHOLD, m_settings->hardware()->fanThreshold(), reason);
 }
 
@@ -3719,7 +3699,8 @@ double MainController::getGroupTemperature() const {
     return m_profileManager->getGroupTemperature();
 }
 
-bool MainController::pushShotSettings(double steamTempC, const QString& reason) {
+bool MainController::pushShotSettings(double steamTempC, const QString& reason,
+                                      std::optional<int> steamSeconds) {
     if (!m_device || !m_device->isConnected() || !m_settings) {
         // Say so, so the log never claims a command that did not leave the app.
         DIAG_DEBUG(DE1, "MainController") << "pushShotSettings: skipped," << reason
@@ -3727,14 +3708,10 @@ bool MainController::pushShotSettings(double steamTempC, const QString& reason) 
         return false;
     }
 
-    m_device->setShotSettings(
-        steamTempC,
-        m_settings->brew()->steamTimeout(),
-        m_settings->brew()->waterTemperature(),
-        m_settings->brew()->effectiveHotWaterVolume(),
-        getGroupTemperature(),
-        reason
-    );
+    // DE1Device records the write so onShotSettingsReported() can score the
+    // machine's answer against it.
+    sendShotSettings(*m_device, *m_settings->brew(), steamTempC, getGroupTemperature(),
+                     reason, steamSeconds);
     return true;
 }
 
@@ -3892,9 +3869,9 @@ void MainController::toggleSteamHeater(const QString& reason) {
 }
 
 void MainController::setHotWaterFlowRateImmediate(int flow) {
-    if (!m_device || !m_device->isConnected() || !m_settings) return;
+    if (!m_device || !m_device->isConnected() || !m_recipeWater) return;
 
-    m_settings->hardware()->setHotWaterFlowRate(flow);
+    m_recipeWater->adjustLiveFlow(flow);
 
     m_device->writeMMR(DE1::MMR::HOT_WATER_FLOW_RATE, flow,
                        QStringLiteral("setHotWaterFlowRateImmediate"));
@@ -3929,16 +3906,8 @@ void MainController::setSteamTimeoutImmediate(int timeout) {
 
     m_settings->brew()->setSteamTimeout(timeout);
 
-    double groupTemp = getGroupTemperature();
-
-    m_device->setShotSettings(
-        m_settings->brew()->steamTemperature(),
-        timeout,
-        m_settings->brew()->waterTemperature(),
-        m_settings->brew()->effectiveHotWaterVolume(),
-        groupTemp,
-        QStringLiteral("setSteamTimeoutImmediate")
-    );
+    pushShotSettings(m_settings->brew()->steamTemperature(),
+                     QStringLiteral("setSteamTimeoutImmediate"));
 
     DIAG_DEBUG(STEAM, "MainController") << "Steam timeout set to:" << timeout;
 }
@@ -3946,18 +3915,10 @@ void MainController::setSteamTimeoutImmediate(int timeout) {
 void MainController::softStopSteam() {
     if (!m_device || !m_device->isConnected() || !m_settings) return;
 
-    double groupTemp = getGroupTemperature();
-
     // This stops steam without triggering the purge sequence (which requestIdle() would do)
     // Does NOT save to settings - just sends the command
-    m_device->setShotSettings(
-        m_settings->brew()->steamTemperature(),
-        1,  // 1 second - any elapsed time > 1 will trigger stop
-        m_settings->brew()->waterTemperature(),
-        m_settings->brew()->effectiveHotWaterVolume(),
-        groupTemp,
-        QStringLiteral("softStopSteam")
-    );
+    pushShotSettings(m_settings->brew()->steamTemperature(), QStringLiteral("softStopSteam"),
+                     1);  // 1 second - any elapsed time > 1 will trigger stop
 
     DIAG_DEBUG(STEAM, "MainController") << "Soft stop steam: sent 1-second timeout to trigger natural stop";
 }
@@ -4066,10 +4027,8 @@ void MainController::onEspressoCycleStarted() {
     // satisfies hasSavedScale() but is not a real scale.
     if (m_bleManager && !m_bleManager->isScaleSimulated()
         && m_bleManager->hasSavedScale() && !m_bleManager->savedScaleIsSimulated()) {
-        ScaleDevice* activeScale = m_machineState ? m_machineState->scale() : nullptr;
-        bool hasRealScale = activeScale && activeScale->isConnected()
-                            && activeScale->type() != QStringLiteral("flow");
-        if (!hasRealScale) {
+        const ScaleDevice* activeScale = m_machineState ? m_machineState->scale() : nullptr;
+        if (!activeScale || !activeScale->realScaleConnected()) {
             bool profileNeedsScale = (m_profileManager->currentProfile().targetWeight() > 0);
             if (!profileNeedsScale) {
                 for (const auto& step : m_profileManager->currentProfile().steps()) {
@@ -4098,10 +4057,16 @@ void MainController::onEspressoCycleStarted() {
     if (m_timingController) {
         m_timingController->setCurrentProfile(m_profileManager->currentProfilePtr());
         m_timingController->startShot();
-        m_timingController->tare();
     } else {
         DIAG_WARN(SHOT, "MainController") << "No timing controller!";
     }
+
+    // Dispatch is queued, so stale profile commands go before anything this shot sends.
+    // The tare counts: a built-in scale is zeroed through the machine's own queue.
+    if (m_device)
+        m_device->clearCommandQueue();
+    if (m_timingController)
+        m_timingController->tare();
 
     // Elapsed time comes from m_timingController->shotTime(), reset by
     // startShot() above, so there is no parallel anchor here.
@@ -4131,13 +4096,9 @@ void MainController::onEspressoCycleStarted() {
         m_flowScale->setDose(dose);
     }
 
-    // Dispatch is queued. Drop stale profile commands before sending
-    // first-shot heat or replacing a pitcher write lost in the clear.
-    if (m_device) {
-        m_device->clearCommandQueue();
-        if (m_steamHeaterPolicy->espressoStarted() || m_device->shotSettingsNeedRetry())
-            pushShotSettings(m_steamHeaterPolicy->commandedTemperatureC(), QStringLiteral("espresso-start"));
-    }
+    // First-shot heat, or a pitcher write lost in the clear above.
+    if (m_device && (m_steamHeaterPolicy->espressoStarted() || m_device->shotSettingsNeedRetry()))
+        pushShotSettings(m_steamHeaterPolicy->commandedTemperatureC(), QStringLiteral("espresso-start"));
 
     if (m_shotDebugLogger) {
         m_shotDebugLogger->startCapture();
@@ -4473,8 +4434,10 @@ void MainController::onShotEnded() {
         }
     }
 
-    if (m_shotReporter && m_shotReporter->isEnabled()) {
-        m_shotReporter->reportShot(m_profileManager->currentProfile().title(), "Decent DE1");
+    // The Shot Map is public: a simulated shot must not reach it.
+    if (m_shotReporter && m_shotReporter->isEnabled() && !m_device->simulationMode()) {
+        m_shotReporter->reportShot(m_profileManager->currentProfile().title(),
+                                   QStringLiteral("Decent %1").arg(m_device->model().name()));
     }
 
     const auto& pressureData = m_shotDataModel->pressureData();
@@ -4778,7 +4741,7 @@ void MainController::onShotSampleReceived(const ShotSample& sample) {
             m_steamDataModel->clear();
             double flowGoal = m_settings->brew()->steamFlow() / 100.0;
             m_steamDataModel->addFlowGoalPoint(0, flowGoal);
-            m_steamDataModel->addFlowGoalPoint(m_settings->brew()->steamTimeout(), flowGoal);
+            m_steamDataModel->addFlowGoalPoint(steamTimeLimit(*m_device, *m_settings->brew()), flowGoal);
             if (m_steamHealthTracker)
                 m_steamHealthTracker->beginSession();
         }
@@ -4982,28 +4945,20 @@ void MainController::onScaleWeightChanged(double weight) {
     // on a dedicated worker thread, feeding ShotTimingController via flowRatesReady.
 
     // FlowScale comparison logging, to validate the puck absorption model.
-    // Disabled with a physical BT scale connected (5Hz main-thread load on slow
-    // devices), and in simulator mode, where FlowScale never receives flow samples.
-    bool btScaleConnected = m_bleManager && m_bleManager->scaleDevice() &&
-                            m_bleManager->scaleDevice()->isConnected();
-    bool simulatorScaleActive = m_machineState->scale() &&
-                                m_machineState->scale()->type() == "simulated";
+    // Disabled with a real scale (5Hz main-thread load on slow devices), and with the
+    // simulated one, where FlowScale never receives flow samples.
     if (m_flowScale && m_extractionStarted && m_settings && m_settings->useFlowScale() &&
-        !btScaleConnected && !simulatorScaleActive) {
+        m_machineState->scale() == m_flowScale) {
         MachineState::Phase phase = m_machineState->phase();
         if (phase == MachineState::Phase::Preinfusion ||
             phase == MachineState::Phase::Pouring ||
             phase == MachineState::Phase::Ending) {
-            double estimatedWeight = m_flowScale->weight();
             double rawFlow = m_flowScale->rawFlowIntegral();
-            double error = estimatedWeight - weight;
             // Unbracketed: "[token]" is subsystem-marker grammar.
             DIAG_DEBUG(SHOT, "MainController").nospace() << "FlowScale Compare: "
                 << "time=" << QString::number(m_lastShotTime, 'f', 1) << "s"
-                << " scale=" << QString::number(weight, 'f', 1) << "g"
-                << " est=" << QString::number(estimatedWeight, 'f', 1) << "g"
+                << " est=" << QString::number(weight, 'f', 1) << "g"
                 << " raw=" << QString::number(rawFlow, 'f', 1) << "g"
-                << " err=" << QString::number(error, 'f', 1) << "g"
                 << " phase=" << (phase == MachineState::Phase::Preinfusion ? "PI" : "Pour");
         }
     }

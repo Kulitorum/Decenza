@@ -173,12 +173,19 @@ private slots:
 
     // ===== Per-frame weight exit fires =====
 
+    void perFrameWeightExit_data() {
+        QTest::addColumn<double>("targetG");
+        QTest::newRow("the app stops the shot") << 36.0;
+        QTest::newRow("the machine stops the shot") << 0.0;
+    }
+
     void perFrameWeightExit() {
+        QFETCH(double, targetG);
         WeightProcessor wp;
         installFakeClock(wp);
         QVector<double> frameExits = {0.0, 0.2, 0.0};  // Frame 1 exits at 0.2g
         QVector<double> learningDrips, learningFlows;
-        wp.configure(36.0, 2, frameExits, {}, learningDrips, learningFlows, false, 0.38);
+        wp.configure(targetG, 2, frameExits, {}, learningDrips, learningFlows, false, 0.38);
         TareWait::armExtraction(wp, m_fakeClock);
         wp.setCurrentFrame(1);  // In frame 1 which has 0.2g exit
 

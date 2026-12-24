@@ -652,7 +652,7 @@ T.Page {
                     Layout.preferredWidth: Theme.scaled(160); valueColor: Theme.flowColor
                     accessibleName: TranslationManager.translate("profileEditor.afterPreinfusionStopAccessible", "After preinfusion, stop the shot at volume")
                     from: 0; to: 500; stepSize: 1; suffix: " mL"
-                    displayText: profileEditorPage.profile && profileEditorPage.profile.target_volume <= 0 ? TranslationManager.translate("profileEditor.off", "off") : ""
+                    displayText: effectiveValue <= 0 ? TranslationManager.translate("profileEditor.off", "off") : ""
                     value: profileEditorPage.profile ? (profileEditorPage.profile.target_volume || 0) : 0
                     onValueModified: function(newValue) {
                         if (profileEditorPage.profile) {
@@ -678,7 +678,7 @@ T.Page {
                     Layout.preferredWidth: Theme.scaled(160); valueColor: Theme.weightColor
                     accessibleName: TranslationManager.translate("profileEditor.stopAtWeightAccessible", "Stop at weight")
                     from: 0; to: 500; stepSize: 0.1; suffix: " g"
-                    displayText: profileEditorPage.profile && profileEditorPage.profile.target_weight <= 0 ? TranslationManager.translate("profileEditor.off", "off") : ""
+                    displayText: effectiveValue <= 0 ? TranslationManager.translate("profileEditor.off", "off") : ""
                     value: profileEditorPage.profile ? (profileEditorPage.profile.target_weight || 0) : 0
                     onValueModified: function(newValue) {
                         if (profileEditorPage.profile) {
@@ -959,15 +959,15 @@ T.Page {
 
                 // Max duration
                 Text { text: TranslationManager.translate("profileEditor.maxDuration", "Max duration"); font: Theme.captionFont; color: Theme.textSecondaryColor }
-                ValueInput { Layout.fillWidth: true; accessibleName: TranslationManager.translate("profileEditor.maxDuration", "Max duration"); from: 0; to: 120; stepSize: 1; suffix: " s"; displayText: stepEditorScroll.step && stepEditorScroll.step.seconds === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: stepEditorScroll.step ? stepEditorScroll.step.seconds : 30; onValueModified: function(newValue) { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].seconds = Math.round(newValue) } }; onValueCommitted: editorSession.uploadProfile() }
+                ValueInput { Layout.fillWidth: true; accessibleName: TranslationManager.translate("profileEditor.maxDuration", "Max duration"); from: 0; to: 120; stepSize: 1; suffix: " s"; displayText: effectiveValue === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: stepEditorScroll.step ? stepEditorScroll.step.seconds : 30; onValueModified: function(newValue) { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].seconds = Math.round(newValue) } }; onValueCommitted: editorSession.uploadProfile() }
 
                 // Max volume
                 Text { text: TranslationManager.translate("profileEditor.maxVolume", "Volume"); font: Theme.captionFont; color: Theme.flowColor }
-                ValueInput { Layout.fillWidth: true; valueColor: Theme.flowColor; accessibleName: TranslationManager.translate("profileEditor.maxVolume.accessible", "Max volume"); from: 0; to: 500; stepSize: 1; suffix: " mL"; displayText: stepEditorScroll.step && (stepEditorScroll.step.volume || 0) === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: stepEditorScroll.step ? (stepEditorScroll.step.volume || 0) : 0; onValueModified: function(newValue) { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].volume = Math.round(newValue) } }; onValueCommitted: editorSession.uploadProfile() }
+                ValueInput { Layout.fillWidth: true; valueColor: Theme.flowColor; accessibleName: TranslationManager.translate("profileEditor.maxVolume.accessible", "Max volume"); from: 0; to: 500; stepSize: 1; suffix: " mL"; displayText: effectiveValue === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: stepEditorScroll.step ? (stepEditorScroll.step.volume || 0) : 0; onValueModified: function(newValue) { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].volume = Math.round(newValue) } }; onValueCommitted: editorSession.uploadProfile() }
 
                 // Max weight (independent, app-side exit)
                 Text { text: TranslationManager.translate("profileEditor.maxWeight", "Weight"); font: Theme.captionFont; color: Theme.weightColor }
-                ValueInput { Layout.fillWidth: true; valueColor: Theme.weightColor; accessibleName: TranslationManager.translate("profileEditor.maxWeight.accessible", "Max weight"); from: 0; to: 500; stepSize: 0.1; suffix: " g"; displayText: stepEditorScroll.step && (stepEditorScroll.step.exit_weight || 0) === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: stepEditorScroll.step ? (stepEditorScroll.step.exit_weight || 0) : 0; onValueModified: function(newValue) { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].exit_weight = Math.round(newValue * 10) / 10 } }; onValueCommitted: editorSession.uploadProfile() }
+                ValueInput { Layout.fillWidth: true; valueColor: Theme.weightColor; accessibleName: TranslationManager.translate("profileEditor.maxWeight.accessible", "Max weight"); from: 0; to: 500; stepSize: 0.1; suffix: " g"; displayText: effectiveValue === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: stepEditorScroll.step ? (stepEditorScroll.step.exit_weight || 0) : 0; onValueModified: function(newValue) { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].exit_weight = Math.round(newValue * 10) / 10 } }; onValueCommitted: editorSession.uploadProfile() }
 
                 // Flow/Pressure limit (opposite of goal in section 2)
                 Text { text: stepEditorScroll.step && stepEditorScroll.step.pump === "pressure" ? TranslationManager.translate("profileEditor.maxFlow", "Flow limit") : TranslationManager.translate("profileEditor.maxPressure", "Pressure limit"); font: Theme.captionFont; color: stepEditorScroll.step && stepEditorScroll.step.pump === "pressure" ? Theme.flowColor : Theme.pressureColor }
@@ -981,7 +981,7 @@ T.Page {
                     to: stepEditorScroll.step && stepEditorScroll.step.pump === "pressure" ? editorDraft.maxSettableFlow : 12; stepSize: 0.01
                     snapZeroTo: stepEditorScroll.step && stepEditorScroll.step.pump === "pressure" ? editorDraft.defaultPressureFlowLimit : 0
                     suffix: stepEditorScroll.step && stepEditorScroll.step.pump === "pressure" ? " mL/s" : " bar"
-                    displayText: { var val = stepEditorScroll.step ? (stepEditorScroll.step.max_flow_or_pressure || 0) : 0; return (val === 0 && !(stepEditorScroll.step && stepEditorScroll.step.pump === "pressure")) ? TranslationManager.translate("profileEditor.off", "off") : "" }
+                    displayText: effectiveValue === 0 && !(stepEditorScroll.step && stepEditorScroll.step.pump === "pressure") ? TranslationManager.translate("profileEditor.off", "off") : ""
                     value: stepEditorScroll.step ? (stepEditorScroll.step.max_flow_or_pressure || 0) : 0
                     onValueModified: function(newValue) { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].max_flow_or_pressure = Math.round(newValue * 100) / 100 } }
                     onValueCommitted: editorSession.uploadProfile()

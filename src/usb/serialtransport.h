@@ -22,7 +22,7 @@
  *   Unsubscribe:   <-LETTER>\n
  *
  * Endpoint mapping:
- *   UUID 0000A001 -> 'A', 0000A002 -> 'B', ..., 0000A012 -> 'R'
+ *   UUID 0000A001 -> 'A', 0000A002 -> 'B', ..., 0000A013 -> 'S'
  *   Formula: letter = 'A' + (shortUuid - 0xA001)
  *
  * Serial config: 115200 baud, 8N1, no flow control, DTR=false, RTS=false.

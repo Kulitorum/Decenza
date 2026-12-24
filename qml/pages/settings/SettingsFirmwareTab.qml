@@ -153,8 +153,9 @@ Item {
                     // No version gate, as in de1app, which flashes whatever is in
                     // bootfwupdate.dat. A same-build re-flash is warned about below,
                     // not blocked: it is the only recovery for a bank that verified
-                    // but did not take. Only a known bundled version is required.
-                    enabled: UpdateService.ready && firmwareTab.fw && firmwareTab.fw.availableVersion > 0 && !firmwareTab.isWorking && firmwareTab.pendingRequest === ""
+                    // but did not take. Only a known bundled version, and a machine
+                    // it is for, are required.
+                    enabled: UpdateService.ready && firmwareTab.fw && firmwareTab.fw.availableVersion > 0 && firmwareTab.fw.canInstall && !firmwareTab.isWorking && firmwareTab.pendingRequest === ""
                     onClicked: firmwareTab.requestFirmware("startFirmware")
                 }
             }

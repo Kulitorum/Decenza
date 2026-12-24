@@ -190,14 +190,14 @@ LayoutWidgetItem {
             },
             CONNECTED_COLOR: function() { return machineOn() ? Theme.successColor : Theme.errorColor },
             DEVICES: function() {
-                if (machineOn() && ScaleDevice.connected && !ScaleDevice.isFlowScale)
+                if (machineOn() && ScaleDevice.realScaleConnected)
                     return TranslationManager.translate("customitem.devices.machineScale", "Machine + Scale")
                 if (machineOn() && ScaleDevice.isFlowScale)
                     return TranslationManager.translate("customitem.devices.machineSimScale", "Machine + Simulated Scale")
                 return TranslationManager.translate("customitem.devices.machine", "Machine")
             },
             MACHINE_CONNECTED: function() { return statusImg(machineOn()) },
-            SCALE_CONNECTED: function() { return statusImg(ScaleDevice.connected && !ScaleDevice.isFlowScale) },
+            SCALE_CONNECTED: function() { return statusImg(ScaleDevice.realScaleConnected) },
             TIME: function() { return Theme.clockTime(new Date()) },
             DATE: function() { return Qt.formatDate(new Date(), "yyyy-MM-dd") }
         }

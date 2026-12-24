@@ -12,7 +12,6 @@ import android.hardware.usb.UsbManager;
 import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
-import java.util.HashMap;
 
 /**
  * Android USB Host API wrapper for Half Decent Scale communication.
@@ -31,14 +30,6 @@ import java.util.HashMap;
 public class AndroidUsbScale {
 
     private static final String TAG = "Decenza";
-    private static final int VENDOR_ID_WCH = 0x1A86;
-    private static final int PRODUCT_ID_SCALE_1 = 0x7522;  // CH340 variant — Half Decent Scale
-    private static final int PRODUCT_ID_SCALE_2 = 0x7523;  // CH340 variant — Half Decent Scale
-    // SHARED with the DE1: an HDS on an ESP32-S3 board enumerates through a CH9102,
-    // the same bridge the DE1 uses. Matching it here means findDevice() can return a
-    // DE1, which is why the caller must still probe: only the scale answers the scale
-    // handshake. Observed as vid=0x1a86 pid=0x55d3 serial HDS-900910.
-    private static final int PRODUCT_ID_SHARED_CH9102 = 0x55D3;
     // Owned by UsbHotplugReceiver, which is what listens for the result.
     private static final String PERMISSION_ACTION = UsbHotplugReceiver.SCALE_PERMISSION_ACTION;
 
@@ -67,45 +58,22 @@ public class AndroidUsbScale {
     // Device discovery
     // -----------------------------------------------------------------------
 
-    /**
-     * Find the Half Decent Scale (WCH CH340, PID 0x7523).
-     * Returns null if none found.
-     */
-    private static UsbDevice findDevice(Context context) {
-        UsbManager manager = (UsbManager) context.getSystemService(Context.USB_SERVICE);
-        if (manager == null) {
-            DiagnosticLog.w("Scale", TAG, "[USB] Scale Java: UsbManager is null");
-            return null;
-        }
-
-        HashMap<String, UsbDevice> deviceList = manager.getDeviceList();
-        for (UsbDevice device : deviceList.values()) {
-            if (device.getVendorId() == VENDOR_ID_WCH
-                    && (device.getProductId() == PRODUCT_ID_SCALE_1
-                        || device.getProductId() == PRODUCT_ID_SCALE_2
-                        || device.getProductId() == PRODUCT_ID_SHARED_CH9102)) {
-                return device;
-            }
-        }
-        return null;
-    }
-
     /** Check if a Half Decent Scale is attached. */
-    public static boolean hasDevice(Context context) {
-        return findDevice(context) != null;
+    public static boolean hasDevice(Context context, int[] ids) {
+        return UsbDeviceFinder.find(context, ids) != null;
     }
 
     /** Check if we have permission to access the USB scale. */
-    public static boolean hasPermission(Context context) {
-        UsbDevice device = findDevice(context);
+    public static boolean hasPermission(Context context, int[] ids) {
+        UsbDevice device = UsbDeviceFinder.find(context, ids);
         if (device == null) return false;
         UsbManager manager = (UsbManager) context.getSystemService(Context.USB_SERVICE);
         return manager != null && manager.hasPermission(device);
     }
 
     /** Request USB scale permission. Shows a system dialog. */
-    public static void requestPermission(Context context) {
-        UsbDevice device = findDevice(context);
+    public static void requestPermission(Context context, int[] ids) {
+        UsbDevice device = UsbDeviceFinder.find(context, ids);
         if (device == null) return;
         UsbManager manager = (UsbManager) context.getSystemService(Context.USB_SERVICE);
         if (manager == null) return;
@@ -121,8 +89,8 @@ public class AndroidUsbScale {
     }
 
     /** Get device info as "vendorId:productId:serialNumber". */
-    public static String getDeviceInfo(Context context) {
-        UsbDevice device = findDevice(context);
+    public static String getDeviceInfo(Context context, int[] ids) {
+        UsbDevice device = UsbDeviceFinder.find(context, ids);
         if (device == null) return "";
 
         String serial = "";
@@ -144,13 +112,13 @@ public class AndroidUsbScale {
      * Open the USB scale and configure CH340 serial (115200 8N1).
      * Starts a background thread for continuous bulk reads.
      */
-    public static boolean open(Context context) {
+    public static boolean open(Context context, int[] ids) {
         if (sConnection != null) {
             sLastError = "Already open";
             return false;
         }
 
-        UsbDevice device = findDevice(context);
+        UsbDevice device = UsbDeviceFinder.find(context, ids);
         if (device == null) {
             sLastError = "No USB scale found";
             return false;

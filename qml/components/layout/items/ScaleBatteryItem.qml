@@ -4,7 +4,7 @@ import Decenza
 BatteryWidgetItem {
     id: root
 
-    readonly property bool scaleConnected: ScaleDevice && ScaleDevice.connected && !ScaleDevice.isFlowScale
+    readonly property bool scaleConnected: ScaleDevice.realScaleConnected
     readonly property int level: scaleConnected ? ScaleDevice.batteryLevel : -1
     readonly property bool hasLevel: level >= 0 && level <= 100
     // While charging, the BT battery byte is a sentinel (0xFF -> 100), not a percent.

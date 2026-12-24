@@ -28,19 +28,6 @@ T.Page {
     property double addDialogRevision: 0
     property int pendingSelectionIndex: -1
     property bool pendingBackAfterDraft: false
-    property real liveFlowRateDraft: Number(RecipeContext.preferences.hotWaterFlowRate ?? 10)
-    property bool liveFlowEditing: false
-
-    function syncLiveFlowRate() {
-        if (RecipeContext.ready && !liveFlowEditing)
-            liveFlowRateDraft = Number(RecipeContext.preferences.hotWaterFlowRate)
-    }
-
-    Connections {
-        target: RecipeContext
-        function onPreferencesChanged() { page.syncLiveFlowRate() }
-        function onStateChanged() { page.syncLiveFlowRate() }
-    }
 
     function reportActionFailure() {
         actionToast.show(TranslationManager.translate(
@@ -84,7 +71,8 @@ T.Page {
     }
 
     function adjustTarget(delta) {
-        if (pendingPageActionId)
+        // A step may follow a step: quick taps in the web client outrun the reply.
+        if (pendingPageActionId && pendingPageAction !== "adjust-target")
             return
         pendingPageActionId = MachineControlService.bumpHotWaterTarget(
                     SteamService.state.controlContextId, delta)
@@ -151,8 +139,6 @@ T.Page {
                 }
                 if (action === "back" || action === "stop")
                     AppShell.browserBackCancelled()
-                if (action === "flow")
-                    page.syncLiveFlowRate()
                 page.reportActionFailure()
                 return
             }
@@ -233,7 +219,7 @@ T.Page {
 
     property bool isVolumeMode: String(presetDraft.values.mode || RecipeContext.preferences.waterVolumeMode) === "volume"
     // The -/+ target buttons are offered only with a physical scale, never the flow-scale estimate.
-    readonly property bool canAdjustTarget: !isVolumeMode && ScaleDevice.connected && !ScaleDevice.isFlowScale
+    readonly property bool canAdjustTarget: !isVolumeMode && ScaleDevice.realScaleConnected
     readonly property real vesselTemperature: Number(presetDraft.values.temperature
         ?? RecipeContext.preferences.waterTemperature ?? 85)
 
@@ -403,7 +389,6 @@ T.Page {
                             accessibleName: TranslationManager.translate("hotwater.accessible.subtract10", "Subtract 10 grams from this pour")
                             KeyNavigation.tab: page.liveFocusNeighbour(hotWaterSubtractButton, true)
                             KeyNavigation.backtab: page.liveFocusNeighbour(hotWaterSubtractButton, false)
-                            enabled: !page.pendingPageActionId
                             onClicked: page.adjustTarget(-10)
                         }
 
@@ -421,7 +406,6 @@ T.Page {
                             accessibleName: TranslationManager.translate("hotwater.accessible.add10", "Add 10 grams to this pour")
                             KeyNavigation.tab: page.liveFocusNeighbour(hotWaterAddButton, true)
                             KeyNavigation.backtab: page.liveFocusNeighbour(hotWaterAddButton, false)
-                            enabled: !page.pendingPageActionId
                             onClicked: page.adjustTarget(10)
                         }
                     }
@@ -467,29 +451,20 @@ T.Page {
             ValueInput {
                 id: liveFlowRateInput
                 enabled: RecipeContext.ready && MachineControlService.ready
-                    && !page.pendingPageActionId
+                saving: page.pendingPageActionId !== ""
                 Layout.alignment: Qt.AlignHCenter
                 Layout.preferredWidth: Theme.scaled(180)
-                value: page.liveFlowRateDraft
+                value: Number(RecipeContext.preferences.hotWaterFlowRate ?? 10)
                 from: 5
                 to: 100
                 stepSize: 5
-                displayText: (value / 10).toFixed(1) + " mL/s"
+                displayText: (effectiveValue / 10).toFixed(1) + " mL/s"
                 valueColor: Theme.flowColor
                 accessibleName: TranslationManager.translate("hotwater.label.flowRate", "Flow Rate")
                 KeyNavigation.tab: page.liveFocusNeighbour(liveFlowRateInput, true)
                 KeyNavigation.backtab: page.liveFocusNeighbour(liveFlowRateInput, false)
 
-                // Keep the local control responsive while the native host
-                // applies the value once on release.
-                onValueModified: function(newValue) {
-                    page.liveFlowEditing = true
-                    page.liveFlowRateDraft = Math.round(newValue)
-                }
                 onValueCommitted: function(newValue) {
-                    page.liveFlowEditing = false
-                    if (page.pendingPageActionId)
-                        return
                     page.pendingPageActionId = MachineControlService.setHotWaterFlow(
                                 SteamService.state.controlContextId, Math.round(newValue))
                     page.pendingPageAction = "flow"
@@ -1007,7 +982,7 @@ T.Page {
                             from: 5
                             to: 100
                             stepSize: 5
-                            displayText: (value / 10).toFixed(1) + " mL/s"
+                            displayText: (effectiveValue / 10).toFixed(1) + " mL/s"
                             valueColor: Theme.flowColor
                             accessibleName: TranslationManager.translate("hotwater.label.flowRate", "Flow Rate")
                             KeyNavigation.tab: vesselRepeater.count > 0

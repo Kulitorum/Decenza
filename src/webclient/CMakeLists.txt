@@ -111,7 +111,7 @@ set(shared_qml_files
     LocalFileTransfer.qml LocalFileDownload.qml HostFileDownload.qml MemoryUsageDialog.qml LocalTextFileReader.qml SystemLogDownload.qml LanguageStringEditor.qml LanguageFileActions.qml
     SettingsTabs.qml SettingsSearchEntries.js SettingsSearchMatcher.mjs
     BackgroundPickerDialog.qml ThemeAdvancedDialog.qml StyledTabBar.qml StyledTabButton.qml
-    FocusIndicator.qml PortalDevicePanel.qml QrCode.qml qrcode.js DonateOption.qml
+    FocusIndicator.qml PortalDevicePanel.qml QrCode.qml qrcode.js DonateOption.qml MachineSerialNumber.qml
     CrtOverlay.qml CrtShaderEffect.qml
     CommunitySuggestionsCard.qml BeanSuggestionsDialog.qml
     ConversationOverlay.qml
@@ -309,7 +309,6 @@ qt_add_qml_module(decenza-web
         ../core/coffeebagfields.h
         ../core/coffeebagfields.cpp
         ../profile/profile.cpp
-        ../ble/protocol/binarycodec.cpp
         ../profile/profile.h
         ../profile/de1apptclfields.cpp
         ../profile/profileframe.cpp
@@ -381,8 +380,6 @@ qt_add_qml_module(decenza-web
         remotescaledevice.cpp
         remoteblemanager.h
         remoteblemanager.cpp
-        remoteusbscalemanager.h
-        remoteusbscalemanager.cpp
         remotemachinestate.h
         remotemachinestate.cpp
         remotebelkaportal.h

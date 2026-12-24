@@ -320,6 +320,27 @@ private slots:
         QCOMPARE(queue.pendingCount(&transport), qsizetype(0));
     }
 
+    // A Bengle's samples are subscribed once the machine is identified, after
+    // connected(): withholding the marker is no longer enough, the link has to go.
+    void aRequiredStreamThatFailsOnceConnectedEndsTheLink() {
+        BleGattQueue queue;
+        BleTransport transport(nullptr, &queue);
+        QSignalSpy connectedSpy(&transport, &DE1Transport::connected);
+        const auto failStream = [&] {
+            QTest::ignoreMessage(QtWarningMsg,
+                QRegularExpression("is a stream the machine cannot be used without"));
+            transport.subscribeRequired(DE1::Characteristic::SHOT_SAMPLE);
+        };
+
+        failStream();
+        QVERIFY(!transport.m_livenessTeardownStarted);
+
+        transport.submitReadyMarker();
+        QTRY_COMPARE(connectedSpy.count(), 1);
+        failStream();
+        QVERIFY(transport.m_livenessTeardownStarted);
+    }
+
     // An OPTIONAL stream that cannot be enabled must NOT fail the connect, and
     // must still be named in the ready marker's exception list — that line makes
     // a POSITIVE claim about which telemetry is live, so a skipped stream it

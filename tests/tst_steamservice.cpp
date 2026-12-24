@@ -32,6 +32,11 @@ public:
     using SteamStateSimpleSource::setSteamTemperatureActual;
     using SteamStateSimpleSource::setSteamTemperature;
     using SteamStateSimpleSource::setSteamHeaterOn;
+    using SteamStateSimpleSource::setShotTime;
+    using SteamStateSimpleSource::setMilkProbePresent;
+    using SteamStateSimpleSource::setMilkTemperatureC;
+    using SteamStateSimpleSource::setMilkTargetC;
+    using SteamStateSimpleSource::setMilkStopActive;
     QVariantMap snapshotForSync;
     int snapshotRequests = 0;
     QVariantMap currentGraphSnapshot() override {
@@ -65,6 +70,28 @@ public:
 class tst_SteamService : public QObject
 {
     Q_OBJECT
+
+    // The declarations of these read-only properties, as the QML file has them.
+    static QString qmlProperties(const QString& path, const QStringList& names)
+    {
+        QFile file(QStringLiteral(DECENZA_SOURCE_DIR) + path);
+        if (!file.open(QIODevice::ReadOnly))
+            return {};
+        const QString sourceText = QString::fromUtf8(file.readAll());
+        QString declarations;
+        for (const QString& name : names) {
+            const QRegularExpression expression(QStringLiteral(
+                R"((readonly property \w+ %1:\s*(?:\{[\s\S]*?\n    \}|[^\n]+(?:\n {8,}[^\n]+)*)))").arg(name));
+            const auto match = expression.match(sourceText);
+            if (!match.hasMatch()) {
+                QTest::qFail(qPrintable(name + QStringLiteral(" not found")), __FILE__, __LINE__);
+                return {};
+            }
+            declarations += match.captured(1) + QLatin1Char('\n');
+        }
+        return declarations.replace(QStringLiteral("SteamService."), QStringLiteral("steam."));
+    }
+
 private slots:
     void init() { QTest::failOnWarning(); RemoteService::setPublishedNode(nullptr); }
     void cleanup() { RemoteService::setPublishedNode(nullptr); }
@@ -95,6 +122,22 @@ private slots:
         QVERIFY(completed.at(0).at(2).toBool());
         QCOMPARE(source.calls, 1);
         QVERIFY(!service->busy());
+
+        // Quick taps and Stop go out before the first reply; a setting still waits its turn.
+        source.setEditorRevision({});
+        QTRY_VERIFY(service->editorRevision().isEmpty());
+        completed.clear();
+        service->request(QStringLiteral("step-milk-target"), {}, {});
+        service->request(QStringLiteral("step-milk-target"), {}, {});
+        const QString refused = service->request(QStringLiteral("set-milk-target"), {}, {});
+        service->request(QStringLiteral("steam-stop"), {}, {});
+        QVERIFY(service->busy());
+        QTRY_COMPARE(completed.count(), 4);
+        QVERIFY(!service->busy());
+        QCOMPARE(source.operations.mid(1), QStringList({QStringLiteral("step-milk-target"),
+            QStringLiteral("step-milk-target"), QStringLiteral("steam-stop")}));
+        for (const auto& reply : completed)
+            QCOMPARE(reply.at(2).toBool(), reply.at(0).toString() != refused);
     }
 
     void pitcherReadoutsAndDurationUseTheSharedSteamState()
@@ -134,18 +177,10 @@ private slots:
                  QStringLiteral("heaterOff"), QStringLiteral("readoutText")}}
         };
         for (const auto& entry : bindingSources) {
-            QFile file(QStringLiteral(DECENZA_SOURCE_DIR) + entry.first);
-            QVERIFY(file.open(QIODevice::ReadOnly));
-            const QString sourceText = QString::fromUtf8(file.readAll());
-            for (const QString& name : entry.second) {
-                const QRegularExpression expression(QStringLiteral(
-                    R"((readonly property \w+ %1:\s*(?:\{[\s\S]*?\n    \}|[^\n]+(?:\n {8,}[^\n]+)*)))").arg(name));
-                const auto match = expression.match(sourceText);
-                QVERIFY2(match.hasMatch(), qPrintable(name));
-                bindings += match.captured(1) + QLatin1Char('\n');
-            }
+            const QString declarations = qmlProperties(entry.first, entry.second);
+            QVERIFY(!declarations.isEmpty());
+            bindings += declarations;
         }
-        bindings.replace(QStringLiteral("SteamService."), QStringLiteral("steam."));
         bindings.replace(QStringLiteral("PreparationService.state."), QStringLiteral("preparation."));
         bindings.replace(QStringLiteral("SteamLabels.temperatureText"), QStringLiteral("temperatureText"));
         QQmlComponent planComponent(&engine);
@@ -247,6 +282,60 @@ private slots:
         QCOMPARE(plan->property("_targetMilk").toDouble(), 0.0);
         QCOMPARE(plan->property("_duration").toInt(), 0);
         QCOMPARE(plan->property("_pitcherName").toString(), QString());
+    }
+
+    void theSteamPageCountsTowardsWhateverEndsTheSteam()
+    {
+        TestSteamSource source;
+        source.setSteamTimeout(45);
+        source.setShotTime(12.0);
+        source.setMilkTargetC(60.0);
+        QRemoteObjectHost host;
+        QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
+        QVERIFY(host.enableRemoting<SteamStateSourceAPI>(&source));
+        QRemoteObjectNode node;
+        QVERIFY(node.connectToNode(host.hostUrl()));
+        RemoteService::setPublishedNode(&node);
+        QQmlEngine engine;
+        SteamService* service = SteamServiceForeign::create(&engine, &engine);
+        QTRY_VERIFY(service->ready());
+
+        QString bindings = qmlProperties(QStringLiteral("/qml/pages/SteamPage.qml"),
+            {QStringLiteral("milkProbePresent"), QStringLiteral("milkStopActive"),
+             QStringLiteral("flushCountdownShown"), QStringLiteral("elapsedText"),
+             QStringLiteral("liveProgressText"), QStringLiteral("liveMilkDetailText")});
+        QVERIFY(!bindings.isEmpty());
+        bindings.remove(QStringLiteral("SteamLabels."));
+        QQmlComponent component(&engine);
+        component.setData(QStringLiteral(R"QML(
+            import QtQml
+            QtObject {
+                required property var steam
+                property bool isSteamHeating: false
+                property bool isPuffing: false
+                property string steamTempPairText: ""
+                function temperaturePairText(off, now, target) { return now + " / " + target }
+                function milkText(celsius) { return "Milk " + celsius }
+                %1
+            }
+        )QML").arg(bindings).toUtf8(), QUrl());
+        std::unique_ptr<QObject> page(component.createWithInitialProperties(
+            {{QStringLiteral("steam"), QVariant::fromValue(service)}}));
+        QVERIFY2(page, qPrintable(component.errorString()));
+
+        QVERIFY(!page->property("milkProbePresent").toBool());
+        QCOMPARE(page->property("liveProgressText").toString(), QStringLiteral("12.0s / 45s"));
+
+        // A probe with the target off: the time still ends the steam.
+        source.setMilkTemperatureC(42.5);
+        source.setMilkProbePresent(true);
+        QTRY_VERIFY(page->property("milkProbePresent").toBool());
+        QCOMPARE(page->property("liveProgressText").toString(), QStringLiteral("12.0s / 45s"));
+        QCOMPARE(page->property("liveMilkDetailText").toString(), QStringLiteral("Milk 42.5"));
+
+        source.setMilkStopActive(true);
+        QTRY_COMPARE(page->property("liveProgressText").toString(), QStringLiteral("42.5 / 60"));
+        QCOMPARE(page->property("liveMilkDetailText").toString(), QStringLiteral("12.0s"));
     }
 
     void conflictAndDisconnectNeverReplay()

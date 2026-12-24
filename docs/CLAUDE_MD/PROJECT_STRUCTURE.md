@@ -66,8 +66,9 @@ src/
 │   ├── shotfileparser.*    # Parse legacy shot file formats
 │   └── shotprojection.*    # Projected/derived shot fields
 ├── machine/
+│   ├── models/             # What differs between Decent's machines (MACHINE_MODELS.md)
+│   ├── shotsample.h        # One shot sample in app units, whichever machine sent it
 │   ├── machinestate.*      # Phase tracking, stop-at-weight, stop-at-volume
-│   ├── steamcalibrator.*   # Steam flow calibration procedure
 │   ├── steamhealthtracker.* # Tracks steam health metrics over time
 │   └── weightprocessor.*   # Centralised weight filtering and smoothing
 ├── mcp/                    # Model Context Protocol server (AI agent tools)
@@ -116,7 +117,7 @@ src/
 ├── rendering/              # Custom rendering (shot graphs, etc.)
 ├── screensaver/            # Screensaver implementation
 ├── simulator/              # DE1 machine simulator
-├── usb/                    # USB scale connectivity (Decent USB scale, serial)
+├── usb/                    # USB connectivity (machine and Decent scale); usbids.h lists the chips
 ├── weather/                # Weather data for shot metadata
 ├── remote/                  # Shared QtRO UI services (Steam, Equipment, Recipe, Bags, Profiles, recipe context and bean search), native sources and WebSocket transport
 ├── webclient/               # Production Qt Wasm client and typed host backends

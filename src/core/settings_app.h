@@ -69,6 +69,9 @@ class SettingsApp : public QObject {
     Q_PROPERTY(bool simulatorAvailable READ simulatorAvailable CONSTANT FINAL)
     Q_PROPERTY(bool hideGhcSimulator READ hideGhcSimulator WRITE setHideGhcSimulator NOTIFY hideGhcSimulatorChanged FINAL)
     Q_PROPERTY(bool simulatedScaleEnabled READ simulatedScaleEnabled WRITE setSimulatedScaleEnabled NOTIFY simulatedScaleEnabledChanged FINAL)
+    // A MachineModels number. main.cpp applies it on debug builds only, which have the picker.
+    Q_PROPERTY(int simulatedModel READ simulatedModel WRITE setSimulatedModel NOTIFY simulatedModelChanged FINAL)
+    Q_PROPERTY(bool simulatedMilkProbe READ simulatedMilkProbe WRITE setSimulatedMilkProbe NOTIFY simulatedMilkProbeChanged FINAL)
     Q_PROPERTY(bool screenCaptureEnabled READ screenCaptureEnabled WRITE setScreenCaptureEnabled NOTIFY screenCaptureEnabledChanged FINAL)
 
     // During-steam live coaching cues (LiveSteamCoach). Two independent opt-ins,
@@ -171,6 +174,10 @@ public:
     void setHideGhcSimulator(bool hide);
     bool simulatedScaleEnabled() const;
     void setSimulatedScaleEnabled(bool enabled);
+    int simulatedModel() const;
+    void setSimulatedModel(int number);
+    bool simulatedMilkProbe() const;
+    void setSimulatedMilkProbe(bool attached);
     bool screenCaptureEnabled() const;
     void setScreenCaptureEnabled(bool enabled);
 
@@ -212,6 +219,8 @@ signals:
     void refractometerAutoTestChanged();
     void hideGhcSimulatorChanged();
     void simulatedScaleEnabledChanged();
+    void simulatedModelChanged();
+    void simulatedMilkProbeChanged();
     void screenCaptureEnabledChanged();
     void steamCoachVisualEnabledChanged();
     void steamCoachAudioEnabledChanged();

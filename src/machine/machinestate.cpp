@@ -2,6 +2,7 @@
 #include "machinestate.h"
 
 #include "core/logtags.h"
+#include "models/machinemodel.h"
 #include "sawlogging.h"
 #include "../ble/de1logging.h"
 #include "../ble/de1device.h"
@@ -13,6 +14,7 @@
                                            // only forward-declares the domain sub-objects
 #include "../core/settings_brew.h"
 #include "../core/settings_autowake.h"
+#include "../controllers/shotsettings.h"
 #include "../controllers/shottimingcontroller.h"
 #include <algorithm>
 #include <QDateTime>
@@ -76,6 +78,8 @@ MachineState::MachineState(DE1Device* device, QObject* parent)
         // else would re-evaluate it. de1app covers this gap with an `after 6000` timer
         // (de1_de1.tcl); this is the event-based equivalent.
         connect(m_device, &DE1Device::firmwareVersionChanged, this, &MachineState::updatePhase);
+        connect(m_device, &DE1Device::initialSettingsComplete, this, &MachineState::syncStopWeight);
+        connect(m_device, &DE1Device::idleRequested, this, [this]() { m_appStoppedShot = true; });
 
         // The device may already be connected (e.g. simulator mode).
         updatePhase();
@@ -122,12 +126,13 @@ bool MachineState::isOperating() const {
            && m_phase != Phase::Heating && m_phase != Phase::Ready && m_phase != Phase::Refill;
 }
 
+bool MachineState::isEspressoPhase(Phase phase) {
+    return phase == Phase::EspressoPreheating || phase == Phase::Preinfusion
+        || phase == Phase::Pouring || phase == Phase::Ending;
+}
+
 double MachineState::shotTime() const {
-    bool isEspressoPhase = (m_phase == Phase::EspressoPreheating ||
-                           m_phase == Phase::Preinfusion ||
-                           m_phase == Phase::Pouring ||
-                           m_phase == Phase::Ending);
-    if (m_timingController && isEspressoPhase) {
+    if (m_timingController && isEspressoPhase(m_phase)) {
         return m_timingController->shotTime();
     }
     if (m_shotTimer->isActive() && m_shotStartTime > 0) {
@@ -208,13 +213,28 @@ void MachineState::setScale(ScaleDevice* scale) {
         emit scaleFlowRateChanged();
     }
 
+    syncStopWeight();
     emit activeScaleTypeChanged();
 }
 
+// The machine keeps its stop weight across power cycles and other apps write it too, so it is
+// set on every connection and at every shot start, and cleared whenever the app does the
+// stopping.
+void MachineState::syncStopWeight() {
+    // Settled when the shot starts: a scale that arrives or drops out mid-shot must not leave
+    // it with two stops, or with none.
+    if (!isEspressoPhase(m_phase)) {
+        m_machineStopsAtWeight = m_scale
+            && m_scale->type() == ScaleTypeIds::scaleTypeId(ScaleType::Integrated);
+    }
+    if (m_device)
+        m_device->setIntegratedScaleStopWeight(m_machineStopsAtWeight ? m_targetWeight : 0.0);
+}
+
 void MachineState::syncServingScale() {
-    // A closure, not a pushed value: main.cpp swaps the serving scale at a dozen sites and
-    // connectedChanged fires independently, so a pushed value would go stale the first
-    // time one was missed. Raw identity only; the fallback belongs to SettingsCalibration.
+    // A closure, not a pushed value: connectedChanged fires independently of a change of
+    // scale, so a pushed value could go stale. Raw identity only; the fallback belongs to
+    // SettingsCalibration.
     if (!m_settings || !m_settings->calibration())
         return;
     m_settings->calibration()->setServingScaleTypeProvider([this]() -> QString {
@@ -284,6 +304,7 @@ void MachineState::setTimingController(ShotTimingController* controller) {
 void MachineState::setTargetWeight(double weight) {
     if (m_targetWeight != weight) {
         m_targetWeight = weight;
+        syncStopWeight();
         emit targetWeightChanged();
     }
 }
@@ -303,7 +324,7 @@ double MachineState::hotWaterTargetWeight() const {
 bool MachineState::adjustHotWaterTarget(double deltaG) {
     if (m_phase != Phase::HotWater || m_stopAtWeightTriggered || !m_settings
         || m_settings->brew()->waterVolumeMode() == QLatin1String("volume")
-        || !m_scale || !m_scale->isConnected() || m_scale->isFlowScale())
+        || !m_scale || !m_scale->realScaleConnected())
         return false;
 
     // The saved volume itself is unbounded (MCP, settings import), so a range-only clamp
@@ -372,10 +393,7 @@ void MachineState::updatePhase() {
         if (m_phase != Phase::Disconnected) {
             // A drop leaves the espresso cycle, and this branch returns before the normal
             // exit detection, so espressoCycleEnded fires here or the shot latch leaks.
-            const bool wasInEspresso = (m_phase == Phase::EspressoPreheating ||
-                                        m_phase == Phase::Preinfusion ||
-                                        m_phase == Phase::Pouring ||
-                                        m_phase == Phase::Ending);
+            const bool wasInEspresso = isEspressoPhase(m_phase);
             // The other stop sites sit past this early return, and the scale is a separate
             // link that keeps counting. Gated: a drop from Idle or Sleep must not stop a
             // scale the user is timing with by hand.
@@ -415,9 +433,10 @@ void MachineState::updatePhase() {
     DE1::SubState previousSubState = m_previousSubState;
     m_previousSubState = subState;
 
-    // Standby switch (Error_NoAC). Firmware < 1337 reports it spuriously (de1app's gate);
-    // >= 1337 does too, briefly, while waking or heating (field reports on v1363). Both read
-    // "Idle, Error_NoAC", so DURATION is the only discriminator, whatever preceded it.
+    // Standby switch (Error_NoAC). Older firmware reports it spuriously (see
+    // MachineModel::reportsStandbySwitch); newer does too, briefly, while waking or heating
+    // (field reports on v1363). Both read "Idle, Error_NoAC", so DURATION is the only
+    // discriminator, whatever preceded it.
     //
     // de1app does NOT do this, and why is unexplained: it warns immediately
     // (machine.tcl:1354; commit 04d3b02e: "page appears ~1ms after the switch is flipped" on
@@ -453,7 +472,7 @@ void MachineState::updatePhase() {
     // m_noAcSettled, not the timer, is what the firmware-arrival re-run reads: the
     // build number can land after the wait has already elapsed.
     const bool standbySwitchOpen = noAc && m_noAcSettled
-        && m_device->firmwareBuildNumber() >= 1337;
+        && m_device->model().reportsStandbySwitch(m_device->firmwareBuildNumber());
     if (standbySwitchOpen != m_standbySwitchOpen) {
         m_standbySwitchOpen = standbySwitchOpen;
         if (standbySwitchOpen) {
@@ -583,14 +602,8 @@ void MachineState::updatePhase() {
             m_warmup.invalidate();
         }
 
-        bool wasInEspresso = (oldPhase == Phase::EspressoPreheating ||
-                              oldPhase == Phase::Preinfusion ||
-                              oldPhase == Phase::Pouring ||
-                              oldPhase == Phase::Ending);
-        bool isInEspresso = (m_phase == Phase::EspressoPreheating ||
-                             m_phase == Phase::Preinfusion ||
-                             m_phase == Phase::Pouring ||
-                             m_phase == Phase::Ending);
+        const bool wasInEspresso = isEspressoPhase(oldPhase);
+        const bool isInEspresso = isEspressoPhase(m_phase);
 
         bool wasFlowing = (oldPhase == Phase::Preinfusion ||
                           oldPhase == Phase::Pouring ||
@@ -719,11 +732,17 @@ void MachineState::updatePhase() {
                 }
             }
 
+            // Before shotFlowEnded, whose listeners read why the shot stopped.
+            if (wasInEspresso && m_machineStopsAtWeight && m_targetWeight > 0
+                && !m_appStoppedShot && m_timingController)
+                m_timingController->recordMachineStop(m_targetWeight);
+
             // A later update may start a new cycle before the queued shotEnded arrives.
             emit shotFlowEnded(wasInEspresso);
         }
 
         if (wasInEspresso && !isInEspresso) {
+            syncStopWeight();
             if (m_scale) {
                 m_scale->stopTimer();
                 DIAG_DEBUG(SCALE, "MachineState") << "SCALE TIMER: Stopped (espresso cycle ended)";
@@ -737,6 +756,7 @@ void MachineState::updatePhase() {
             m_shotTime = 0.0;
             m_shotStartTime = 0;
             m_lastAutoTareTime = 0;
+            m_appStoppedShot = false;
             emit shotTimeChanged();
 
             // Reset at cycle start (like de1app's on_major_state_change) and start at
@@ -762,6 +782,8 @@ void MachineState::updatePhase() {
             // NOT deferred: MainController must reset its m_shotStartTime before any shot
             // sample arrives.
             emit espressoCycleStarted();
+            // After it: MainController clears the command queue there.
+            syncStopWeight();
         }
 
         // After espressoCycleStarted, so a start that skipped preheating carries the new
@@ -954,7 +976,7 @@ void MachineState::beginWaterCapture()
     m_waterCapturing = true;
     m_waterWeightClosed = false;
     m_waterTareAwaitingZero = false;
-    m_waterScaleValid = m_scale && m_scale->isConnected() && !m_scale->isFlowScale()
+    m_waterScaleValid = m_scale && m_scale->realScaleConnected()
         && std::isfinite(m_scale->weight());
     m_waterWeightReference = m_waterScaleValid ? m_scale->weight() : 0;
     m_waterWeightOffset = 0;
@@ -974,7 +996,7 @@ void MachineState::beginWaterCapture()
 void MachineState::captureWaterWeight(double weight)
 {
     if (!m_waterCapturing || !m_waterScaleValid || m_waterWeightClosed) return;
-    if (!m_scale || !m_scale->isConnected() || m_scale->isFlowScale() || !std::isfinite(weight)) {
+    if (!m_scale || !m_scale->realScaleConnected() || !std::isfinite(weight)) {
         m_waterScaleValid = false;
         return;
     }
@@ -1000,10 +1022,10 @@ void MachineState::captureWaterWeight(double weight)
 void MachineState::startWaterSettle()
 {
     // Without a weight to watch there is nothing to wait for. The simulator stops its scale
-    // feed with the pour, and its reading has no tail.
-    if (!m_waterScaleValid || !m_scale || !m_scale->isConnected() || m_scale->isFlowScale()
+    // feed with the pour, so its reading has no tail and must not teach the stop offset.
+    if (!m_waterScaleValid || !m_scale || !m_scale->realScaleConnected()
         || m_scale->isSimulated()) {
-        finishWaterCapture(false, true);
+        finishWaterCapture();
         return;
     }
     m_waterSettling = true;
@@ -1097,14 +1119,11 @@ void MachineState::checkStopAtVolume() {
         && !m_settings->scaleAddress().isEmpty()) return;
 
     // Basic profiles with a scale skip SAV (de1app's skip_sav_check): their volume (e.g.
-    // 36ml in Default) is invisible to users and fires at ~15g in the cup. SimulatedScale
-    // and USB scales have no saved address, so the isConnected() term covers them.
+    // 36ml in Default) is invisible to users and fires at ~15g in the cup. A simulated
+    // scale may have no saved address, so the isConnected() term covers it.
     bool isBasicProfile = (m_profileType == QLatin1String("settings_2a")
                         || m_profileType == QLatin1String("settings_2b"));
-    bool scaleConfigured = (m_settings && !m_settings->scaleAddress().isEmpty())
-                        || (m_settings && m_settings->useFlowScale())
-                        || (m_scale && m_scale->isConnected() && !m_scale->isFlowScale());
-    if (isBasicProfile && scaleConfigured) return;
+    if (isBasicProfile && scaleConfigured()) return;
 
     double target = m_targetVolume;
     if (target <= 0) return;
@@ -1122,6 +1141,11 @@ void MachineState::checkStopAtVolume() {
     }
 }
 
+bool MachineState::scaleConfigured() const {
+    return (m_settings && (!m_settings->scaleAddress().isEmpty() || m_settings->useFlowScale()))
+        || (m_scale && m_scale->realScaleConnected());
+}
+
 void MachineState::checkStopAtVolumeHotWater() {
     if (m_stopAtVolumeTriggered) return;
     if (!m_settings) return;
@@ -1130,10 +1154,7 @@ void MachineState::checkStopAtVolumeHotWater() {
     // With a scale configured, a safety net above the target so SAW stops first (de1app
     // hardcodes 250, too low for large volumes). Without one, volume is the primary stop.
     double target;
-    bool scaleConfigured = (m_settings && !m_settings->scaleAddress().isEmpty())
-                        || (m_settings && m_settings->useFlowScale())
-                        || (m_scale && m_scale->isConnected() && !m_scale->isFlowScale());
-    if (scaleConfigured) {
+    if (scaleConfigured()) {
         target = qMax(hotWaterTargetWeight() + 50.0, 250.0);
     } else {
         target = m_settings->brew()->waterVolume();
@@ -1145,7 +1166,7 @@ void MachineState::checkStopAtVolumeHotWater() {
 
         DIAG_DEBUG(DE1, "MachineState") << "Hot water volume stop -" << m_pourVolume
                  << "ml /" << target << "ml"
-                 << (scaleConfigured ? "(safety net)" : "(no scale)");
+                 << (scaleConfigured() ? "(safety net)" : "(no scale)");
 
         if (m_device) {
             m_device->stopOperation();
@@ -1229,6 +1250,10 @@ void MachineState::onShotTimerTick() {
     checkStopAtTime();
 }
 
+bool MachineState::steamEndsAtMilkTemperature() const {
+    return m_device && m_settings && ::steamEndsAtMilkTemperature(*m_device, *m_settings->brew());
+}
+
 void MachineState::checkStopAtTime() {
     if (m_stopAtTimeTriggered) return;
     if (!m_settings) return;
@@ -1238,7 +1263,7 @@ void MachineState::checkStopAtTime() {
         // Simulator only: the firmware's steamTimeout keeps the machine in Steaming so GHC
         // Stop can still purge, and an app-side stop would exit steaming and lose that.
         if (m_device && m_device->simulationMode()) {
-            target = m_settings->brew()->steamTimeout();
+            target = steamTimeLimit(*m_device, *m_settings->brew());
         }
     } else if (m_phase == Phase::Flushing) {
         target = m_settings->brew()->flushSeconds();

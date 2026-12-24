@@ -8,6 +8,9 @@
 #include "core/settings.h"
 #include "core/settings_app.h"
 #include "core/settings_brew.h"
+#include "machine/models/bengle/bengleregisters.h"
+#include "helpers/benglesample.h"
+#include "mocks/MockTransport.h"
 
 // LiveSteamCoach milestone/gating tests. The coach is driven entirely through
 // MachineState's phase / shotTime / steamFlowStopped signals (friend access to
@@ -34,6 +37,7 @@ private:
     QVariant m_origCoachVisual;
     QVariant m_origCoachAudio;
     QVariant m_origSteamTimeout;
+    QVariant m_origMilkTarget;
 
     static constexpr const char* STRETCH = "Steaming — keep the tip near the surface to stretch";
     static constexpr const char* ROLL    = "Submerge the tip — roll and texture";
@@ -96,6 +100,7 @@ private slots:
         m_origCoachVisual  = m_realSettings.value("steam/steamCoachVisualEnabled");
         m_origCoachAudio   = m_realSettings.value("steam/steamCoachAudioEnabled");
         m_origSteamTimeout = m_realSettings.value("steam/timeout");
+        m_origMilkTarget   = m_realSettings.value("steam/milkTargetC");
     }
 
     void cleanup() {
@@ -108,6 +113,7 @@ private slots:
         restore("steam/steamCoachVisualEnabled", m_origCoachVisual);
         restore("steam/steamCoachAudioEnabled", m_origCoachAudio);
         restore("steam/timeout", m_origSteamTimeout);
+        restore("steam/milkTargetC", m_origMilkTarget);
         m_realSettings.sync();
     }
 
@@ -204,6 +210,31 @@ private slots:
         QCOMPARE(fx.cueSpy.count(), 1);
         QCOMPARE(fx.coach.cueText(), QString::fromUtf8(STRETCH));
         QCOMPARE(fx.speakSpy.count(), 1);
+    }
+
+    void milkTemperatureStop_stretchOnly_data() {
+        QTest::addColumn<bool>("milkDerived");
+        QTest::newRow("milk weighed") << true;
+        QTest::newRow("milk not weighed") << false;
+    }
+
+    // The machine ends the steam, so no time is worth coaching to, weighed milk or not.
+    void milkTemperatureStop_stretchOnly() {
+        QFETCH(bool, milkDerived);
+        MockTransport transport;
+        Fixture fx(true, true, 30, milkDerived);
+        fx.settings.brew()->setMilkTargetC(60.0);
+        fx.device.setTransport(&transport);
+        transport.emitConnectedSim();
+        transport.answerRegister(DE1::MMR::MACHINE_MODEL, 128);
+        emit transport.dataReceived(Bengle::SHOT_SAMPLE, bengleSample());
+
+        fx.startSteam();
+        for (double t = 1; t <= 29; t += 1)
+            fx.tick(t);
+        fx.flowStopped();
+        QCOMPARE(fx.cueSpy.count(), 1);
+        QCOMPARE(fx.coach.cueText(), QString::fromUtf8(STRETCH));
     }
 
     void shortSteam_skipsRoll_keepsAlmostAndDone() {

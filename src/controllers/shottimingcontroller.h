@@ -71,6 +71,11 @@ public:
     // Queued from WeightProcessor.
     void onSawTriggered(double weightAtStop, double flowRateAtStop, double targetWeight, double expectedDrip = 0.0);
 
+    // The machine ended the shot by itself. It does not say why, so this counts as its weight
+    // stop when the cup is within the expected drip of the target. The shot then settles as
+    // after an app stop but teaches nothing, since the app did not time it.
+    void recordMachineStop(double targetWeight);
+
     void recordWeightExit(int frameNumber);
 
     // Tare control
@@ -94,6 +99,8 @@ signals:
     void weightSampleReady(double time, double weight, double flowRate);
     void weightBaselineReady(double time, double weight);
     void weightSourceUsed(const QString& source);
+    // By the app or by the machine itself.
+    void stoppedAtWeight();
 
     // drip: grams that landed after the stop.
     void sawLearningComplete(double drip, double flowAtStop, double overshoot, double expectedDrip);
@@ -107,6 +114,7 @@ private slots:
 
 private:
     QString servingWeightSource() const;
+    void recordStop(double weightAtStop, double flowRateAtStop, double targetWeight);
     void startSettlingTimer();
     // Ends settling, unless a disturbed reading is still waiting for the sample that
     // would confirm it -- then the scale went quiet mid-disturbance.
@@ -141,6 +149,7 @@ private:
 
     // SAW learning state
     bool m_sawTriggeredThisShot = false;
+    bool m_machineStopped = false;
     double m_flowRateAtStop = 0.0;
     double m_weightAtStop = 0.0;
     double m_targetWeightAtStop = 0.0;

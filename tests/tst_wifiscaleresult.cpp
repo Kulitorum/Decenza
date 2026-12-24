@@ -1,5 +1,6 @@
 #include <QtTest>
 
+#include "ble/scales/scaleaddress.h"
 #include "network/wifiscaleresult.h"
 
 using namespace WifiScaleResultUtil;
@@ -39,6 +40,22 @@ class tst_WifiScaleResult : public QObject {
 
 private slots:
     void init() { QTest::failOnWarning(); }
+
+    // What a saved address says decides whether the reconnect ladder runs at all.
+    void scaleAddressKinds() {
+        using ScaleAddress::Kind;
+        QCOMPARE(ScaleAddress::kind(QString()), Kind::None);
+        QCOMPARE(ScaleAddress::kind(QStringLiteral("AA:BB:CC:DD:EE:FF")), Kind::Bluetooth);
+        QCOMPARE(ScaleAddress::kind(ScaleAddress::forWifiHost(QStringLiteral("hds.local"))), Kind::Wifi);
+        QCOMPARE(ScaleAddress::kind(ScaleAddress::kUsb), Kind::Usb);
+        QCOMPARE(ScaleAddress::kind(ScaleAddress::kMachine), Kind::Machine);
+        QCOMPARE(ScaleAddress::kind(ScaleAddress::kSimulated), Kind::Simulated);
+
+        QCOMPARE(ScaleAddress::wifiHost(QStringLiteral("wifi:hds.local")), QStringLiteral("hds.local"));
+        QVERIFY(ScaleAddress::isDialable(QStringLiteral("wifi:hds.local")));
+        QVERIFY(!ScaleAddress::isDialable(ScaleAddress::kMachine));
+        QVERIFY(!ScaleAddress::isDialable(QString()));
+    }
 
     // ===== TXT parsing (task 8.2) =====
 

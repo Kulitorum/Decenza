@@ -2942,7 +2942,7 @@ Item {
                                     return TranslationManager.translate("settings.bluetooth.noScale", "No scale selected")
                                 }
                                 function transportLabel(typeId) {
-                                    if (!typeId) return ""
+                                    if (!typeId || typeId === "integrated") return ""
                                     if (typeId === "decent-wifi") return "WiFi"
                                     if (typeId === "decent-usb") return "USB"
                                     return "BLE"

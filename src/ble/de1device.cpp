@@ -1,6 +1,7 @@
 #include "de1device.h"
 #include "bledeviceid.h"
 #include "de1logging.h"
+#include "machine/models/machinemodels.h"
 #include "machine/sawlogging.h"
 #include "../controllers/calibrationlogging.h"
 #include "de1transport.h"
@@ -15,8 +16,8 @@
 #endif
 #include <QBluetoothAddress>
 #include <QDateTime>
+#include <QtEndian>
 #include <cmath>
-#include <iterator>
 #include <QDebug>
 
 // Alias the shared DE1 helpers (src/ble/de1logging.h) — never copy a body.
@@ -38,6 +39,20 @@
 #include <utility>
 
 namespace {
+// Length, big-endian address, little-endian value.
+QByteArray registerPacket(uint8_t length, uint32_t address, uint32_t value)
+{
+    QByteArray packet(20, 0);
+    qToBigEndian(uint32_t{length} << 24 | address, packet.data());
+    qToLittleEndian(value, packet.data() + 4);
+    return packet;
+}
+
+uint32_t registerAddress(const QByteArray& packet)
+{
+    return qFromBigEndian<uint32_t>(packet.constData()) & 0xFFFFFF;
+}
+
 bool isSteamPurgeWrite(const QBluetoothUuid& uuid, const QByteArray& data)
 {
     return uuid == DE1::Characteristic::REQUESTED_STATE && data.size() == 1
@@ -53,6 +68,7 @@ qint64 monotonicMsNow()
 
 DE1Device::DE1Device(QObject* parent)
     : QObject(parent)
+    , m_model(&MachineModels::forNumber(0))
 {
     // A full upload is header + ~5–10 writes-with-response; past 10 s the link
     // is wedged, so fail rather than hang.
@@ -181,35 +197,13 @@ void DE1Device::onTransportConnected() {
     // service is still RemoteServiceDiscovering, and MMR writes then silently
     // fail. Here Qt has reached RemoteServiceDiscovered. Verified on Linux only.
     // The VERSION read is still queued behind subscribeAll().
-    sendInitialSettings();
+    //
+    // The model read goes alone: what follows is in that machine's format.
+    m_awaitingModel = true;
+    issueMMRReadWithRetry(DE1::MMR::MACHINE_MODEL, QStringLiteral("machine model"));
 }
 
 void DE1Device::onTransportDisconnected() {
-    // The keepalive run ends here, or the first keepalive after a reconnect
-    // would print the PREVIOUS session's count.
-    for (const auto& [addressKey, collapsed] :
-         m_keepaliveLog.flushAll(QDateTime::currentMSecsSinceEpoch())) {
-        // The collapse key is the address in hex (see writeMMR).
-        bool keyIsAddress = false;
-        const uint32_t address = addressKey.toUInt(&keyIsAddress, 16);
-        MMR_LOG(QStringLiteral("keepalive %1%2")
-                    .arg(keyIsAddress ? DE1::MMR::describeAddress(address) : addressKey,
-                         LogCollapse::suffix(collapsed)));
-    }
-
-    // Re-seed the water-level filter and clear the log endpoints, so the next
-    // session neither ramps from the old average nor logs a delta against it.
-    m_waterLevelSeeded = false;
-    m_lastLoggedWaterLevelMm = -1000.0;
-    m_lastLoggedWaterLevelMl = -1;
-
-    // Elided-write runs end here as well; the key IS the line to print.
-    const qint64 skipFlushMs = QDateTime::currentMSecsSinceEpoch();
-    for (const auto& [text, collapsed] : m_mmrSkipLog.flushAll(skipFlushMs))
-        MMR_LOG(text + LogCollapse::suffix(collapsed));
-    for (const auto& [text, collapsed] : m_shotSettingsSkipLog.flushAll(skipFlushMs))
-        SHOTSETTINGS_LOG(text + LogCollapse::suffix(collapsed));
-
     // Tier by whether the machine was BUSY: that separates a fault from a
     // shutdown. No other warning covers a mid-shot drop: de1LinkFault never
     // fires on plain device-absence (a machine switched off at the wall), the
@@ -236,6 +230,49 @@ void DE1Device::onTransportDisconnected() {
         DEVICE_INFO(QStringLiteral("DE1 DISCONNECTED (was %1)")
                         .arg(DE1::stateToString(m_state)));
     }
+    forgetMachine();
+
+    m_connecting = false;
+    emit connectingChanged();
+    emit connectedChanged();
+    emit guiEnabledChanged();
+}
+
+// For both ways a connection ends: disconnect() cuts the transport's signals, so
+// onTransportDisconnected() never follows it. The firmware build, version and heater voltage
+// stay until the next machine reports its own.
+void DE1Device::forgetMachine() {
+    // The keepalive run ends here, or the first keepalive after a reconnect
+    // would print the PREVIOUS session's count.
+    for (const auto& [addressKey, collapsed] :
+         m_keepaliveLog.flushAll(QDateTime::currentMSecsSinceEpoch())) {
+        // The collapse key is the address in hex (see writeMMR).
+        bool keyIsAddress = false;
+        const uint32_t address = addressKey.toUInt(&keyIsAddress, 16);
+        MMR_LOG(QStringLiteral("keepalive %1%2")
+                    .arg(keyIsAddress ? m_model->describeAddress(address) : addressKey,
+                         LogCollapse::suffix(collapsed)));
+    }
+
+    // Re-seed the water-level filter and clear the log endpoints, so the next
+    // session neither ramps from the old average nor logs a delta against it.
+    m_waterLevelSeeded = false;
+    m_lastLoggedWaterLevelMm = -1000.0;
+    m_lastLoggedWaterLevelMl = -1;
+
+    // Elided-write runs end here as well; the key IS the line to print.
+    const qint64 skipFlushMs = QDateTime::currentMSecsSinceEpoch();
+    for (const auto& [text, collapsed] : m_mmrSkipLog.flushAll(skipFlushMs))
+        MMR_LOG(text + LogCollapse::suffix(collapsed));
+    for (const auto& [text, collapsed] : m_shotSettingsSkipLog.flushAll(skipFlushMs))
+        SHOTSETTINGS_LOG(text + LogCollapse::suffix(collapsed));
+
+    // Before the caches: a listener may answer by writing to the dead link, and the next
+    // connection must not take that for sent.
+    m_awaitingModel = false;
+    selectModel(0);
+    setMilkTemperature(std::nullopt);
+
     m_sawStopWritePending = false;
     m_lastSawTriggerMs = 0;
     m_lastSawWriteMs = 0;
@@ -271,7 +308,7 @@ void DE1Device::onTransportDisconnected() {
         m_serialNumberRead = false;
         emit serialNumberChanged();
     }
-    // A reconnect re-issues these via sendInitialSettings().
+    // A reconnect re-issues these once the machine is identified.
     m_pendingMMRReads.clear();
     m_mmrReadRetryTimer.stop();
     // The settle window belongs to the dead connection's upload; stopping the
@@ -304,15 +341,9 @@ void DE1Device::onTransportDisconnected() {
         emit subStateChanged();
     }
 
-    // Cleared here as well as in disconnect(): a failed attempt reaches here
-    // without it, and a held sleep would suppress the NEXT connect's wake.
+    // A held sleep would suppress the NEXT connect's wake.
     // m_wakeOwed survives: it is owed to whichever attempt finally connects.
     m_connectSleep = ConnectSleep::None;
-
-    m_connecting = false;
-    emit connectingChanged();
-    emit connectedChanged();
-    emit guiEnabledChanged();
 }
 
 void DE1Device::oweWakeToConnect() {
@@ -323,7 +354,7 @@ void DE1Device::oweWakeToConnect() {
 void DE1Device::onTransportDataReceived(const QBluetoothUuid& uuid, const QByteArray& data) {
     if (uuid == DE1::Characteristic::STATE_INFO) {
         parseStateInfo(data);
-    } else if (uuid == DE1::Characteristic::SHOT_SAMPLE) {
+    } else if (uuid == m_model->shotSampleCharacteristic()) {
         parseShotSample(data);
     } else if (uuid == DE1::Characteristic::SHOT_SETTINGS) {
         parseShotSettings(data);
@@ -419,6 +450,8 @@ void DE1Device::setSimulationMode(bool enabled) {
     if (enabled) {
         m_firmwareBuildBeforeSimulation = m_firmwareBuildNumber;
         m_firmwareVersionBeforeSimulation = m_firmwareVersion;
+        m_machineModelBeforeSimulation = m_machineModel;
+        selectModel(MachineModels::kDe1Pro);
         m_state = DE1::State::Idle;
         m_subState = DE1::SubState::Ready;
         m_pressure = 0.0;
@@ -432,7 +465,7 @@ void DE1Device::setSimulationMode(bool enabled) {
         m_waterLevelMm = 31.25;
         m_waterLevelMl = 872;
         m_firmwareBuildNumber = 1342;
-        m_firmwareVersion = QStringLiteral("BLE v4.0.0, API v4\nFW v10.5.0, API v250\npcb=1.3, model=DE1PRO, firmware=v1342");
+        m_firmwareVersion = simulatedVersionText();
         // A simulated machine reports a heater voltage like a real one, or the
         // Heater Calibration popup waits forever off hardware. 120 rather than
         // 1120: it MEASURED it (see bucketHeaterVoltage for the >1000 forms).
@@ -445,6 +478,7 @@ void DE1Device::setSimulationMode(bool enabled) {
     } else {
         m_firmwareBuildNumber = m_firmwareBuildBeforeSimulation;
         m_firmwareVersion = m_firmwareVersionBeforeSimulation;
+        selectModel(m_machineModelBeforeSimulation);
         emit firmwareVersionChanged();
     }
 
@@ -452,6 +486,23 @@ void DE1Device::setSimulationMode(bool enabled) {
     emit serialNumberChanged();
     emit connectedChanged();
     emit guiEnabledChanged();
+}
+
+void DE1Device::setSimulatedModel(int number) {
+    if (!m_simulationMode) return;
+#ifdef DECENZA_SIMULATOR
+    // First, so that what the app sends on the change reaches the new machine.
+    if (m_simulator) m_simulator->setModel(MachineModels::forNumber(number));
+#endif
+    // As a reconnect does: nothing is known of the machine, then its model is.
+    m_lastMMRValues.clear();
+    selectModel(0);
+    selectModel(number);
+    m_firmwareVersion = simulatedVersionText();
+    emit firmwareVersionChanged();
+#ifdef DECENZA_SIMULATOR
+    if (m_simulator) m_simulator->publishSample();
+#endif
 }
 
 void DE1Device::setSettings(SettingsHardware* settings) {
@@ -488,34 +539,9 @@ void DE1Device::setSimulatedState(DE1::State state, DE1::SubState subState) {
     }
 }
 
-void DE1Device::setSimulatedIdleSteamTemp(double steamTempC) {
-    if (!m_simulationMode) return;
-    if (qFuzzyCompare(m_steamTemp, steamTempC)) return;
-    m_steamTemp = steamTempC;
-    // steamTemperature's NOTIFY is shotSampleReceived. The temperatures come
-    // from our cached members; other fields are zero, which is safe because
-    // DE1Simulator::setTargetSteamTemp calls this only when idle.
-    ShotSample sample;
-    sample.timestamp = QDateTime::currentMSecsSinceEpoch();
-    sample.steamTemp = m_steamTemp;
-    sample.headTemp = m_headTemp;
-    sample.mixTemp = m_mixTemp;
-    emit shotSampleReceived(sample);
-}
-
 void DE1Device::emitSimulatedShotSample(const ShotSample& sample) {
     if (!m_simulationMode) return;
-
-    m_pressure = sample.groupPressure;
-    m_flow = sample.groupFlow;
-    m_headTemp = sample.headTemp;
-    m_mixTemp = sample.mixTemp;
-    m_steamTemp = sample.steamTemp;
-    m_goalPressure = sample.setPressureGoal;
-    m_goalFlow = sample.setFlowGoal;
-    m_goalTemperature = sample.setTempGoal;
-
-    emit shotSampleReceived(sample);
+    publishShotSample(sample);
 }
 
 // -- Connection management --
@@ -555,20 +581,6 @@ void DE1Device::connectToDevice(const QBluetoothDeviceInfo& device) {
 }
 
 void DE1Device::disconnect() {
-    if (m_profileUploadInProgress) {
-        finishProfileUpload(false, QStringLiteral("BLE disconnect during upload"));
-    }
-    m_sleepPendingAfterUpload = false;
-    m_connectSleep = ConnectSleep::None;
-    m_sawStopWritePending = false;
-    m_lastSawTriggerMs = 0;
-    m_lastSawWriteMs = 0;
-    // Also cleared in onTransportDisconnected(), which this function prevents
-    // from running. This path is the BLE<->USB transport switch (main.cpp's
-    // USBManager::de1Discovered handler) and the Android dead-binder BLE
-    // recovery, possibly onto a different machine.
-    clearCalibrationCache();
-
     if (m_transport) {
         // Disconnect signals FIRST: BleTransport::disconnect() emits
         // disconnected(), which would double-emit our signals.
@@ -581,65 +593,13 @@ void DE1Device::disconnect() {
         m_transport = nullptr;
         m_ownsTransport = false;
     }
+    forgetMachine();
 
     m_connecting = false;
     emit connectingChanged();
     emit connectedChanged();
     emit guiEnabledChanged();
 }
-
-namespace {
-
-// The DE1 runs each descale step for a FIXED time. Measured on firmware 1358 over
-// two full descales, which agreed to the tenth of a second (720.1 s and 720.2 s
-// total), with each step landing on a round number:
-//
-//     DescaleInit       30 s     DescaleGroup   120 s
-//     DescaleFillGroup  30 s     DescaleSteam   420 s
-//     DescaleReturn    120 s     ------------------------
-//                               total          720 s
-//
-// So progress is a schedule, resynced at each substate boundary. The two runs were
-// on different days from different starting levels. The boundaries are logged
-// ([DE1][Descale]) on every run, so a machine that disagrees shows in its log.
-struct DescaleStep {
-    DE1::SubState subState;
-    int seconds;
-};
-constexpr DescaleStep kDescaleSchedule[] = {
-    {DE1::SubState::DescaleInit,      30},
-    {DE1::SubState::DescaleFillGroup, 30},
-    {DE1::SubState::DescaleReturn,   120},
-    {DE1::SubState::DescaleGroup,    120},
-    {DE1::SubState::DescaleSteam,    420},
-};
-constexpr int kDescaleStepCount = static_cast<int>(std::size(kDescaleSchedule));
-
-constexpr int descaleSecondsBefore(int index) {
-    int total = 0;
-    for (int i = 0; i < index && i < kDescaleStepCount; ++i) {
-        total += kDescaleSchedule[i].seconds;
-    }
-    return total;
-}
-constexpr int kDescaleTotalSeconds = descaleSecondsBefore(kDescaleStepCount);
-
-int descaleStepPosition(DE1::SubState subState) {
-    for (int i = 0; i < kDescaleStepCount; ++i) {
-        if (kDescaleSchedule[i].subState == subState) return i;
-    }
-    return -1;
-}
-
-// First firmware build that honours a cold maintenance request (descale / clean /
-// air purge) on a machine with a GHC. Below it the firmware silently DROPS the
-// request while the machine is still heating, so the button appears to do nothing.
-// Matches Decaid's _kColdMaintenancePromotionMinFwBuild and de1app's onestep_cold
-// workaround (machine.tcl:702-706, "the first (cold) Descale request is sometimes
-// refused").
-constexpr int kColdMaintenanceMinFirmwareBuild = 1356;
-
-}  // namespace
 
 // -- Parse methods --
 
@@ -764,7 +724,7 @@ void DE1Device::updateDescaleProgressState(DE1::State previousState,
 }
 
 int DE1Device::descaleStepCount() const {
-    return kDescaleStepCount;
+    return static_cast<int>(m_model->descaleSteps().size());
 }
 
 void DE1Device::updateDescaleProgress() {
@@ -772,29 +732,35 @@ void DE1Device::updateDescaleProgress() {
     const int oldStep = m_descaleStepIndex;
     const int oldRemaining = m_descaleSecondsRemaining;
 
-    const int position = (m_state == DE1::State::Descale) ? descaleStepPosition(m_subState) : -1;
+    // The machine reports no percentage, so progress is its model's step schedule,
+    // resynced at each substate boundary.
+    int position = -1;
+    int stepDuration = 0;
+    int secondsBeforeStep = 0;
+    int totalDuration = 0;
+    if (m_state == DE1::State::Descale) {
+        const QList<DescaleStep>& steps = m_model->descaleSteps();
+        for (int i = 0; i < steps.size(); ++i) {
+            int seconds = steps[i].seconds;
+#ifdef DECENZA_SIMULATOR
+            if (m_simulationMode && m_simulator)
+                seconds = DE1Simulator::DESCALE_STEP_DURATION_SECONDS;
+#endif
+            if (steps[i].subState == m_subState) {
+                position = i;
+                stepDuration = seconds;
+                secondsBeforeStep = totalDuration;
+            }
+            totalDuration += seconds;
+        }
+    }
+
     if (position < 0 || !m_descaleTimer.isValid()) {
         // Includes Descale/Ready at the very start and end of a descale.
         m_descaleProgress = 0.0;
         m_descaleStepIndex = 0;
         m_descaleSecondsRemaining = 0;
     } else {
-#ifdef DECENZA_SIMULATOR
-        const bool simulatedRun = m_simulationMode && m_simulator;
-        const int stepDuration = simulatedRun
-            ? DE1Simulator::DESCALE_STEP_DURATION_SECONDS
-            : kDescaleSchedule[position].seconds;
-        const int totalDuration = simulatedRun
-            ? DE1Simulator::DESCALE_STEP_DURATION_SECONDS * kDescaleStepCount
-            : kDescaleTotalSeconds;
-        const int secondsBeforeStep = simulatedRun
-            ? position * DE1Simulator::DESCALE_STEP_DURATION_SECONDS
-            : descaleSecondsBefore(position);
-#else
-        const int stepDuration = kDescaleSchedule[position].seconds;
-        const int totalDuration = kDescaleTotalSeconds;
-        const int secondsBeforeStep = descaleSecondsBefore(position);
-#endif
         const double stepElapsed =
             qBound(0.0,
                    (m_descaleTimer.elapsed() - m_descaleStepStartMs) / 1000.0,
@@ -815,44 +781,13 @@ void DE1Device::updateDescaleProgress() {
 }
 
 void DE1Device::parseShotSample(const QByteArray& data) {
-    // DE1 has two BLE specs with different packet formats:
-    // Old spec (< 1.0): 17 bytes, pressure/flow are 1 byte each (U8P4)
-    // New spec (>= 1.0): 19 bytes, pressure/flow are 2 bytes each (U16P12), temp is 3 bytes
+    std::optional<ShotSample> sample = m_model->decodeShotSample(data);
+    if (!sample) return;
+    sample->timestamp = QDateTime::currentMSecsSinceEpoch();
+    publishShotSample(*sample);
+}
 
-    const uint8_t* d = reinterpret_cast<const uint8_t*>(data.constData());
-    ShotSample sample;
-    sample.timestamp = QDateTime::currentMSecsSinceEpoch();
-
-    bool newSpec = (data.size() >= 19);
-
-    if (newSpec) {
-        sample.timer = BinaryCodec::decodeShortBE(data, 0) / 100.0;
-        sample.groupPressure = BinaryCodec::decodeShortBE(data, 2) / 4096.0;
-        sample.groupFlow = BinaryCodec::decodeShortBE(data, 4) / 4096.0;
-        sample.mixTemp = BinaryCodec::decodeShortBE(data, 6) / 256.0;
-        sample.headTemp = BinaryCodec::decode3CharToU24P16(d[8], d[9], d[10]);
-        sample.setMixTempGoal = BinaryCodec::decodeShortBE(data, 11) / 256.0;  // SetMixTemp
-        sample.setTempGoal = BinaryCodec::decodeShortBE(data, 13) / 256.0;  // SetHeadTemp
-        sample.setPressureGoal = d[15] / 16.0;
-        sample.setFlowGoal = d[16] / 16.0;
-        sample.frameNumber = d[17];
-        sample.steamTemp = d[18];
-    } else if (data.size() >= 17) {
-        sample.timer = BinaryCodec::decodeShortBE(data, 0) / 100.0;
-        sample.groupPressure = d[2] / 16.0;
-        sample.groupFlow = d[3] / 16.0;
-        sample.mixTemp = BinaryCodec::decodeShortBE(data, 4) / 256.0;
-        sample.headTemp = BinaryCodec::decodeShortBE(data, 6) / 256.0;
-        sample.setMixTempGoal = BinaryCodec::decodeShortBE(data, 8) / 256.0;  // SetMixTemp
-        sample.setTempGoal = BinaryCodec::decodeShortBE(data, 10) / 256.0;  // SetHeadTemp
-        sample.setPressureGoal = d[12] / 16.0;
-        sample.setFlowGoal = d[13] / 16.0;
-        sample.frameNumber = d[14];
-        sample.steamTemp = BinaryCodec::decodeShortBE(data, 15) / 256.0;
-    } else {
-        return;
-    }
-
+void DE1Device::publishShotSample(const ShotSample& sample) {
     m_pressure = sample.groupPressure;
     m_flow = sample.groupFlow;
     m_mixTemp = sample.mixTemp;
@@ -861,8 +796,15 @@ void DE1Device::parseShotSample(const QByteArray& data) {
     m_goalPressure = sample.setPressureGoal;
     m_goalFlow = sample.setFlowGoal;
     m_goalTemperature = sample.setTempGoal;
+    setMilkTemperature(sample.milkTemperature);
 
     emit shotSampleReceived(sample);
+}
+
+void DE1Device::setMilkTemperature(std::optional<double> celsius) {
+    const bool probeChanged = celsius.has_value() != m_milkTemperature.has_value();
+    m_milkTemperature = celsius;
+    if (probeChanged) emit milkProbeChanged();
 }
 
 void DE1Device::parseWaterLevel(const QByteArray& data) {
@@ -978,42 +920,23 @@ void DE1Device::rebuildVersionLine3() {
     if (cutPos >= 0)
         m_firmwareVersion = m_firmwareVersion.left(cutPos);
 
-    static const QStringList modelNames = {
-        QStringLiteral("unknown"),  // 0
-        QStringLiteral("DE1"),      // 1
-        QStringLiteral("DE1+"),     // 2
-        QStringLiteral("DE1PRO"),   // 3
-        QStringLiteral("DE1XL"),    // 4
-        QStringLiteral("DE1CAFE"),  // 5
-        QStringLiteral("DE1XXL"),   // 6
-        QStringLiteral("DE1XXXL")   // 7
-    };
-
     QStringList parts;
     if (m_cpuBoardModel > 0) {
         parts << QString("pcb=%1").arg(m_cpuBoardModel / 1000.0, 0, 'f', 1);
     }
-    if (m_machineModel > 0 && m_machineModel < modelNames.size()) {
-        parts << QString("model=%1").arg(modelNames[m_machineModel]);
+    if (const QString name = MachineModels::name(m_machineModel); !name.isEmpty()) {
+        parts << QString("model=%1").arg(name);
     }
     parts << QString("firmware=v%1").arg(m_firmwareBuildNumber);
 
     m_firmwareVersion += QStringLiteral("\n") + parts.join(QStringLiteral(", "));
     emit firmwareVersionChanged();
-
-    // INFO: firmware version, serial and model are the first thing anyone asks
-    // for when triaging a machine report.
-    DEVICE_INFO(QStringLiteral("Machine info: %1").arg(parts.join(QStringLiteral(", "))));
 }
 
 void DE1Device::sendMMRReadRequest(uint32_t address) const {
     if (!m_transport) return;
-    QByteArray req(20, 0);
-    req[0] = 0x00;  // Len = 0 means "read 4 bytes"
-    req[1] = static_cast<char>((address >> 16) & 0xFF);
-    req[2] = static_cast<char>((address >> 8) & 0xFF);
-    req[3] = static_cast<char>(address & 0xFF);
-    m_transport->write(DE1::Characteristic::READ_FROM_MMR, req);
+    // Length 0 means "read 4 bytes".
+    m_transport->write(DE1::Characteristic::READ_FROM_MMR, registerPacket(0, address, 0));
 }
 
 void DE1Device::issueMMRReadWithRetry(uint32_t address, const QString& reason) {
@@ -1045,7 +968,7 @@ void DE1Device::checkMMRReadTimeouts() {
         // DEBUG: a retry usually succeeds, and exhaustion below is the WARN.
         MMR_LOG(QStringLiteral("read timeout, retrying (%1 left): %2 [%3]")
                      .arg(QString::number(it.value().attemptsRemaining),
-                          DE1::MMR::describeAddress(address),
+                          m_model->describeAddress(address),
                           it.value().reason));
         sendMMRReadRequest(address);
         it.value().deadlineMs = now + MMR_READ_TIMEOUT_MS;
@@ -1055,7 +978,7 @@ void DE1Device::checkMMRReadTimeouts() {
         const QString reason = m_pendingMMRReads.value(address).reason;
         MMR_WARN(QStringLiteral("read FAILED after retries: %1 [%2] — leaving "
                                 "existing/default value")
-                     .arg(DE1::MMR::describeAddress(address), reason));
+                     .arg(m_model->describeAddress(address), reason));
 
         // GHC_INFO is the one exhausted read with a behavioral consequence:
         // isHeadless stays at its permissive default. The others only affect
@@ -1072,6 +995,27 @@ void DE1Device::checkMMRReadTimeouts() {
     if (m_pendingMMRReads.isEmpty()) {
         m_mmrReadRetryTimer.stop();
     }
+
+    if (toExpire.contains(DE1::MMR::MACHINE_MODEL))
+        finishIdentification();
+}
+
+void DE1Device::selectModel(int number) {
+    m_model = &MachineModels::forNumber(number);
+    if (m_machineModel == number) return;
+    m_machineModel = number;
+    emit machineModelChanged();
+}
+
+void DE1Device::finishIdentification() {
+    if (!std::exchange(m_awaitingModel, false)) return;
+    if (m_machineModel == 0)
+        DEVICE_WARN(QStringLiteral("Machine model unknown — continuing as a DE1"));
+    // subscribeAll() has already enabled the DE1's.
+    if (const QBluetoothUuid samples = m_model->shotSampleCharacteristic();
+        m_transport && samples != DE1::Characteristic::SHOT_SAMPLE)
+        m_transport->subscribeRequired(samples);
+    sendInitialSettings();
 }
 
 void DE1Device::parseMMRResponse(const QByteArray& data) {
@@ -1079,9 +1023,11 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
 
     const uint8_t* d = reinterpret_cast<const uint8_t*>(data.constData());
 
-    uint32_t address = (static_cast<uint32_t>(d[1]) << 16) |
-                       (static_cast<uint32_t>(d[2]) << 8) |
-                       static_cast<uint32_t>(d[3]);
+    const uint32_t address = registerAddress(data);
+
+    // Four-byte registers answer little-endian; a shorter reply carries no value.
+    const bool hasValue = data.size() >= 8;
+    const uint32_t value = hasValue ? qFromLittleEndian<uint32_t>(d + 4) : 0;
 
     if (address == DE1::MMR::GHC_INFO) {
         m_ghcStatusKnown = true;
@@ -1117,65 +1063,45 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
         }
     }
     // 1300 = pcb 1.3
-    else if (address == DE1::MMR::CPU_BOARD_MODEL) {
-        if (data.size() >= 8) {
-            uint32_t val = (static_cast<uint32_t>(static_cast<uint8_t>(d[7])) << 24) |
-                           (static_cast<uint32_t>(static_cast<uint8_t>(d[6])) << 16) |
-                           (static_cast<uint32_t>(static_cast<uint8_t>(d[5])) << 8) |
-                           static_cast<uint32_t>(static_cast<uint8_t>(d[4]));
-            m_cpuBoardModel = val;
-            rebuildVersionLine3();
-        }
+    else if (address == DE1::MMR::CPU_BOARD_MODEL && hasValue) {
+        m_cpuBoardModel = value;
+        rebuildVersionLine3();
     }
-    else if (address == DE1::MMR::MACHINE_MODEL) {
-        if (data.size() >= 8) {
-            uint32_t val = (static_cast<uint32_t>(static_cast<uint8_t>(d[7])) << 24) |
-                           (static_cast<uint32_t>(static_cast<uint8_t>(d[6])) << 16) |
-                           (static_cast<uint32_t>(static_cast<uint8_t>(d[5])) << 8) |
-                           static_cast<uint32_t>(static_cast<uint8_t>(d[4]));
-            m_machineModel = static_cast<int>(val);
-            rebuildVersionLine3();
-        }
+    else if (address == DE1::MMR::MACHINE_MODEL && hasValue) {
+        const MachineModel* previous = m_model;
+        selectModel(static_cast<int>(value));
+        rebuildVersionLine3();
+        // An answer after the read was given up on: the settings and profile
+        // already sent were in the wrong format.
+        if (m_model != previous) m_awaitingModel = true;
     }
-    else if (address == DE1::MMR::FIRMWARE_VERSION) {
-        if (data.size() >= 8) {
-            uint32_t val = (static_cast<uint32_t>(static_cast<uint8_t>(d[7])) << 24) |
-                           (static_cast<uint32_t>(static_cast<uint8_t>(d[6])) << 16) |
-                           (static_cast<uint32_t>(static_cast<uint8_t>(d[5])) << 8) |
-                           static_cast<uint32_t>(static_cast<uint8_t>(d[4]));
-            m_firmwareBuildNumber = static_cast<int>(val);
-            rebuildVersionLine3();
-        }
+    else if (address == DE1::MMR::FIRMWARE_VERSION && hasValue) {
+        m_firmwareBuildNumber = static_cast<int>(value);
+        rebuildVersionLine3();
+        // INFO: what anyone asks for first when triaging a machine report. The raw
+        // number, since a variant this app does not know yet has no name of its own.
+        DEVICE_INFO(QStringLiteral("Machine info: %1, model number=%2, connection=%3")
+                        .arg(m_firmwareVersion.section(QLatin1Char('\n'), -1))
+                        .arg(m_machineModel)
+                        .arg(connectionType()));
     }
-    else if (address == DE1::MMR::HEATER_VOLTAGE) {
-        if (data.size() >= 8) {
-            uint32_t val = (static_cast<uint32_t>(static_cast<uint8_t>(d[7])) << 24) |
-                           (static_cast<uint32_t>(static_cast<uint8_t>(d[6])) << 16) |
-                           (static_cast<uint32_t>(static_cast<uint8_t>(d[5])) << 8) |
-                           static_cast<uint32_t>(static_cast<uint8_t>(d[4]));
-            int voltage = static_cast<int>(val);
-            if (voltage != m_heaterVoltage) {
-                m_heaterVoltage = voltage;
-                DEVICE_INFO(QStringLiteral("Heater voltage: %1 V").arg(m_heaterVoltage));
-                emit heaterVoltageChanged();
-            }
+    else if (address == DE1::MMR::HEATER_VOLTAGE && hasValue) {
+        const int voltage = static_cast<int>(value);
+        if (voltage != m_heaterVoltage) {
+            m_heaterVoltage = voltage;
+            DEVICE_INFO(QStringLiteral("Heater voltage: %1 V").arg(m_heaterVoltage));
+            emit heaterVoltageChanged();
         }
     }
     // de1app's get_sn reads the same register.
-    else if (address == DE1::MMR::SERIAL_NUMBER) {
-        if (data.size() >= 8) {
-            uint32_t val = (static_cast<uint32_t>(static_cast<uint8_t>(d[7])) << 24) |
-                           (static_cast<uint32_t>(static_cast<uint8_t>(d[6])) << 16) |
-                           (static_cast<uint32_t>(static_cast<uint8_t>(d[5])) << 8) |
-                           static_cast<uint32_t>(static_cast<uint8_t>(d[4]));
-            DEVICE_INFO(QStringLiteral("Serial number read: %1%2")
-                            .arg(val)
-                            .arg(val == 0 ? QStringLiteral(" (the DE1 reports no serial)") : QString()));
-            if (val != m_serialNumber || !m_serialNumberRead) {
-                m_serialNumber = val;
-                m_serialNumberRead = true;
-                emit serialNumberChanged();
-            }
+    else if (address == DE1::MMR::SERIAL_NUMBER && hasValue) {
+        DEVICE_INFO(QStringLiteral("Serial number read: %1%2")
+                        .arg(value)
+                        .arg(value == 0 ? QStringLiteral(" (the DE1 reports no serial)") : QString()));
+        if (value != m_serialNumber || !m_serialNumberRead) {
+            m_serialNumber = value;
+            m_serialNumberRead = true;
+            emit serialNumberChanged();
         }
     }
     else if (address == DE1::MMR::REFILL_KIT) {
@@ -1201,13 +1127,18 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
             m_mmrReadRetryTimer.stop();
         }
     }
+
+    if (address == DE1::MMR::MACHINE_MODEL)
+        finishIdentification();
 }
 
 // -- Machine control methods (delegate through transport) --
 
 void DE1Device::requestState(DE1::State state) {
-    if (state == DE1::State::Idle)
+    if (state == DE1::State::Idle) {
         m_connectSleep = ConnectSleep::None;
+        emit idleRequested();
+    }
     if (!m_simulationMode) {
         if (!m_transport) return;
         if (dropDeviceWriteIfFirmwareFlash("requestState")) return;
@@ -1422,23 +1353,19 @@ bool DE1Device::isMachineHeating() const {
 // de1app and Decaid both then wait a fixed second; we wait for the machine to SAY it
 // left preheat, so a slow machine is not raced.
 bool DE1Device::applyColdMaintenanceWorkaround(DE1::State state) {
-    // firmwareBuildNumber() is 0 until the MMR identity read returns (MMR::FIRMWARE_VERSION
-    // in parseMMRResponse), or never on a machine whose MMR reads fail. Unknown counts as
-    // OLD, matching Decaid and de1app: a machine new enough to honour the request is new
-    // enough to report its build. Wrongly assuming old only uploads a throwaway 1C profile
-    // and waits for preheat; DescalingPage re-uploads the real profile on exit.
+    // Wrongly assuming old firmware only uploads a throwaway 1C profile and waits for
+    // preheat; DescalingPage re-uploads the real profile on exit.
     const int build = firmwareBuildNumber();
-    const bool firmwareDropsColdRequests = build < kColdMaintenanceMinFirmwareBuild;
     const bool ghcPresent = !m_ghcStatusKnown || !isHeadless();
-    if (!firmwareDropsColdRequests || !ghcPresent || !isMachineHeating()) {
+    if (!m_model->dropsColdMaintenanceRequests(build) || !ghcPresent || !isMachineHeating()) {
         return false;
     }
 
-    DEVICE_INFO(QStringLiteral("Cold maintenance (%1) on GHC machine, firmware build %2 < %3: "
-                               "loading 1C profile and deferring the request until preheat ends")
+    DEVICE_INFO(QStringLiteral("Cold maintenance (%1) on GHC machine, firmware build %2 ignores it "
+                               "while heating: loading 1C profile and deferring the request until "
+                               "preheat ends")
                     .arg(DE1::stateToString(state))
-                    .arg(build == 0 ? QStringLiteral("unknown") : QString::number(build))
-                    .arg(kColdMaintenanceMinFirmwareBuild));
+                    .arg(build == 0 ? QStringLiteral("unknown") : QString::number(build)));
 
     Profile coldProfile;
     coldProfile.setTitle(QStringLiteral("Decenza cold maintenance"));
@@ -1506,6 +1433,7 @@ void DE1Device::customEvent(QEvent* event) {
 }
 
 void DE1Device::stopOperationUrgent(qint64 sawTriggerMs) {
+    emit idleRequested();
 #ifdef DECENZA_SIMULATOR
     if (m_simulationMode && m_simulator) {
         m_simulator->stop();
@@ -1651,10 +1579,10 @@ void DE1Device::uploadProfile(const Profile& profile) {
 
     // Attach the ACK listener BEFORE queuing writes so we observe every
     // writeComplete for this upload.
-    QList<QByteArray> frames = profile.toFrameBytes();
+    const QList<QByteArray> frames = m_model->profileFrames(profile);
     startProfileUploadTracking(profile.title(), frames);
 
-    m_transport->write(DE1::Characteristic::HEADER_WRITE, profile.toHeaderBytes());
+    m_transport->write(DE1::Characteristic::HEADER_WRITE, m_model->profileHeader(profile));
     for (const QByteArray& frame : frames) {
         m_transport->write(DE1::Characteristic::FRAME_WRITE, frame);
     }
@@ -1688,10 +1616,7 @@ void DE1Device::onWriteAbandoned(const QBluetoothUuid& uuid, const QByteArray& d
     // a false claim: the next write of that value would be elided as unchanged
     // and the setting unreachable for the connection. Dropping the entry turns
     // a permanent loss back into a transient one.
-    const uint32_t address = (static_cast<uint32_t>(static_cast<uint8_t>(data[1])) << 16)
-                           | (static_cast<uint32_t>(static_cast<uint8_t>(data[2])) << 8)
-                           |  static_cast<uint32_t>(static_cast<uint8_t>(data[3]));
-
+    const uint32_t address = registerAddress(data);
     m_lastMMRValues.remove(address);
 
     // The transport's own line can only say "20 bytes to a005"; this is the
@@ -1699,7 +1624,7 @@ void DE1Device::onWriteAbandoned(const QBluetoothUuid& uuid, const QByteArray& d
     MMR_WARN(QStringLiteral("write ABANDONED for %1 — the setting did not reach "
                             "the machine. Cached value dropped so a later write of "
                             "the same value is not skipped as unchanged.")
-                 .arg(DE1::MMR::describeAddress(address)));
+                 .arg(m_model->describeAddress(address)));
 }
 
 qsizetype DE1Device::discardQueuedProfileWrites() {
@@ -1859,16 +1784,7 @@ void DE1Device::finishProfileUpload(bool success, const QString& reason)
 }
 
 QByteArray DE1Device::buildMMRPayload(uint32_t address, uint32_t value) {
-    QByteArray data(20, 0);
-    data[0] = 0x04;
-    data[1] = (address >> 16) & 0xFF;
-    data[2] = (address >> 8) & 0xFF;
-    data[3] = address & 0xFF;
-    data[4] = value & 0xFF;
-    data[5] = (value >> 8) & 0xFF;
-    data[6] = (value >> 16) & 0xFF;
-    data[7] = (value >> 24) & 0xFF;
-    return data;
+    return registerPacket(4, address, value);
 }
 
 void DE1Device::setFirmwareFlashInProgress(bool inProgress) {
@@ -1892,7 +1808,7 @@ bool DE1Device::dropIfFirmwareFlashInProgress(uint32_t address, uint32_t value,
     if (!m_firmwareFlashInProgress) return false;
     MMR_WARN(QStringLiteral("%1 DROPPED (firmware flash in progress): %2%3")
                         .arg(QString::fromLatin1(label),
-                             DE1::MMR::describeRegister(address, value),
+                             m_model->describeRegister(address, value),
                              reason.isEmpty() ? QString()
                                               : QStringLiteral(" [%1]").arg(reason)));
     return true;
@@ -1900,7 +1816,8 @@ bool DE1Device::dropIfFirmwareFlashInProgress(uint32_t address, uint32_t value,
 
 void DE1Device::writeMMR(uint32_t address, uint32_t value,
                          const QString& reason, bool force) {
-    if (!m_transport) return;
+    const bool toSimulator = m_simulationMode && m_simulator;
+    if (!m_transport && !toSimulator) return;
 
     // Dropped noisily during a flash (see setFirmwareFlashInProgress) so a
     // regression shows in the logs. Dual-bank flash makes a corrupted upload
@@ -1921,12 +1838,12 @@ void DE1Device::writeMMR(uint32_t address, uint32_t value,
 
     if (!force && valueUnchanged) {
         // Once per distinct (register, value, caller) per session — see m_mmrSkipLog.
-        // KEY IS THE TEXT: onTransportDisconnected() prints the keys flushAll()
-        // returns (logcollapse.h), so any other key flushes a fragment. Keying
+        // KEY IS THE TEXT: forgetMachine() prints the keys flushAll() returns
+        // (logcollapse.h), so any other key flushes a fragment. Keying
         // on the caller would also re-emit on every alternation, since shouldLog
         // emits whenever the text changes (logcollapse.h:81).
         const QString text = QStringLiteral("write skipped: %1 unchanged%2")
-                                 .arg(DE1::MMR::describeRegister(address, value),
+                                 .arg(m_model->describeRegister(address, value),
                                       reasonSuffix);
         LogCollapse::Collapsed collapsed;
         if (m_mmrSkipLog.shouldLog(text, text, QDateTime::currentMSecsSinceEpoch(), &collapsed)) {
@@ -1952,7 +1869,7 @@ void DE1Device::writeMMR(uint32_t address, uint32_t value,
         tag = QStringLiteral("keepalive");
     }
     const QString msg = QStringLiteral("%1: %2%3")
-        .arg(tag, DE1::MMR::describeRegister(address, value), reasonSuffix);
+        .arg(tag, m_model->describeRegister(address, value), reasonSuffix);
 
     // Only the keepalive tag is collapsed; the other two are rare and are what a
     // wedge investigation reads (#1309).
@@ -1966,7 +1883,40 @@ void DE1Device::writeMMR(uint32_t address, uint32_t value,
     }
 
     m_lastMMRValues.insert(address, value);
+#ifdef DECENZA_SIMULATOR
+    if (toSimulator) {
+        m_simulator->writeRegister(address, value);
+        return;
+    }
+#endif
     m_transport->write(DE1::Characteristic::WRITE_TO_MMR, buildMMRPayload(address, value));
+}
+
+void DE1Device::tareIntegratedScale() {
+    const IntegratedScaleFeature* scale = m_model->integratedScale();
+    if (!scale) return;
+    const RegisterWrite tare = scale->tare();
+    // A command, not a setting: a repeat must not be skipped as unchanged.
+    m_lastMMRValues.remove(tare.address);
+    writeMMR(tare.address, tare.value, QStringLiteral("tare"));
+}
+
+void DE1Device::setIntegratedScaleStopWeight(double grams) {
+    const IntegratedScaleFeature* scale = m_model->integratedScale();
+    if (!scale) return;
+    const RegisterWrite stop = scale->stopWeight(grams);
+    writeMMR(stop.address, stop.value, QStringLiteral("stop-weight"));
+}
+
+bool DE1Device::canStopAtMilkTemperature() const {
+    return m_milkTemperature && m_model->milkTemperatureStop();
+}
+
+void DE1Device::setMilkTemperatureTarget(double celsius) {
+    const MilkTemperatureStopFeature* stop = m_model->milkTemperatureStop();
+    if (!stop) return;
+    const RegisterWrite target = stop->milkTarget(celsius);
+    writeMMR(target.address, target.value, QStringLiteral("milk-target"));
 }
 
 void DE1Device::writeMMRUrgent(uint32_t address, uint32_t value, const QString& reason) {
@@ -1979,7 +1929,7 @@ void DE1Device::writeMMRUrgent(uint32_t address, uint32_t value, const QString& 
     const QString reasonSuffix = reason.isEmpty()
         ? QString() : QStringLiteral(" [%1]").arg(reason);
     MMR_LOG(QStringLiteral("write urgent: %1%2")
-                .arg(DE1::MMR::describeRegister(address, value), reasonSuffix));
+                .arg(m_model->describeRegister(address, value), reasonSuffix));
 
     m_lastMMRValues.insert(address, value);
     m_transport->writeUrgent(DE1::Characteristic::WRITE_TO_MMR, buildMMRPayload(address, value));
@@ -1990,8 +1940,13 @@ void DE1Device::writeMMRUrgent(uint32_t address, uint32_t value, const QString& 
 void DE1Device::setSimulatedFirmwareBuild(int build) {
     if (!m_simulationMode) return;
     m_firmwareBuildNumber = build;
-    m_firmwareVersion = QStringLiteral("BLE v4.0.0, API v4\nFW v10.5.0, API v250\npcb=1.3, model=DE1PRO, firmware=v%1").arg(build);
+    m_firmwareVersion = simulatedVersionText();
     emit firmwareVersionChanged();
+}
+
+QString DE1Device::simulatedVersionText() const {
+    return QStringLiteral("BLE v4.0.0, API v4\nFW v10.5.0, API v250\npcb=1.3, model=%1, firmware=v%2")
+        .arg(MachineModels::name(m_machineModel)).arg(m_firmwareBuildNumber);
 }
 
 void DE1Device::requestFirmwareSleep() {
@@ -2330,30 +2285,11 @@ void DE1Device::sendInitialSettings() {
     writeMMR(DE1::MMR::FAN_THRESHOLD, m_settings ? m_settings->fanThreshold() : 60,
              QStringLiteral("connect-setup"));
 
-    // Heater tweaks — matches de1app's set_heater_tweaks()
-    const QString kTweaks = QStringLiteral("heater-tweaks");
-    if (m_settings) {
-        writeMMR(DE1::MMR::PHASE1_FLOW_RATE, m_settings->heaterWarmupFlow(), kTweaks);
-        writeMMR(DE1::MMR::PHASE2_FLOW_RATE, m_settings->heaterTestFlow(), kTweaks);
-        writeMMR(DE1::MMR::HOT_WATER_IDLE_TEMP, m_settings->heaterIdleTemp(), kTweaks);
-        writeMMR(DE1::MMR::ESPRESSO_WARMUP_TIMEOUT, m_settings->heaterWarmupTimeout(), kTweaks);
-        writeMMR(DE1::MMR::HOT_WATER_FLOW_RATE, m_settings->hotWaterFlowRate(), kTweaks);
-        writeMMR(DE1::MMR::STEAM_TWO_TAP_STOP, m_settings->steamTwoTapStop() ? 1 : 0, kTweaks);
-        writeMMR(DE1::MMR::STEAM_HIGHFLOW_START, 70, kTweaks);
-        writeMMR(DE1::MMR::TANK_TEMP_THRESHOLD, 0, kTweaks);
-    } else {
-        // No Settings object: de1app's documented defaults, tagged distinctly
-        // from values a user chose.
-        const QString kDefaults = QStringLiteral("heater-tweaks-defaults");
-        writeMMR(DE1::MMR::PHASE1_FLOW_RATE, 20, kDefaults);
-        writeMMR(DE1::MMR::PHASE2_FLOW_RATE, 40, kDefaults);
-        writeMMR(DE1::MMR::HOT_WATER_IDLE_TEMP, 990, kDefaults);
-        writeMMR(DE1::MMR::ESPRESSO_WARMUP_TIMEOUT, 10, kDefaults);
-        writeMMR(DE1::MMR::HOT_WATER_FLOW_RATE, 10, kDefaults);
-        writeMMR(DE1::MMR::STEAM_TWO_TAP_STOP, 1, kDefaults);
-        writeMMR(DE1::MMR::STEAM_HIGHFLOW_START, 70, kDefaults);
-        writeMMR(DE1::MMR::TANK_TEMP_THRESHOLD, 0, kDefaults);
-    }
+    const QString kTweaks = m_settings ? QStringLiteral("heater-tweaks")
+                                       : QStringLiteral("heater-tweaks-defaults");
+    writeHeaterTweaks(kTweaks);
+    writeMMR(DE1::MMR::STEAM_HIGHFLOW_START, 70, kTweaks);
+    writeMMR(DE1::MMR::TANK_TEMP_THRESHOLD, 0, kTweaks);
 
     // No profile here, unlike de1app (later_new_de1_connection_setup →
     // de1_send_shot_frames): the user's profile and steam/hot-water settings
@@ -2365,7 +2301,6 @@ void DE1Device::sendInitialSettings() {
 
     // Identity reads populate the third line of the firmware version string.
     issueMMRReadWithRetry(DE1::MMR::CPU_BOARD_MODEL, QStringLiteral("CPU board model"));
-    issueMMRReadWithRetry(DE1::MMR::MACHINE_MODEL, QStringLiteral("machine model"));
     issueMMRReadWithRetry(DE1::MMR::FIRMWARE_VERSION, QStringLiteral("firmware build number"));
     issueMMRReadWithRetry(DE1::MMR::HEATER_VOLTAGE, QStringLiteral("heater voltage"));
     issueMMRReadWithRetry(DE1::MMR::SERIAL_NUMBER, QStringLiteral("serial number"));
@@ -2375,6 +2310,17 @@ void DE1Device::sendInitialSettings() {
     // MainController applies user settings (profile upload, steam/hotwater/
     // flush settings, water refill level, flow calibration) on this.
     emit initialSettingsComplete();
+}
+
+// de1app's set_heater_tweaks(), with its documented defaults when there is no Settings object.
+void DE1Device::writeHeaterTweaks(const QString& reason) {
+    const SettingsHardware* s = m_settings;
+    writeMMR(DE1::MMR::PHASE1_FLOW_RATE, s ? s->heaterWarmupFlow() : 20, reason);
+    writeMMR(DE1::MMR::PHASE2_FLOW_RATE, s ? s->heaterTestFlow() : 40, reason);
+    writeMMR(DE1::MMR::HOT_WATER_IDLE_TEMP, s ? s->heaterIdleTemp() : 990, reason);
+    writeMMR(DE1::MMR::ESPRESSO_WARMUP_TIMEOUT, s ? s->heaterWarmupTimeout() : 10, reason);
+    writeMMR(DE1::MMR::HOT_WATER_FLOW_RATE, s ? s->hotWaterFlowRate() : 10, reason);
+    writeMMR(DE1::MMR::STEAM_TWO_TAP_STOP, (!s || s->steamTwoTapStop()) ? 1 : 0, reason);
 }
 
 void DE1Device::setShotSettings(double steamTemp, int steamDuration,

@@ -1,6 +1,9 @@
 #include <QtTest>
 
 #include "ble/de1device.h"
+#include "machine/models/bengle/benglemodel.h"
+#include "machine/models/bengle/bengleregisters.h"
+#include "helpers/benglesample.h"
 
 // Guards the two temperature setpoints in the DE1 ShotSample packet.
 //
@@ -81,6 +84,55 @@ private slots:
 
         QVERIFY(qAbs(s.mixTemp - 91.0) < 0.01);
         QVERIFY(qAbs(s.setMixTempGoal - 91.0) > 1.0);
+        QVERIFY(!s.weight && !s.weightFlow && !s.milkTemperature);
+    }
+
+    // Decaid's values for its own packet.
+    void bengleSampleDecodes() {
+        QByteArray packet = bengleSample();
+        QCOMPARE(packet.size(), qsizetype(28));
+        const BengleModel bengle;
+
+        const std::optional<ShotSample> s = bengle.decodeShotSample(packet);
+        QVERIFY(s);
+        QCOMPARE(s->timer, 46.60);
+        QCOMPARE(s->groupPressure, 9.0);
+        QCOMPARE(s->setPressureGoal, 6.5);
+        QCOMPARE(s->groupFlow, 2.5);
+        QCOMPARE(s->setFlowGoal, 1.75);
+        QCOMPARE(s->weightFlow.value(), 1.8);
+        QCOMPARE(s->mixTemp, 92.5);
+        QCOMPARE(s->headTemp, 88.0);
+        QCOMPARE(s->setMixTempGoal, 93.0);
+        QCOMPARE(s->setTempGoal, 90.0);
+        QCOMPARE(s->weight.value(), 36.5);
+        QCOMPARE(s->frameNumber, 7);
+        QCOMPARE(s->steamTemp, 135.5);
+        QCOMPARE(s->milkTemperature.value(), 42.5);
+
+        // -196 sixteenths: the cup lifted after a tare. No probe reads as 0.
+        packet.replace(20, 2, QByteArray::fromHex("ff3c"));
+        packet.replace(25, 2, QByteArray::fromHex("0000"));
+        const std::optional<ShotSample> lifted = bengle.decodeShotSample(packet);
+        QCOMPARE(lifted->weight.value(), -12.25);
+        QVERIFY(!lifted->milkTemperature);
+
+        QVERIFY(!bengle.decodeShotSample(packet.first(27)));
+    }
+
+    // A Bengle also sends the DE1's samples; using both would draw each moment twice.
+    void aBengleIsReadFromItsOwnSamplesOnly() {
+        DE1Device device;
+        device.selectModel(128);
+        QList<ShotSample> samples;
+        connect(&device, &DE1Device::shotSampleReceived, this,
+                [&samples](const ShotSample& s) { samples.append(s); });
+
+        device.onTransportDataReceived(DE1::Characteristic::SHOT_SAMPLE, QByteArray(19, '\0'));
+        device.onTransportDataReceived(Bengle::SHOT_SAMPLE, QByteArray(28, '\0'));
+
+        QCOMPARE(samples.size(), qsizetype(1));
+        QVERIFY(samples.first().weight);
     }
 };
 

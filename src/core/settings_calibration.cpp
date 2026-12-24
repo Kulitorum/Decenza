@@ -150,7 +150,7 @@ bool SettingsCalibration::setProfileFlowCalibration(const QString& profileFilena
         return false;
     }
     // Only rejects obviously-corrupt values; MainController::computeAutoFlowCalibration
-    // applies the firmware-dependent ceiling (1.8 on older firmware, 2.7 on v1337+).
+    // applies the machine's own ceiling (MachineModel::maxAutoFlowCalibration).
     if (multiplier < kProfileFlowCalMin || multiplier > kProfileFlowCalMax) {
         DIAG_WARN(CALIBRATION, "SettingsCalibration") << "rejecting per-profile flow calibration"
                    << multiplier << "for" << profileFilename
@@ -444,8 +444,8 @@ double SettingsCalibration::sensorLag(const QString& scaleType)
     if (id == "skale")            return 0.38;
     if (id == "decent-wifi")      return 0.38;  // WiFi transport of the Half Decent Scale
     if (id == "decent-usb")       return 0.38;  // USB transport of the Half Decent Scale
-    // A canonical id here is a supported scale nobody has measured yet (six of the
-    // sixteen), so warning would fire on every SAW read. Only a non-canonical id, which
+    // A canonical id here is a supported scale nobody has measured yet (seven of
+    // the seventeen), so warning would fire on every SAW read. Only a non-canonical id, which
     // keys its own orphan pool, is worth a warning.
     if (ScaleTypeIds::isCanonicalScaleTypeId(id)) {
         SAWC_LOG(QStringLiteral("No measured sensor lag for %1 — using the 0.38 s default "

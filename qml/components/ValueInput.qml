@@ -18,9 +18,49 @@ Item {
     // (or a clamped value) arrives in onValueChanged.
     property real _pendingValue: 0
     property bool _hasPending: false
-    readonly property real effectiveValue: _hasPending ? _pendingValue : value
 
-    onValueChanged: _hasPending = false
+    // For a consumer that saves to the host: bind this to "a save is in progress" and save
+    // in onValueCommitted. Until the save ends the box shows and steps from the committed
+    // number, and a newer commit waits, so only the latest is sent. Without it a quick tap
+    // in the web client steps from a value that is about to change.
+    property bool saving: false
+    property bool _awaitingSave: false
+    property bool _commitHeld: false
+    property real _committedValue: 0
+    property real _sentValue: 0
+
+    readonly property real effectiveValue: _hasPending ? _pendingValue
+                                         : _awaitingSave ? _committedValue : value
+
+    onValueChanged: {
+        // Any change but the echo of our own save means the box now shows something else
+        // (another pitcher, another day), which a waiting number must not overwrite.
+        if (_awaitingSave && Math.abs(value - _sentValue) < stepSize / 2)
+            return
+        _hasPending = false
+        _awaitingSave = false
+        _commitHeld = false
+    }
+
+    // Deferred: the next save sets `saving` again, which Qt refuses as a binding loop while
+    // the binding that cleared it is still running (qqmlbinding.cpp:144, Qt 6.12.1).
+    onSavingChanged: if (!saving) Qt.callLater(root._settleSave)
+
+    function _settleSave() {
+        if (saving)
+            return
+        if (_commitHeld)
+            _sendCommit()
+        else
+            _awaitingSave = false
+    }
+
+    function _sendCommit() {
+        _commitHeld = false
+        _sentValue = _committedValue
+        root.valueCommitted(_committedValue)
+        _awaitingSave = saving
+    }
 
     // No announce on value change: Qt already sends ValueChanged for `value`, the
     // bound starting value included (qtdeclarative/src/quick/items/qquickaccessibleattached.cpp:479,
@@ -44,12 +84,9 @@ Item {
 
     // Display
     property string suffix: ""
-    property string displayText: ""  // Optional override for value display
-
-    // displayText describes `value` (a unit conversion, or "off" at 0), so it is
-    // stale while _hasPending. An echoing consumer clears _hasPending inside the
-    // emit, so it loses nothing.
-    readonly property string effectiveDisplayText: _hasPending ? "" : displayText
+    // Optional override for value display (a unit conversion, or "off" at 0). Compute it from
+    // effectiveValue: `value` is behind during a drag and while saving.
+    property string displayText: ""
     property string rangeText: ""   // Optional override for range display in popup
     property string accessibleName: ""  // Optional override for accessibility announcement
     property color valueColor: Theme.textColor
@@ -86,7 +123,13 @@ Item {
     function commitValue() {
         if (_dirtySinceCommit) {
             _dirtySinceCommit = false
-            root.valueCommitted(root.effectiveValue)
+            _committedValue = root.effectiveValue
+            if (saving) {
+                _commitHeld = true
+                _awaitingSave = true
+            } else {
+                _sendCommit()
+            }
         }
         _dropPending()
     }
@@ -96,7 +139,7 @@ Item {
 
     Accessible.role: Accessible.Slider
     Accessible.name: (root.accessibleName ? root.accessibleName + " " : "") +
-                     (root.effectiveDisplayText || (root.effectiveValue.toFixed(root.decimals) + root.suffix))
+                     (root.displayText || (root.effectiveValue.toFixed(root.decimals) + root.suffix))
     Accessible.description: TranslationManager.translate("valueinput.accessibility.description", "Use plus and minus buttons to adjust. Tap center for full-screen editor. Double-tap value to type a number.")
     Accessible.focusable: true
     // Qt's default slider action writes value directly (qtdeclarative/src/quick/
@@ -141,7 +184,7 @@ Item {
 
     onActiveFocusChanged: {
         if (activeFocus && typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled) {
-            let text = root.accessibleName || root.effectiveDisplayText || (root.effectiveValue.toFixed(root.decimals) + " " + root.suffix)
+            let text = root.accessibleName || root.displayText || (root.effectiveValue.toFixed(root.decimals) + " " + root.suffix)
             AccessibilityManager.announce(text)
         }
     }
@@ -154,7 +197,7 @@ Item {
         id: textMetrics
         font.pixelSize: root.valueFontPixelSize
         font.bold: true
-        text: root.effectiveDisplayText || (root.effectiveValue.toFixed(root.decimals) + root.suffix)
+        text: root.displayText || (root.effectiveValue.toFixed(root.decimals) + root.suffix)
     }
 
     // Focus indicator
@@ -237,7 +280,7 @@ Item {
                     anchors.centerIn: parent
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
-                    text: root.effectiveDisplayText || (root.effectiveValue.toFixed(root.decimals) + root.suffix)
+                    text: root.displayText || (root.effectiveValue.toFixed(root.decimals) + root.suffix)
                     font.pixelSize: root.valueFontPixelSize
                     font.bold: true
                     color: root.valueColor
@@ -268,7 +311,7 @@ Item {
                         root._dropPending()
 
                         if (root.accessibleName && typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled) {
-                            let valueStr = root.effectiveDisplayText || (root.effectiveValue.toFixed(root.decimals) + " " + root.suffix.trim())
+                            let valueStr = root.displayText || (root.effectiveValue.toFixed(root.decimals) + " " + root.suffix.trim())
                             AccessibilityManager.announce(root.accessibleName + ": " + valueStr)
                         }
                     }
@@ -390,7 +433,7 @@ Item {
                             Text {
                                 id: bubbleText
                                 anchors.centerIn: parent
-                                text: root.effectiveDisplayText || (root.effectiveValue.toFixed(root.decimals) + root.suffix)
+                                text: root.displayText || (root.effectiveValue.toFixed(root.decimals) + root.suffix)
                                 font.pixelSize: root.sc(30)
                                 font.bold: true
                                 color: Theme.contrastColorFor(root.valueColor)
@@ -530,7 +573,7 @@ Item {
                     popupValueContainer.forceActiveFocus()
                     if (typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled) {
                         let announcement = root.accessibleName ? root.accessibleName + ". " : ""
-                        let valueStr = root.effectiveDisplayText || (root.effectiveValue.toFixed(root.decimals) + " " + root.suffix.trim())
+                        let valueStr = root.displayText || (root.effectiveValue.toFixed(root.decimals) + " " + root.suffix.trim())
                         announcement += TranslationManager.translate("valueinput.editor.announce", "Value editor. Current value:") + " " + valueStr
                         AccessibilityManager.announce(announcement, true)
                     }
@@ -630,7 +673,7 @@ Item {
                                 focus: !popupContent.editMode
 
                                 Accessible.role: Accessible.Slider
-                                Accessible.name: root.accessibleName || (root.effectiveDisplayText || (root.effectiveValue.toFixed(root.decimals) + root.suffix))
+                                Accessible.name: root.accessibleName || (root.displayText || (root.effectiveValue.toFixed(root.decimals) + root.suffix))
                                 Accessible.description: TranslationManager.translate("valueinput.popup.hint", "Double-tap to type a number.")
                                 Accessible.focusable: true
 
@@ -663,7 +706,7 @@ Item {
                                 Text {
                                     anchors.centerIn: parent
                                     visible: !popupContent.editMode
-                                    text: root.effectiveDisplayText || (root.effectiveValue.toFixed(root.decimals) + root.suffix)
+                                    text: root.displayText || (root.effectiveValue.toFixed(root.decimals) + root.suffix)
                                     font.pixelSize: root.sc(40)
                                     font.bold: true
                                     color: root.valueColor
@@ -698,7 +741,7 @@ Item {
                                             }
                                             root.commitValue()
                                             if (typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled) {
-                                                AccessibilityManager.announce(root.effectiveDisplayText || (parsed.toFixed(root.decimals) + (root.suffix.trim() ? " " + root.suffix.trim() : "")))
+                                                AccessibilityManager.announce(root.displayText || (parsed.toFixed(root.decimals) + (root.suffix.trim() ? " " + root.suffix.trim() : "")))
                                             }
                                         }
                                         popupContent.editMode = false
@@ -747,7 +790,7 @@ Item {
                                         root._dropPending()
 
                                         if (root.accessibleName && typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled) {
-                                            let valueStr = root.effectiveDisplayText || (root.effectiveValue.toFixed(root.decimals) + " " + root.suffix.trim())
+                                            let valueStr = root.displayText || (root.effectiveValue.toFixed(root.decimals) + " " + root.suffix.trim())
                                             AccessibilityManager.announce(root.accessibleName + ": " + valueStr)
                                         }
                                     }
@@ -849,7 +892,7 @@ Item {
                                             Text {
                                                 id: popupBubbleText
                                                 anchors.centerIn: parent
-                                                text: root.effectiveDisplayText || (root.effectiveValue.toFixed(root.decimals) + root.suffix)
+                                                text: root.displayText || (root.effectiveValue.toFixed(root.decimals) + root.suffix)
                                                 font.pixelSize: root.sc(30)
                                                 font.bold: true
                                                 color: Theme.contrastColorFor(root.valueColor)
@@ -1049,7 +1092,7 @@ Item {
         if (newVal !== root.effectiveValue) {
             _emitValueModified(newVal)
             if (typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled) {
-                AccessibilityManager.announce(root.effectiveDisplayText || (newVal.toFixed(root.decimals) + (root.suffix.trim() ? " " + root.suffix.trim() : "")))
+                AccessibilityManager.announce(root.displayText || (newVal.toFixed(root.decimals) + (root.suffix.trim() ? " " + root.suffix.trim() : "")))
             }
         }
     }

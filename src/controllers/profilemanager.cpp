@@ -4,6 +4,7 @@
 #include <optional>
 #include "core/settings_app.h"
 #include "profilemanager.h"
+#include "shotsettings.h"
 #include "steamheaterpolicy.h"
 #include "../core/drinktypes.h"
 #include "../core/profilecataloglogic.h"
@@ -65,8 +66,8 @@ static UploadFailureFollowUp classifyUploadFailure(const QString& reason) {
         return UploadFailureFollowUp::Defer;
     // Queue cleared: flow started mid-upload. A timer retry would fight the
     // shot, and Defer is wrong too: nothing else re-uploads. Frames are indexed
-    // slot writes with no commit step (profile.cpp:1977) under a header that
-    // already declared the new frame COUNT (profile.cpp:1955), so the machine
+    // slot writes with no commit step (ProfileWire::frames) under a header that
+    // already declared the new frame COUNT (ProfileWire::header), so the machine
     // may now run a MIX of new and previous frames, which the group-head button
     // extracts without the app. ReArm re-uploads via phaseChanged once the
     // machine is Idle/Ready again, never during the flow.
@@ -208,13 +209,7 @@ ProfileManager::ProfileManager(Settings* settings, DE1Device* device,
             // is extracting a stale or half-uploaded profile: stop it, as when
             // the saved scale is not connected.
             if (m_machineState && m_device) {
-                auto phase = m_machineState->phase();
-                const bool isEspressoShot =
-                    (phase == MachineState::Phase::EspressoPreheating ||
-                     phase == MachineState::Phase::Preinfusion ||
-                     phase == MachineState::Phase::Pouring ||
-                     phase == MachineState::Phase::Ending);
-                if (isEspressoShot) {
+                if (MachineState::isEspressoPhase(m_machineState->phase())) {
                     DIAG_WARN(PROFILES, "ProfileManager") << "aborting in-progress shot "
                                   "because profile upload is retrying (DE1 may "
                                   "be running stale frames). Phase was:"
@@ -2063,7 +2058,8 @@ void ProfileManager::uploadCurrentProfile() {
         }
     }
 
-    if (m_device && m_device->isConnected()) {
+    // While the model is awaited, initialSettingsComplete uploads afterwards.
+    if (m_device && m_device->isConnected() && !m_device->awaitingModel()) {
         // Deferred rather than flooding the Android BLE GATT write queue;
         // profileUploaded triggers the follow-up with the latest m_currentProfile.
         if (m_uploadInFlight) {
@@ -2104,19 +2100,13 @@ void ProfileManager::uploadCurrentProfile() {
                               " upload's ShotSettings write rather than guessing a steam target";
                 return;
             }
-            double steamTemp = m_steamHeaterPolicy->commandedTemperatureC();
-            m_device->setShotSettings(
-                steamTemp,
-                m_settings->brew()->steamTimeout(),
-                m_settings->brew()->waterTemperature(),
-                m_settings->brew()->effectiveHotWaterVolume(),
-                groupTemp,
-                QStringLiteral("uploadCurrentProfile")
-            );
+            sendShotSettings(*m_device, *m_settings->brew(),
+                             m_steamHeaterPolicy->commandedTemperatureC(), groupTemp,
+                             QStringLiteral("uploadCurrentProfile"));
             DIAG_DEBUG(PROFILES, "ProfileManager") << "Set group temp to" << groupTemp << "C for profile" << m_currentProfile.title();
         }
     } else if (m_profileUploadPending) {
-        DIAG_DEBUG(PROFILES, "ProfileManager") << "uploadCurrentProfile: device not connected, keeping pending flag for later retry";
+        DIAG_DEBUG(PROFILES, "ProfileManager") << "uploadCurrentProfile: device not ready, keeping pending flag for later retry";
     }
 }
 

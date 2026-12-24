@@ -16,9 +16,11 @@ QtObject {
     property string pendingName: ""
     property var pendingValue: undefined
     readonly property bool busy: pendingRequestId.length > 0
-    readonly property bool ready: (historyPreferences ? HistoryService.ready
-                              : domain.length > 0 ? SettingsPreferencesService.ready
-                              : RecipeContext.ready) && !busy
+    // A ValueInput enables on this, not `ready`, and binds its `saving` to `busy`.
+    readonly property bool connected: historyPreferences ? HistoryService.ready
+                                    : domain.length > 0 ? SettingsPreferencesService.ready
+                                    : RecipeContext.ready
+    readonly property bool ready: connected && !busy
 
     // Keep a control on the submitted value while a request is outstanding.
     // Clearing it on completion restores the latest host-backed binding after

@@ -324,6 +324,7 @@ private slots:
         const auto body = text.mid(start, end - start);
         const auto clear = body.lastIndexOf("m_device->clearCommandQueue()");
         QVERIFY(clear >= 0);
+        QVERIFY(body.indexOf("m_timingController->tare()") > clear);
         const auto release = body.indexOf("m_steamHeaterPolicy->espressoStarted()");
         QVERIFY(release > clear);
         const auto retry = body.indexOf("m_device->shotSettingsNeedRetry()", release);

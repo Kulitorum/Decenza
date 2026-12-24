@@ -1,0 +1,103 @@
+# Design
+
+## Context
+
+- `add-bengle-machine` provides the machine-model layer, the Bengle's folder in it and the simulated Bengle. This change adds features to that folder.
+- References: Decaid `c32f64fb` (`doc/device-notes/bengle.md` and the capability files beside `unified_de1.dart`) and de1app `913c72d5` (`de1plus/bengle.tcl`, `de1_comms.tcl` from line 1370). Decaid's notes are the fuller source.
+- Auto-Wake and Auto-Sleep live on the Screensaver tab, in `SettingsAutoWake` and `autoSleepMinutes`. The app enforces both, so today they need a running tablet.
+
+### Registers
+
+| Feature | Register | Meaning |
+|---|---|---|
+| Cup warmer | 0x803874 | target, C, 0 to 80, kept |
+| | 0x8038AC | on/off, off after each power cycle |
+| | 0x8038CC | plate temperature x 10; 0 or less is no reading |
+| | 0x8038B8 | sensor fault (de1app only) |
+| | 0x8038D0 / D4 / D8 | warm before wake: on, lead minutes (0 to 120), heating now |
+| Lights | 0x803890 / 94 | front, rear: shown now |
+| | 0x803898 / 9C / A0 / A4 | front awake, rear awake, front asleep, rear asleep: kept |
+| Schedule | 0x8038BC | sleep after idle minutes without an app, 0 to 240, 0 = never |
+| | 0x8038C0 | clock: seconds since Sunday 0:00 local |
+| | 0x8038C4 | add a period: `day << 22 \| start minute << 11 \| end minute`, Sunday = 0, at most 32 |
+| | 0x8038C8 | 0 clears and disables, 1 enables |
+| Scale calibration | 0x803880 / 84 / 88 | command, state, weight |
+| Piston purge | 0x803970 | features the machine supports; bit 0x02 is the purge |
+| | 0x803858 | features the app uses; bit 0x04 is the purge |
+| | 0x803994 | purge status: required, cause, stage, last result |
+| | state 0x17 | purge running |
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- Each feature is its own small interface and Bengle file in the layer, one controller and one screen. Removing or changing one touches no other.
+- The machine is the only store for what it keeps itself.
+
+**Non-Goals:**
+
+- A Decenza copy of colours, cup warmer settings or calibration.
+- Cup warmer, light or purge widgets for the home screen layouts.
+- Purge or scale calibration over MCP. Both need someone at the machine.
+
+## Decisions
+
+### 1. One feature, one entry in the layer
+
+```
+BengleModel
+   |-- cupWarmer()         registers <-> on, target, plate, fault, warm-ahead
+   |-- lights()            registers <-> four colours, preview
+   |-- schedule()          periods, clock, idle minutes -> register writes
+   |-- scaleCalibration()  commands, packed state -> step, sensor, seconds, problem
+   `-- pistonPurge()       support bits, status bytes -> required, stage, result
+```
+
+Each follows the rules set by `add-bengle-machine`: pure translation, null on a machine without it. A small controller per feature in `src/machine/features/` holds the live values, exposes them to QML and the web client, and sends writes through `DE1Device`. The isolation check needs no new exceptions, because controllers ask the layer and never name the Bengle.
+
+*Alternative:* one `BengleController` for everything. Fewer files, but five unrelated features would share one class, and it would name the machine rather than the ability.
+
+### 2. Availability is a settings condition
+
+`SettingsSearchRegistry.conditions` gains one name per feature, bound to whether the connected machine has it, following the rule and the first such condition from `add-bengle-machine` (its design 12). Cards declare `availability` with that name, and search honours it.
+
+### 3. Cup warmer: the app never turns it on by itself
+
+The references disagree. de1app stores the switch and sends it on every connection; Decaid leaves it off. Decenza follows Decaid: the machine deliberately forgets the switch at power-off, and a hot plate should not come on because a tablet reconnected. The target and warm-ahead settings are kept by the machine and read from it. The range (20 to 80 C) and the proposed 70 C are de1app's.
+
+Write order follows both references. Lead time goes before switching warm-ahead on; switching off goes before a new lead time. The plate temperature is polled every 2 s while the card is visible, as in de1app, and not otherwise.
+
+### 4. Lights: save writes four colours, preview writes two
+
+- A preview goes to the "shown now" registers. Older firmware may save those, so a preview is sent when a drag ends rather than during it, and repeats are skipped.
+- Closing the picker reads the saved colours again and shows the pair for the machine's current state.
+- The existing `ColorEditor` is reused.
+- Decaid keeps an unread colour as "unknown" rather than black, because saving would otherwise overwrite good colours. The same rule applies here.
+
+### 5. Schedule: one function builds what the machine holds
+
+A pure function takes the Auto-Wake days, Stay awake and Auto-Sleep and returns the periods. Order on the wire, as in both references: clear, set clock, send periods, enable if there are any.
+
+- **Length without Stay awake.** de1app sends one-minute periods and lets the idle time end them; Decaid sends 240 minutes. Warm-ahead heating ends with the period, so one minute would turn the plate off at the moment of waking. The Auto-Sleep time keeps the plate warm for as long as the app would keep the machine awake.
+- **Clock.** The machine has no battery-backed clock and may stay connected for weeks. It is set on connection and before each sleep the app sends, the last moment before the machine needs it. de1app uses a 30-minute timer instead.
+- Both the app and the machine may wake it at the same minute. The second request finds it awake.
+
+### 6. Scale calibration trusts the machine's state, not the command
+
+The state is one packed register: step, sensor, sub-step, seconds left and problem. A command can be refused silently, so the controller reads the state before and after, and treats an unchanged step as refused. The page is laid out like `SensorCalibrationPage`.
+
+### 7. Piston purge: ask, opt in, then follow
+
+- On connection: read the supported features; if the purge bit is set, write the app's bit; then read the status. The machine starts using state 0x17 only after the app's bit is written.
+- **Only bit 0x04 is written.** Decaid also sets 0x01, which promises regular "user present" messages. Decenza sends none, so claiming it would be wrong.
+- The status is read again when a purge ends, when the machine says one is needed, and once more after it returns to idle, because the requirement can outlast the run while the machine parks. "Required" is cleared only by a fresh answer.
+- State 0x17 becomes a machine phase of its own, treated as an operation. That pauses auto-sleep, as for Transport.
+- The notice uses the app's existing pop-up queue, and the same text stays on the Maintenance card.
+
+## Risks / Trade-offs
+
+- **[Untested on hardware]** → Bytes are tested against the references, and the simulated Bengle models each feature. Every feature reads the machine's state back and shows it, so a command that did nothing is visible.
+- **[Scale calibration and piston purge rest on one reference]** → Unknown values are shown as unknown with their number, and logged raw.
+- **[Only bit 0x04 is untested]** (Decaid always sends both) → The support check and status read are logged. If a machine does not honour it, Piston Purge reports that it could not start and nothing else is affected.
+- **[A wrong schedule wakes a machine nobody is watching]** → Clearing always comes first, so a partial write leaves fewer wake times, never old ones.
+- **[Two apps on one machine]** → The last one connected sets the schedule. The other features show what the machine holds.

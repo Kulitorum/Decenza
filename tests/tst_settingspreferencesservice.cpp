@@ -457,6 +457,44 @@ private slots:
                  simulatedScale);
     }
 
+    void theSimulatedModelIsChosenFromTheKnownMachinesAndKept()
+    {
+        Fixture f;
+        QSignalSpy completed(f.service, &SettingsPreferencesService::preferenceCompleted);
+        const auto submit = [&f, &completed](const QString& name, const QVariant& value) {
+            const qsizetype before = completed.count();
+            f.service->setPreference(requestId(), QStringLiteral("app"), name, value,
+                f.service->revisions().value(QStringLiteral("app")).toULongLong());
+            return QTest::qWaitFor([&completed, before] { return completed.count() > before; })
+                && completed.last().at(3).toBool();
+        };
+        const auto preference = [&f](const char* name) {
+            return f.service->preferences().value(QLatin1String(name));
+        };
+
+        QCOMPARE(f.settings.app()->simulatedModel(), 3);  // DE1PRO
+        QVERIFY(!f.settings.app()->simulatedMilkProbe());
+
+        const QVariantList models = preference("app.simulatedModels").toList();
+        QCOMPARE(models.first().toMap().value(QStringLiteral("label")).toString(), QStringLiteral("DE1"));
+        QVERIFY(!models.first().toMap().value(QStringLiteral("milkProbe")).toBool());
+        const QVariantMap bengle = models.last().toMap();
+        QCOMPARE(bengle.value(QStringLiteral("label")).toString(), QStringLiteral("Bengle"));
+        QVERIFY(bengle.value(QStringLiteral("milkProbe")).toBool());
+
+        const int number = bengle.value(QStringLiteral("number")).toInt();
+        QVERIFY(submit(QStringLiteral("simulatedModel"), number));
+        QVERIFY(submit(QStringLiteral("simulatedMilkProbe"), true));
+        QCOMPARE(preference("app.simulatedModel").toInt(), number);
+        QVERIFY(preference("app.simulatedMilkProbe").toBool());
+
+        QVERIFY(!submit(QStringLiteral("simulatedModel"), 99));
+
+        const SettingsApp afterRestart;
+        QCOMPARE(afterRestart.simulatedModel(), number);
+        QVERIFY(afterRestart.simulatedMilkProbe());
+    }
+
     void graphPreferencesUseCanonicalSettersAndRejectStaleOrInvalidWrites()
     {
         Fixture f;

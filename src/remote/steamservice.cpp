@@ -71,6 +71,15 @@ bool isMachineOperation(const QString& operation)
     return operation.startsWith(QStringLiteral("steam-"))
         || operation == QStringLiteral("tare");
 }
+
+// Sent even while another request is in flight. Stop must always get through, and a step
+// carries no value read here, so an earlier request cannot make it wrong.
+bool mayOverlap(const QString& operation)
+{
+    return operation == QStringLiteral("steam-stop")
+        || operation == QStringLiteral("steam-adjust-time")
+        || operation == QStringLiteral("step-milk-target");
+}
 } // namespace
 
 SteamService::SteamService(QRemoteObjectNode* node, QObject* parent)
@@ -171,7 +180,7 @@ QString SteamService::request(const QString& operation, const QVariantMap& field
                               const QString& expectedRevision)
 {
     const QString requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    if (m_busy) {
+    if (busy() && !mayOverlap(operation)) {
         QMetaObject::invokeMethod(this, [this, requestId, operation] {
             emit completed(requestId, operation, false,
                            QStringLiteral("Another Steam request is still pending."), {}, {});
@@ -204,10 +213,9 @@ QString SteamService::request(const QString& operation, const QVariantMap& field
         revision += QLatin1Char(':') + m_state->editorRevision();
     }
 
-    m_pendingRequestId = requestId;
-    m_pendingOperation = operation;
-    m_requestGeneration = m_generation;
-    setBusy(true);
+    m_pending.insert(requestId, operation);
+    if (m_pending.size() == 1)
+        emit busyChanged();
     setErrorMessage({});
     auto* watcher = new QRemoteObjectPendingCallWatcher(
         m_state->execute(operation, fields, revision), this);
@@ -231,14 +239,13 @@ void SteamService::finishRequest(QRemoteObjectPendingCallWatcher* watcher,
     const QString message = response.value(QStringLiteral("message")).toString();
     const QVariantMap result = response.value(QStringLiteral("result")).toMap();
     const QString newRevision = response.value(QStringLiteral("newRevision")).toString();
-    const quint64 generation = m_requestGeneration;
     QMetaObject::invokeMethod(this, [this, requestId, operation, success, message,
-                                     result, newRevision, generation] {
-        if (generation != m_generation || requestId != m_pendingRequestId)
+                                     result, newRevision] {
+        // Absent once a lost session has failed it (failPending).
+        if (!m_pending.remove(requestId))
             return;
-        m_pendingRequestId.clear();
-        m_pendingOperation.clear();
-        setBusy(false);
+        if (m_pending.isEmpty())
+            emit busyChanged();
         setErrorMessage(success ? QString() : message);
         emit completed(requestId, operation, success, message, result, newRevision);
     }, Qt::QueuedConnection);
@@ -430,23 +437,16 @@ void SteamService::requestGraphSnapshot()
 
 void SteamService::failPending(const QString& message)
 {
-    if (m_pendingRequestId.isEmpty())
+    if (m_pending.isEmpty())
         return;
-    const QString requestId = std::exchange(m_pendingRequestId, {});
-    const QString operation = std::exchange(m_pendingOperation, {});
-    setBusy(false);
-    setErrorMessage(message);
-    QMetaObject::invokeMethod(this, [this, requestId, operation, message] {
-        emit completed(requestId, operation, false, message, {}, {});
-    }, Qt::QueuedConnection);
-}
-
-void SteamService::setBusy(bool busy)
-{
-    if (m_busy == busy)
-        return;
-    m_busy = busy;
+    const auto pending = std::exchange(m_pending, {});
     emit busyChanged();
+    setErrorMessage(message);
+    for (auto it = pending.cbegin(); it != pending.cend(); ++it) {
+        QMetaObject::invokeMethod(this, [this, requestId = it.key(), operation = it.value(), message] {
+            emit completed(requestId, operation, false, message, {}, {});
+        }, Qt::QueuedConnection);
+    }
 }
 
 void SteamService::setErrorMessage(const QString& message)

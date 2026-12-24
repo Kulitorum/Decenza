@@ -44,7 +44,7 @@ public:
     // signal a denial produces.
     void onPermissionResult();
 
-    // The other USB manager closed a device it probed and rejected (Android).
+    // The other USB manager closed a device it probed and rejected.
     void onPeerReleasedDevice();
 
     // Exists because "Scan for Devices" means find my devices, not find my
@@ -68,7 +68,7 @@ signals:
     void usbScaleAvailable();
     void usbScaleUnavailable();
     void probeFinished();
-    void androidDeviceReleased();
+    void deviceReleased();
 
 private slots:
     void onPollTimerTick();
@@ -135,6 +135,4 @@ private:
     static constexpr int POLL_INTERVAL_MS = 2000;
 #endif
     static constexpr int PROBE_TIMEOUT_MS = 3000;
-    static constexpr uint16_t VENDOR_ID_WCH = 0x1A86;
-    static bool isScalePid(uint16_t pid) { return usbPidMayBeScale(static_cast<int>(pid)); }
 };

@@ -354,7 +354,9 @@ private slots:
 
         QJsonObject args;
         args["steamTemperature"] = 155.0;
+        args["milkTargetC"] = 65.0;
         QJsonObject result = f.callAsyncTool("settings_set", args);
+        QCOMPARE(f.settings.brew()->milkTargetC(), 65.0);
 
         QVERIFY(result.contains("updated"));
         QJsonArray updated = result["updated"].toArray();

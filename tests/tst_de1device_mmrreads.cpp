@@ -4,6 +4,9 @@
 
 #include "ble/de1device.h"
 #include "ble/protocol/de1characteristics.h"
+#include "core/settings_hardware.h"
+#include "machine/models/bengle/bengleregisters.h"
+#include "machine/models/machinemodel.h"
 #include "profile/profile.h"
 #include "profile/profileframe.h"
 #include "mocks/MockTransport.h"
@@ -29,21 +32,8 @@ private:
         TestFixture() { device.setTransport(&transport); }
     };
 
-    // An MMR read response for `address`: len byte, 3 address bytes (big
-    // endian), then the value byte(s). parseMMRResponse reads d[4] for the
-    // single-byte GHC/refill status and d[4..7] (LE) for the 4-byte reads.
-    static QByteArray mmrResponse(uint32_t address, uint8_t value0) {
-        QByteArray r(20, 0);
-        r[1] = static_cast<char>((address >> 16) & 0xFF);
-        r[2] = static_cast<char>((address >> 8) & 0xFF);
-        r[3] = static_cast<char>(address & 0xFF);
-        r[4] = static_cast<char>(value0);
-        return r;
-    }
-
-    // A GHC_INFO read response: len byte, 3 address bytes (big endian), status byte.
     static QByteArray ghcResponse(uint8_t status) {
-        return mmrResponse(DE1::MMR::GHC_INFO, status);
+        return MockTransport::registerReply(DE1::MMR::GHC_INFO, status);
     }
 
     // Force every pending read's deadline into the past and run one sweep,
@@ -159,7 +149,7 @@ private slots:
         // One response arrives: only that entry clears, the other stays pending,
         // and the sweep timer keeps running (not stopped while work remains).
         emit f.transport.dataReceived(DE1::Characteristic::READ_FROM_MMR,
-                                      mmrResponse(DE1::MMR::REFILL_KIT, 1));
+                                      MockTransport::registerReply(DE1::MMR::REFILL_KIT, 1));
         QVERIFY(!f.device.m_pendingMMRReads.contains(DE1::MMR::REFILL_KIT));
         QVERIFY(f.device.m_pendingMMRReads.contains(DE1::MMR::GHC_INFO));
         QVERIFY(f.device.m_mmrReadRetryTimer.isActive());
@@ -494,7 +484,7 @@ private slots:
         // A first Decent upload is filed under this serial, so it must be this
         // machine's: cleared on disconnect, and never reported while simulating.
         TestFixture f;
-        QByteArray reply = mmrResponse(DE1::MMR::SERIAL_NUMBER, 0x14);
+        QByteArray reply = MockTransport::registerReply(DE1::MMR::SERIAL_NUMBER, 0x14);
         reply[5] = 0x07;   // 0x0714 = 1812, little-endian
         emit f.transport.dataReceived(DE1::Characteristic::READ_FROM_MMR, reply);
         QCOMPARE(f.device.serialNumber(), QStringLiteral("1812"));
@@ -637,8 +627,108 @@ private slots:
         QCOMPARE(mmrWrites, accepted ? qsizetype(1) : qsizetype(0));
     }
 
-private:
+    // ===== Identifying the machine =====
 
+    // What follows the model read is in that machine's format, so nothing but the
+    // wake, which is the same on every machine, may go out before the answer.
+    void settingsWaitForTheModelNumber() {
+        TestFixture f;
+        QSignalSpy settled(&f.device, &DE1Device::initialSettingsComplete);
+
+        f.transport.emitConnectedSim();
+        QVERIFY(f.device.awaitingModel());
+        QCOMPARE(f.transport.writesFor(DE1::Characteristic::REQUESTED_STATE).size(), qsizetype(1));
+        QCOMPARE(countReadRequests(f.transport), qsizetype(1));
+        QCOMPARE(f.transport.writes.size(), qsizetype(2));
+
+        f.transport.answerRegister(DE1::MMR::MACHINE_MODEL, 3);
+        QVERIFY(!f.device.awaitingModel());
+        QCOMPARE(settled.count(), 1);
+        QVERIFY(!f.transport.registerWrites().isEmpty());
+        // A DE1's samples are part of subscribeAll().
+        QVERIFY(f.transport.requiredSubscribes.isEmpty());
+    }
+
+    void anUnansweredModelReadContinuesAsADe1() {
+        TestFixture f;
+        QSignalSpy settled(&f.device, &DE1Device::initialSettingsComplete);
+        f.transport.emitConnectedSim();
+
+        expireAndSweep(f.device);
+        expireAndSweep(f.device);
+        QCOMPARE(settled.count(), 0);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("read FAILED after retries: MachineModel"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Machine model unknown"));
+        expireAndSweep(f.device);
+        QCOMPARE(settled.count(), 1);
+        QCOMPARE(f.device.model().name(), QStringLiteral("DE1"));
+
+        // An answer after all: what was sent was in the wrong format.
+        f.transport.answerRegister(DE1::MMR::MACHINE_MODEL, 128);
+        QCOMPARE(f.device.model().name(), QStringLiteral("Bengle"));
+        QCOMPARE(settled.count(), 2);
+    }
+
+    void eachMachineIsIdentifiedAfresh() {
+        TestFixture f;
+        const QList<QBluetoothUuid> bengleSamples{Bengle::SHOT_SAMPLE};
+
+        f.transport.emitConnectedSim();
+        f.transport.answerRegister(DE1::MMR::MACHINE_MODEL, 128);
+        QCOMPARE(f.device.model().name(), QStringLiteral("Bengle"));
+        QCOMPARE(f.transport.requiredSubscribes, bengleSamples);
+        // The one line a submitted log is identified by.
+        QTest::ignoreMessage(QtInfoMsg, QRegularExpression(
+            "Machine info: model=Bengle, firmware=v472, model number=128, connection=Mock"));
+        f.transport.answerRegister(DE1::MMR::FIRMWARE_VERSION, 472);
+
+        f.transport.setConnectedSim(false);
+        QCOMPARE(f.device.machineModel(), 0);
+        f.transport.setConnectedSim(true);
+        f.transport.answerRegister(DE1::MMR::MACHINE_MODEL, 3);
+        QCOMPARE(f.device.model().name(), QStringLiteral("DE1"));
+        QCOMPARE(f.transport.requiredSubscribes, bengleSamples);
+
+        // The Bluetooth to USB switch replaces the transport without a drop.
+        f.transport.answerRegister(DE1::MMR::MACHINE_MODEL, 128);
+        f.device.disconnect();
+        QCOMPARE(f.device.machineModel(), 0);
+    }
+
+    // ===== Connect-time register writes =====
+
+    void connectWritesTheHeaterSettings() {
+        using Writes = QList<std::pair<uint32_t, uint32_t>>;
+        namespace MMR = DE1::MMR;
+
+        // Without a Settings object: de1app's documented defaults.
+        TestFixture f;
+        f.device.sendInitialSettings();
+        QCOMPARE(f.transport.registerWrites(),
+                 (Writes{{MMR::FAN_THRESHOLD, 60}, {MMR::PHASE1_FLOW_RATE, 20},
+                         {MMR::PHASE2_FLOW_RATE, 40}, {MMR::HOT_WATER_IDLE_TEMP, 990},
+                         {MMR::ESPRESSO_WARMUP_TIMEOUT, 10}, {MMR::HOT_WATER_FLOW_RATE, 10},
+                         {MMR::STEAM_TWO_TAP_STOP, 1}, {MMR::STEAM_HIGHFLOW_START, 70},
+                         {MMR::TANK_TEMP_THRESHOLD, 0}}));
+
+        // A value per setting, so two swapped registers cannot both look right.
+        SettingsHardware settings;
+        settings.setHeaterWarmupFlow(21);
+        settings.setHeaterTestFlow(42);
+        settings.setHeaterIdleTemp(930);
+        settings.setHeaterWarmupTimeout(13);
+        settings.setHotWaterFlowRate(14);
+        settings.setSteamTwoTapStop(false);
+        f.device.setSettings(&settings);
+        f.transport.writes.clear();
+        f.device.writeHeaterTweaks(QStringLiteral("test"));
+        QCOMPARE(f.transport.registerWrites(),
+                 (Writes{{MMR::PHASE1_FLOW_RATE, 21}, {MMR::PHASE2_FLOW_RATE, 42},
+                         {MMR::HOT_WATER_IDLE_TEMP, 930}, {MMR::ESPRESSO_WARMUP_TIMEOUT, 13},
+                         {MMR::HOT_WATER_FLOW_RATE, 14}, {MMR::STEAM_TWO_TAP_STOP, 0}}));
+    }
+
+private:
     static qsizetype countCalibrationWrites(const MockTransport& t) {
         qsizetype n = 0;
         for (const auto& w : t.writes)

@@ -1660,7 +1660,8 @@ void TestCustomWidgetHtml::sharedPresetDraftUsesCapturedRevisionAndExplicitReloa
                                 QStringLiteral("function reload("),
                                 QStringLiteral("function setValue("),
                                 QStringLiteral("function submit("),
-                                QStringLiteral("function commit(")}) {
+                                QStringLiteral("function commit("),
+                                QStringLiteral("function onPresetEditCompleted(")}) {
         const QString function = liftFunction(src, name);
         QVERIFY2(!function.isEmpty(), qPrintable(name + " missing from SharedPresetDraft.qml"));
         methods += function + QLatin1Char('\n');
@@ -1685,7 +1686,7 @@ void TestCustomWidgetHtml::sharedPresetDraftUsesCapturedRevisionAndExplicitReloa
         var root = {
             domain: "waterVessel", waterVessel: true, presets: RecipeContext.preferences.waterVesselPresets,
             selectedIndex: 0, draftIndex: -1, draftRevision: 0, expectedName: "", values: {},
-            dirty: false, pending: false, stale: false, pendingRequestId: "",
+            laterValues: {}, commitAgain: false, savedPresetResult: {}, dirty: false, pending: false, stale: false, pendingRequestId: "",
             pendingOperation: "", errorMessage: "", completed: function() {}
         };
         %1
@@ -1718,14 +1719,39 @@ void TestCustomWidgetHtml::sharedPresetDraftUsesCapturedRevisionAndExplicitReloa
             // Only the explicit reload replaces the user's draft and captures revision 13.
             root.reload();
             var reloadedHostValue = root.values.volume;
+            var reloadedRevision = root.draftRevision;
             root.setValue("volume", 225);
             root.commit();
             var second = RecipeContext.lastRequest;
+
+            // Two more taps before the host answers: one follow-up, with the latest number,
+            // against the revision the first save made.
+            root.setValue("volume", 235);
+            root.commit();
+            root.setValue("volume", 245);
+            root.commit();
+            var heldWhilePending = RecipeContext.lastRequest === second;
+            RecipeContext.revision = 14;
+            root.presets = [
+                { name: "Small cup", volume: 225, mode: "weight", flowRate: 45, temperature: 93 }
+            ];
+            onPresetEditCompleted(second.id, "waterVessel", "commit", true, 14, {}, "");
+            var third = RecipeContext.lastRequest;
+
+            // A refused save sends nothing after it, and the edit stays in the draft.
+            root.setValue("volume", 255);
+            root.commit();
+            onPresetEditCompleted(third.id, "waterVessel", "commit", false, 14, {}, "stalePreferences");
             return {
+                heldWhilePending: heldWhilePending,
+                thirdRevision: third.expectedRevision,
+                thirdVolume: third.fields.volume,
+                refusedSendsNothing: RecipeContext.lastRequest === third && !root.pending,
+                refusedKeepsEdit: root.dirty && root.values.volume === 255,
                 firstRevision: first.expectedRevision,
                 firstVolume: first.fields.volume,
                 staleDraftKept: staleDraftKept,
-                reloadedRevision: root.draftRevision,
+                reloadedRevision: reloadedRevision,
                 reloadedHostValue: reloadedHostValue,
                 secondRevision: second.expectedRevision,
                 secondVolume: second.fields.volume
@@ -1741,6 +1767,11 @@ void TestCustomWidgetHtml::sharedPresetDraftUsesCapturedRevisionAndExplicitReloa
     QCOMPARE(result.property(QStringLiteral("reloadedHostValue")).toInt(), 210);
     QCOMPARE(result.property(QStringLiteral("secondRevision")).toInt(), 13);
     QCOMPARE(result.property(QStringLiteral("secondVolume")).toInt(), 225);
+    QVERIFY(result.property(QStringLiteral("heldWhilePending")).toBool());
+    QCOMPARE(result.property(QStringLiteral("thirdRevision")).toInt(), 14);
+    QCOMPARE(result.property(QStringLiteral("thirdVolume")).toInt(), 245);
+    QVERIFY(result.property(QStringLiteral("refusedSendsNothing")).toBool());
+    QVERIFY(result.property(QStringLiteral("refusedKeepsEdit")).toBool());
 }
 
 void TestCustomWidgetHtml::bagCardShippingActionsKeepBagAndDateIdentity()
@@ -2228,7 +2259,7 @@ void TestCustomWidgetHtml::hotWaterAndFlushInputsStayBoundToSharedDrafts()
              "Flush must update its draft source, not imperatively assign ValueInput.value");
 
     for (const QString& binding : {
-             QStringLiteral("value: page.liveFlowRateDraft"),
+             QStringLiteral("value: Number(RecipeContext.preferences.hotWaterFlowRate"),
              QStringLiteral("value: page.getCurrentVesselVolume()"),
              QStringLiteral("value: Theme.cToDisplay(page.vesselTemperature)"),
              QStringLiteral("value: Number(presetDraft.values.flowRate")}) {
@@ -2418,6 +2449,9 @@ void TestCustomWidgetHtml::steamBusyEditorReportsRefusal()
     QVERIFY(!begin.isEmpty());
     QVERIFY(!finish.isEmpty());
     QVERIFY(!completed.isEmpty());
+    // Turned off during a save, the column would swallow the taps its number boxes hold.
+    QVERIFY(QRegularExpression(QStringLiteral(
+        R"(id: editorColumn\n(?:\s*//[^\n]*\n)*\s*enabled: SteamService\.ready\n)")).match(source).hasMatch());
     QJSEngine engine;
     const QJSValue result = engine.evaluate(QStringLiteral(R"JS(
         var pendingEditorRequestId = "", pendingEditorOperation = "", pendingEditorPresetName = "";

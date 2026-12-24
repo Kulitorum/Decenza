@@ -166,7 +166,7 @@ Result validateFields(const QString& name, const QJsonObject& fields)
     case Operation::SetPresetDuration:
         if (!readInt(fields, QStringLiteral("index"), 0, 10000, &index)
             || !readNonemptyString(fields, QStringLiteral("expectedName"))
-            || !readInt(fields, QStringLiteral("durationSec"), 1, 120, &integer))
+            || !readInt(fields, QStringLiteral("durationSec"), 1, SteamCalculations::MaximumSteamSeconds, &integer))
             break;
         result.valid = true;
         break;
@@ -240,7 +240,7 @@ Result validateFields(const QString& name, const QJsonObject& fields)
         case Operation::SetPresetDuration:
             readInt(fields, QStringLiteral("index"), 0, 10000, &result.command.index);
             result.command.expectedName = fields.value(QStringLiteral("expectedName")).toString();
-            readInt(fields, QStringLiteral("durationSec"), 1, 120, &result.command.durationSec);
+            readInt(fields, QStringLiteral("durationSec"), 1, SteamCalculations::MaximumSteamSeconds, &result.command.durationSec);
             break;
         case Operation::SetPresetFlow:
             readInt(fields, QStringLiteral("index"), 0, 10000, &result.command.index);

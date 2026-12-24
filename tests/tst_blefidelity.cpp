@@ -10,6 +10,8 @@
 #include "profile/profileparams.h"
 #include "ble/protocol/binarycodec.h"
 #include "ble/protocol/de1characteristics.h"
+#include "machine/models/bengle/benglemodel.h"
+#include "machine/models/de1/de1model.h"
 
 // Test BLE fidelity: load every built-in JSON profile, encode to BLE bytes,
 // verify header/frame/tail structure, and round-trip encoded values back through
@@ -75,7 +77,7 @@ private slots:
 
         Profile p = loadProfile(filePath);
 
-        QByteArray header = p.toHeaderBytes();
+        QByteArray header = De1Model().profileHeader(p);
 
         // Header must be exactly 5 bytes
         QCOMPARE(header.size(), 5);
@@ -108,7 +110,7 @@ private slots:
 
         Profile p = loadProfile(filePath);
 
-        QList<QByteArray> frames = p.toFrameBytes();
+        QList<QByteArray> frames = De1Model().profileFrames(p);
 
         // Count how many extension frames we expect
         int extensionCount = 0;
@@ -141,7 +143,7 @@ private slots:
 
         Profile p = loadProfile(filePath);
 
-        QList<QByteArray> allFrames = p.toFrameBytes();
+        QList<QByteArray> allFrames = De1Model().profileFrames(p);
 
         for (qsizetype i = 0; i < p.steps().size(); ++i) {
             const QByteArray& frame = allFrames[i];
@@ -206,7 +208,7 @@ private slots:
 
         Profile p = loadProfile(filePath);
 
-        QList<QByteArray> allFrames = p.toFrameBytes();
+        QList<QByteArray> allFrames = De1Model().profileFrames(p);
 
         for (qsizetype i = 0; i < p.steps().size(); ++i) {
             uint8_t flags = uint8_t(allFrames[i][1]);
@@ -258,7 +260,7 @@ private slots:
 
         Profile p = loadProfile(filePath);
 
-        QList<QByteArray> allFrames = p.toFrameBytes();
+        QList<QByteArray> allFrames = De1Model().profileFrames(p);
 
         // Collect extension frames (FrameToWrite >= 32)
         QMap<int, QByteArray> extensions;  // stepIndex → extension frame
@@ -309,7 +311,7 @@ private slots:
 
         Profile p = loadProfile(filePath);
 
-        QList<QByteArray> allFrames = p.toFrameBytes();
+        QList<QByteArray> allFrames = De1Model().profileFrames(p);
 
         // Tail is the last frame
         const QByteArray& tail = allFrames.last();
@@ -354,12 +356,12 @@ private slots:
 
         QVERIFY(p.steps().size() >= 3);
 
-        QList<QByteArray> frames = p.toFrameBytes();
+        QList<QByteArray> frames = De1Model().profileFrames(p);
         // Must have at least steps + tail
         QVERIFY(frames.size() >= p.steps().size() + 1);
 
         // Header sanity
-        QByteArray header = p.toHeaderBytes();
+        QByteArray header = De1Model().profileHeader(p);
         QCOMPARE(header.size(), 5);
         QCOMPARE(uint8_t(header[0]), uint8_t(1));
     }
@@ -370,7 +372,7 @@ private slots:
         Profile p = loadProfile(path);
         if (p.steps().isEmpty()) QSKIP("blooming_espresso.json not found or empty");
 
-        QList<QByteArray> frames = p.toFrameBytes();
+        QList<QByteArray> frames = De1Model().profileFrames(p);
 
         // At least one frame should have DoCompare set
         bool foundDoCompare = false;
@@ -392,8 +394,8 @@ private slots:
         Profile p = loadProfile(path);
         if (p.steps().isEmpty()) QSKIP("default.json not found or empty");
 
-        QByteArray header = p.toHeaderBytes();
-        QList<QByteArray> frames = p.toFrameBytes();
+        QByteArray header = De1Model().profileHeader(p);
+        QList<QByteArray> frames = De1Model().profileFrames(p);
 
         // Basic sanity
         QCOMPARE(header.size(), 5);
@@ -419,12 +421,61 @@ private slots:
             }
             if (!hasLimiter) continue;
 
-            QList<QByteArray> frames = p.toFrameBytes();
+            QList<QByteArray> frames = De1Model().profileFrames(p);
             QVERIFY2(frames.size() > p.steps().size() + 1,
                      qPrintable(QString("Profile '%1' has limiter but no extension frames").arg(f)));
             checked++;
         }
         QVERIFY2(checked > 0, "No profiles with limiters found");
+    }
+
+    // Profile and expected bytes from Decaid
+    // (test/models/device/unified_de1_bengle_profile_v2_test.dart); de1app's
+    // convert_float_to_U8D1 (binary.tcl) rounds and clamps the same way.
+    void bengleProfileDiffersOnlyInHeaderAndPressureAndFlow() {
+        ProfileFrame preinfuse;
+        preinfuse.pump = QStringLiteral("flow");
+        preinfuse.flow = 6.0;
+        preinfuse.seconds = 15;
+        preinfuse.temperature = 92;
+        preinfuse.transition = QStringLiteral("smooth");
+        preinfuse.exitIf = true;
+        preinfuse.exitType = QStringLiteral("flow_over");
+        preinfuse.exitFlowOver = 4.0;
+        preinfuse.maxFlowOrPressure = 8.0;
+        preinfuse.maxFlowOrPressureRange = 2.0;
+        ProfileFrame pour;
+        pour.pressure = 9.0;
+        pour.seconds = 30;
+        pour.temperature = 92;
+        Profile p;
+        p.setSteps({preinfuse, pour});
+
+        QCOMPARE(BengleModel().profileHeader(p).toHex(), QByteArray("0202000078"));
+
+        const QList<QByteArray> frames = BengleModel().profileFrames(p);
+        const QList<QByteArray> de1 = De1Model().profileFrames(p);
+        QCOMPARE(frames.size(), qsizetype(4));  // two frames, one extension, tail
+        QCOMPARE(de1.size(), frames.size());
+        const auto byte = [&frames](qsizetype frame, qsizetype at) { return uint8_t(frames[frame][at]); };
+        QCOMPARE(byte(0, 2), uint8_t(60));  // 6.0 mL/s
+        QCOMPARE(byte(0, 5), uint8_t(40));  // exit over 4.0 mL/s
+        QCOMPARE(byte(1, 2), uint8_t(90));  // 9.0 bar
+        QCOMPARE(byte(2, 1), uint8_t(80));  // limit 8.0 bar
+        QCOMPARE(byte(2, 2), uint8_t(20));  // its range, 2.0
+
+        // Those five aside, each byte is the DE1's.
+        const QSet<std::pair<qsizetype, qsizetype>> scaled{{0, 2}, {0, 5}, {1, 2}, {2, 1}, {2, 2}};
+        for (qsizetype f = 0; f < frames.size(); ++f) {
+            for (qsizetype b = 0; b < frames[f].size(); ++b) {
+                if (!scaled.contains({f, b})) QCOMPARE(frames[f][b], de1[f][b]);
+            }
+        }
+
+        QCOMPARE(BinaryCodec::encodeU8D1(9.25), uint8_t(93));
+        QCOMPARE(BinaryCodec::encodeU8D1(25.5), uint8_t(255));
+        QCOMPARE(BinaryCodec::encodeU8D1(30.0), uint8_t(255));
+        QCOMPARE(BinaryCodec::encodeU8D1(-1.0), uint8_t(0));
     }
 
     void volumeEncodingU10P0() {
@@ -435,7 +486,7 @@ private slots:
             Profile p = loadProfile(dir.absoluteFilePath(f));
             if (p.steps().isEmpty()) continue;
 
-            QList<QByteArray> frames = p.toFrameBytes();
+            QList<QByteArray> frames = De1Model().profileFrames(p);
             for (qsizetype i = 0; i < p.steps().size(); ++i) {
                 uint16_t maxVol = (uint8_t(frames[i][6]) << 8) | uint8_t(frames[i][7]);
                 QVERIFY2(maxVol & 0x0400,
@@ -451,7 +502,7 @@ private slots:
     //
     // An earlier version of this test loaded a profile with and without a stored block
     // and compared bytes. That could not fail: on `main` a block reached only
-    // m_profileParams, and neither toHeaderBytes() nor toFrameBytes() ever read it, so
+    // m_profileParams, and neither profileHeader() nor profileFrames() ever reads it, so
     // the bytes were identical before this change as well as after.
     //
     // What CAN diverge is the block being treated as a generation source. Drive the
@@ -468,8 +519,8 @@ private slots:
         Profile p = loadProfile(QDir(kProfilesDir).absoluteFilePath(fileName));
         QVERIFY(!p.steps().isEmpty());
 
-        const QByteArray header = p.toHeaderBytes();
-        const QList<QByteArray> frames = p.toFrameBytes();
+        const QByteArray header = De1Model().profileHeader(p);
+        const QList<QByteArray> frames = De1Model().profileFrames(p);
 
         // Params that disagree with the frames on every field the generator reads.
         ProfileParams wrong;
@@ -484,8 +535,8 @@ private slots:
 
         // Merely HOLDING them changes nothing — that is the property the removed block
         // relied on, and it is worth pinning explicitly.
-        QCOMPARE(p.toHeaderBytes().toHex(), header.toHex());
-        const QList<QByteArray> after = p.toFrameBytes();
+        QCOMPARE(De1Model().profileHeader(p).toHex(), header.toHex());
+        const QList<QByteArray> after = De1Model().profileFrames(p);
         QCOMPARE(after.size(), frames.size());
         for (qsizetype i = 0; i < frames.size(); ++i)
             QCOMPARE(after[i].toHex(), frames[i].toHex());
@@ -503,10 +554,10 @@ private slots:
             Profile p = loadProfile(dir.absoluteFilePath(f));
             if (p.steps().isEmpty()) continue;
 
-            QByteArray header = p.toHeaderBytes();
+            QByteArray header = De1Model().profileHeader(p);
             QCOMPARE(header.size(), 5);
 
-            QList<QByteArray> frames = p.toFrameBytes();
+            QList<QByteArray> frames = De1Model().profileFrames(p);
             QVERIFY(frames.size() >= 2);  // At least 1 frame + tail
             count++;
         }

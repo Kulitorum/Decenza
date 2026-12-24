@@ -110,8 +110,8 @@ public slots:
     void addWeightSample(double time, double weight, double flowRate);
     void addWeightSample(double time, double weight);
     void markExtractionStart(double time);
-    // SAW only: the sole caller is main.cpp's WeightProcessor::stopNow lambda, so
-    // any other stop leaves stopTime() at -1. Not the shot's duration — use
+    // Stops at the target weight only, by the app or the machine, so any other stop
+    // leaves stopTime() at -1. Not the shot's duration — use
     // MainController::shotPersisted's finalized duration (#1658).
     void markStopAt(double time);
     void smoothWeightFlowRate(int window = 5);  // Centered moving average

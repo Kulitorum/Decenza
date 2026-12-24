@@ -6,9 +6,6 @@
 #include "ble/scaledeviceproxy.h"
 #include "ble/blemanager.h"
 #include "ble/belkaportaldevice.h"
-#ifndef Q_OS_IOS
-#include "usb/usbscalemanager.h"
-#endif
 #include "controllers/maincontroller.h"
 #include "machine/machinestate.h"
 #include "core/settings.h"
@@ -18,11 +15,11 @@
 
 NativeHostSessionServiceSource::NativeHostSessionServiceSource(Settings& settings,
     DE1Device& device, MachineState& machineState, MainController& controller,
-    ScaleDeviceProxy& scale, BLEManager& ble, UsbScaleManager* usbScale,
+    ScaleDeviceProxy& scale, BLEManager& ble,
     BelkaPortalDevice& portal, AccessibilityManager& accessibility, QObject* parent)
     : HostSessionStateSimpleSource(parent), m_settings(settings), m_device(device),
       m_machineState(machineState), m_mainController(controller), m_scaleDeviceProxy(scale),
-      m_bleManager(ble), m_usbScaleManager(usbScale), m_belkaPortal(portal),
+      m_bleManager(ble), m_belkaPortal(portal),
       m_accessibility(accessibility)
 {
     m_packageId = QString::fromLatin1(decenzaPackageId());
@@ -86,17 +83,14 @@ void NativeHostSessionServiceSource::publish()
 MachineUiSnapshot NativeHostSessionServiceSource::machineUiSnapshot() const
 {
     return captureMachineUi(m_device, m_machineState, m_mainController, m_scaleDeviceProxy,
-                            m_bleManager, m_usbScaleManager, m_settings, m_belkaPortal);
+                            m_bleManager, m_settings, m_belkaPortal);
 }
 
 MachineUiSnapshot NativeHostSessionServiceSource::captureMachineUi(DE1Device& m_device,
     MachineState& m_machineState, MainController& m_mainController,
     ScaleDeviceProxy& m_scaleDeviceProxy, BLEManager& m_bleManager,
-    UsbScaleManager* m_usbScaleManager, Settings& m_settings, BelkaPortalDevice& m_belkaPortal)
+    Settings& m_settings, BelkaPortalDevice& m_belkaPortal)
 {
-#ifdef Q_OS_IOS
-    Q_UNUSED(m_usbScaleManager)
-#endif
     MachineUiSnapshot machineUi;
     machineUi.de1Connected = m_device.isConnected();
     machineUi.de1GuiEnabled = m_device.isGuiEnabled();
@@ -118,10 +112,6 @@ MachineUiSnapshot NativeHostSessionServiceSource::captureMachineUi(DE1Device& m_
     machineUi.scaleBatteryLevel = m_scaleDeviceProxy.batteryLevel();
     machineUi.scaleCharging = m_scaleDeviceProxy.charging();
     machineUi.bleScaleConnectionFailed = m_bleManager.scaleConnectionFailed();
-#ifndef Q_OS_IOS
-    if (m_usbScaleManager)
-        machineUi.usbScaleConnected = m_usbScaleManager->isScaleConnected();
-#endif
     machineUi.controlContextId = m_machineState.controlContextId();
     machineUi.phase = static_cast<MachinePhase>(
         static_cast<int>(m_machineState.phase()));

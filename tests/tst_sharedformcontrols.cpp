@@ -1,6 +1,7 @@
 #include <QtQuickTest/quicktest.h>
 #include <QAccessible>
 #include <QAbstractItemModel>
+#include <QDirIterator>
 #include <QFile>
 #include <QFontDatabase>
 #include <QPointer>
@@ -33,6 +34,7 @@ class NumericAccessibilityRegression : public QObject
 private slots:
     void init() { QTest::failOnWarning(); }
     void hostEchoesAndCommittedSteps();
+    void boxTextsFollowTheShownNumber();
     void stringBrowserRefreshRetainsRowsAndAcceptsDeferredChanges();
     void stringBrowserEditingRowSurvivesScrollingOffscreen();
 };
@@ -57,6 +59,7 @@ void NumericAccessibilityRegression::hostEchoesAndCommittedSteps()
     // unrelated visual tree, translation and Theme tokens are fixture inputs.
     QString header = source.mid(headerStart, headerEnd - headerStart);
     header.replace(QStringLiteral("property real value: 0"), QStringLiteral("property real value: hostValue"));
+    header.replace(QStringLiteral("property bool saving: false"), QStringLiteral("property bool saving: hostSaving"));
     QString semantics = source.mid(semanticsStart, semanticsEnd - semanticsStart);
     QString popup = source.mid(popupStart, popupEnd - popupStart);
     QString editor = qmlBlock(source, QStringLiteral("function commitText("));
@@ -111,6 +114,9 @@ void NumericAccessibilityRegression::hostEchoesAndCommittedSteps()
             function flushInput() {}
             property real hostValue: 200
             property bool echo: false
+            property bool hostSaving: false
+            property bool slowSave: false
+            property real saved: -1
             property int modifications: 0
             property int commits: 0
             property real requested: -1
@@ -131,7 +137,11 @@ void NumericAccessibilityRegression::hostEchoesAndCommittedSteps()
                 requested = next
                 if (echo) hostValue = next
             }
-            onValueCommitted: function(next) { ++commits; requested = next }
+            onValueCommitted: function(next) {
+                ++commits
+                requested = saved = next
+                if (slowSave) hostSaving = true
+            }
             Item {
                 id: popupContent
                 property int currentGear: 0
@@ -227,6 +237,78 @@ void NumericAccessibilityRegression::hostEchoesAndCommittedSteps()
     QVERIFY(enter("18,5.2"));
     QVERIFY(enter(""));
     QCOMPARE(object->property("commits").toInt(), 6);
+
+    // A host that takes a while to save, as over the network.
+    const auto commits = [&] { return object->property("commits").toInt(); };
+    const auto saved = [&] { return object->property("saved").toDouble(); };
+    const auto shown = [&] { return object->property("effectiveValue").toDouble(); };
+    const auto tap = [&] { iface->actionInterface()->doAction(QAccessibleActionInterface::increaseAction()); };
+    QVERIFY(object->setProperty("stepSize", 1.0));
+    QVERIFY(object->setProperty("echo", false));
+    QVERIFY(object->setProperty("hostValue", 50.0));
+    QVERIFY(object->setProperty("slowSave", true));
+
+    // Four quick taps: the first goes out, the rest follow as one save with the latest number.
+    for (int i = 0; i < 4; ++i)
+        tap();
+    QCOMPARE(commits(), 7);
+    QCOMPARE(saved(), 51.0);
+    QCOMPARE(shown(), 54.0);
+    QVERIFY(object->setProperty("hostValue", 51.0));
+    QCOMPARE(shown(), 54.0); // The first save's echo does not undo the later taps.
+    QVERIFY(object->setProperty("hostSaving", false));
+    QTRY_COMPARE(commits(), 8);
+    QCOMPARE(saved(), 54.0);
+    QVERIFY(object->setProperty("hostValue", 54.0));
+    QVERIFY(object->setProperty("hostSaving", false));
+    QCoreApplication::sendPostedEvents();
+    QCOMPARE(commits(), 8);
+    QCOMPARE(shown(), 54.0);
+
+    // A refused save: back to the host's number.
+    tap();
+    QCOMPARE(shown(), 55.0);
+    QVERIFY(object->setProperty("hostSaving", false));
+    QTRY_COMPARE(shown(), 54.0);
+    QCOMPARE(commits(), 9);
+
+    // The box now shows another row: a waiting number is not written there.
+    tap();
+    tap();
+    QVERIFY(object->setProperty("hostValue", 20.0));
+    QCOMPARE(shown(), 20.0);
+    QVERIFY(object->setProperty("hostSaving", false));
+    QCoreApplication::sendPostedEvents();
+    QCOMPARE(commits(), 10);
+}
+
+// displayText computed from `value` shows the old number during a drag and while saving.
+void NumericAccessibilityRegression::boxTextsFollowTheShownNumber()
+{
+    static const QRegularExpression displayText(QStringLiteral(
+        R"(displayText:(.*?)(?=\n\s*[\w.]+:\s|;\s*[\w.]+:\s|\n\s*\}\n))"),
+        QRegularExpression::DotMatchesEverythingOption);
+    static const QRegularExpression laggingValue(QStringLiteral(R"((?<![\w.])value\b)"));
+    const QString qmlDir = QFINDTESTDATA("../qml");
+    QVERIFY(!qmlDir.isEmpty());
+    int texts = 0;
+    QDirIterator files(qmlDir, {QStringLiteral("*.qml")}, QDir::Files, QDirIterator::Subdirectories);
+    while (files.hasNext()) {
+        QFile file(files.next());
+        QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
+        const QString source = QString::fromUtf8(file.readAll());
+        for (qsizetype at = source.indexOf(QStringLiteral("ValueInput {")); at >= 0;
+             at = source.indexOf(QStringLiteral("ValueInput {"), at + 1)) {
+            const auto text = displayText.match(qmlBlock(source.mid(at), QStringLiteral("ValueInput {")));
+            if (!text.hasMatch())
+                continue;
+            ++texts;
+            QVERIFY2(!laggingValue.match(text.captured(1)).hasMatch(),
+                     qPrintable(file.fileName() + QStringLiteral(": displayText must use effectiveValue:")
+                                + text.captured(1)));
+        }
+    }
+    QVERIFY(texts > 30);
 }
 
 void NumericAccessibilityRegression::stringBrowserRefreshRetainsRowsAndAcceptsDeferredChanges()

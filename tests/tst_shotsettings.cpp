@@ -5,6 +5,10 @@
 #include "ble/de1device.h"
 #include "ble/protocol/binarycodec.h"
 #include "ble/protocol/de1characteristics.h"
+#include "controllers/shotsettings.h"
+#include "core/settings.h"
+#include "machine/models/bengle/bengleregisters.h"
+#include "helpers/benglesample.h"
 #include "mocks/MockTransport.h"
 
 // Test DE1Device::setShotSettings BLE wire format.
@@ -59,6 +63,65 @@ private:
 
 private slots:
     void init() { QTest::failOnWarning(); }
+
+    // ===== Who ends the steam: the milk temperature or the pitcher's time =====
+
+    void milkTemperatureEndsTheSteamOnlyWithAProbe() {
+        using Targets = QList<quint32>;
+        TestFixture f;
+        Settings settings;
+        SettingsBrew& brew = *settings.brew();
+        brew.setSteamTimeout(30);
+        brew.setMilkTargetC(60.0);
+        f.transport.emitConnectedSim();
+        f.transport.answerRegister(DE1::MMR::MACHINE_MODEL, 128);
+
+        // On connection and on both signals, as MainController sends them.
+        const auto send = [&] {
+            if (f.device.isConnected())
+                sendShotSettings(f.device, brew, 160, 93.0, QStringLiteral("test"));
+        };
+        connect(&f.device, &DE1Device::milkProbeChanged, &f.device, send);
+        connect(&brew, &SettingsBrew::milkTargetCChanged, &f.device, send);
+        const auto sample = [&](bool probe) {
+            QByteArray packet = bengleSample();
+            if (!probe) packet.replace(25, 2, QByteArray(2, '\0'));
+            emit f.transport.dataReceived(Bengle::SHOT_SAMPLE, packet);
+        };
+        const auto targets = [&] { return f.transport.takeRegisterValues(0x8038a8); };
+        const auto seconds = [&] { return f.device.m_commandedSteamDurationSec; };
+
+        send();
+        sample(false);
+        QCOMPARE(seconds(), 30);
+        QCOMPARE(targets(), Targets{0});
+
+        sample(true);
+        QCOMPARE(f.device.milkTemperature().value(), 42.5);
+        QCOMPARE(seconds(), 120);
+        QCOMPARE(targets(), Targets{600});
+        // The drift check compares the machine's report with what was sent, not with the pitcher.
+        f.report(160, 120, brew.waterTemperature(), brew.effectiveHotWaterVolume(), 93.0);
+        QCOMPARE(f.device.expectedSteamDurationSec(), 120);
+        QCOMPARE(brew.steamTimeout(), 30);
+
+        brew.setMilkTargetC(65.5);
+        QCOMPARE(targets(), Targets{655});
+        brew.setMilkTargetC(0.0);
+        QCOMPARE(seconds(), 30);
+        QCOMPARE(targets(), Targets{0});
+        brew.setMilkTargetC(60.0);
+        QCOMPARE(seconds(), 120);
+        QCOMPARE(targets(), Targets{600});
+
+        sample(false);
+        QCOMPARE(seconds(), 30);
+        QCOMPARE(targets(), Targets{0});
+
+        sample(true);
+        f.transport.setConnectedSim(false);
+        QVERIFY(!f.device.milkTemperature());
+    }
 
     // ===== Wire format length =====
 

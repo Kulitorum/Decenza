@@ -410,7 +410,7 @@ T.Page {
                                      calibrationPage.declaredHold + calibrationPage._entrySwing)
                         stepSize: calibrationPage.sensorInfo.entryStep
                         value: calibrationPage.entryValue
-                        displayText: calibrationPage.entryValue.toFixed(2) + " " + calibrationPage.unit
+                        displayText: effectiveValue.toFixed(2) + " " + calibrationPage.unit
                         rangeText: from.toFixed(1) + " \u2014 " + to.toFixed(1) + " " + calibrationPage.unit
                         accessibleName: TranslationManager.translate(
                                             "sensorCalibration.apply.placeholder",

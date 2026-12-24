@@ -51,20 +51,32 @@ public class UsbHotplugReceiver extends BroadcastReceiver {
 
     private static UsbHotplugReceiver sInstance;
 
-    /** Supported (vendorId, productId) pairs, read once from res/xml/device_filter.xml. */
-    private static List<int[]> sSupported;
+    private static final class SupportedDevice {
+        final int vendorId;
+        final int productId;
+        final String productName;  // null: any
+
+        SupportedDevice(int vendorId, int productId, String productName) {
+            this.vendorId = vendorId;
+            this.productId = productId;
+            this.productName = productName;
+        }
+    }
+
+    /** Read once from res/xml/device_filter.xml. */
+    private static List<SupportedDevice> sSupported;
 
     /**
-     * Reads the supported ids from the SAME resource the manifest's intent-filter
+     * Reads the supported devices from the SAME resource the manifest's intent-filter
      * uses, rather than restating them here. A second copy in Java would be free to
      * drift from the XML — and from the C++ constants that already mirror it —
      * with nothing failing when it did.
      */
-    private static synchronized List<int[]> supportedDevices(Context context) {
+    private static synchronized List<SupportedDevice> supportedDevices(Context context) {
         if (sSupported != null) {
             return sSupported;
         }
-        List<int[]> out = new ArrayList<>();
+        List<SupportedDevice> out = new ArrayList<>();
         try (XmlResourceParser parser = context.getResources().getXml(R.xml.device_filter)) {
             int event = parser.getEventType();
             while (event != XmlPullParser.END_DOCUMENT) {
@@ -72,7 +84,8 @@ public class UsbHotplugReceiver extends BroadcastReceiver {
                     int vid = parser.getAttributeIntValue(null, "vendor-id", -1);
                     int pid = parser.getAttributeIntValue(null, "product-id", -1);
                     if (vid >= 0 && pid >= 0) {
-                        out.add(new int[] { vid, pid });
+                        out.add(new SupportedDevice(vid, pid,
+                                parser.getAttributeValue(null, "product-name")));
                     }
                 }
                 event = parser.next();
@@ -96,9 +109,11 @@ public class UsbHotplugReceiver extends BroadcastReceiver {
         return sSupported;
     }
 
-    private static boolean isSupported(Context context, UsbDevice device) {
-        for (int[] ids : supportedDevices(context)) {
-            if (ids[0] == device.getVendorId() && ids[1] == device.getProductId()) {
+    /** The rule Android applies to the same file (android.hardware.usb.DeviceFilter.matches). */
+    static boolean isSupported(Context context, UsbDevice device) {
+        for (SupportedDevice d : supportedDevices(context)) {
+            if (d.vendorId == device.getVendorId() && d.productId == device.getProductId()
+                    && (d.productName == null || d.productName.equals(device.getProductName()))) {
                 return true;
             }
         }

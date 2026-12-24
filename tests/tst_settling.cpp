@@ -272,7 +272,7 @@ private slots:
     }
 
     // stopTime() is SAW-only, and silently so. It is written by exactly one
-    // caller — markStopAt(), wired to WeightProcessor::stopNow — so a shot that
+    // caller — markStopAt(), wired to ShotTimingController::stoppedAtWeight — so a shot that
     // ends any other way (manual stop, profile end, volume stop, or SAW blocked
     // by an oscillating scale) finishes with a full data set and stopTime still
     // at its -1 sentinel. Nothing about the getter's name says that, and the
@@ -1217,6 +1217,28 @@ private slots:
 
         QCOMPARE(sawSpy.count(), 0);    // never trains the physical scale's pool
         QCOMPARE(readySpy.count(), 1);  // but the scale-less shot still saves
+    }
+
+    void aStopByTheMachineSettlesButTeachesNothing() {
+        DE1Device device;
+        ShotTimingController tc(&device);
+        MockScaleDevice scale;
+        scale.mockSetConnected(true);
+        tc.setScale(&scale);
+        tc.startShot();
+        tc.onShotSample(ShotSample{}, 9.0, 2.0, 93.0, 2, false);
+        tc.onWeightSample(35.1, 1.8);
+        tc.recordMachineStop(36.0);
+        tc.endShot();
+        QVERIFY(tc.isSawSettling());
+
+        QSignalSpy learning(&tc, &ShotTimingController::sawLearningComplete);
+        QSignalSpy ready(&tc, &ShotTimingController::shotProcessingReady);
+        feedPlateauUntilCaptured(tc, 36.2, 0.0);
+        tc.completeSettling();
+        QVERIFY(std::abs(tc.currentWeight() - 36.2) < 0.15);
+        QCOMPARE(ready.count(), 1);
+        QCOMPARE(learning.count(), 0);
     }
 
     void startShotCancelsSettlingAndEmitsReady() {

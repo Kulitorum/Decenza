@@ -519,14 +519,15 @@ KeyboardAwareContainer {
                             to: 60
                             stepSize: 1
                             decimals: 0
-                            enabled: brewPreferenceWrite.ready
+                            enabled: brewPreferenceWrite.connected
+                            saving: brewPreferenceWrite.busy
                             value: brewPreferenceWrite.displayedValue(
                                        "steamAutoFlushSeconds",
                                        machineTab.scalarPreference("brew.steamAutoFlushSeconds", 0))
-                            valueColor: value > 0 ? Theme.primaryTextColor : Theme.textSecondaryColor
-                            displayText: value === 0 ? TranslationManager.translate("common.off", "Off") : value + TranslationManager.translate("common.unit.seconds", "s")
+                            valueColor: effectiveValue > 0 ? Theme.primaryTextColor : Theme.textSecondaryColor
+                            displayText: effectiveValue === 0 ? TranslationManager.translate("common.off", "Off") : effectiveValue + TranslationManager.translate("common.unit.seconds", "s")
                             accessibleName: TranslationManager.translate("settings.preferences.autoFlushDuration", "Auto flush duration")
-                            onValueModified: function(newValue) {
+                            onValueCommitted: function(newValue) {
                                 brewPreferenceWrite.submit("steamAutoFlushSeconds", newValue)
                             }
                         }
@@ -1042,15 +1043,16 @@ KeyboardAwareContainer {
                         decimals: 0
                         value: contextPreferenceWrite.displayedValue(
                                    "postShotReviewTimeout", machineTab.postShotReviewTimeout)
-                        enabled: contextPreferenceWrite.ready
-                        displayText: value === 0
+                        enabled: contextPreferenceWrite.connected
+                        saving: contextPreferenceWrite.busy
+                        displayText: effectiveValue === 0
                             ? TranslationManager.translate("settings.preferences.instant", "Instant")
-                            : value === 31
+                            : effectiveValue === 31
                                 ? TranslationManager.translate("settings.preferences.never", "Never")
-                                : (value + " " + TranslationManager.translate("settings.preferences.min", "min"))
+                                : (effectiveValue + " " + TranslationManager.translate("settings.preferences.min", "min"))
                         accessibleName: TranslationManager.translate("settings.machine.shotReviewTimer", "Shot Review Timer")
 
-                        onValueModified: function(newValue) {
+                        onValueCommitted: function(newValue) {
                             contextPreferenceWrite.submit("postShotReviewTimeout", newValue)
                         }
                     }
@@ -1403,12 +1405,13 @@ KeyboardAwareContainer {
                         to: 70
                         stepSize: 1
                         decimals: 0
-                        enabled: appPreferenceWrite.ready
+                        enabled: appPreferenceWrite.connected
+                        saving: appPreferenceWrite.busy
                         value: appPreferenceWrite.displayedValue(
                                    "waterRefillPoint", machineTab.scalarPreference("app.waterRefillPoint", 5))
                         suffix: " mm"
                         accessibleName: TranslationManager.translate("settings.options.waterRefillLevelAccessible", "Water refill level")
-                        onValueModified: function(newValue) {
+                        onValueCommitted: function(newValue) {
                             appPreferenceWrite.submit("waterRefillPoint", newValue)
                         }
                     }

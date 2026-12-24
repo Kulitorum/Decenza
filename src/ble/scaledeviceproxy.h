@@ -6,14 +6,16 @@
 #include <QPointer>
 #include <QString>
 
-// A stable QML identity for whichever scale is currently live. main() re-points it at a
-// FlowScale, a BLE, USB or simulated scale as hardware comes and goes; a QML_SINGLETON cannot be
-// re-pointed, so the singleton is this proxy.
+#include <optional>
+
+// A stable identity for whichever scale is currently live, for QML and for C++ listeners.
+// ActiveScale re-points it as hardware comes and goes; a QML_SINGLETON cannot be re-pointed, so
+// the singleton is this proxy.
 //
 // READ THIS BEFORE ADDING A NULL GUARD: the proxy is NEVER null. With no target every property
 // returns its disconnected default (`connected` false, `batteryLevel` -1, `name` empty), so a
 // guard on the OBJECT (`ScaleDevice !== null`, `typeof ScaleDevice !== "undefined"`) guards
-// nothing. Write `ScaleDevice.connected`. Same trap as USBManager in QML_GOTCHAS.md.
+// nothing. Write `ScaleDevice.connected`. See "registered singleton" in QML_GOTCHAS.md.
 //
 // Every public slot of ScaleDevice is forwarded, not just the ones QML calls today: a missing
 // one would parse in QML and silently do nothing (PR Kulitorum/Decenza#1687). If you add a
@@ -28,6 +30,7 @@ class ScaleDeviceProxy : public QObject {
     // name, isFlowScale and isSimulated are CONSTANT on ScaleDevice but not here: they describe
     // *which scale is attached*, which is what this class changes.
     Q_PROPERTY(bool connected READ connected NOTIFY connectedChanged)
+    Q_PROPERTY(bool realScaleConnected READ realScaleConnected NOTIFY connectedChanged)
     Q_PROPERTY(bool simulationMode READ simulationMode WRITE setSimulationMode NOTIFY simulationModeChanged)
     Q_PROPERTY(double weight READ weight NOTIFY weightChanged)
     Q_PROPERTY(double flowRate READ flowRate NOTIFY flowRateChanged)
@@ -47,6 +50,7 @@ public:
     ScaleDevice* target() const { return m_target; }
 
     bool connected() const { return m_target && m_target->isConnected(); }
+    bool realScaleConnected() const { return m_target && m_target->realScaleConnected(); }
     bool simulationMode() const { return m_target && m_target->simulationMode(); }
     double weight() const { return m_target ? m_target->weight() : 0.0; }
     double flowRate() const { return m_target ? m_target->flowRate() : 0.0; }
@@ -85,7 +89,7 @@ public slots:
 signals:
     void connectedChanged();
     void weightChanged(double weight);
-    void weightSampleReceived(double weight);
+    void weightSampleReceived(double weight, std::optional<double> measuredFlow = std::nullopt);
     void flowRateChanged(double rate);
     void batteryLevelChanged(int level);
     void chargingChanged(bool charging);

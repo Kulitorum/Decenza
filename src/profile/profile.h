@@ -348,13 +348,6 @@ public:
     // Used by the Visualizer API
     static Profile loadFromTclString(const QString& tclContent);
 
-    // === BLE Data Generation ===
-    // 5 bytes
-    QByteArray toHeaderBytes() const;
-
-    // 8 bytes each + extension frames + tail
-    QList<QByteArray> toFrameBytes() const;
-
     // === Read-Only Flag ===
     // Matches de1app's read_only field (integer):
     //   0 = not read-only (user-created or edited copy)

@@ -33,6 +33,7 @@ QVariantMap CalibrationService::snapshot() const
         {QStringLiteral("effectiveFlowCalibration"), 1.0}, {QStringLiteral("hasProfileFlowCalibration"), false},
         {QStringLiteral("useFlowScale"), false}, {QStringLiteral("ignoreVolumeWithScale"), false},
         {QStringLiteral("sawLearnedLag"), 0.0}, {QStringLiteral("sawModelSource"), QStringLiteral("default")},
+        {QStringLiteral("machineStopsAtWeight"), false},
         {QStringLiteral("hasSawLearningForProfile"), false},
         {QStringLiteral("heaterIdleTemp"), 990}, {QStringLiteral("heaterWarmupFlow"), 20},
         {QStringLiteral("heaterTestFlow"), 40}, {QStringLiteral("heaterWarmupTimeout"), 10},

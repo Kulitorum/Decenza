@@ -8,6 +8,8 @@
 #include <QLowEnergyService>
 #include <QTimer>
 
+#include <optional>
+
 class ScaleBleTransport;
 
 class ScaleDevice : public QObject {
@@ -46,6 +48,8 @@ public:
     virtual QString type() const { return QString(); }
     virtual bool isFlowScale() const { return false; }
     virtual bool isSimulated() const { return false; }
+    // The estimate from flow (FlowScale) is always connected and weighs nothing.
+    bool realScaleConnected() const { return isConnected() && !isFlowScale(); }
 
     bool simulationMode() const { return m_simulationMode; }
     void setSimulationMode(bool enabled);
@@ -96,7 +100,8 @@ signals:
     // like a dead feed and trip a false stall → mid-shot connection-priority
     // backoff. See #1176, PR Kulitorum/Decenza#1185.
     // WeightProcessor::processWeight is wired to THIS, never weightChanged.
-    void weightSampleReceived(double weight);
+    // measuredFlow: g/s from a scale that measures it; WeightProcessor derives it otherwise.
+    void weightSampleReceived(double weight, std::optional<double> measuredFlow = std::nullopt);
     void flowRateChanged(double rate);
     void batteryLevelChanged(int level);
     void chargingChanged(bool charging);
@@ -117,7 +122,7 @@ protected:
     // than WARN. One-shot: consumed by the disconnect transition. Only the
     // driver knows a close was app-initiated.
     void markExpectedDisconnect() { m_expectedDisconnect = true; }
-    void setWeight(double weight);
+    void setWeight(double weight, std::optional<double> measuredFlow = std::nullopt);
     void setFlowRate(double rate);
     void setBatteryLevel(int level);
     void setCharging(bool charging);

@@ -18,5 +18,6 @@ SharedButtonStyle {
     function capAccessibleText(text: string): string { return text.slice(0, 4000) }
     function contrastColorFor(color: color): color { return "black" }
     readonly property color primaryContentColor: primaryContrastColor
+    function contentColorOn(fill: color, fallback: color): color { return fallback }
     function textOnFill(fill: color): color { return contrastColorFor(fill) }
 }

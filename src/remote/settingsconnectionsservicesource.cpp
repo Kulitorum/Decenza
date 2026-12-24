@@ -13,7 +13,6 @@
 #include "machine/machinestate.h"
 #ifndef Q_OS_IOS
 #include "usb/usbmanager.h"
-#include "usb/usbscalemanager.h"
 #endif
 #include "servicevalue.h"
 
@@ -57,7 +56,7 @@ bool validHostName(QString value)
 NativeSettingsConnectionsServiceSource::NativeSettingsConnectionsServiceSource(
     Settings& settings, BLEManager& bleManager, DE1Device& de1Device,
     ScaleDeviceProxy& scaleDevice, MachineState& machineState, USBManager* usbManager,
-    UsbScaleManager* usbScaleManager, BelkaPortalDevice& portalDevice,
+    BelkaPortalDevice& portalDevice,
     HdsFirmwareUpdateController& hdsFirmwareUpdate, QObject* parent)
     : ConnectionsStateSimpleSource(parent)
     , m_settings(settings)
@@ -67,14 +66,12 @@ NativeSettingsConnectionsServiceSource::NativeSettingsConnectionsServiceSource(
     , m_machineState(machineState)
 #ifndef Q_OS_IOS
     , m_usbManager(usbManager)
-    , m_usbScaleManager(usbScaleManager)
 #endif
     , m_portalDevice(portalDevice)
     , m_hdsFirmwareUpdate(hdsFirmwareUpdate)
 {
 #ifdef Q_OS_IOS
     Q_UNUSED(usbManager)
-    Q_UNUSED(usbScaleManager)
 #endif
     connect(&m_settings, &Settings::knownScalesChanged, this, [this] {
         m_knownScalesRevision = m_knownScalesRevision == std::numeric_limits<int>::max()
@@ -182,8 +179,6 @@ NativeSettingsConnectionsServiceSource::NativeSettingsConnectionsServiceSource(
 #ifndef Q_OS_IOS
     if (m_usbManager)
         connect(m_usbManager, &USBManager::de1ConnectedChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
-    if (m_usbScaleManager)
-        connect(m_usbScaleManager, &UsbScaleManager::scaleConnectedChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
 #endif
     connect(&m_portalDevice, &BelkaPortalDevice::stateChanged, this, &NativeSettingsConnectionsServiceSource::refreshSnapshot);
     // Connection-state flaps during a shot must not refit; only ownership or activity changes matter.
@@ -345,12 +340,6 @@ void NativeSettingsConnectionsServiceSource::refreshSnapshot()
     }
 #endif
     snapshot.insert(QStringLiteral("usb"), usbMap);
-#ifndef Q_OS_IOS
-    const auto usbScale = m_usbScaleManager.data();
-    snapshot.insert(QStringLiteral("usbScaleConnected"), usbScale && usbScale->isScaleConnected());
-#else
-    snapshot.insert(QStringLiteral("usbScaleConnected"), false);
-#endif
     snapshot.insert(QStringLiteral("scale"), QVariantMap{
         {QStringLiteral("connected"), m_scaleDevice.connected()},
         {QStringLiteral("name"), m_scaleDevice.name()},

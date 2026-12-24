@@ -2,6 +2,7 @@
 
 #include "machine/machinestate.h"
 #include "ble/de1device.h"
+#include "ble/scales/scaleaddress.h"
 #include "core/settings.h"
 #include "core/settings_brew.h"
 #include "mocks/MockScaleDevice.h"
@@ -168,15 +169,18 @@ private slots:
 
     void savSkippedForBasicWithScale_data() {
         QTest::addColumn<QString>("profileType");
-        QTest::newRow("settings_2a") << "settings_2a";
-        QTest::newRow("settings_2b") << "settings_2b";
+        QTest::addColumn<QString>("address");
+        QTest::newRow("settings_2a") << "settings_2a" << "AA:BB:CC:DD:EE:FF";
+        QTest::newRow("settings_2b") << "settings_2b" << "AA:BB:CC:DD:EE:FF";
+        QTest::newRow("built-in scale") << "settings_2a" << ScaleAddress::kMachine;
     }
 
     void savSkippedForBasicWithScale() {
         QFETCH(QString, profileType);
+        QFETCH(QString, address);
         TestFixture f;
         f.prepareForSAV(profileType, 36.0);
-        f.settings.setScaleAddress("AA:BB:CC:DD:EE:FF");
+        f.settings.setScaleAddress(address);
 
         f.addPourVolume(40.0);
         f.state.checkStopAtVolume();

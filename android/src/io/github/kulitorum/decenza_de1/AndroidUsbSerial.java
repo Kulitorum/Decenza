@@ -12,10 +12,9 @@ import android.hardware.usb.UsbManager;
 import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
-import java.util.HashMap;
 
 /**
- * Android USB Host API wrapper for DE1 serial communication.
+ * Android USB Host API wrapper for serial communication with the machine.
  *
  * QSerialPort/QSerialPortInfo cannot read VID/PID or open serial ports on
  * Android because:
@@ -31,8 +30,6 @@ import java.util.HashMap;
 public class AndroidUsbSerial {
 
     private static final String TAG = "AndroidUsbSerial";
-    private static final int VENDOR_ID_WCH = 0x1A86;  // QinHeng/WCH (CH340, CH9102, etc.)
-    private static final int PRODUCT_ID_DE1 = 0x55D3;  // CH9102 — DE1 espresso machine
     // Owned by UsbHotplugReceiver, which is what listens for the result.
     private static final String PERMISSION_ACTION = UsbHotplugReceiver.DE1_PERMISSION_ACTION;
 
@@ -57,30 +54,11 @@ public class AndroidUsbSerial {
     // -----------------------------------------------------------------------
 
     /**
-     * Find the DE1 USB device (WCH CH9102, PID 0x55D3) attached to this Android device.
-     * Returns null if none found. Filters by both VID and PID to avoid
-     * claiming other WCH devices (e.g., Half Decent Scale uses CH340/0x7523).
-     */
-    private static UsbDevice findDevice(Context context) {
-        UsbManager manager = (UsbManager) context.getSystemService(Context.USB_SERVICE);
-        if (manager == null) return null;
-
-        HashMap<String, UsbDevice> deviceList = manager.getDeviceList();
-        for (UsbDevice device : deviceList.values()) {
-            if (device.getVendorId() == VENDOR_ID_WCH
-                    && device.getProductId() == PRODUCT_ID_DE1) {
-                return device;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Check if a WCH USB device is attached.
+     * Check if a machine may be attached by USB.
      * Called from C++ via JNI.
      */
-    public static boolean hasDevice(Context context) {
-        return findDevice(context) != null;
+    public static boolean hasDevice(Context context, int[] ids) {
+        return UsbDeviceFinder.find(context, ids) != null;
     }
 
     /**
@@ -88,8 +66,8 @@ public class AndroidUsbSerial {
      * Permission is granted either by USB_DEVICE_ATTACHED intent (user tapped OK)
      * or by requestPermission() dialog.
      */
-    public static boolean hasPermission(Context context) {
-        UsbDevice device = findDevice(context);
+    public static boolean hasPermission(Context context, int[] ids) {
+        UsbDevice device = UsbDeviceFinder.find(context, ids);
         if (device == null) return false;
         UsbManager manager = (UsbManager) context.getSystemService(Context.USB_SERVICE);
         return manager != null && manager.hasPermission(device);
@@ -99,8 +77,8 @@ public class AndroidUsbSerial {
      * Request USB device permission. Shows a system dialog.
      * Result is checked via hasPermission() on next poll cycle.
      */
-    public static void requestPermission(Context context) {
-        UsbDevice device = findDevice(context);
+    public static void requestPermission(Context context, int[] ids) {
+        UsbDevice device = UsbDeviceFinder.find(context, ids);
         if (device == null) return;
         UsbManager manager = (UsbManager) context.getSystemService(Context.USB_SERVICE);
         if (manager == null) return;
@@ -119,8 +97,8 @@ public class AndroidUsbSerial {
      * Get device info as "vendorId:productId:serialNumber".
      * Serial number may be empty on some Android versions.
      */
-    public static String getDeviceInfo(Context context) {
-        UsbDevice device = findDevice(context);
+    public static String getDeviceInfo(Context context, int[] ids) {
+        UsbDevice device = UsbDeviceFinder.find(context, ids);
         if (device == null) return "";
 
         String serial = "";
@@ -145,15 +123,15 @@ public class AndroidUsbSerial {
      *
      * @return true on success, false on failure (check getLastError())
      */
-    public static boolean open(Context context) {
+    public static boolean open(Context context, int[] ids) {
         if (sConnection != null) {
             sLastError = "Already open";
             return false;
         }
 
-        UsbDevice device = findDevice(context);
+        UsbDevice device = UsbDeviceFinder.find(context, ids);
         if (device == null) {
-            sLastError = "No WCH USB device found";
+            sLastError = "No USB machine found";
             return false;
         }
 
@@ -172,6 +150,8 @@ public class AndroidUsbSerial {
         //   - Communication Class (class 2, subclass 2) — control endpoint
         //   - Data Class (class 10 / 0x0A) — bulk IN + bulk OUT endpoints
         // Some chips (WCH) may use vendor-specific class (0xFF) instead.
+        // The FIRST pair: a Bengle has three, and only the first is the machine
+        // (Decaid opens the same one; the others are debug ports).
         UsbInterface controlIface = null;
         UsbInterface dataIface = null;
 
@@ -182,9 +162,10 @@ public class AndroidUsbSerial {
                     + " protocol=" + iface.getInterfaceProtocol()
                     + " endpoints=" + iface.getEndpointCount());
 
-            if (iface.getInterfaceClass() == UsbConstants.USB_CLASS_COMM) {
+            if (controlIface == null && iface.getInterfaceClass() == UsbConstants.USB_CLASS_COMM) {
                 controlIface = iface;
-            } else if (iface.getInterfaceClass() == UsbConstants.USB_CLASS_CDC_DATA) {
+            } else if (dataIface == null
+                    && iface.getInterfaceClass() == UsbConstants.USB_CLASS_CDC_DATA) {
                 dataIface = iface;
             }
         }

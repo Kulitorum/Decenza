@@ -534,6 +534,7 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 {"steamTemperature", QJsonObject{{"type", "number"}, {"description", "Steam temperature in Celsius"}}},
                 {"steamTimeout", QJsonObject{{"type", "integer"}, {"description", "Steam timeout in seconds"}}},
                 {"steamFlowMlPerSec", QJsonObject{{"type", "number"}, {"description", "Steam flow rate in mL/s"}}},
+                {"milkTargetC", QJsonObject{{"type", "number"}, {"description", "Milk temperature that ends steam, 30-85 Celsius, 0 for off. Works only with a milk probe"}}},
                 {"keepWarmWhenIdle", QJsonObject{{"type", "boolean"}, {"description", "Keep the steam heater warm while the machine is idle"}}},
                 {"letRecipeDecide", QJsonObject{{"type", "boolean"}, {"description", "Let the active recipe's pitcher decide the steam heater"}}},
                 {"steamAutoFlushSeconds", QJsonObject{{"type", "integer"}, {"description", "Auto-flush after steam (0 to disable)"}}},
@@ -850,6 +851,11 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 int v = scaledSettingValue(args["steamFlowMlPerSec"].toDouble(), 100.0);
                 addSetter([settings, v]() { settings->brew()->setSteamFlow(v); });
                 updated << "steamFlowMlPerSec";
+            }
+            if (args.contains("milkTargetC")) {
+                double v = args["milkTargetC"].toDouble();
+                addSetter([settings, v]() { settings->brew()->setMilkTargetC(v); });
+                updated << "milkTargetC";
             }
             if (args.contains("keepWarmWhenIdle")) {
                 bool v = args["keepWarmWhenIdle"].toBool();

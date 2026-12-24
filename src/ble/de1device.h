@@ -3,6 +3,7 @@
 #include <array>
 #include <functional>
 #include <cstdint>
+#include <optional>
 
 #include <QObject>
 #include <QBluetoothDeviceInfo>
@@ -16,6 +17,7 @@
 #include <QTimer>
 
 #include "../core/logcollapse.h"
+#include "../machine/shotsample.h"
 #include "protocol/de1characteristics.h"
 
 // Posted by WeightProcessor at Qt::HighEventPriority so, on slow devices, it
@@ -37,27 +39,9 @@ class Profile;
 class SettingsHardware;
 class DE1Transport;
 class BleTransport;
+class MachineModel;
 
 class DE1Simulator;
-
-struct ShotSample {
-    qint64 timestamp = 0;
-    double timer = 0.0;
-    double groupPressure = 0.0;
-    double groupFlow = 0.0;
-    double mixTemp = 0.0;
-    double headTemp = 0.0;
-    // Two adjacent °C setpoints; a swap decodes to plausible values either way.
-    // setTempGoal is SetHeadTemp (basket target); setMixTempGoal is SetMixTemp,
-    // water entering the group, which typically runs above the basket target
-    // to offset group heat loss.
-    double setTempGoal = 0.0;
-    double setMixTempGoal = 0.0;
-    double setFlowGoal = 0.0;
-    double setPressureGoal = 0.0;
-    int frameNumber = 0;
-    double steamTemp = 0.0;
-};
 
 class DE1Device : public QObject {
     Q_OBJECT
@@ -132,6 +116,9 @@ public:
     double goalTemperature() const { return m_goalTemperature; }
     double mixTemperature() const { return m_mixTemp; }
     double steamTemperature() const { return m_steamTemp; }
+    // °C. Empty without a milk probe, which can be plugged in at any time.
+    std::optional<double> milkTemperature() const { return m_milkTemperature; }
+    bool canStopAtMilkTemperature() const;
     double deviceSteamTargetC() const { return m_deviceSteamTargetC; }
     int deviceSteamDurationSec() const { return m_deviceSteamDurationSec; }
     double deviceHotWaterTempC() const { return m_deviceHotWaterTempC; }
@@ -176,7 +163,12 @@ public:
     int descaleCycle() const { return m_descaleCycle; }
     Q_INVOKABLE void setIsHeadless(bool headless);  // Debug toggle
     int refillKitDetected() const { return m_refillKitDetected; }  // -1=unknown, 0=not detected, 1=detected
-    int machineModel() const { return m_machineModel; }  // 0=unknown, 1=DE1, 2=DE1+, 3=PRO, 4=XL, 5=CAFE, 6=XXL, 7=XXXL
+    int machineModel() const { return m_machineModel; }  // 0 = unknown; names in MachineModels
+    // From connect until the model read is answered or given up on. A profile
+    // must not be uploaded meanwhile: its format is not known yet.
+    bool awaitingModel() const { return m_awaitingModel; }
+    // What this machine's bytes and firmware mean. Never null.
+    const MachineModel& model() const { return *m_model; }
     int firmwareBuildNumber() const { return m_firmwareBuildNumber; }  // 0 = unknown
     int heaterVoltage() const { return m_heaterVoltage; }  // 0=unknown, otherwise volts (e.g. 110, 220)
     // Read from MMR SERIAL_NUMBER on connect. Empty when unread or when the machine
@@ -218,9 +210,8 @@ public:
     // Simulator integration
     void setSimulatedState(DE1::State state, DE1::SubState subState);
     void emitSimulatedShotSample(const ShotSample& sample);
-    // Emits a minimal shot sample so QML bindings on steamTemperature
-    // re-evaluate when the simulator's idle steam temperature moves.
-    void setSimulatedIdleSteamTemp(double steamTempC);
+    // Which machine to simulate, by the number MachineModels lists it under.
+    void setSimulatedModel(int number);
     // Deliberately NOT guarded on DECENZA_SIMULATOR, unlike the branches that
     // dereference m_simulator: it needs only the forward declaration, so
     // callers such as main.cpp's teardown `setSimulator(nullptr)` compile in
@@ -280,6 +271,12 @@ public slots:
     bool goToSleep();
     void wakeUp();
 
+    // For the machine's own scale. Nothing happens on a machine without one.
+    void tareIntegratedScale();
+    void setIntegratedScaleStopWeight(double grams);  // 0 = the machine does not stop by weight
+    // Nothing happens on a machine that cannot end steam this way. 0 = off.
+    void setMilkTemperatureTarget(double celsius);
+
     // Profile upload
     void uploadProfile(const Profile& profile);
     void clearCommandQueue();  // Clear all pending BLE commands (use when extraction starts)
@@ -297,6 +294,9 @@ public slots:
     // (e.g. heater on even when keepWarmWhenIdle is false), and
     // sendMachineSettings() would clobber them.
     void resendLastShotSettings();
+
+    // The user's heater calibration, hot water flow and steam stop mode.
+    void writeHeaterTweaks(const QString& reason);
 
     // MMR write. Identical writes to the same register are deduped against
     // m_lastMMRValues (a session log showed ~30 identical flush-flow MMR bursts
@@ -398,14 +398,18 @@ signals:
     void stateChanged();
     void subStateChanged();
     void shotSampleReceived(const ShotSample& sample);
+    void milkProbeChanged();
     void waterLevelChanged();
     void firmwareVersionChanged();
+    void machineModelChanged();
     // On failure, `reason` matches the qWarning text so listeners can tell
     // retryable transients (frame sequence mismatch, ACK timeout) from
     // non-retryable events (supersede, queue clear, BLE disconnect). Empty on
     // success.
     void profileUploaded(bool success, const QString& reason = QString());
     void initialSettingsComplete();
+    // The app asked the machine to stop, for whatever reason.
+    void idleRequested();
     void errorOccurred(const QString& error);
     // Forwarded from the transport so consumers bind once to the stable
     // DE1Device and survive transport swaps.
@@ -469,6 +473,7 @@ private:
     void clearTransportQueue();
     void onTransportConnected();
     void onTransportDisconnected();
+    void forgetMachine();
     void onTransportDataReceived(const QBluetoothUuid& uuid, const QByteArray& data);
     void onTransportWriteComplete(const QBluetoothUuid& uuid, const QByteArray& data);
 
@@ -477,6 +482,7 @@ private:
     void updateSteamPurgeRequest();
     void trackSteamPurgeRequest(DE1::State requestedState);
     void parseShotSample(const QByteArray& data);
+    void publishShotSample(const ShotSample& sample);
     void parseShotSettings(const QByteArray& data);
     qsizetype indexOfPendingShotSettings(const ShotSettingsValues& v) const;
     void pushPendingShotSettings(const ShotSettingsValues& v);
@@ -495,6 +501,10 @@ private:
     void sendMMRReadRequest(uint32_t address) const;
     void checkMMRReadTimeouts();
 
+    void selectModel(int number);
+    void setMilkTemperature(std::optional<double> celsius);
+    // Ends the wait for the model number and sends the initial settings, once.
+    void finishIdentification();
     void sendInitialSettings();
 
     // Profile upload tracking (frame-ACK verification, modeled on de1app's
@@ -568,6 +578,7 @@ private:
     double m_goalFlow = 0.0;
     double m_goalTemperature = 0.0;
     double m_steamTemp = 0.0;
+    std::optional<double> m_milkTemperature;
     // -1 until first report, so "never heard back" differs from "target is 0".
     double m_deviceSteamTargetC = -1.0;
     int m_deviceSteamDurationSec = -1;
@@ -613,7 +624,7 @@ private:
     // refresh; the DE1 auto-disables the port after 10 minutes). Their log line was 3,042 lines in
     // a 48-hour capture, 15% of the log, so it prints only on a value CHANGE (with the count of
     // re-asserts it stood for) and at the disconnect flush.
-    // Episodic: a run is one connected session. Flushed in onTransportDisconnected().
+    // Episodic: a run is one connected session. Flushed in forgetMachine().
     LogCollapse m_keepaliveLog{LogCollapse::kChangesOnly};
 
     // Elided writes (the MMR cache and the ShotSettings payload compare, both above). One line
@@ -623,7 +634,7 @@ private:
     //
     // TWO instances because the flush prints its keys under one tag: a shared table would send
     // [ShotSettings] text out under [MMR].
-    // Episodic: a run is one connected session. Both flushed in onTransportDisconnected().
+    // Episodic: a run is one connected session. Both flushed in forgetMachine().
     LogCollapse m_mmrSkipLog{LogCollapse::kChangesOnly};
     LogCollapse m_shotSettingsSkipLog{LogCollapse::kChangesOnly};
     // Cleared on a response for that address, when retries are exhausted, and
@@ -669,10 +680,14 @@ private:
     int m_firmwareBuildBeforeSimulation = 0;
     QString m_firmwareVersionBeforeSimulation;
     int m_machineModel = 0;
+    int m_machineModelBeforeSimulation = 0;
+    const MachineModel* m_model;
+    bool m_awaitingModel = false;
     int m_heaterVoltage = 0;  // 0=unknown, read from MMR HEATER_VOLTAGE
     uint32_t m_serialNumber = 0;  // 0=unknown, read from MMR SERIAL_NUMBER
     bool m_serialNumberRead = false;
     QString m_simulatedSerial;
+    QString simulatedVersionText() const;
 
     // Stored calibration per target, absent until the machine answers a read.
     // Indexed by DE1::Calibration::Target; the flow slot exists because the

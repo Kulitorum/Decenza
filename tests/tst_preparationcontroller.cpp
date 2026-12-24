@@ -3,12 +3,18 @@
 #include <QSettings>
 #include <QRegularExpression>
 
+#include "ble/activescale.h"
 #include "ble/de1device.h"
 #include "ble/scaledeviceproxy.h"
+#include "ble/scales/integratedscale.h"
 #include "controllers/preparationcontroller.h"
+#include "controllers/shottimingcontroller.h"
 #include "core/settings.h"
 #include "machine/machinestate.h"
+#include "machine/models/bengle/bengleregisters.h"
 #include "mocks/MockScaleDevice.h"
+#include "mocks/MockTransport.h"
+#include "helpers/benglesample.h"
 #include "helpers/diagnosticcapture.h"
 
 namespace {
@@ -18,6 +24,48 @@ const QString kIdleRow = QStringLiteral("client-a/idleRow");
 class tst_PreparationController : public QObject
 {
     Q_OBJECT
+
+    // The scales as main() wires them, with nothing connected.
+    struct ScalesFixture {
+        MockTransport transport;
+        DE1Device machine;
+        MockScaleDevice flow;
+        MockScaleDevice external;
+        IntegratedScale builtIn{&machine};
+        ScaleDeviceProxy proxy;
+        ActiveScale active{flow, builtIn, proxy};
+        ShotTimingController timing{&machine};
+        MachineState state{&machine};
+
+        ScalesFixture()
+        {
+            machine.setTransport(&transport);
+            flow.mockSetConnected(true);
+            state.setTimingController(&timing);
+            const auto useActiveScale = [this] {
+                state.setScale(proxy.target());
+                timing.setScale(proxy.target());
+            };
+            QObject::connect(&proxy, &ScaleDeviceProxy::targetChanged, &state, useActiveScale);
+            useActiveScale();
+        }
+
+        void connectMachine(uint32_t model)
+        {
+            transport.emitConnectedSim();
+            transport.answerRegister(DE1::MMR::MACHINE_MODEL, model);
+        }
+
+        void reportState(DE1::State s, DE1::SubState sub)
+        {
+            emit transport.dataReceived(DE1::Characteristic::STATE_INFO,
+                                        QByteArray{}.append(static_cast<char>(s))
+                                                    .append(static_cast<char>(sub)));
+        }
+
+        // Every stop weight written since the last call, in the machine's 0.01 g.
+        QList<quint32> stopWeights() { return transport.takeRegisterValues(0x803864); }
+    };
 
     struct Fixture {
         DE1Device device;
@@ -115,6 +163,159 @@ private slots:
         AppSettings store;
         store.clear();
         store.sync();
+    }
+
+    void theActiveScaleFollowsWhatIsConnected()
+    {
+        ScalesFixture f;
+        QVERIFY(f.proxy.target() == &f.flow);
+        f.connectMachine(3);
+        QVERIFY(f.proxy.target() == &f.flow);
+        f.transport.setConnectedSim(false);
+
+        f.connectMachine(128);
+        QVERIFY(f.proxy.target() == &f.builtIn);
+        f.active.setExternal(&f.external);
+        QVERIFY(f.proxy.target() == &f.builtIn);
+        f.external.mockSetConnected(true);
+        QVERIFY(f.proxy.target() == &f.external);
+        f.external.markExpectedDisconnect();
+        f.external.mockSetConnected(false);
+        QVERIFY(f.proxy.target() == &f.builtIn);
+        f.external.mockSetConnected(true);
+        f.active.setExternal(nullptr);
+        QVERIFY(f.proxy.target() == &f.builtIn);
+
+        f.transport.setConnectedSim(false);
+        QVERIFY(f.proxy.target() == &f.flow);
+    }
+
+    void theBuiltInScaleOfASimulatedMachineIsSimulated()
+    {
+        ScalesFixture f;
+        QVERIFY(!f.builtIn.isSimulated());
+        f.machine.setSimulationMode(true);
+        QVERIFY(f.builtIn.isSimulated());
+    }
+
+    void theBuiltInScaleWeighsAndTaresThroughItsMachine()
+    {
+        ScalesFixture f;
+        f.connectMachine(128);
+        QSignalSpy samples(&f.proxy, &ScaleDeviceProxy::weightSampleReceived);
+        emit f.transport.dataReceived(Bengle::SHOT_SAMPLE, bengleSample());
+        QCOMPARE(samples.count(), 1);
+        QCOMPARE(samples.first().at(0).toDouble(), 36.5);
+        QCOMPARE(samples.first().at(1).value<std::optional<double>>().value(), 1.8);
+
+        // The same command twice: the second must not be skipped as an unchanged setting.
+        f.transport.clearWrites();
+        f.proxy.tare();
+        f.proxy.tare();
+        const QList<QByteArray> tares = f.transport.writesFor(DE1::Characteristic::WRITE_TO_MMR);
+        QCOMPARE(tares.size(), 2);
+        for (const QByteArray& tare : tares)
+            QCOMPARE(tare.first(8), QByteArray::fromHex("0480388c01000000"));
+
+        f.active.setExternal(&f.external);
+        f.external.mockSetConnected(true);
+        emit f.transport.dataReceived(Bengle::SHOT_SAMPLE, bengleSample());
+        QCOMPARE(samples.count(), 1);
+    }
+
+    void theMachineGetsAStopWeightOnlyWhileItsOwnScaleIsInUse()
+    {
+        using Weights = QList<quint32>;
+        ScalesFixture f;
+        f.state.setTargetWeight(36.0);
+        f.connectMachine(128);
+        QCOMPARE(f.stopWeights(), Weights{3600});
+        f.state.setTargetWeight(40.5);
+        QCOMPARE(f.stopWeights(), Weights{4050});
+
+        f.active.setExternal(&f.external);
+        f.external.mockSetConnected(true);
+        QCOMPARE(f.stopWeights(), Weights{0});
+        // Its own memory may hold another app's value, so a connection writes the 0 again.
+        f.transport.setConnectedSim(false);
+        f.connectMachine(128);
+        QCOMPARE(f.stopWeights(), Weights{0});
+        QCOMPARE(f.state.appStopWeight(), 40.5);
+        f.external.markExpectedDisconnect();
+        f.external.mockSetConnected(false);
+        QCOMPARE(f.stopWeights(), Weights{4050});
+        QCOMPARE(f.state.appStopWeight(), 0.0);
+
+        f.state.setTargetWeight(0.0);
+        QCOMPARE(f.stopWeights(), Weights{0});
+    }
+
+    void aShotKeepsTheStopItStartedWith()
+    {
+        using Weights = QList<quint32>;
+        ScalesFixture f;
+        f.active.setExternal(&f.external);
+        f.state.setTargetWeight(36.0);
+        f.connectMachine(128);
+        f.stopWeights();
+
+        // MainController clears the queue as the shot starts, and the stop weight may still
+        // be waiting in it.
+        QObject::connect(&f.state, &MachineState::espressoCycleStarted, &f.state, [&f] {
+            f.transport.pendingQueueSize = 1;
+            f.machine.clearCommandQueue();
+            f.transport.clearWrites();
+        });
+        f.reportState(DE1::State::Espresso, DE1::SubState::Heating);
+        QCOMPARE(f.stopWeights(), Weights{3600});
+
+        f.reportState(DE1::State::Espresso, DE1::SubState::Pouring);
+        f.state.setTargetWeight(38.0);
+        QCOMPARE(f.stopWeights(), Weights{3800});
+        // A scale that arrives now would leave the shot with nobody to stop it.
+        f.external.mockSetConnected(true);
+        QCOMPARE(f.stopWeights(), Weights{});
+        QCOMPARE(f.state.appStopWeight(), 0.0);
+
+        f.reportState(DE1::State::Idle, DE1::SubState::Ready);
+        QCOMPARE(f.stopWeights(), Weights{0});
+        QCOMPARE(f.state.appStopWeight(), 38.0);
+    }
+
+    void aMachineEndedShotIsAWeightStopNearTheTarget_data()
+    {
+        QTest::addColumn<uint>("model");
+        QTest::addColumn<double>("cupG");
+        QTest::addColumn<bool>("appStops");
+        QTest::addColumn<bool>("weightStop");
+        QTest::newRow("machine stops at the target") << 128u << 35.0 << false << true;
+        QTest::newRow("profile ends early") << 128u << 20.0 << false << false;
+        QTest::newRow("app stops near the target") << 128u << 35.0 << true << false;
+        QTest::newRow("machine without a scale") << 3u << 35.0 << false << false;
+    }
+
+    void aMachineEndedShotIsAWeightStopNearTheTarget()
+    {
+        QFETCH(uint, model);
+        QFETCH(double, cupG);
+        QFETCH(bool, appStops);
+        QFETCH(bool, weightStop);
+        ScalesFixture f;
+        f.state.setTargetWeight(36.0);
+        f.connectMachine(model);
+        f.reportState(DE1::State::Espresso, DE1::SubState::Pouring);
+        f.timing.startShot();
+        f.timing.onShotSample(ShotSample{}, 9.0, 2.0, 93.0, 2, false);
+        f.timing.onWeightSample(cupG, 2.0);
+
+        // The screen's message is chosen on shotFlowEnded, so the reason must be known by then.
+        std::optional<bool> atFlowEnd;
+        connect(&f.state, &MachineState::shotFlowEnded, &f.state,
+                [&] { atFlowEnd = f.timing.wasSawTriggered(); });
+        if (appStops)
+            f.machine.stopOperation();
+        f.reportState(DE1::State::Espresso, DE1::SubState::Ending);
+        QCOMPARE(atFlowEnd, std::optional<bool>(weightStop));
     }
 
     void milkDiagnosticsSummarizeSamplesAndRemoval()

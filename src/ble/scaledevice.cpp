@@ -118,13 +118,13 @@ void ScaleDevice::setConnected(bool connected) {
     }
 }
 
-void ScaleDevice::setWeight(double weight) {
+void ScaleDevice::setWeight(double weight, std::optional<double> measuredFlow) {
     // m_weight is assigned BEFORE either signal, so weight() is current inside
     // every handler (MachineState's auto-tare reads it as its baseline).
     const bool changed = (m_weight != weight);
     m_weight = weight;
     // Unconditional: sample arrival, not value change (#1176).
-    emit weightSampleReceived(weight);
+    emit weightSampleReceived(weight, measuredFlow);
     // Deduped: drives the `weight` Q_PROPERTY, QML bindings and MQTT.
     if (changed)
         emit weightChanged(weight);

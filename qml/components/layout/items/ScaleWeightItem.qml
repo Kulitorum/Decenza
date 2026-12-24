@@ -41,11 +41,9 @@ LayoutWidgetItem {
     property bool scaleConnected: ScaleDevice && ScaleDevice.connected
     property bool accessibilityEnabled: typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled
 
-    // A connected USB scale (none on iOS) counts as a real scale.
     property bool showScaleWarning: !root.isComputedMode
         && (!root.scaleConnected || root.isFlowScale)
         && (BLEManager.scaleConnectionFailed || Settings.primaryScaleAddress !== "")
-        && (Qt.platform.os === "ios" || !UsbScaleManager.scaleConnected)
 
     // targetWeight == 0 is the profile's "stop-at-weight off" sentinel, so a computed
     // mode shows "--" then, not a fake "0.0 g".

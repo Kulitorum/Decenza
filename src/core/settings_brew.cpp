@@ -425,6 +425,22 @@ void SettingsBrew::setLetRecipeDecide(bool let) {
     }
 }
 
+double SettingsBrew::milkTargetC() const {
+    return m_settings.value("steam/milkTargetC", 60.0).toDouble();
+}
+
+void SettingsBrew::setMilkTargetC(double celsius) {
+    const double target = celsius < MinMilkTargetC ? 0.0 : qMin(celsius, MaxMilkTargetC);
+    if (milkTargetC() != target) {
+        m_settings.setValue("steam/milkTargetC", target);
+        emit milkTargetCChanged();
+    }
+}
+
+void SettingsBrew::stepMilkTargetC(double delta) {
+    setMilkTargetC(qMax(MinMilkTargetC, milkTargetC() + delta));
+}
+
 int SettingsBrew::steamAutoFlushSeconds() const {
     return m_settings.value("steam/autoFlushSeconds", 0).toInt();
 }
