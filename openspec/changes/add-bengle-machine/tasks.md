@@ -1,0 +1,70 @@
+# Tasks
+
+Builds and tests run through Qt Creator, asking first. Byte expectations come from both Decaid and de1app; note the file in the test.
+
+## 1. Move the DE1 behind the machine-model layer (no behaviour change)
+
+- [ ] 1.1 Record the bytes the current code sends for every built-in profile, as a fixture for `tst_blefidelity`. Verify: the test passes on unchanged code.
+- [ ] 1.2 Move `ShotSample` to `src/machine/shotsample.h`. Verify: builds; no other change in the diff.
+- [ ] 1.3 Add `MachineModel`, the model list, `profilewire` and `De1Model`; move profile encoding out of `Profile` and both sample formats out of `DE1Device`. Verify: 1.1, `tst_profile`, `tst_profileeditorparity` and `tst_shotsampledecode` pass with only their calls changed.
+- [ ] 1.4 Move the three firmware build rules and the descale schedule into `De1Model`. Verify: existing tests for cold maintenance, the standby warning and descale progress pass; no build threshold remains outside the layer.
+- [ ] 1.5 Use the one model list for the version text, the "Machine info" log line, `DecentShotRecord::modelName`, Bluetooth name matching and USB ids. Verify: existing tests pass; the version text and the uploaded model names are unchanged for every model number.
+- [ ] 1.6 Remove the duplication listed in design decision 3, and any other met in the moved code, one commit per item. Verify: 1.1 and the `MockTransport` tests show the same writes in the same order; a simplification that would change bytes, outgoing text or behaviour is raised with Jeff before it is made.
+- [ ] 1.7 Add `scripts/check_machine_model_isolation.py` with a self-test, and run it in `text-invariants.yml`. It also checks that the Android filter file names the same USB ids as the one list. Verify: it passes on the tree, and fails when a build comparison is put back into `machinestate.cpp`.
+- [ ] 1.8 Write `docs/CLAUDE_MD/MACHINE_MODELS.md` (what belongs where, how to add a register, a feature or a machine), list it in `CLAUDE.md`, and update `PROJECT_STRUCTURE.md`.
+- [ ] 1.9 Run the full suite and commit the group before starting group 2.
+
+## 2. Identify the machine first
+
+- [ ] 2.1 Read the model number before `sendInitialSettings`; select the model; reset on disconnect and on a transport switch. Verify in `tst_de1device_mmrreads` with `MockTransport`: nothing but the read is written before the answer; an unanswered read ends in the DE1 path with a warning; a second machine is identified afresh.
+- [ ] 2.2 Offer and start bundled firmware only for an identified machine whose family matches the manifest, leaving the retry of a started update alone. Show the build and a short explanation on the Firmware tab for a Bengle. Verify in `tst_firmwareupdater`: Bengle, unknown model, DE1, and retry after a failed flash.
+
+## 3. Bengle profile and shot data
+
+- [ ] 3.1 Add `BengleModel` and `bengleregisters.h`, with its firmware rules and log names. Verify: `tst_blefidelity` covers header, frames, limits and rounding against expected bytes from both references, including 9.0 bar, 8.0 mL/s and 25.5.
+- [ ] 3.2 Decode 0xA013, subscribe to it after identification on Bluetooth and USB, and ignore 0xA00D from then on. Verify in `tst_shotsampledecode`: a full packet, a negative weight, no probe, and a 27-byte packet; and one point per moment when both kinds arrive.
+- [ ] 3.3 Log one line on identifying a Bengle: raw model number, build, serial presence and connection type. Follow `LOGGING.md`. Verify: `check_log_markers.py` passes.
+
+## 4. Built-in scale
+
+- [ ] 4.1 Add `IntegratedScale` with its type id (all three places in `scaletypeids.h`, plus its `sensorLag` entry). Verify: `tst_saw_settings` vocabulary test covers it.
+- [ ] 4.2 Switch to it on identification, to an external scale picked by hand, and back when that one disconnects. Verify: test the selection as one function rather than through `main.cpp`.
+- [ ] 4.3 Stop automatic pursuit in `tryDirectConnectToScale` while it serves, and undo an automatic connect that finished earlier. Resume for a DE1. Verify: tests for all three `device-reconnect` scenarios.
+- [ ] 4.4 Let a weight sample carry a measured flow and use it in `WeightProcessor`. Verify in `tst_weightprocessor`: a drop to zero mid-shot with steady measured flow gives no negative flow; scales without one behave as before.
+- [ ] 4.5 Count it as a configured scale for volume stops. Verify in `tst_machinestate`.
+
+## 5. The machine ends the shot
+
+- [ ] 5.1 Write the stop weight from one function on connection, target change and scale change; write 0 without a target or with an external scale. Verify with `MockTransport`: each trigger, and a target change during a shot.
+- [ ] 5.2 Configure `WeightProcessor` without a target when the built-in scale is active at shot start. Verify in `tst_saw`: no stop is sent, and a step with an exit weight still advances.
+- [ ] 5.3 Record the stop as weight, settle, and skip learning. Verify in `tst_settling`: machine stop near the target, profile end well short of it, manual stop, and learning data unchanged.
+
+## 6. Milk temperature
+
+- [ ] 6.1 Add the target setting to `SettingsBrew` (default 60 C, 30 to 85 C, off), with backup and restore. Verify: settings tests.
+- [ ] 6.2 Write the target on connection, target change and probe change; clear it otherwise. Send 120 s as the steam time while active, chosen in the one settings function from 1.6. Verify with `MockTransport`: without a probe the steam time sent is the pitcher's and the machine's target is cleared; plugging one in and out switches between the two; and the drift check stays quiet.
+- [ ] 6.3 Steam page: live milk temperature, target control and progress towards the temperature, shown from the reading alone. Follow `SHARED_UI.md` and `ACCESSIBILITY.md`; translate all text. Verify: without a probe the page is the same on a Bengle as on a DE1; nothing on it asks for the machine's model.
+- [ ] 6.4 Treat the session as untimed for the steam coach while active. Verify in `tst_livesteamcoach`.
+- [ ] 6.5 Add probe, temperature and target to `SteamState`, and to the MCP machine state and settings tools within the tool budget; bump `McpSurfaceVersion`. Verify: `tst_steamservice` and `check_mcp_tool_budget.py`.
+
+## 7. USB
+
+- [ ] 7.1 Add the Bengle to the USB ids with its product name; use the same list in hotplug matching and desktop polling. Probe its ports one at a time. Verify: the matching test covers a Bengle, a DE1, each scale, and another board with the Bengle's ids.
+- [ ] 7.2 Android: add the Bengle with its product name to `device_filter.xml` after confirming in the Android source that the filter honours it; match it in `AndroidUsbSerial`; open the first interface pair. Verify by reading the interface choice against Decaid's; the DE1 has one pair, so its choice is the same.
+
+## 8. Simulated Bengle
+
+- [ ] 8.1 Pass feature register writes to the simulator. Add the simulated Bengle: weight, weight flow, an optional milk probe (absent by default), stop at the received weight and milk temperature. Verify in `tst_de1simulator`: it stops only for a correctly scaled value.
+- [ ] 8.2 Add "Simulate a Bengle" to the Simulation Mode card, applied at the next launch, and under it "With milk probe", applied at once so that plugging one in can be tried. Verify: it is absent, and not searchable, without the simulator.
+- [ ] 8.3 Ask Jeff to start the desktop app with it on. Check a shot, a step with an exit weight, a tare, steam without a probe (ends on the pitcher's time) and with one (ends at 60 C), the Firmware tab, and the web client's Steam page.
+
+## 9. Finish
+
+- [ ] 9.1 Manual: say in the machine and scale pages that a Bengle works, that its own scale is used, and how to set the milk temperature. Edit existing sentences where possible.
+- [ ] 9.2 Run the full suite in Qt Creator and all build-free checks.
+
+## Workflow follow-up
+
+- Release notes state that Bengle support is new and untested on hardware, and ask an owner to send a log.
+- Held for the next beta, as Android code changes: a DE1 and a USB scale still connect by cable on the tablet.
+- Before merge: clean `audit-code` report, Codex threads resolved, then `openspec archive add-bengle-machine --yes` as the final commit.

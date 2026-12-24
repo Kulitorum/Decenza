@@ -1,0 +1,117 @@
+# Spec Delta
+
+## Purpose
+
+Defines how the app recognises a Decent Bengle, which profile format and shot data it uses with one, which firmware rules apply to it, and how one is simulated, without changing what a DE1 receives.
+
+## ADDED Requirements
+
+### Requirement: The model number identifies the machine
+
+The system SHALL identify a connected machine by the model number the machine reports: 128 or higher is a Bengle, any lower number is a DE1. The system SHALL NOT decide this from the Bluetooth name, the USB product name or the firmware build.
+
+#### Scenario: A Bengle connects
+
+- **WHEN** a connected machine reports model number 128 or higher
+- **THEN** the system treats it as a Bengle for the rest of that connection
+
+#### Scenario: A misleading Bluetooth name
+
+- **WHEN** a machine advertises a name starting with "DE1" and reports model number 128
+- **THEN** the system treats it as a Bengle
+
+#### Scenario: A different machine connects next
+
+- **WHEN** a Bengle disconnects and a DE1 connects in the same app run
+- **THEN** the system identifies the new machine from its own model number and treats it as a DE1
+
+### Requirement: Settings wait for the model number
+
+After connecting, the system SHALL read the model number before it sends any setting or profile. If the read is not answered after its retries, the system SHALL continue as with a DE1 and log a warning.
+
+#### Scenario: The model number is answered
+
+- **WHEN** a machine connects and answers the model read
+- **THEN** the first setting and the first profile are sent after the answer, in that machine's format
+
+#### Scenario: The model number is never answered
+
+- **WHEN** a machine connects and leaves the model read unanswered through its retries
+- **THEN** the system sends settings and the profile in the DE1 format
+- **AND** the log carries a warning that the model is unknown
+
+### Requirement: Profiles use the format of the connected machine
+
+The system SHALL encode a profile for a Bengle with header version 2, and with every pressure and flow value in steps of 0.1, up to 25.5. The profile header's maximum flow SHALL be 12.0. Every other field SHALL be encoded as for a DE1.
+
+#### Scenario: A profile is sent to a Bengle
+
+- **WHEN** a profile with a 9.0 bar step is sent to a Bengle
+- **THEN** the header carries version 2 and a maximum flow of 12.0
+- **AND** the step's pressure byte is 90
+
+#### Scenario: A limit is sent to a Bengle
+
+- **WHEN** a profile step has a flow limit of 8.0 mL/s with a range of 0.6
+- **THEN** the limit bytes sent to a Bengle are 80 and 6
+
+### Requirement: A DE1 receives the same profile as before
+
+For the same profile, the system SHALL send a DE1 exactly the bytes it sent before Bengle support was added.
+
+#### Scenario: Every built-in profile
+
+- **WHEN** each built-in profile is encoded for a DE1
+- **THEN** the bytes equal those recorded before this change
+
+### Requirement: Shot data comes from the Bengle's detailed samples
+
+On a Bengle the system SHALL take pressure, flow, temperatures, targets, step number, steam temperature, weight, weight flow and milk temperature from the machine's high-resolution samples, and SHALL NOT also use its DE1-format samples. A sample shorter than 28 bytes SHALL be ignored.
+
+#### Scenario: Both sample kinds arrive
+
+- **WHEN** a Bengle sends a DE1-format sample and a high-resolution sample for the same moment
+- **THEN** the graph and the shot record gain one point, from the high-resolution sample
+
+#### Scenario: A short sample
+
+- **WHEN** a high-resolution sample of fewer than 28 bytes arrives
+- **THEN** the system ignores it and no displayed value changes
+
+### Requirement: Firmware build rules belong to the machine
+
+The system SHALL apply DE1 firmware build thresholds only to a DE1. On a Bengle it SHALL prepare a heating machine before descale, clean or drain when a group head controller is present, SHALL NOT show the standby switch warning, and SHALL use the lower automatic flow calibration limit of 1.8.
+
+#### Scenario: Descale on a heating Bengle
+
+- **WHEN** a descale is requested on a Bengle that is heating and has a group head controller
+- **THEN** the system prepares the machine first, as it does for a DE1 with firmware that drops such requests
+
+#### Scenario: A later Bengle build passes a DE1 threshold
+
+- **WHEN** a Bengle reports a firmware build numerically above a DE1 threshold
+- **THEN** the behaviour tied to that DE1 threshold does not change
+
+### Requirement: The machine's identity is visible
+
+The system SHALL name a Bengle wherever it shows or logs the machine's model, together with its firmware build. On identifying a Bengle, the log SHALL carry one line with the raw model number, firmware build and connection type.
+
+#### Scenario: Reading a submitted log
+
+- **WHEN** a Bengle owner submits a log
+- **THEN** one line states that a Bengle connected, with its raw model number, firmware build and whether it used Bluetooth or USB
+
+### Requirement: A Bengle can be simulated
+
+On builds that include the simulator, the system SHALL offer a choice to simulate a Bengle, next to Simulation Mode. The simulated Bengle SHALL report built-in scale weight, end a shot at the stop weight it was sent, and have no milk probe unless one is chosen. With one, it SHALL stop steam at the milk temperature it was sent. The choice SHALL take effect at the next launch, as Simulation Mode does.
+
+#### Scenario: Simulated shot
+
+- **WHEN** a simulated Bengle runs a shot with a 36 g target
+- **THEN** the simulated machine ends the shot itself near 36 g
+- **AND** the app records the shot as stopped by weight
+
+#### Scenario: Builds without the simulator
+
+- **WHEN** the build does not include the simulator
+- **THEN** the choice is not shown and is not found by settings search
