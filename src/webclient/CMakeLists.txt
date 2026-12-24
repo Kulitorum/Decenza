@@ -309,7 +309,6 @@ qt_add_qml_module(decenza-web
         ../core/coffeebagfields.h
         ../core/coffeebagfields.cpp
         ../profile/profile.cpp
-        ../ble/protocol/binarycodec.cpp
         ../profile/profile.h
         ../profile/de1apptclfields.cpp
         ../profile/profileframe.cpp
