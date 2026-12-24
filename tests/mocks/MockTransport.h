@@ -137,6 +137,23 @@ public:
         return payloads;
     }
 
+    // Address and value of every register write, in order.
+    QList<std::pair<uint32_t, uint32_t>> registerWrites() const {
+        QList<std::pair<uint32_t, uint32_t>> out;
+        for (const QByteArray& data : writesFor(DE1::Characteristic::WRITE_TO_MMR))
+            out.append({qFromBigEndian<uint32_t>(data.constData()) & 0xFFFFFF,
+                        qFromLittleEndian<uint32_t>(data.constData() + 4)});
+        return out;
+    }
+    // The values written to one register since the last call. Clears every captured write.
+    QList<uint32_t> takeRegisterValues(uint32_t address) {
+        QList<uint32_t> values;
+        for (const auto& [target, value] : registerWrites())
+            if (target == address) values.append(value);
+        clearWrites();
+        return values;
+    }
+
     // The machine's answer to a register read: length, big-endian address, little-endian value.
     static QByteArray registerReply(uint32_t address, uint32_t value) {
         QByteArray reply(20, 0);

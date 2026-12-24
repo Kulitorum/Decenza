@@ -9,6 +9,7 @@
 #include "core/settings_app.h"
 #include "core/settings_brew.h"
 #include "machine/models/bengle/bengleregisters.h"
+#include "helpers/benglesample.h"
 #include "mocks/MockTransport.h"
 
 // LiveSteamCoach milestone/gating tests. The coach is driven entirely through
@@ -226,8 +227,7 @@ private slots:
         fx.device.setTransport(&transport);
         transport.emitConnectedSim();
         transport.answerRegister(DE1::MMR::MACHINE_MODEL, 128);
-        emit transport.dataReceived(Bengle::SHOT_SAMPLE, QByteArray::fromHex(
-            "12340384028a00fa00af00b4242222602454232802480734ee109a01"));
+        emit transport.dataReceived(Bengle::SHOT_SAMPLE, bengleSample());
 
         fx.startSteam();
         for (double t = 1; t <= 29; t += 1)

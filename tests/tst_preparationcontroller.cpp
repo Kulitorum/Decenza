@@ -14,6 +14,7 @@
 #include "machine/models/bengle/bengleregisters.h"
 #include "mocks/MockScaleDevice.h"
 #include "mocks/MockTransport.h"
+#include "helpers/benglesample.h"
 #include "helpers/diagnosticcapture.h"
 
 namespace {
@@ -63,16 +64,7 @@ class tst_PreparationController : public QObject
         }
 
         // Every stop weight written since the last call, in the machine's 0.01 g.
-        QList<quint32> stopWeights()
-        {
-            QList<quint32> values;
-            for (const QByteArray& write : transport.writesFor(DE1::Characteristic::WRITE_TO_MMR)) {
-                if (write.mid(1, 3) == QByteArray::fromHex("803864"))
-                    values.append(qFromLittleEndian<quint32>(write.constData() + 4));
-            }
-            transport.clearWrites();
-            return values;
-        }
+        QList<quint32> stopWeights() { return transport.takeRegisterValues(0x803864); }
     };
 
     struct Fixture {
@@ -203,10 +195,7 @@ private slots:
         ScalesFixture f;
         f.connectMachine(128);
         QSignalSpy samples(&f.proxy, &ScaleDeviceProxy::weightSampleReceived);
-        // Decaid's golden packet, as in tst_shotsampledecode: 36.5 g at 1.8 g/s.
-        const QByteArray packet = QByteArray::fromHex(
-            "12340384028a00fa00af00b4242222602454232802480734ee109a01");
-        emit f.transport.dataReceived(Bengle::SHOT_SAMPLE, packet);
+        emit f.transport.dataReceived(Bengle::SHOT_SAMPLE, bengleSample());
         QCOMPARE(samples.count(), 1);
         QCOMPARE(samples.first().at(0).toDouble(), 36.5);
         QCOMPARE(samples.first().at(1).value<std::optional<double>>().value(), 1.8);
@@ -222,7 +211,7 @@ private slots:
 
         f.active.setExternal(&f.external);
         f.external.mockSetConnected(true);
-        emit f.transport.dataReceived(Bengle::SHOT_SAMPLE, packet);
+        emit f.transport.dataReceived(Bengle::SHOT_SAMPLE, bengleSample());
         QCOMPARE(samples.count(), 1);
     }
 

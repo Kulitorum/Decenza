@@ -3,6 +3,7 @@
 #include "ble/de1device.h"
 #include "machine/models/bengle/benglemodel.h"
 #include "machine/models/bengle/bengleregisters.h"
+#include "helpers/benglesample.h"
 
 // Guards the two temperature setpoints in the DE1 ShotSample packet.
 //
@@ -86,11 +87,9 @@ private slots:
         QVERIFY(!s.weight && !s.weightFlow && !s.milkTemperature);
     }
 
-    // Decaid's golden packet and values
-    // (test/unit/models/device/impl/de1/unified_de1/bengle_telemetry_test.dart).
+    // Decaid's values for its own packet.
     void bengleSampleDecodes() {
-        QByteArray packet = QByteArray::fromHex(
-            "12340384028a00fa00af00b42422226024542328024807" "34ee109a01");
+        QByteArray packet = bengleSample();
         QCOMPARE(packet.size(), qsizetype(28));
         const BengleModel bengle;
 

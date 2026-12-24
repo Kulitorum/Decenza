@@ -1579,14 +1579,18 @@ private slots:
 
     void standbySwitchStaysClosedOnOldFirmware_data() {
         QTest::addColumn<int>("firmwareBuildNumber");
-        QTest::newRow("unknown (0)") << 0;
-        QTest::newRow("just below the gate") << 1336;
-        QTest::newRow("well below the gate") << 1200;
+        QTest::addColumn<int>("machineModel");
+        QTest::newRow("unknown (0)") << 0 << 0;
+        QTest::newRow("just below the gate") << 1336 << 0;
+        QTest::newRow("well below the gate") << 1200 << 0;
+        QTest::newRow("a Bengle above the DE1's gate") << 1337 << 128;
     }
 
     void standbySwitchStaysClosedOnOldFirmware() {
         QFETCH(int, firmwareBuildNumber);
+        QFETCH(int, machineModel);
         TestFixture f;
+        f.device.selectModel(machineModel);
         f.device.m_firmwareBuildNumber = firmwareBuildNumber;
         f.setDE1State(DE1::State::Idle, DE1::SubState::Error_NoAC);
         // Elapse the wait, or this passes because of the wait rather than the firmware

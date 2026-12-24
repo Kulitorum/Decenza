@@ -8,6 +8,7 @@
 #include "controllers/shotsettings.h"
 #include "core/settings.h"
 #include "machine/models/bengle/bengleregisters.h"
+#include "helpers/benglesample.h"
 #include "mocks/MockTransport.h"
 
 // Test DE1Device::setShotSettings BLE wire format.
@@ -82,22 +83,12 @@ private slots:
         };
         connect(&f.device, &DE1Device::milkProbeChanged, &f.device, send);
         connect(&brew, &SettingsBrew::milkTargetCChanged, &f.device, send);
-        // Decaid's golden packet, whose milk temperature is 42.5 C.
         const auto sample = [&](bool probe) {
-            QByteArray packet = QByteArray::fromHex(
-                "12340384028a00fa00af00b4242222602454232802480734ee109a01");
+            QByteArray packet = bengleSample();
             if (!probe) packet.replace(25, 2, QByteArray(2, '\0'));
             emit f.transport.dataReceived(Bengle::SHOT_SAMPLE, packet);
         };
-        const auto targets = [&] {
-            Targets values;
-            for (const QByteArray& write : f.transport.writesFor(DE1::Characteristic::WRITE_TO_MMR)) {
-                if (write.mid(1, 3) == QByteArray::fromHex("8038a8"))
-                    values.append(qFromLittleEndian<quint32>(write.constData() + 4));
-            }
-            f.transport.clearWrites();
-            return values;
-        };
+        const auto targets = [&] { return f.transport.takeRegisterValues(0x8038a8); };
         const auto seconds = [&] { return f.device.m_commandedSteamDurationSec; };
 
         send();
