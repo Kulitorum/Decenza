@@ -16,6 +16,7 @@
 #endif
 #include <QBluetoothAddress>
 #include <QDateTime>
+#include <QtEndian>
 #include <cmath>
 #include <QDebug>
 
@@ -985,6 +986,10 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
                        (static_cast<uint32_t>(d[2]) << 8) |
                        static_cast<uint32_t>(d[3]);
 
+    // Four-byte registers answer little-endian; a shorter reply carries no value.
+    const bool hasValue = data.size() >= 8;
+    const uint32_t value = hasValue ? qFromLittleEndian<uint32_t>(d + 4) : 0;
+
     if (address == DE1::MMR::GHC_INFO) {
         m_ghcStatusKnown = true;
         uint8_t ghcStatus = d[4];
@@ -1019,65 +1024,35 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
         }
     }
     // 1300 = pcb 1.3
-    else if (address == DE1::MMR::CPU_BOARD_MODEL) {
-        if (data.size() >= 8) {
-            uint32_t val = (static_cast<uint32_t>(static_cast<uint8_t>(d[7])) << 24) |
-                           (static_cast<uint32_t>(static_cast<uint8_t>(d[6])) << 16) |
-                           (static_cast<uint32_t>(static_cast<uint8_t>(d[5])) << 8) |
-                           static_cast<uint32_t>(static_cast<uint8_t>(d[4]));
-            m_cpuBoardModel = val;
-            rebuildVersionLine3();
-        }
+    else if (address == DE1::MMR::CPU_BOARD_MODEL && hasValue) {
+        m_cpuBoardModel = value;
+        rebuildVersionLine3();
     }
-    else if (address == DE1::MMR::MACHINE_MODEL) {
-        if (data.size() >= 8) {
-            uint32_t val = (static_cast<uint32_t>(static_cast<uint8_t>(d[7])) << 24) |
-                           (static_cast<uint32_t>(static_cast<uint8_t>(d[6])) << 16) |
-                           (static_cast<uint32_t>(static_cast<uint8_t>(d[5])) << 8) |
-                           static_cast<uint32_t>(static_cast<uint8_t>(d[4]));
-            m_machineModel = static_cast<int>(val);
-            rebuildVersionLine3();
-        }
+    else if (address == DE1::MMR::MACHINE_MODEL && hasValue) {
+        m_machineModel = static_cast<int>(value);
+        rebuildVersionLine3();
     }
-    else if (address == DE1::MMR::FIRMWARE_VERSION) {
-        if (data.size() >= 8) {
-            uint32_t val = (static_cast<uint32_t>(static_cast<uint8_t>(d[7])) << 24) |
-                           (static_cast<uint32_t>(static_cast<uint8_t>(d[6])) << 16) |
-                           (static_cast<uint32_t>(static_cast<uint8_t>(d[5])) << 8) |
-                           static_cast<uint32_t>(static_cast<uint8_t>(d[4]));
-            m_firmwareBuildNumber = static_cast<int>(val);
-            rebuildVersionLine3();
-        }
+    else if (address == DE1::MMR::FIRMWARE_VERSION && hasValue) {
+        m_firmwareBuildNumber = static_cast<int>(value);
+        rebuildVersionLine3();
     }
-    else if (address == DE1::MMR::HEATER_VOLTAGE) {
-        if (data.size() >= 8) {
-            uint32_t val = (static_cast<uint32_t>(static_cast<uint8_t>(d[7])) << 24) |
-                           (static_cast<uint32_t>(static_cast<uint8_t>(d[6])) << 16) |
-                           (static_cast<uint32_t>(static_cast<uint8_t>(d[5])) << 8) |
-                           static_cast<uint32_t>(static_cast<uint8_t>(d[4]));
-            int voltage = static_cast<int>(val);
-            if (voltage != m_heaterVoltage) {
-                m_heaterVoltage = voltage;
-                DEVICE_INFO(QStringLiteral("Heater voltage: %1 V").arg(m_heaterVoltage));
-                emit heaterVoltageChanged();
-            }
+    else if (address == DE1::MMR::HEATER_VOLTAGE && hasValue) {
+        const int voltage = static_cast<int>(value);
+        if (voltage != m_heaterVoltage) {
+            m_heaterVoltage = voltage;
+            DEVICE_INFO(QStringLiteral("Heater voltage: %1 V").arg(m_heaterVoltage));
+            emit heaterVoltageChanged();
         }
     }
     // de1app's get_sn reads the same register.
-    else if (address == DE1::MMR::SERIAL_NUMBER) {
-        if (data.size() >= 8) {
-            uint32_t val = (static_cast<uint32_t>(static_cast<uint8_t>(d[7])) << 24) |
-                           (static_cast<uint32_t>(static_cast<uint8_t>(d[6])) << 16) |
-                           (static_cast<uint32_t>(static_cast<uint8_t>(d[5])) << 8) |
-                           static_cast<uint32_t>(static_cast<uint8_t>(d[4]));
-            DEVICE_INFO(QStringLiteral("Serial number read: %1%2")
-                            .arg(val)
-                            .arg(val == 0 ? QStringLiteral(" (the DE1 reports no serial)") : QString()));
-            if (val != m_serialNumber || !m_serialNumberRead) {
-                m_serialNumber = val;
-                m_serialNumberRead = true;
-                emit serialNumberChanged();
-            }
+    else if (address == DE1::MMR::SERIAL_NUMBER && hasValue) {
+        DEVICE_INFO(QStringLiteral("Serial number read: %1%2")
+                        .arg(value)
+                        .arg(value == 0 ? QStringLiteral(" (the DE1 reports no serial)") : QString()));
+        if (value != m_serialNumber || !m_serialNumberRead) {
+            m_serialNumber = value;
+            m_serialNumberRead = true;
+            emit serialNumberChanged();
         }
     }
     else if (address == DE1::MMR::REFILL_KIT) {
