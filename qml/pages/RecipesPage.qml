@@ -556,16 +556,17 @@ T.Page {
                         height: Math.round(Theme.captionFont.pixelSize * 1.9)
                         valueFontPixelSize: Theme.captionFont.pixelSize
                         value: Number(recipesPage.contextPreferences.autoLoadRevertMinutes || 0)
-                        enabled: !recipesPage.preferencePending && RecipeContext.ready
+                        enabled: RecipeContext.ready
+                        saving: recipesPage.preferencePending
                         from: 0
                         to: 60
                         stepSize: 1
                         suffix: TranslationManager.translate("recipes.autoLoad.minutesShort", "min")
-                        displayText: value === 0
+                        displayText: effectiveValue === 0
                             ? TranslationManager.translate("recipes.autoLoad.off", "off")
-                            : value + " " + TranslationManager.translate("recipes.autoLoad.minutesShort", "min")
+                            : effectiveValue + " " + TranslationManager.translate("recipes.autoLoad.minutesShort", "min")
                         accessibleName: TranslationManager.translate("recipes.accessible.autoLoadRevertAfter", "Auto-load revert after, minutes")
-                        onValueModified: function(newValue) {
+                        onValueCommitted: function(newValue) {
                             recipesPage.setContextPreference("autoLoadRevertMinutes", newValue)
                         }
                     }

@@ -531,10 +531,11 @@ Item {
                         to: 240
                         stepSize: 5
                         decimals: 0
-                        displayText: value === 0 ? TranslationManager.translate("settings.preferences.never", "Never") :
-                                                   (value + " " + TranslationManager.translate("settings.preferences.min", "min"))
+                        displayText: effectiveValue === 0 ? TranslationManager.translate("settings.preferences.never", "Never") :
+                                                   (effectiveValue + " " + TranslationManager.translate("settings.preferences.min", "min"))
                         accessibleName: TranslationManager.translate("settings.preferences.autoSleep", "Auto-Sleep")
-                        onValueModified: function(newValue) { screensaverTab.writeScreenPreference("autoSleepMinutes", newValue) }
+                        saving: screensaverPreferenceWrite.busy
+                        onValueCommitted: function(newValue) { screensaverTab.writeScreenPreference("autoSleepMinutes", newValue) }
                     }
                 }
             }
@@ -569,9 +570,10 @@ Item {
                         to: 45
                         stepSize: 5
                         decimals: 0
-                        displayText: value === 0 ? TranslationManager.translate("settings.screensaver.immediately", "Immediately") : value + " " + TranslationManager.translate("settings.preferences.min", "min")
+                        displayText: effectiveValue === 0 ? TranslationManager.translate("settings.screensaver.immediately", "Immediately") : effectiveValue + " " + TranslationManager.translate("settings.preferences.min", "min")
                         accessibleName: TranslationManager.translate("settings.screensaver.dimAfterAccessible", "Dim screen after delay in minutes")
-                        onValueModified: function(newValue) { screensaverTab.writeScreenPreference("dimDelayMinutes", newValue) }
+                        saving: screensaverPreferenceWrite.busy
+                        onValueCommitted: function(newValue) { screensaverTab.writeScreenPreference("dimDelayMinutes", newValue) }
                     }
                 }
 
@@ -596,9 +598,10 @@ Item {
                         to: 100
                         stepSize: 5
                         decimals: 0
-                        displayText: value === 0 ? TranslationManager.translate("settings.screensaver.off", "Off") : value + "%"
+                        displayText: effectiveValue === 0 ? TranslationManager.translate("settings.screensaver.off", "Off") : effectiveValue + "%"
                         accessibleName: TranslationManager.translate("settings.screensaver.dimAmountAccessible", "Screen dim amount percentage")
-                        onValueModified: function(newValue) { screensaverTab.writeScreenPreference("dimPercent", newValue) }
+                        saving: screensaverPreferenceWrite.busy
+                        onValueCommitted: function(newValue) { screensaverTab.writeScreenPreference("dimPercent", newValue) }
                     }
                 }
             }
@@ -713,9 +716,10 @@ Item {
                         value: autoWakeCard.selectedDayData.hour ?? 7
                         enabled: autoWakeCard.selectedDayData.enabled ?? false
                         valueColor: enabled ? Theme.primaryTextColor : Theme.textSecondaryColor
-                        displayText: value < 10 ? "0" + value.toFixed(0) : value.toFixed(0)
+                        displayText: effectiveValue < 10 ? "0" + effectiveValue.toFixed(0) : effectiveValue.toFixed(0)
                         accessibleName: TranslationManager.translate("settings.options.wakeHour", "Wake hour")
-                        onValueModified: function(newValue) {
+                        saving: screensaverPreferenceWrite.busy
+                        onValueCommitted: function(newValue) {
                             screensaverTab.updateAutoWakeDay(autoWakeCard.selectedDay, { hour: newValue })
                         }
                     }
@@ -737,9 +741,10 @@ Item {
                         value: autoWakeCard.selectedDayData.minute ?? 0
                         enabled: autoWakeCard.selectedDayData.enabled ?? false
                         valueColor: enabled ? Theme.primaryTextColor : Theme.textSecondaryColor
-                        displayText: value < 10 ? "0" + value.toFixed(0) : value.toFixed(0)
+                        displayText: effectiveValue < 10 ? "0" + effectiveValue.toFixed(0) : effectiveValue.toFixed(0)
                         accessibleName: TranslationManager.translate("settings.options.wakeMinute", "Wake minute")
-                        onValueModified: function(newValue) {
+                        saving: screensaverPreferenceWrite.busy
+                        onValueCommitted: function(newValue) {
                             screensaverTab.updateAutoWakeDay(autoWakeCard.selectedDay, { minute: newValue })
                         }
                     }
@@ -776,7 +781,7 @@ Item {
                         value: screensaverTab.screenPreference("autoWakeStayAwakeMinutes", 60)
                         valueColor: Theme.primaryTextColor
                         displayText: {
-                            var mins = value
+                            var mins = effectiveValue
                             if (mins >= 60) {
                                 let hours = Math.floor(mins / 60)
                                 let rem = mins % 60
@@ -786,7 +791,8 @@ Item {
                             return mins + " " + TranslationManager.translate("common.unit.min", "min")
                         }
                         accessibleName: TranslationManager.translate("settings.options.stayAwakeDuration", "Stay awake duration")
-                        onValueModified: function(newValue) { screensaverTab.writeScreenPreference("autoWakeStayAwakeMinutes", newValue) }
+                        saving: screensaverPreferenceWrite.busy
+                        onValueCommitted: function(newValue) { screensaverTab.writeScreenPreference("autoWakeStayAwakeMinutes", newValue) }
                     }
                 }
         }
@@ -1144,7 +1150,8 @@ Item {
                         stepSize: 0.1
                         decimals: 1
                         accessibleName: TranslationManager.translate("settings.screensaver.pipesSpeedAccessible", "Pipes animation speed")
-                        onValueModified: function(newValue) { screensaverTab.writeScreenPreference("pipesSpeed", newValue) }
+                        saving: screensaverPreferenceWrite.busy
+                        onValueCommitted: function(newValue) { screensaverTab.writeScreenPreference("pipesSpeed", newValue) }
                     }
                 }
 
@@ -1167,7 +1174,8 @@ Item {
                         stepSize: 1
                         decimals: 0
                         accessibleName: TranslationManager.translate("settings.screensaver.cameraSpeedAccessible", "Camera rotation speed")
-                        onValueModified: function(newValue) { screensaverTab.writeScreenPreference("pipesCameraSpeed", newValue) }
+                        saving: screensaverPreferenceWrite.busy
+                        onValueCommitted: function(newValue) { screensaverTab.writeScreenPreference("pipesCameraSpeed", newValue) }
                     }
                 }
 

@@ -3023,7 +3023,7 @@ T.Page {
                                         stepSize: 1
                                         decimals: 0
                                         suffix: "°"
-                                        displayText: (displayDelta > 0 ? "+" : "") + displayDelta.toFixed(0) + "°"
+                                        displayText: (effectiveValue > 0 ? "+" : "") + effectiveValue.toFixed(0) + "°"
                                         valueColor: Math.abs(wizardPage.fTempDeltaC) > 0.1 ? Theme.temperatureColor : Theme.textSecondaryColor
                                         accentColor: Theme.temperatureColor
                                         accessibleName: TranslationManager.translate("recipes.composer.tempOffsetAccessible", "Brew temperature offset")

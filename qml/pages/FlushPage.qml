@@ -66,7 +66,8 @@ T.Page {
     }
 
     function adjustTime(delta) {
-        if (pendingPageActionId || !isFlushing)
+        // A step may follow a step: quick taps in the web client outrun the reply.
+        if ((pendingPageActionId && pendingPageAction !== "adjust-time") || !isFlushing)
             return
         pendingPageActionId = MachineControlService.bumpFlushSeconds(
                     SteamService.state.controlContextId, delta)
@@ -360,7 +361,6 @@ T.Page {
                             KeyNavigation.backtab: livePresetRepeater.count > 0
                                                    ? livePresetRepeater.itemAt(livePresetRepeater.count - 1)
                                                    : flushAddFiveButton
-                            enabled: !flushPage.pendingPageActionId
                             onClicked: flushPage.adjustTime(-5)
                         }
 
@@ -379,7 +379,6 @@ T.Page {
                                                ? flushStopButton
                                                : (livePresetRepeater.count > 0 ? livePresetRepeater.itemAt(0) : flushSubtractFiveButton)
                             KeyNavigation.backtab: flushSubtractFiveButton
-                            enabled: !flushPage.pendingPageActionId
                             onClicked: flushPage.adjustTime(5)
                         }
                     }

@@ -177,7 +177,7 @@ ParamsProfileEditorPage {
             }
 
             Text { text: TranslationManager.translate("simpleProfile.maxDuration", "Max duration"); font: Theme.captionFont; color: Theme.textSecondaryColor }
-            ValueInput { Layout.fillWidth: true; accessibleName: TranslationManager.translate("simpleProfileEditor.preinfusionMaxDuration", "Preinfusion max duration"); from: 0; to: 60; stepSize: 1; suffix: " s"; displayText: editorPage.val(editorPage.params.preinfusionTime, 20) === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: editorPage.val(editorPage.params.preinfusionTime, 20); onValueModified: function(newValue) { editorPage.updateParam("preinfusionTime", Math.round(newValue)) } }
+            ValueInput { Layout.fillWidth: true; accessibleName: TranslationManager.translate("simpleProfileEditor.preinfusionMaxDuration", "Preinfusion max duration"); from: 0; to: 60; stepSize: 1; suffix: " s"; displayText: effectiveValue === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: editorPage.val(editorPage.params.preinfusionTime, 20); onValueModified: function(newValue) { editorPage.updateParam("preinfusionTime", Math.round(newValue)) } }
 
             Text { text: TranslationManager.translate("simpleProfile.flowRate", "Flow rate"); font: Theme.captionFont; color: Theme.flowColor; visible: editorPage.val(editorPage.params.preinfusionTime, 20) > 0 }
             ValueInput { Layout.fillWidth: true; valueColor: Theme.flowColor; accessibleName: TranslationManager.translate("simpleProfileEditor.preinfusionFlowRate", "Preinfusion flow rate"); from: 1; to: editorPage.draft.maxSettableFlow; stepSize: 0.01; suffix: " mL/s"; value: editorPage.val(editorPage.params.preinfusionFlowRate, 8.0); onValueModified: function(newValue) { editorPage.updateParam("preinfusionFlowRate", Math.round(newValue * 100) / 100) }; visible: editorPage.val(editorPage.params.preinfusionTime, 20) > 0 }
@@ -219,7 +219,7 @@ ParamsProfileEditorPage {
             }
 
             Text { text: TranslationManager.translate("simpleProfile.holdTime", "Time"); font: Theme.captionFont; color: Theme.textSecondaryColor }
-            ValueInput { Layout.fillWidth: true; accessibleName: TranslationManager.translate("simpleProfileEditor.holdTime", "Hold time"); from: 0; to: 60; stepSize: 1; suffix: " s"; displayText: editorPage.val(editorPage.params.holdTime, 10) === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: editorPage.val(editorPage.params.holdTime, 10); onValueModified: function(newValue) { editorPage.updateParam("holdTime", Math.round(newValue)) } }
+            ValueInput { Layout.fillWidth: true; accessibleName: TranslationManager.translate("simpleProfileEditor.holdTime", "Hold time"); from: 0; to: 60; stepSize: 1; suffix: " s"; displayText: effectiveValue === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: editorPage.val(editorPage.params.holdTime, 10); onValueModified: function(newValue) { editorPage.updateParam("holdTime", Math.round(newValue)) } }
 
             // Flow: hold flow + pressure limit. Pressure: flow limit + hold pressure.
             Text { text: editorPage.isFlow ? TranslationManager.translate("simpleProfile.flow", "Flow") : TranslationManager.translate("simpleProfile.flowLimit", "Flow limit"); font: Theme.captionFont; color: Theme.flowColor; visible: editorPage.isFlow ? editorPage.val(editorPage.params.holdTime, 10) > 0 : true }
@@ -242,7 +242,7 @@ ParamsProfileEditorPage {
                 visible: editorPage.isFlow ? true : editorPage.val(editorPage.params.holdTime, 10) > 0
                 accessibleName: editorPage.isFlow ? TranslationManager.translate("simpleProfileEditor.pressureLimit", "Pressure limit") : TranslationManager.translate("simpleProfileEditor.holdPressure", "Hold pressure")
                 from: editorPage.isFlow ? 0 : 1; to: 12; stepSize: 0.01; suffix: " bar"
-                displayText: editorPage.isFlow && editorPage.val(editorPage.params.limiterValue, 3.5) === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""
+                displayText: editorPage.isFlow && effectiveValue === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""
                 value: editorPage.isFlow ? editorPage.val(editorPage.params.limiterValue, 3.5) : editorPage.val(editorPage.params.espressoPressure, 8.4)
                 onValueModified: function(newValue) { editorPage.isFlow
                     ? editorPage.updateParam("limiterValue", Math.round(newValue * 100) / 100)
@@ -283,7 +283,7 @@ ParamsProfileEditorPage {
             }
 
             Text { text: TranslationManager.translate("simpleProfile.declineTime", "Time"); font: Theme.captionFont; color: Theme.textSecondaryColor }
-            ValueInput { Layout.fillWidth: true; accessibleName: TranslationManager.translate("simpleProfileEditor.declineTime", "Decline time"); from: 0; to: 60; stepSize: 1; suffix: " s"; displayText: editorPage.val(editorPage.params.simpleDeclineTime, 30) === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: editorPage.val(editorPage.params.simpleDeclineTime, 30); onValueModified: function(newValue) { editorPage.updateParam("simpleDeclineTime", Math.round(newValue)) } }
+            ValueInput { Layout.fillWidth: true; accessibleName: TranslationManager.translate("simpleProfileEditor.declineTime", "Decline time"); from: 0; to: 60; stepSize: 1; suffix: " s"; displayText: effectiveValue === 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: editorPage.val(editorPage.params.simpleDeclineTime, 30); onValueModified: function(newValue) { editorPage.updateParam("simpleDeclineTime", Math.round(newValue)) } }
 
             Text { text: editorPage.isFlow ? TranslationManager.translate("simpleProfile.endFlow", "Flow") : TranslationManager.translate("simpleProfile.endPressure", "Pressure"); font: Theme.captionFont; color: editorPage.isFlow ? Theme.flowColor : Theme.pressureColor; visible: editorPage.val(editorPage.params.simpleDeclineTime, 30) > 0 }
             ValueInput {
@@ -320,7 +320,7 @@ ParamsProfileEditorPage {
             }
 
             Text { text: TranslationManager.translate("simpleProfile.weight", "Weight"); font: Theme.captionFont; color: Theme.weightColor }
-            ValueInput { Layout.fillWidth: true; valueColor: Theme.weightColor; accessibleName: TranslationManager.translate("simpleProfileEditor.targetWeight", "Target weight"); from: 0; to: 500; stepSize: 0.1; suffix: " g"; displayText: editorPage.val(editorPage.params.targetWeight, 36) <= 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: editorPage.val(editorPage.params.targetWeight, 36); onValueModified: function(newValue) { editorPage.updateParam("targetWeight", Math.round(newValue * 10) / 10) } }
+            ValueInput { Layout.fillWidth: true; valueColor: Theme.weightColor; accessibleName: TranslationManager.translate("simpleProfileEditor.targetWeight", "Target weight"); from: 0; to: 500; stepSize: 0.1; suffix: " g"; displayText: effectiveValue <= 0 ? TranslationManager.translate("profileEditor.off", "off") : ""; value: editorPage.val(editorPage.params.targetWeight, 36); onValueModified: function(newValue) { editorPage.updateParam("targetWeight", Math.round(newValue * 10) / 10) } }
 
             Text {
                 Layout.fillWidth: true

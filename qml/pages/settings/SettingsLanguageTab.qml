@@ -707,12 +707,13 @@ Item {
                             to: 4
                             stepSize: 1
                             suffix: ""
-                            displayText: TranslationManager.translate("accessibility.soundValue", "Sound %1").arg(value)
+                            displayText: TranslationManager.translate("accessibility.soundValue", "Sound %1").arg(effectiveValue)
                             SettingsSearch.title: TranslationManager.translate("settings.search.tickSound", "Tick sound")
-                            accessibleName: TranslationManager.translate("accessibility.selectTickSound", "Select tick sound, 1 to 4. Current: %1").arg(value)
+                            accessibleName: TranslationManager.translate("accessibility.selectTickSound", "Select tick sound, 1 to 4. Current: %1").arg(effectiveValue)
                             enabled: languageTab.scalarPreference("accessibility.enabled", false)
                                 && languageTab.scalarPreference("accessibility.tickEnabled", true)
-                            onValueModified: function(newValue) {
+                            saving: accessibilityPreferenceWrite.busy
+                            onValueCommitted: function(newValue) {
                                 accessibilityPreferenceWrite.submit("tickSoundIndex", newValue)
                             }
                         }
@@ -726,10 +727,11 @@ Item {
                             stepSize: 10
                             suffix: "%"
                             SettingsSearch.title: TranslationManager.translate("settings.search.tickVolume", "Tick volume")
-                            accessibleName: TranslationManager.translate("accessibility.tickVolume", "Tick volume. Current: %1 percent").arg(value)
+                            accessibleName: TranslationManager.translate("accessibility.tickVolume", "Tick volume. Current: %1 percent").arg(effectiveValue)
                             enabled: languageTab.scalarPreference("accessibility.enabled", false)
                                 && languageTab.scalarPreference("accessibility.tickEnabled", true)
-                            onValueModified: function(newValue) {
+                            saving: accessibilityPreferenceWrite.busy
+                            onValueCommitted: function(newValue) {
                                 accessibilityPreferenceWrite.submit("tickVolume", newValue)
                             }
                         }
@@ -851,7 +853,8 @@ Item {
                             accessibleName: TranslationManager.translate("settings.accessibility.updateInterval.accessible", "Update Interval")
                             enabled: languageTab.scalarPreference("accessibility.enabled", false)
                                 && languageTab.scalarPreference("accessibility.extractionAnnouncementsEnabled", true)
-                            onValueModified: function(newValue) {
+                            saving: accessibilityPreferenceWrite.busy
+                            onValueCommitted: function(newValue) {
                                 accessibilityPreferenceWrite.submit("extractionAnnouncementInterval", newValue)
                             }
                         }

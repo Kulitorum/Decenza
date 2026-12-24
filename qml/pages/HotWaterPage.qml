@@ -84,7 +84,8 @@ T.Page {
     }
 
     function adjustTarget(delta) {
-        if (pendingPageActionId)
+        // A step may follow a step: quick taps in the web client outrun the reply.
+        if (pendingPageActionId && pendingPageAction !== "adjust-target")
             return
         pendingPageActionId = MachineControlService.bumpHotWaterTarget(
                     SteamService.state.controlContextId, delta)
@@ -403,7 +404,6 @@ T.Page {
                             accessibleName: TranslationManager.translate("hotwater.accessible.subtract10", "Subtract 10 grams from this pour")
                             KeyNavigation.tab: page.liveFocusNeighbour(hotWaterSubtractButton, true)
                             KeyNavigation.backtab: page.liveFocusNeighbour(hotWaterSubtractButton, false)
-                            enabled: !page.pendingPageActionId
                             onClicked: page.adjustTarget(-10)
                         }
 
@@ -421,7 +421,6 @@ T.Page {
                             accessibleName: TranslationManager.translate("hotwater.accessible.add10", "Add 10 grams to this pour")
                             KeyNavigation.tab: page.liveFocusNeighbour(hotWaterAddButton, true)
                             KeyNavigation.backtab: page.liveFocusNeighbour(hotWaterAddButton, false)
-                            enabled: !page.pendingPageActionId
                             onClicked: page.adjustTarget(10)
                         }
                     }
@@ -467,14 +466,14 @@ T.Page {
             ValueInput {
                 id: liveFlowRateInput
                 enabled: RecipeContext.ready && MachineControlService.ready
-                    && !page.pendingPageActionId
+                saving: page.pendingPageActionId !== ""
                 Layout.alignment: Qt.AlignHCenter
                 Layout.preferredWidth: Theme.scaled(180)
                 value: page.liveFlowRateDraft
                 from: 5
                 to: 100
                 stepSize: 5
-                displayText: (value / 10).toFixed(1) + " mL/s"
+                displayText: (effectiveValue / 10).toFixed(1) + " mL/s"
                 valueColor: Theme.flowColor
                 accessibleName: TranslationManager.translate("hotwater.label.flowRate", "Flow Rate")
                 KeyNavigation.tab: page.liveFocusNeighbour(liveFlowRateInput, true)
@@ -488,8 +487,6 @@ T.Page {
                 }
                 onValueCommitted: function(newValue) {
                     page.liveFlowEditing = false
-                    if (page.pendingPageActionId)
-                        return
                     page.pendingPageActionId = MachineControlService.setHotWaterFlow(
                                 SteamService.state.controlContextId, Math.round(newValue))
                     page.pendingPageAction = "flow"
@@ -1007,7 +1004,7 @@ T.Page {
                             from: 5
                             to: 100
                             stepSize: 5
-                            displayText: (value / 10).toFixed(1) + " mL/s"
+                            displayText: (effectiveValue / 10).toFixed(1) + " mL/s"
                             valueColor: Theme.flowColor
                             accessibleName: TranslationManager.translate("hotwater.label.flowRate", "Flow Rate")
                             KeyNavigation.tab: vesselRepeater.count > 0

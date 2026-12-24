@@ -608,7 +608,8 @@ T.Page {
                 }
 
                 ValueInput {
-                    enabled: preferenceWrite.ready
+                    enabled: preferenceWrite.connected
+                    saving: preferenceWrite.busy
                     SettingsSearch.route: "autoFavorites"
                     SettingsSearch.title: TranslationManager.translate("settings.search.autoFavoritesMax", "Auto-Favorites maximum items")
                     SettingsSearch.keywords: ["auto favorites", "maximum", "count"]
@@ -621,8 +622,8 @@ T.Page {
                     to: 50
                     stepSize: 5
                     accessibleName: TranslationManager.translate("autofavorites.maxitems", "Max items") +
-                        ", " + value
-                    onValueModified: function(newValue) {
+                        ", " + effectiveValue
+                    onValueCommitted: function(newValue) {
                         preferenceWrite.submit("autoFavoritesMaxItems", newValue)
                     }
                 }

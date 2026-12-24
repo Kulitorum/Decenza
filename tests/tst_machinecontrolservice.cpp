@@ -4,6 +4,7 @@
 #include <QRemoteObjectHost>
 #include <QRemoteObjectNode>
 #include <QQmlEngine>
+#include <QRegularExpression>
 #include <QVariantMap>
 #include <limits>
 #include <memory>
@@ -104,13 +105,23 @@ private slots:
             var MachineState={phase:1,Phase:{HotWater:2},controlContextId:"ctx"};
             var SteamService={state:MachineState}, AppShell={debugLiveView:false,dismissRequested:function(){}};
             var NavigationPolicy={machineOperationPage:function(){return "espressoPage";}};
-            var stops=0;
-            function bump(){return "adjustment";}
+            var stops=0, steps=0;
+            function bump(){++steps;return "adjustment";}
             function halt(){++stops;return "stopping";}
             var MachineControlService={bumpTargetWeight:bump,bumpHotWaterTarget:bump,bumpFlushSeconds:bump,
                                        stopEspresso:halt,stopHotWater:halt,stopFlush:halt};
         )"));
         QVERIFY2(!setup.isError(), qPrintable(setup.toString()));
+        if (espresso) {
+            static const QRegularExpression pending(QStringLiteral(
+                R"(readonly property bool machineActionPending: ([^\n]+\n[^\n]+)\n)"));
+            const auto match = pending.match(page);
+            QVERIFY(match.hasMatch());
+            const auto defined = engine.evaluate(QStringLiteral(
+                "Object.defineProperty(this, 'machineActionPending', {get:function() { return %1; }})")
+                                                     .arg(match.captured(1)));
+            QVERIFY2(!defined.isError(), qPrintable(defined.toString()));
+        }
         QStringList handlers{adjust.section('(', 0, 0), stop, "onCompleted"};
         if (!espresso)
             handlers.append("requestBack");
@@ -128,7 +139,11 @@ private slots:
             QVERIFY2(!result.isError(), qPrintable(result.toString()));
             QCOMPARE(result.toInt(), expected);
         };
-        checkStops(adjust + "; " + stop + "()", 1);
+        // Every quick tap is sent, though no reply has arrived.
+        const auto quickTaps = engine.evaluate(adjust + "; " + adjust + "; steps");
+        QVERIFY2(!quickTaps.isError(), qPrintable(quickTaps.toString()));
+        QCOMPARE(quickTaps.toInt(), 2);
+        checkStops(stop + "()", 1);
         checkStops("onCompleted('adjustment','adjust',true,'',{}); " + stop + "()", 1);
         if (!espresso) {
             checkStops("onCompleted('stopping','stop',true,'',{}); " + adjust + "; requestBack()", 2);

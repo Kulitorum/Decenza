@@ -1280,7 +1280,7 @@ DecenzaDialog {
                         stepSize: 1
                         decimals: 0
                         suffix: "°"
-                        displayText: (displayDelta > 0 ? "+" : "") + displayDelta.toFixed(0) + "°"
+                        displayText: (effectiveValue > 0 ? "+" : "") + effectiveValue.toFixed(0) + "°"
                         valueColor: overridden ? Theme.highlightColor : Theme.textColor
                         accentColor: overridden ? Theme.highlightColor : Theme.primaryColor
                         accessibleName: TranslationManager.translate("brewDialog.brewTempDelta", "Brew temperature offset")
@@ -1487,7 +1487,8 @@ DecenzaDialog {
                     valueColor: Theme.textColor
                     accentColor: Theme.primaryColor
                     accessibleName: TranslationManager.translate("brewDialog.doseCupWeight", "Dose cup weight")
-                    onValueModified: function(newValue) {
+                    saving: root._preferenceWriteId !== ""
+                    onValueCommitted: function(newValue) {
                         root.queuePreferenceWrite("doseCupTareWeight", newValue)
                     }
                 }

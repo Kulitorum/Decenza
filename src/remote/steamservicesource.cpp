@@ -360,8 +360,14 @@ QVariantMap NativeSteamServiceSource::execute(QString operation,
                            {QStringLiteral("operation"), operation}};
     };
 
-    if (operation == QStringLiteral("steam-editor"))
-        return editorOperation(fields, expectedRevision);
+    // Publish changed settings before the reply. The client takes the reply as "saved": it
+    // shows the published value from then on, and its next edit names the published revision.
+    if (operation == QStringLiteral("steam-editor")) {
+        const QVariantMap reply = editorOperation(fields, expectedRevision);
+        if (m_settingsDirty)
+            refreshSnapshot();
+        return reply;
+    }
 
     const bool machineAction = operation == QStringLiteral("steam-prepare")
         || operation == QStringLiteral("steam-select-pitcher")
@@ -508,7 +514,9 @@ QVariantMap NativeSteamServiceSource::execute(QString operation,
 
     if (!success && message.isEmpty())
         message = QStringLiteral("Unknown Steam operation or invalid fields.");
-    if (success)
+    if (m_settingsDirty)
+        refreshSnapshot();
+    else if (success)
         scheduleRefresh();
     return finish(success, message, result);
 }

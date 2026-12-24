@@ -4,6 +4,7 @@
 #include "rep_steamservice_replica.h"
 #include "models/steamdatamodel.h"
 
+#include <QHash>
 #include <QObject>
 #include <QPointer>
 #include <QString>
@@ -32,7 +33,7 @@ public:
     SteamStateReplica* state() const;
     SteamDataModel* graph() const { return m_graph; }
     bool ready() const;
-    bool busy() const { return m_busy; }
+    bool busy() const { return !m_pending.isEmpty(); }
     QString errorMessage() const { return m_errorMessage; }
     QString editorRevision() const;
 
@@ -74,18 +75,14 @@ private:
     void finishRequest(QRemoteObjectPendingCallWatcher* watcher, const QString& requestId,
                        const QString& operation);
     void setErrorMessage(const QString& message);
-    void setBusy(bool busy);
 
     QPointer<SteamStateReplica> m_state;
     SteamDataModel* m_graph = nullptr;
     QPointer<QRemoteObjectNode> m_node;
     QMetaObject::Connection m_nodeDestroyedConnection;
-    bool m_busy = false;
     QString m_errorMessage;
-    QString m_pendingRequestId;
-    QString m_pendingOperation;
+    QHash<QString, QString> m_pending; // request id -> operation
     quint64 m_generation = 0;
-    quint64 m_requestGeneration = 0;
     bool m_graphInitialized = false;
     QString m_graphHostId;
     QString m_graphRequestId;

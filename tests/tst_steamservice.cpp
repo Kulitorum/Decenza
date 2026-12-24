@@ -122,6 +122,22 @@ private slots:
         QVERIFY(completed.at(0).at(2).toBool());
         QCOMPARE(source.calls, 1);
         QVERIFY(!service->busy());
+
+        // Quick taps and Stop go out before the first reply; a setting still waits its turn.
+        source.setEditorRevision({});
+        QTRY_VERIFY(service->editorRevision().isEmpty());
+        completed.clear();
+        service->request(QStringLiteral("step-milk-target"), {}, {});
+        service->request(QStringLiteral("step-milk-target"), {}, {});
+        const QString refused = service->request(QStringLiteral("set-milk-target"), {}, {});
+        service->request(QStringLiteral("steam-stop"), {}, {});
+        QVERIFY(service->busy());
+        QTRY_COMPARE(completed.count(), 4);
+        QVERIFY(!service->busy());
+        QCOMPARE(source.operations.mid(1), QStringList({QStringLiteral("step-milk-target"),
+            QStringLiteral("step-milk-target"), QStringLiteral("steam-stop")}));
+        for (const auto& reply : completed)
+            QCOMPARE(reply.at(2).toBool(), reply.at(0).toString() != refused);
     }
 
     void pitcherReadoutsAndDurationUseTheSharedSteamState()

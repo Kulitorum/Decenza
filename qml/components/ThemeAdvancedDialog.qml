@@ -117,7 +117,8 @@ DecenzaDialog {
                             accessibleName: root.editingFonts
                                 ? TranslationManager.translate("settings.themes.fontSizeAccessible", "%1 font size").arg(parameterRow.controlLabel)
                                 : parameterRow.controlLabel
-                            enabled: root.available
+                            enabled: ThemeManagementService.ready
+                            saving: root.busy
                             from: parameterRow.modelData.minimum
                             to: parameterRow.modelData.maximum
                             stepSize: parameterRow.modelData.step

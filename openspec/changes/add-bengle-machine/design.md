@@ -169,6 +169,16 @@ Jeff, 2026-12-24: only one machine's UI is in the running app. Three ways to mee
 
 A disabled control or a "not available on this machine" row inside a DE1 screen does not meet the rule. With no machine connected the DE1 screens show, as today, because the model is unknown then.
 
+### 13. Quick taps in the web client
+
+Found while checking the milk target live, and approved by Jeff on 2026-12-24 for this change: a tap started from the last value the browser had received, so taps made before the host answered were lost.
+
+- **Live -/+ buttons send a step** ("one degree up"), not a value, and a step may be sent while earlier ones are unanswered. The steam service used to refuse any second request, Stop included; steps and Stop now go through. The espresso, flush and hot water pages dropped a second step themselves.
+- **Number boxes hold the number.** `ValueInput` has one input for it, `saving`. While it is true the box shows and steps from the committed number, keeps a newer one back, and sends the latest when the save ends. A refused save falls back to the host's value. A change that is not the echo of its own save means the box now shows something else, and drops what was waiting.
+- **Such a box saves once, on release.** Several settings boxes used to save on every step of a drag and refuse those that came during a save, so a drag could end on the wrong number.
+- **Flush and Hot Water** edit a local draft, so the draft does the holding (`SharedPresetDraft`). After a refused save nothing follows by itself, because the draft may be out of date and the user is asked.
+- **The host publishes before it replies.** The steam service answered "saved" first and published the new value and revision a moment later, so a box would have flashed the old number and the next save would have been refused.
+
 ## Risks / Trade-offs
 
 - **[Nobody can test on a Bengle]** → Byte tests against both references, one log line with everything the machine reports at connection, and a plain statement in the release notes.

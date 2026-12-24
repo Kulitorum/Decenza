@@ -79,6 +79,7 @@ T.Page {
                     || operation === "steam-adjust-time"
             const settingAction = operation === "set-steam-view-mode"
                     || operation === "set-milk-target"
+                    || operation === "step-milk-target"
                     || operation === "set-steam-coach-visual"
                     || operation === "set-steam-coach-audio"
                     || operation === "set-steam-graph-trace"
@@ -99,8 +100,8 @@ T.Page {
     property string pendingEditorRequestId: ""
     property string pendingEditorOperation: ""
     property string pendingEditorPresetName: ""
-    readonly property bool editorReady: SteamService.ready && !SteamService.busy
-        && pendingEditorRequestId.length === 0
+    readonly property bool saving: SteamService.busy || pendingEditorRequestId.length > 0
+    readonly property bool editorReady: SteamService.ready && !saving
     property bool debugSteamSoftStopped: false
     readonly property bool debugStopPreview: AppShell.debugLiveView && SteamService.state.deviceState !== 5
     readonly property bool steamSoftStopped: debugStopPreview
@@ -868,7 +869,6 @@ T.Page {
                             : TranslationManager.translate("steam.decreaseTime", "Decrease steam time by 5 seconds")
                         KeyNavigation.tab: increaseTimeBtn
                         KeyNavigation.backtab: steamPage.lastVisiblePresetPill() ?? steamingFlowSlider
-                        enabled: !SteamService.busy
                         onClicked: steamPage.adjustSteamEnd(-1)
                     }
 
@@ -890,7 +890,6 @@ T.Page {
                             : TranslationManager.translate("steam.increaseTime", "Increase steam time by 5 seconds")
                         KeyNavigation.tab: steamingFlowSlider
                         KeyNavigation.backtab: decreaseTimeBtn
-                        enabled: !SteamService.busy
                         onClicked: steamPage.adjustSteamEnd(1)
                     }
                 }
@@ -950,7 +949,8 @@ T.Page {
 
                 ValueInput {
                     id: steamingFlowSlider
-                    enabled: steamPage.editorReady
+                    enabled: SteamService.ready
+                    saving: steamPage.saving
                     Layout.fillWidth: true
                     Layout.preferredHeight: Theme.scaled(80)
                     from: 40
@@ -958,7 +958,7 @@ T.Page {
                     stepSize: 5
                     decimals: 0
                     value: SteamService.state.steamFlow
-                    displayText: steamPage.flowToDisplay(value)
+                    displayText: steamPage.flowToDisplay(effectiveValue)
                     accessibleName: TranslationManager.translate("steam.label.steamFlow", "Steam Flow")
                     KeyNavigation.tab: steamPage.firstLiveActionButton()
                                        ?? steamPage.firstVisiblePresetPill()
@@ -1537,8 +1537,10 @@ T.Page {
                             stepSize: 1
                             decimals: 0
                             suffix: Theme.tempUnitSuffix()
-                            readonly property bool off: SteamService.state.milkTargetC <= 0
-                            value: off ? from : Theme.cToDisplay(SteamService.state.milkTargetC)
+                            readonly property bool off: effectiveValue <= from
+                            saving: steamPage.saving
+                            value: SteamService.state.milkTargetC > 0
+                                ? Theme.cToDisplay(SteamService.state.milkTargetC) : from
                             displayText: off ? TranslationManager.translate("common.off", "Off") : ""
                             rangeText: TranslationManager.translate("common.off", "Off") + " \u2014 "
                                        + Theme.formatTemperature(steamPage.maxMilkTargetC, 0)
@@ -1600,6 +1602,7 @@ T.Page {
                             stepSize: 1
                             decimals: 0
                             suffix: " s"
+                            saving: steamPage.saving
                             value: steamPage.getCurrentPitcherDuration()
                             valueColor: Theme.primaryTextColor
                             accessibleName: TranslationManager.translate("steam.label.duration", "Duration")
@@ -1647,8 +1650,9 @@ T.Page {
                             to: 250
                             stepSize: 5
                             decimals: 0
+                            saving: steamPage.saving
                             value: steamPage.getCurrentPitcherFlow()
-                            displayText: steamPage.flowToDisplay(value)
+                            displayText: steamPage.flowToDisplay(effectiveValue)
                             valueColor: Theme.primaryTextColor
                             accessibleName: TranslationManager.translate("steam.label.steamFlow", "Steam Flow")
                             KeyNavigation.tab: steamTempSlider
@@ -1695,6 +1699,7 @@ T.Page {
                             stepSize: 1
                             decimals: 0
                             suffix: Theme.tempUnitSuffix()
+                            saving: steamPage.saving
                             // Stored in Celsius; shown and entered in the user's unit.
                             value: Theme.cToDisplay(SteamService.state.steamTemperature)
                             valueColor: Theme.temperatureColor
@@ -1767,6 +1772,7 @@ T.Page {
                             stepSize: 0.1
                             decimals: 1
                             suffix: " g"
+                            saving: steamPage.saving
                             value: steamPage.currentPitcher.pitcherWeightG ?? 0
                             valueColor: Theme.weightColor
                             accessibleName: TranslationManager.translate("steam.label.pitcherWeight.accessible", "Milk pitcher weight")
@@ -2003,6 +2009,7 @@ T.Page {
                                 stepSize: 0.01
                                 decimals: 2
                                 suffix: TranslationManager.translate("steam.rate.suffix", " s/g")
+                                saving: steamPage.saving
                                 value: steamPage.currentPitcherRate
                                 valueColor: Theme.primaryTextColor
                                 accessibleName: TranslationManager.translate("steam.rate.title.accessible", "Steam rate seconds per gram")
@@ -2243,7 +2250,7 @@ T.Page {
         }
         Text {
             text: steamPage.milkStopActive ? steamPage.milkText(SteamService.state.milkTargetC)
-                                           : durationSlider.value.toFixed(0) + "s"
+                                           : durationSlider.effectiveValue.toFixed(0) + "s"
             visible: !steamPage.currentPitcherDisabled
             color: steamBottomBar.contentColor
             font: Theme.bodyFont
@@ -2259,7 +2266,7 @@ T.Page {
             visible: false
         }
         Text {
-            text: flowLabelText.text + " " + steamPage.flowToDisplay(flowSlider.value)
+            text: flowLabelText.text + " " + steamPage.flowToDisplay(flowSlider.effectiveValue)
             visible: !steamPage.currentPitcherDisabled
             color: steamBottomBar.contentColor
             font: Theme.bodyFont
@@ -2269,7 +2276,7 @@ T.Page {
             visible: !steamPage.currentPitcherDisabled
         }
         Text {
-            text: steamTempSlider.value.toFixed(0) + Theme.tempUnitSuffix()
+            text: steamTempSlider.effectiveValue.toFixed(0) + Theme.tempUnitSuffix()
             visible: !steamPage.currentPitcherDisabled
             color: steamBottomBar.contentColor
             font: Theme.bodyFont

@@ -617,7 +617,8 @@ KeyboardAwareContainer {
                         stepSize: 1
                         suffix: " sec"
                         accessibleName: TranslationManager.translate("settings.visualizer.minUploadDuration", "Minimum upload duration")
-                        onValueModified: function(newValue) { visualizerTab.writeUploadPreference("minDuration", newValue) }
+                        saving: minDurationWrite.busy
+                        onValueCommitted: function(newValue) { visualizerTab.writeUploadPreference("minDuration", newValue) }
                     }
                 }
             }
@@ -705,7 +706,8 @@ KeyboardAwareContainer {
                         to: 100
                         stepSize: 5
                         accessibleName: TranslationManager.translate("settings.visualizer.community.minEnjoyment", "Minimum enjoyment")
-                        onValueModified: function(newValue) {
+                        saving: communityMinEnjoymentWrite.busy
+                        onValueCommitted: function(newValue) {
                             visualizerTab.writeVisualizerPreference("communityMinEnjoyment", newValue)
                         }
                     }
