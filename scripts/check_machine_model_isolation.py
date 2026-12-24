@@ -28,13 +28,19 @@ JS = (".qml", ".js")
 SUFFIXES = (".cpp", ".h", ".mm", ".java") + JS
 
 _NUMBER = r"\b\w*(?:[Bb]uild(?:Number)?|[Mm]achineModel)\b(?:\(\))?"
-_CONSTANT = r"\b(?:[1-9]\d*|k[A-Z]\w*)\b"
-# Not <<, >> or ->.
-_COMPARE = r"(?:[<>=!]=|(?<!<)<(?!<)|(?<![->])>(?!>))"
+_CONSTANT = r"\b(?:\w+::)*(?:0[xX]0*[1-9A-Fa-f][\dA-Fa-f]*|[1-9]\d*|k[A-Z]\w*)\b"
+# Not <<, >> or ->. QML writes === and !==.
+_COMPARE = r"(?:[<>]=|[=!]==?|(?<!<)<(?!<)|(?<![->])>(?!>))"
+# What the number is read from: `device->`, `root.machine().`.
+_OBJECT = r"(?:\w+(?:\(\))?(?:\.|->))*"
 
 RULES: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(rf"{_NUMBER}\s*{_COMPARE}\s*{_CONSTANT}|{_CONSTANT}\s*{_COMPARE}\s*{_NUMBER}"),
+    (re.compile(rf"{_NUMBER}\s*{_COMPARE}\s*{_CONSTANT}"
+                rf"|{_CONSTANT}\s*{_COMPARE}\s*{_OBJECT}{_NUMBER}"
+                rf"|\bswitch\s*\(\s*{_OBJECT}{_NUMBER}\s*\)"),
      "compares a firmware build or model number: add a named rule to MachineModel and ask that"),
+    (re.compile(rf"\bmodel\(\)\.name\(\)\s*{_COMPARE}"),
+     "compares a model name: add a named rule to MachineModel and ask that"),
     (re.compile(r"\b\w*[Bb]engle\w*"),
      "names a machine: ask MachineModel for the feature instead"),
 ]
@@ -64,9 +70,17 @@ def self_test() -> int:
         ("constant first", "src/a.cpp", "return 1337 <= m_firmwareBuildNumber;", 1),
         ("model number", "src/a.cpp", "if (machineModel() == 4) {}", 1),
         ("model number in QML", "qml/A.qml", "Item { visible: DE1Device.machineModel >= 128 }", 1),
+        ("strict equality in QML", "qml/A.qml", "Item { visible: DE1Device.machineModel === 128 }", 1),
+        ("strict inequality in QML", "qml/A.qml", "Item { visible: DE1Device.machineModel !== 3 }", 1),
+        ("qualified constant", "src/a.cpp", "if (machineModel() == MachineModels::kDe1Pro) {}", 1),
+        ("hexadecimal", "src/a.cpp", "if (machineModel() == 0x80) {}", 1),
+        ("constant before an object", "src/a.cpp", "if (128 <= m_device->machineModel()) {}", 1),
+        ("switch", "src/a.cpp", "switch (m_device->machineModel()) {}", 1),
+        ("model name", "src/a.cpp", 'if (d->model().name() == QStringLiteral("DE1")) {}', 1),
         ("machine by name", "src/a.cpp", "if (isBengle()) {}", 1),
         ("machine class", "src/a.h", "class BengleModel;", 1),
         ("machine by name in Java", "android/A.java", "boolean isBengle;", 1),
+        ("hexadecimal zero", "src/a.cpp", "if (machineModel() != 0x0) {}", 0),
         ("known or not", "src/a.cpp", "if (firmwareBuildNumber() > 0 && machineModel == 0) {}", 0),
         ("two reported numbers", "src/a.cpp", "return d.model == machineModel;", 0),
         ("logged", "src/a.cpp", "log << fwBuild << 1337;", 0),
