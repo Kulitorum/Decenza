@@ -40,7 +40,7 @@ struct ScaleEntry {
     QString type;                 // e.g. "decent", "acaia", "decent-wifi"
     QString transport;            // "ble", "wifi", "usb" or "machine"
     QString name;                 // Display name (carries " (WiFi)" suffix for WiFi entries)
-    QString address;              // Routing handle: BLE MAC/UUID, or "wifi:<hostname>"
+    QString address;              // Routing handle, as ScaleAddress reads it
     // Defaults match the firmware's DNS-SD advertisement, so a scale found by
     // the A-record fallback (no TXT data) still connects.
     quint16 wsPort = 80;
