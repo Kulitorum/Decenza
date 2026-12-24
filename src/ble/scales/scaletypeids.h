@@ -23,6 +23,7 @@ enum class ScaleType {
     SoloBarista,
     AtomheartEclair,
     VariaAku,
+    Integrated,       // Built into the machine
     // ADDING A TYPE? Three places, and only the first two are compiler-checked:
     //   1. scaleTypeId() / scaleTypeName() switches — enforced by -Wswitch (no default:).
     //   2. kAll in scaletypeids.cpp — NOT enforced by anything. Miss it and

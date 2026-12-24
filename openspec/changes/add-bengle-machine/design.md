@@ -113,10 +113,14 @@ The model answers three questions for a build: must a heating machine be prepare
 
 ### 7. The built-in scale is an ordinary `ScaleDevice`
 
-- `IntegratedScale` is fed from shot samples and tares through the device. It plugs into the places `main.cpp` already switches scales, so readouts, dose capture, hot water by weight, step exits and recording need no change.
+- `IntegratedScale` is fed from shot samples and tares through the device, so readouts, dose capture, hot water by weight, step exits and recording need no change.
+- **It is selected like the Half Decent Scale on USB** (Jeff, 2026-12-24: preferred, but the user can select another). It is listed while its machine is connected, at the fixed address `machine:scale`, and is the saved scale once selected. Selecting another scale saves that one instead, and the choice lasts. The first connection selects it, which is what "preferred" adds to the USB rule: not being in the known scales yet is what marks a first connection, so no extra setting is needed.
+- When the selected scale is not connected, the built-in scale takes the place that estimating from flow has on a DE1. This also differs from the USB scale, which has to be selected to be used at all.
+- One class decides the active scale: the external one if connected, else the built-in one, else the flow estimate. `ScaleDeviceProxy` already forwards whichever scale that is, so listeners connect to it once. `main.cpp` repeats that wiring at about ten places today, and those go.
 - It has its own type id in the scale vocabulary, so nothing falls back to a saved scale's learning.
 - A weight sample may carry a measured flow. When it does, `WeightProcessor` uses it in place of its own slope. The Bengle zeroes its scale as the pour starts, and a slope across that step reads as strongly negative flow. de1app hit this and uses the machine's flow for the same reason.
-- `BLEManager::tryDirectConnectToScale` is the one function every automatic scale connect passes through, so the "do not pursue" rule is one condition there. An automatic connect that finished before identification is undone.
+- Automatic connects only ever pursue the saved scale, so saving the built-in one is what stops the pursuit of others. No separate rule is needed. The kind of a saved address (Bluetooth, WiFi, USB, machine, simulated) is read by one helper in place of the prefix tests repeated today.
+- One consequence, the same as with a USB scale that is unplugged: someone who uses a DE1 and a Bengle with one tablet selects the scale again after changing machine.
 
 ### 8. Who stops the shot is decided once, at shot start
 
@@ -148,6 +152,18 @@ The target is one setting in `SettingsBrew`, not one per pitcher: it depends on 
 ### 11. The simulator receives real register writes
 
 In simulation, feature writes go to the simulator as address and value. The simulated Bengle therefore ends a shot or a steam only if the app wrote the right register with the right scale.
+
+**Which model is simulated is a picker in Settings -> Debug** (Jeff, 2026-12-24), on the card with the Simulated Scale switch. That card already carries the `debug` condition, which hides it in release builds, on the tab and in search. Its rows come from the one list in `machinemodels.cpp`. A choice forgets the model and selects the new one, which is what a real reconnect does, so it takes effect at once and exercises the same path.
+
+### 12. One UI for the connected machine
+
+Jeff, 2026-12-24: only one machine's UI is in the running app. Three ways to meet it, in this order:
+
+1. **Follow the data.** Show a control when its value or feature exists, as the milk temperature does. Nothing asks for the machine.
+2. **A settings condition.** A card that belongs to one kind of machine names a condition in `SettingsSearchRegistry`, which hides it on its tab and in search together. `add-bengle-controls` uses the same for its cards.
+3. **Two versions, one condition each,** when both machines need the thing but not the same controls. The firmware card is the only case so far: the DE1 card opens the update dialog; the other shows the installed build. The dialog itself is DE1-only and has no branches for other machines.
+
+A disabled control or a "not available on this machine" row inside a DE1 screen does not meet the rule. With no machine connected the DE1 screens show, as today, because the model is unknown then.
 
 ## Risks / Trade-offs
 

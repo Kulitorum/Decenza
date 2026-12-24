@@ -50,7 +50,6 @@ Item {
     readonly property int stateFailed:         8
     readonly property int stateAwaitingReboot: 9
 
-    readonly property bool unsupportedMachine: !!fw && !!fw.unsupportedMachine
     readonly property bool isWorking: fw && (fw.state === stateChecking ||
                                              fw.state === stateDownloading ||
                                              fw.state === stateErasing ||
@@ -88,10 +87,9 @@ Item {
                     Layout.fillWidth: true
                     spacing: Theme.scaled(4)
 
-                    Text {
-                        text: firmwareTab.unsupportedMachine
-                              ? TranslationManager.translate("firmware.tab.machineTitle", "Machine Firmware")
-                              : TranslationManager.translate("firmware.tab.title", "DE1 Firmware")
+                    Tr {
+                        key: "firmware.tab.title"
+                        fallback: "DE1 Firmware"
                         color: Theme.textColor
                         font.pixelSize: Theme.scaled(16)
                         font.bold: true
@@ -103,16 +101,6 @@ Item {
                                    ? firmwareTab.fw.installedVersion : "—")
                         color: Theme.textColor
                         font.pixelSize: Theme.scaled(13)
-                    }
-                    Text {
-                        Layout.fillWidth: true
-                        visible: firmwareTab.unsupportedMachine
-                        text: TranslationManager.translate(
-                                  "firmware.tab.unsupportedMachine",
-                                  "Firmware updates for this machine are not available in Decenza.")
-                        color: Theme.textSecondaryColor
-                        font.pixelSize: Theme.scaled(13)
-                        wrapMode: Text.Wrap
                     }
                     Text {
                         visible: firmwareTab.fw && firmwareTab.fw.availableVersion > 0
@@ -142,7 +130,7 @@ Item {
                     text: TranslationManager.translate(
                               "firmware.tab.checkNow", "Check now")
                     accessibleName: text
-                    enabled: UpdateService.ready && firmwareTab.fw && !firmwareTab.unsupportedMachine && !firmwareTab.isWorking && firmwareTab.pendingRequest === ""
+                    enabled: UpdateService.ready && firmwareTab.fw && !firmwareTab.isWorking && firmwareTab.pendingRequest === ""
                     onClicked: firmwareTab.requestFirmware("checkFirmware")
                 }
 

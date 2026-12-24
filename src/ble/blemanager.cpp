@@ -184,8 +184,8 @@ void BLEManager::setFirmwareUpdateActive(bool active)
         clearScanRequestFlags();
         m_scaleConnectDeferred = false;
         const bool bleScale = m_scaleDevice && m_scaleDevice->bleTransport();
-        const bool savedBleScale = !m_savedScaleAddress.startsWith(QStringLiteral("wifi:"), Qt::CaseInsensitive)
-            && !m_savedScaleAddress.startsWith(QStringLiteral("usb:"), Qt::CaseInsensitive);
+        const bool savedBleScale =
+            ScaleAddress::kind(m_savedScaleAddress) == ScaleAddress::Kind::Bluetooth;
         if (bleScale || (!m_scaleDevice && savedBleScale)) {
             resetScaleConnectionState();
             // Destruction releases the transport's queued work as well as its
@@ -813,15 +813,15 @@ void BLEManager::connectToScale(const QString& address) {
             emit disconnectScaleRequested();
         }
 
-        if (entry.transport == QStringLiteral("usb")) {
-            emit usbConnectRequested();
+        if (entry.transport == QStringLiteral("usb") || entry.transport == QStringLiteral("machine")) {
+            connectAttachedScale(entry.address);
         } else if (entry.transport == QStringLiteral("wifi")) {
             // The ONLY backstop on this path: the WiFi driver does not retry an
             // unreachable host, and the app-level ladder starts from
             // onScaleConnectionTimeout. Without it a scale that went into
             // power-save between scan and tap fails with no trace at all.
             startScaleConnectionTimer();
-            setPendingWifiConnect(address.mid(QStringLiteral("wifi:").size()),
+            setPendingWifiConnect(ScaleAddress::wifiHost(address),
                                   entry.resolvedIp, entry.wsPort, entry.wsPath);
             emit scaleDiscovered(QBluetoothDeviceInfo{}, entry.type);
         } else {
@@ -838,41 +838,37 @@ void BLEManager::connectToScale(const QString& address) {
     scaleWarn(QStringLiteral("Scale not found in discovered list: %1").arg(address));
 }
 
-void BLEManager::setUsbScaleAvailable(bool available, const QString& name) {
-    // Stable address so it can be the saved primary across plug/unplug and
-    // app restarts.
-    const QString kUsbAddress = QStringLiteral("usb:decent");
+void BLEManager::connectAttachedScale(const QString& address) {
+    // Also ends an attempt still in flight: nothing else would, and it would
+    // report a failure for a scale nobody is waiting for.
+    cancelScaleReconnectAttempt();
+    emit disconnectScaleRequested();
+    if (ScaleAddress::kind(address) == ScaleAddress::Kind::Usb)
+        emit usbConnectRequested();
+    else
+        emit machineScaleSelected();
+}
 
-    qsizetype existing = -1;
-    for (qsizetype i = 0; i < m_scales.size(); ++i) {
-        if (m_scales[i].transport == QStringLiteral("usb")) {
-            existing = i;
-            break;
-        }
-    }
+void BLEManager::setAttachedScaleAvailable(ScaleType type, bool available) {
+    const QString typeId = ScaleTypeIds::scaleTypeId(type);
+    const auto row = std::find_if(m_scales.begin(), m_scales.end(),
+        [&typeId](const ScaleEntry& e) { return e.type == typeId; });
+    if ((row != m_scales.end()) == available) return;
 
     if (available) {
-        if (existing >= 0) {
-            if (m_scales[existing].name != name) {
-                m_scales[existing].name = name;
-                emit scalesChanged();
-            }
-            return;
-        }
+        const bool usb = type == ScaleType::DecentScaleUsb;
         ScaleEntry entry;
-        entry.type = QStringLiteral("decent-usb");
-        entry.transport = QStringLiteral("usb");
-        entry.name = name;
-        entry.address = kUsbAddress;
+        entry.type = typeId;
+        entry.transport = usb ? QStringLiteral("usb") : QStringLiteral("machine");
+        entry.name = ScaleTypeIds::scaleTypeName(type);
+        entry.address = usb ? ScaleAddress::kUsb : ScaleAddress::kMachine;
         m_scales.append(entry);
         scaleInfo(QString("Found %1 (%2)").arg(entry.name, entry.address));
-        emit scalesChanged();
     } else {
-        if (existing < 0) return;
-        m_scales.removeAt(existing);
-        scaleInfo(QStringLiteral("USB scale unplugged"));
-        emit scalesChanged();
+        scaleInfo(QStringLiteral("%1 is no longer attached").arg(row->name));
+        m_scales.erase(row);
     }
+    emit scalesChanged();
 }
 
 void BLEManager::probeMdnsForManualEntry() {
@@ -933,24 +929,18 @@ void BLEManager::connectToWifiScale(const QString& hostnameOrIp, const QString& 
 
 void BLEManager::connectToSavedScale() {
     if (m_savedScaleAddress.isEmpty() || m_savedScaleType.isEmpty()) return;
-    if (m_firmwareUpdateActive &&
-        !m_savedScaleAddress.startsWith(QStringLiteral("wifi:"), Qt::CaseInsensitive) &&
-        !m_savedScaleAddress.startsWith(QStringLiteral("usb:"), Qt::CaseInsensitive)) return;
+    const ScaleAddress::Kind kind = ScaleAddress::kind(m_savedScaleAddress);
+    if (m_firmwareUpdateActive && kind == ScaleAddress::Kind::Bluetooth) return;
 
-    // USB needs neither Bluetooth nor a direct-wake.
-    if (m_savedScaleAddress.startsWith(QStringLiteral("usb:"), Qt::CaseInsensitive)) {
-        // Bail BEFORE dropping the live scale if the USB scale isn't plugged in
-        // (UsbScaleManager would no-op). The USB entry is in m_scales only
-        // while probe-confirmed.
-        const bool usbPresent = std::any_of(m_scales.cbegin(), m_scales.cend(),
-            [](const ScaleEntry& e) { return e.transport == QStringLiteral("usb"); });
-        if (!usbPresent) {
-            scaleWarn(QStringLiteral("USB scale switch ignored — scale not plugged in"));
+    // An attached scale needs neither Bluetooth nor a direct-wake.
+    if (kind == ScaleAddress::Kind::Usb || kind == ScaleAddress::Kind::Machine) {
+        // Bail BEFORE dropping the live scale if this one isn't there: its row
+        // is in m_scales only while it is.
+        if (getScaleType(m_savedScaleAddress).isEmpty()) {
+            scaleWarn(QStringLiteral("Scale switch ignored — %1 is not attached").arg(m_savedScaleName));
             return;
         }
-        if (m_scaleDevice && m_scaleDevice->isConnected())
-            emit disconnectScaleRequested();
-        emit usbConnectRequested();
+        connectAttachedScale(m_savedScaleAddress);
         return;
     }
 
@@ -970,8 +960,7 @@ void BLEManager::connectToSavedScale() {
         return;
     }
     // BLE only: a WiFi scale needs no Bluetooth adapter.
-    if (!m_savedScaleAddress.startsWith(QStringLiteral("wifi:"), Qt::CaseInsensitive)
-        && !isBluetoothAvailable()) {
+    if (kind != ScaleAddress::Kind::Wifi && !isBluetoothAvailable()) {
         scaleWarn("Cannot switch scale — Bluetooth is powered off");
         emit errorOccurred(translateUiString("ble.error.bluetoothPoweredOff",
                                              "Bluetooth is powered off"));
@@ -1689,7 +1678,7 @@ void BLEManager::onScaleConnectionTimeout() {
     // WiFi-saved scale that didn't connect → one BLE scan for the same scale
     // family before FlowScale, once per saved-scale cycle.
     if (!manualWifiAttempt && !manualBleAttempt
-            && m_savedScaleAddress.startsWith(QStringLiteral("wifi:"), Qt::CaseInsensitive)) {
+            && ScaleAddress::isWifi(m_savedScaleAddress)) {
         // Browse HERE, at the failure, not on the next reconnect tick — that
         // tick may never come: once the fallback connects a BLE scale the
         // ladder stops calling tryDirectConnectToScale. A log shows two
@@ -1707,7 +1696,7 @@ void BLEManager::onScaleConnectionTimeout() {
                 return;
             }
             scaleRepeatFailure(QString("WiFi scale %1 unreachable — no saved Bluetooth scale to fall back to")
-                                   .arg(m_savedScaleAddress.mid(QStringLiteral("wifi:").size())),
+                                   .arg(ScaleAddress::wifiHost(m_savedScaleAddress)),
                                RepeatTier::Info, QStringLiteral("BLEManager"));
         }
     }
@@ -1735,10 +1724,7 @@ bool BLEManager::hasSavedBleScale() const {
     if (!m_savedScaleAddresses) return false;
     const QStringList addresses = m_savedScaleAddresses();
     return std::any_of(addresses.cbegin(), addresses.cend(), [](const QString& address) {
-        return !address.isEmpty()
-            && !address.startsWith(QLatin1String("wifi:"), Qt::CaseInsensitive)
-            && !address.startsWith(QLatin1String("usb:"), Qt::CaseInsensitive)
-            && !address.startsWith(QLatin1String("sim:"), Qt::CaseInsensitive);
+        return ScaleAddress::kind(address) == ScaleAddress::Kind::Bluetooth;
     });
 }
 
@@ -1746,9 +1732,7 @@ bool BLEManager::hasSavedBleScale() const {
 // a BLE primary is never moved onto WiFi, because Bluetooth is the more reliable transport.
 void BLEManager::beginWifiFallbackToBleScan() {
     if (m_firmwareUpdateActive) return;
-    const QString hostname = m_savedScaleAddress.startsWith(QStringLiteral("wifi:"), Qt::CaseInsensitive)
-        ? m_savedScaleAddress.mid(QStringLiteral("wifi:").size())
-        : QString();
+    const QString hostname = ScaleAddress::wifiHost(m_savedScaleAddress);
 
     // Bail BEFORE arming the fallback state, or the next user scan could
     // auto-connect a saved Decent BLE scale via isFallbackCandidate.
@@ -1857,7 +1841,7 @@ void BLEManager::cancelWifiProbe() {
 }
 
 bool BLEManager::connectedScaleIsWifiPrimary() const {
-    if (!m_savedScaleAddress.startsWith(QStringLiteral("wifi:"), Qt::CaseInsensitive))
+    if (!ScaleAddress::isWifi(m_savedScaleAddress))
         return false;
     if (!m_scaleDevice || !m_scaleDevice->isConnected()) return false;
     return m_scaleDevice->type()
@@ -1865,10 +1849,10 @@ bool BLEManager::connectedScaleIsWifiPrimary() const {
 }
 
 void BLEManager::switchToWifiPrimary() {
-    if (!m_savedScaleAddress.startsWith(QStringLiteral("wifi:"), Qt::CaseInsensitive)) {
+    if (!ScaleAddress::isWifi(m_savedScaleAddress)) {
         return;
     }
-    const QString hostname = m_savedScaleAddress.mid(QStringLiteral("wifi:").size());
+    const QString hostname = ScaleAddress::wifiHost(m_savedScaleAddress);
     scaleInfo(QStringLiteral("WiFi primary %1 reachable again — switching back from backup").arg(hostname));
 
     // The timer recovers a surprise failure (e.g. the IP reassigned between
@@ -2271,7 +2255,7 @@ void BLEManager::rebuildWifiScaleRows() {
     bool changed = false;
     for (const WifiScaleResult& r : m_wifiResults) {
         const QString key = WifiScaleResultUtil::normalizeHostname(r.hostname);
-        const QString address = QStringLiteral("wifi:") + key;
+        const QString address = ScaleAddress::forWifiHost(key);
         const QString name = QString("%1 (WiFi)").arg(labels.value(key, key));
 
         // Match on the saved-address handle, which is hostname-derived and so
@@ -2367,7 +2351,7 @@ void BLEManager::ensureWifiDiscovery() {
         [this](const WifiScaleResult& result) {
             const QString hostname = result.hostname;
             const QString resolvedAddress = result.address;
-            const QString address = QStringLiteral("wifi:") + hostname;
+            const QString address = ScaleAddress::forWifiHost(hostname);
             // Fields in full: a mismatch between hostname, resolved IP and saved
             // address IS the usual bug, and this fires per browse, not per
             // advertisement.
@@ -2479,8 +2463,8 @@ void BLEManager::tryDirectConnectToScale(bool allowDirectConnect) {
 
     QString deviceName = m_savedScaleName.isEmpty() ? m_savedScaleType : m_savedScaleName;
 
-    if (m_savedScaleAddress.startsWith(QStringLiteral("wifi:"), Qt::CaseInsensitive)) {
-        const QString hostname = m_savedScaleAddress.mid(QStringLiteral("wifi:").size());
+    if (ScaleAddress::isWifi(m_savedScaleAddress)) {
+        const QString hostname = ScaleAddress::wifiHost(m_savedScaleAddress);
         scaleRepeatFailure(QStringLiteral("Direct wake (WiFi): connecting to %1 "
                                           "(cached IP first, mDNS fallback)").arg(hostname),
                            RepeatTier::Info, QStringLiteral("BLEManager"));
@@ -2507,10 +2491,10 @@ void BLEManager::tryDirectConnectToScale(bool allowDirectConnect) {
         return;
     }
 
-    // USB reconnects via main.cpp's usbScaleAvailable handler.
-    if (m_savedScaleAddress.startsWith(QStringLiteral("usb:"), Qt::CaseInsensitive)) {
-        scaleDebug(QStringLiteral("Direct connect skipped — saved scale is USB; "
-                                  "reconnect is handled by UsbScaleManager"));
+    // A USB scale reconnects via main.cpp's usbScaleAvailable handler, and a
+    // machine's own with its machine.
+    if (!ScaleAddress::isDialable(m_savedScaleAddress)) {
+        scaleDebug(QStringLiteral("Direct connect skipped — %1 is attached, not dialed").arg(deviceName));
         return;
     }
 

@@ -101,9 +101,31 @@ The system SHALL name a Bengle wherever it shows or logs the machine's model, to
 - **WHEN** a Bengle owner submits a log
 - **THEN** one line states that a Bengle connected, with its raw model number, firmware build and whether it used Bluetooth or USB
 
-### Requirement: A Bengle can be simulated
+### Requirement: Screens show only what the connected machine has
 
-On builds that include the simulator, the system SHALL offer a choice to simulate a Bengle, next to Simulation Mode. The simulated Bengle SHALL report built-in scale weight, end a shot at the stop weight it was sent, and have no milk probe unless one is chosen. With one, it SHALL stop steam at the milk temperature it was sent. The choice SHALL take effect at the next launch, as Simulation Mode does.
+A control, card, page or message that applies to one kind of machine SHALL be shown, and offered by settings search, only while such a machine is connected. Where two kinds of machine need different controls for the same purpose, the system SHALL show one of them, never both and never a disabled one. The screen SHALL follow the connected machine without a restart. With no machine connected, the screens SHALL be those of a DE1.
+
+#### Scenario: Firmware with a Bengle
+
+- **WHEN** a Bengle is connected and the user opens Settings -> About
+- **THEN** one firmware card is shown, with the installed build, and nothing on it checks, updates or changes the channel of DE1 firmware
+
+#### Scenario: Firmware with a DE1
+
+- **WHEN** a DE1 is connected and the user opens Settings -> About
+- **THEN** the DE1 firmware card is shown and the card for machines without updates is not
+
+### Requirement: The simulated machine's model can be chosen
+
+On debug builds, Settings -> Debug SHALL offer a choice of which model to simulate: each DE1 model the system knows, and the Bengle. It SHALL be a DE1PRO until another is chosen. The choice SHALL be kept across restarts and SHALL take effect at once, as if that machine had connected.
+
+A simulated Bengle SHALL report built-in scale weight, end a shot at the stop weight it was sent, and have no milk probe unless one is chosen. With one, it SHALL stop steam at the milk temperature it was sent.
+
+#### Scenario: Choosing another model
+
+- **GIVEN** Simulation Mode with a simulated DE1PRO
+- **WHEN** the user chooses the Bengle
+- **THEN** the app shows and uses what it would with a connected Bengle, without a restart
 
 #### Scenario: Simulated shot
 
@@ -111,7 +133,7 @@ On builds that include the simulator, the system SHALL offer a choice to simulat
 - **THEN** the simulated machine ends the shot itself near 36 g
 - **AND** the app records the shot as stopped by weight
 
-#### Scenario: Builds without the simulator
+#### Scenario: Release builds
 
-- **WHEN** the build does not include the simulator
+- **WHEN** the build is not a debug build
 - **THEN** the choice is not shown and is not found by settings search

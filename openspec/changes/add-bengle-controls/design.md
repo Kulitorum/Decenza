@@ -59,7 +59,7 @@ Each follows the rules set by `add-bengle-machine`: pure translation, null on a 
 
 ### 2. Availability is a settings condition
 
-`SettingsSearchRegistry.conditions` gains one name per feature, bound to whether the connected machine has it. Cards already declare `availability` with such a name, and search already honours it.
+`SettingsSearchRegistry.conditions` gains one name per feature, bound to whether the connected machine has it, following the rule and the first such condition from `add-bengle-machine` (its design 12). Cards declare `availability` with that name, and search honours it.
 
 ### 3. Cup warmer: the app never turns it on by itself
 

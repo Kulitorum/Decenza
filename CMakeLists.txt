@@ -743,6 +743,7 @@ set(SOURCES
     src/ble/bletransport.cpp
     src/ble/scaledevice.cpp
     src/ble/scaledeviceproxy.cpp
+    src/ble/activescale.cpp
     src/ble/scales/scalefactory.cpp
     src/ble/scales/scaletypeids.cpp
     src/ble/scales/decentscale.cpp
@@ -768,6 +769,7 @@ set(SOURCES
     src/ble/scales/variaakuscale.cpp
     src/ble/scales/timemorescale.cpp
     src/ble/scales/flowscale.cpp
+    src/ble/scales/integratedscale.cpp
     src/ble/transport/scalebletransport.cpp
     src/ble/transport/qtscalebletransport.cpp
     src/core/asynclogger.cpp
@@ -1175,8 +1177,10 @@ set(HEADERS
     src/ble/bletransport.h
     src/ble/scaledevice.h
     src/ble/scaledeviceproxy.h
+    src/ble/activescale.h
     src/ble/scales/scalefactory.h
     src/ble/scales/scaletypeids.h
+    src/ble/scales/scaleaddress.h
     src/ble/scales/decentscale.h
     src/ble/scales/acaiascale.h
     src/ble/scales/felicitascale.h
@@ -1192,6 +1196,7 @@ set(HEADERS
     src/ble/scales/weightfeedwatchdog.h
     src/ble/scales/timemorescale.h
     src/ble/scales/flowscale.h
+    src/ble/scales/integratedscale.h
     src/ble/transport/scalebletransport.h
     src/ble/transport/qtscalebletransport.h
     src/core/asynclogger.h
@@ -1963,6 +1968,7 @@ set(QML_FILES
     qml/components/SettingsSearchEntries.js
     qml/components/SettingsSearchMatcher.mjs
     qml/components/SettingsCard.qml
+    qml/components/MachineSerialNumber.qml
     qml/components/ScrollDownIndicator.qml
     qml/components/SettingsActionRow.qml
 

@@ -55,5 +55,8 @@ as a DE1, with a warning. The model is forgotten on disconnect and on a Bluetoot
 - **A register every machine has:** `DE1::MMR` in `src/ble/protocol/de1characteristics.h`, as before.
 - **A register one machine has:** its `<machine>registers.h`, with a `RegisterInfo` row so the log names
   it and shows its unit. Log through `m_model->describeRegister()`, which finds both kinds.
+- **A feature one machine has:** a small interface in `machinemodel.h` that turns a request into
+  register writes, and a virtual that returns it or null (`integratedScale()`). Callers ask whether
+  it is there. `DE1Device` sends the writes.
 - **Data one machine sends:** an optional field on `ShotSample`, empty from the machines without it.
   Code that uses it asks whether the value is there, not which machine sent it.

@@ -1067,6 +1067,7 @@ private slots:
 
         // Not known yet is not a mismatch, but it is no reason to flash either.
         f.transport.setConnectedSim(false);
+        QVERIFY(!f.updater.unsupportedMachine());
         f.transport.setConnectedSim(true);
         QVERIFY(!f.updater.unsupportedMachine());
         QCOMPARE(f.updater.availableVersion(), 1352);
@@ -1074,6 +1075,10 @@ private slots:
         QTest::ignoreMessage(QtWarningMsg, refused);
         f.updater.startUpdate();
         QCOMPARE(f.updater.state(), state);
+
+        f.transport.answerRegister(DE1::MMR::MACHINE_MODEL, 3);
+        QVERIFY(!f.updater.unsupportedMachine());
+        QVERIFY(f.updater.updateAvailable());
     }
 
     // A failed flash may be the reason the machine no longer says what it is.

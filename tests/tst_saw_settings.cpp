@@ -819,7 +819,8 @@ private slots:
             ScaleType::Acaia, ScaleType::AcaiaPyxis, ScaleType::Felicita, ScaleType::Skale,
             ScaleType::HiroiaJimmy, ScaleType::Bookoo, ScaleType::SmartChef,
             ScaleType::Difluid, ScaleType::EurekaPrecisa, ScaleType::SoloBarista,
-            ScaleType::AtomheartEclair, ScaleType::VariaAku, ScaleType::Timemore,
+            ScaleType::AtomheartEclair, ScaleType::VariaAku, ScaleType::Integrated,
+            ScaleType::Timemore,
         };
         for (ScaleType t : all) {
             const QString id = ScaleTypeIds::scaleTypeId(t);

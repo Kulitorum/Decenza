@@ -19,6 +19,7 @@ QString scaleTypeId(ScaleType type) {
         case ScaleType::SoloBarista:     return QStringLiteral("solo_barista");
         case ScaleType::AtomheartEclair: return QStringLiteral("atomheart_eclair");
         case ScaleType::VariaAku:        return QStringLiteral("varia_aku");
+        case ScaleType::Integrated:      return QStringLiteral("integrated");
         case ScaleType::Timemore:        return QStringLiteral("timemore");
         case ScaleType::Unknown:         return QString();
     }
@@ -42,6 +43,7 @@ QString scaleTypeName(ScaleType type) {
         case ScaleType::SoloBarista:     return QStringLiteral("Solo Barista");
         case ScaleType::AtomheartEclair: return QStringLiteral("Atomheart Eclair");
         case ScaleType::VariaAku:        return QStringLiteral("Varia Aku");
+        case ScaleType::Integrated:      return QStringLiteral("Built-in Scale");
         case ScaleType::Timemore:        return QStringLiteral("Timemore");
         case ScaleType::Unknown:         return QStringLiteral("Unknown");
     }
@@ -55,7 +57,8 @@ constexpr ScaleType kAll[] = {
     ScaleType::Acaia, ScaleType::AcaiaPyxis, ScaleType::Felicita, ScaleType::Skale,
     ScaleType::HiroiaJimmy, ScaleType::Bookoo, ScaleType::SmartChef,
     ScaleType::Difluid, ScaleType::EurekaPrecisa, ScaleType::SoloBarista,
-    ScaleType::AtomheartEclair, ScaleType::VariaAku, ScaleType::Timemore,
+    ScaleType::AtomheartEclair, ScaleType::VariaAku, ScaleType::Integrated,
+    ScaleType::Timemore,
 };
 }  // namespace
 

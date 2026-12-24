@@ -19,7 +19,6 @@
     INT_FIELD(scaleBatteryLevel, -1)           \
     BOOL_FIELD(scaleCharging)                  \
     BOOL_FIELD(bleScaleConnectionFailed)       \
-    BOOL_FIELD(usbScaleConnected)              \
     STRING_FIELD(stateString, QString())       \
     STRING_FIELD(subStateString, QString())    \
     STRING_FIELD(primaryScaleAddress, QString())\

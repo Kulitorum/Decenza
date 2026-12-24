@@ -2,24 +2,24 @@
 
 ## ADDED Requirements
 
-### Requirement: A saved external scale is not pursued while the built-in scale serves
+### Requirement: Only the selected scale is pursued when a machine has its own
 
-While a machine with a built-in scale is connected, the system SHALL NOT scan for or connect to a saved external scale on its own. A connect the user asks for SHALL still go ahead. The saved scale SHALL be kept, and pursuit SHALL resume when a machine without a built-in scale connects.
+While the built-in scale is the selected scale, the system SHALL NOT scan for or connect to an external scale on its own. While an external scale is selected, the system SHALL pursue it as on a machine without a built-in scale.
 
-#### Scenario: Bengle connects with a saved scale
+#### Scenario: Built-in scale selected
 
-- **GIVEN** a saved Bluetooth scale that is advertising
-- **WHEN** a machine with a built-in scale is connected
-- **THEN** the system does not connect to the saved scale
-- **AND** the saved scale is still listed
+- **GIVEN** the built-in scale is selected and a known Bluetooth scale is advertising
+- **WHEN** the machine is connected
+- **THEN** the system does not connect to the Bluetooth scale
+
+#### Scenario: External scale selected
+
+- **GIVEN** the user selected a Bluetooth scale over the built-in scale
+- **WHEN** the Bluetooth scale starts advertising
+- **THEN** the system connects to it
 
 #### Scenario: Saved scale connected first
 
-- **GIVEN** the saved scale connected before the machine was identified
+- **GIVEN** a saved scale connected before the machine was identified for the first time
 - **WHEN** the machine turns out to have a built-in scale
-- **THEN** the system disconnects a scale it had connected on its own and uses the built-in scale
-
-#### Scenario: Back to a DE1
-
-- **WHEN** a DE1 connects after a machine with a built-in scale was in use
-- **THEN** the system pursues the saved scale as before
+- **THEN** the system disconnects the saved scale and uses the built-in scale

@@ -1229,8 +1229,8 @@ T.ApplicationWindow {
             // Users without a saved scale expect FlowScale
             if (Settings.primaryScaleAddress === "") return
             if (!Settings.showScaleDialogs) return
-            // A USB scale satisfies the requirement (not available on iOS)
-            if (Qt.platform.os !== "ios" && UsbScaleManager.scaleConnected) return
+            // Another scale (USB, built-in) serves meanwhile
+            if (ScaleDevice.connected && !ScaleDevice.isFlowScale) return
             // Fires only after a (re)connect has given up. A mid-session drop shows
             // "Scale Disconnected"; a never-connected startup "No scale detected".
             var popupId = root.scaleDropPending ? "scaleDisconnected" : "flowScale"
@@ -3373,7 +3373,8 @@ T.ApplicationWindow {
         enabled: AccessibilityManager.enabled
 
         function onConnectedChanged() {
-            if (ScaleDevice.connected) {
+            // The flow estimate is always connected
+            if (ScaleDevice.connected && !ScaleDevice.isFlowScale) {
                 AccessibilityManager.announce(trAnnounceScaleConnected.text + " " + ScaleDevice.name)
             }
             // Disconnection is handled by scaleDisconnectedDialog

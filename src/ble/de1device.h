@@ -268,6 +268,9 @@ public slots:
     bool goToSleep();
     void wakeUp();
 
+    // Zeroes the machine's own scale. Nothing happens on a machine without one.
+    void tareIntegratedScale();
+
     // Profile upload
     void uploadProfile(const Profile& profile);
     void clearCommandQueue();  // Clear all pending BLE commands (use when extraction starts)

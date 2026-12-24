@@ -2,7 +2,7 @@
 
 #include "machine/models/machinemodel.h"
 
-class BengleModel final : public MachineModel {
+class BengleModel final : public MachineModel, private IntegratedScaleFeature {
 public:
     QString name() const override { return QStringLiteral("Bengle"); }
 
@@ -18,6 +18,11 @@ public:
     double maxAutoFlowCalibration(int build) const override;
 
     const QList<DescaleStep>& descaleSteps() const override;
+
+    const IntegratedScaleFeature* integratedScale() const override { return this; }
+
+private:
+    RegisterWrite tare() const override;
 
 protected:
     const DE1::MMR::RegisterInfo* registerInfo(uint32_t address) const override;

@@ -15,15 +15,23 @@ QtObject {
         recentIds = [id].concat(recentIds.filter(function(r) { return r !== id })).slice(0, recentMax)
     }
 
-    // Platform/build conditions a SettingsCard's `availability` or an isAvailable() call in a row's
-    // `visible:` may name. The same name decides whether it is shown and whether search offers it.
+    // Its own property so `conditions` is rebuilt when it flips, not on every firmware progress
+    // update, which replaces the whole snapshot.
+    readonly property bool _noFirmwareUpdates: UpdateService.snapshot.firmware?.unsupportedMachine === true
+
+    // Platform, build and connected-machine conditions a SettingsCard's `availability` or an
+    // isAvailable() call in a row's `visible:` may name. The same name decides whether it is shown
+    // and whether search offers it.
     readonly property var conditions: ({
         "android": Qt.platform.os === "android",
         "windows": Qt.platform.os === "windows",
         "debugWindows": Qt.platform.os === "windows"
             && SettingsPreferencesService.preferences["app.isDebugBuild"] === true,
         "simulator": SettingsPreferencesService.preferences["app.simulatorAvailable"] === true,
-        "debug": SettingsPreferencesService.preferences["app.isDebugBuild"] === true
+        "debug": SettingsPreferencesService.preferences["app.isDebugBuild"] === true,
+        // One of the two firmware cards; with no machine, the DE1's.
+        "firmwareUpdates": !_noFirmwareUpdates,
+        "noFirmwareUpdates": _noFirmwareUpdates
     })
 
     // Out-of-settings destinations a `SettingsSearch.route` may name. SettingsPage dispatches each.

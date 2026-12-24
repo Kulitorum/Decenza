@@ -6,14 +6,16 @@
 #include <QPointer>
 #include <QString>
 
-// A stable QML identity for whichever scale is currently live. main() re-points it at a
-// FlowScale, a BLE, USB or simulated scale as hardware comes and goes; a QML_SINGLETON cannot be
-// re-pointed, so the singleton is this proxy.
+#include <optional>
+
+// A stable identity for whichever scale is currently live, for QML and for C++ listeners.
+// ActiveScale re-points it as hardware comes and goes; a QML_SINGLETON cannot be re-pointed, so
+// the singleton is this proxy.
 //
 // READ THIS BEFORE ADDING A NULL GUARD: the proxy is NEVER null. With no target every property
 // returns its disconnected default (`connected` false, `batteryLevel` -1, `name` empty), so a
 // guard on the OBJECT (`ScaleDevice !== null`, `typeof ScaleDevice !== "undefined"`) guards
-// nothing. Write `ScaleDevice.connected`. Same trap as USBManager in QML_GOTCHAS.md.
+// nothing. Write `ScaleDevice.connected`. See "registered singleton" in QML_GOTCHAS.md.
 //
 // Every public slot of ScaleDevice is forwarded, not just the ones QML calls today: a missing
 // one would parse in QML and silently do nothing (PR Kulitorum/Decenza#1687). If you add a
@@ -85,7 +87,7 @@ public slots:
 signals:
     void connectedChanged();
     void weightChanged(double weight);
-    void weightSampleReceived(double weight);
+    void weightSampleReceived(double weight, std::optional<double> measuredFlow = std::nullopt);
     void flowRateChanged(double rate);
     void batteryLevelChanged(int level);
     void chargingChanged(bool charging);

@@ -70,7 +70,7 @@ void WeightProcessor::clearAwaitingTare(bool zeroObserved, qint64 wallClockMs,
     if (zeroObserved) emit tareLanded();
 }
 
-void WeightProcessor::processWeight(double weight)
+void WeightProcessor::processWeight(double weight, std::optional<double> measuredFlow)
 {
     qint64 wallClock = m_wallClock();
 
@@ -373,10 +373,10 @@ void WeightProcessor::processWeight(double weight)
     ScaleFlow::append(m_weightSamples, {sampleTs, weight});
 
     // Compute flow rates (always, even outside extraction — for QML display and settling)
-    double flowRate = computeLSLR(1000);
+    const double flowRate = measuredFlow.value_or(computeLSLR(1000));
 
     const int shortWindowMs = ScaleFlow::shortWindowMs(m_weightSamples);
-    double flowRateShort = computeLSLR(shortWindowMs);
+    const double flowRateShort = measuredFlow.value_or(computeLSLR(shortWindowMs));
 
     emit flowRatesReady(weight, flowRate, flowRateShort);
 

@@ -3150,13 +3150,10 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
     const double currentEffective =
         m_settings->calibration()->effectiveFlowCalibration(profileName);
 
-    // Require a physical BLE scale (not FlowScale). FlowScale derives weight from
-    // the DE1's own pump model, so comparing machine flow against FlowScale weight
-    // would be circular and produce meaningless calibration values.
-    bool hasPhysicalScale = m_bleManager && m_bleManager->scaleDevice()
-                            && m_bleManager->scaleDevice()->isConnected()
-                            && m_bleManager->scaleDevice()->type() != "flow";
-    if (!hasPhysicalScale) {
+    // FlowScale derives weight from the DE1's own pump model, so comparing machine flow
+    // against it would be circular.
+    const ScaleDevice* scale = m_machineState ? m_machineState->scale() : nullptr;
+    if (!scale || !scale->isConnected() || scale->isFlowScale() || scale->isSimulated()) {
         // Counted (the MCP surface reads the count) but NOT logged: the [Scale]
         // lines already say no scale is connected, and noteAutoFlowCalRejection()'s
         // cumulative line carries the reason.
@@ -4944,14 +4941,10 @@ void MainController::onScaleWeightChanged(double weight) {
     // on a dedicated worker thread, feeding ShotTimingController via flowRatesReady.
 
     // FlowScale comparison logging, to validate the puck absorption model.
-    // Disabled with a physical BT scale connected (5Hz main-thread load on slow
-    // devices), and in simulator mode, where FlowScale never receives flow samples.
-    bool btScaleConnected = m_bleManager && m_bleManager->scaleDevice() &&
-                            m_bleManager->scaleDevice()->isConnected();
-    bool simulatorScaleActive = m_machineState->scale() &&
-                                m_machineState->scale()->type() == "simulated";
+    // Disabled with a real scale (5Hz main-thread load on slow devices), and with the
+    // simulated one, where FlowScale never receives flow samples.
     if (m_flowScale && m_extractionStarted && m_settings && m_settings->useFlowScale() &&
-        !btScaleConnected && !simulatorScaleActive) {
+        m_machineState->scale() == m_flowScale) {
         MachineState::Phase phase = m_machineState->phase();
         if (phase == MachineState::Phase::Preinfusion ||
             phase == MachineState::Phase::Pouring ||

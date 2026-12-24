@@ -8,6 +8,7 @@
 #include <QSet>
 #include <QDateTime>
 #include <functional>
+#include <optional>
 
 #include "core/logcollapse.h"
 #include "stepexitarbiter.h"
@@ -29,7 +30,9 @@ public:
     explicit WeightProcessor(QObject* parent = nullptr);
 
 public slots:
-    void processWeight(double weight);
+    // measuredFlow: g/s as the scale itself measures it, used in place of the slope of the
+    // weights. Such a scale may zero itself mid-shot, which a slope reads as negative flow.
+    void processWeight(double weight, std::optional<double> measuredFlow = std::nullopt);
     void configure(double targetWeight, int preinfuseFrameCount,
                    QVector<double> frameExitWeights,
                    QVector<FrameExitCondition> frameExitConditions,

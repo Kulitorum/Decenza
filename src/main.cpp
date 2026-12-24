@@ -226,10 +226,13 @@ extern "C" const char* __ubsan_default_options()
 #include "usb/usbdecentscale.h"
 #include "usb/serialtransport.h"
 #endif
+#include "ble/activescale.h"
 #include "ble/scaledevice.h"
 #include "ble/scales/scalefactory.h"
 #include "ble/scales/scaletypeids.h"
 #include "ble/scales/flowscale.h"
+#include "ble/scales/integratedscale.h"
+#include "ble/scales/scaleaddress.h"
 #include "ble/scales/decentscalewifi.h"
 #include "ble/refractometers/difluidr1.h"
 #include "ble/refractometers/difluidr2.h"
@@ -302,21 +305,13 @@ const char* graphicsApiName(QSGRendererInterface::GraphicsApi api)
     }
 }
 
-// True when the saved scale address is one the BLE/WiFi reconnect ladder can
-// actually dial; arming it for the others spins a timer that can only no-op:
-//   "usb:" — owned by UsbScaleManager, which reconnects via usbScaleAvailable.
-//   "sim:" — the debug simulator's synthetic primary, which
-//            BLEManager::tryDirectConnectToScale refuses.
-bool scaleAddressIsLadderDialable(const QString& address)
+// Makes a scale the one the app goes back to, in Settings and in BLEManager alike.
+void selectScale(Settings& settings, BLEManager& bleManager, const QString& address,
+                 const QString& type, const QString& name)
 {
-    return !address.isEmpty()
-        && !address.startsWith(QStringLiteral("usb:"), Qt::CaseInsensitive)
-        && !address.startsWith(QStringLiteral("sim:"), Qt::CaseInsensitive);
-}
-
-bool scaleAddressIsWifi(const QString& address)
-{
-    return address.startsWith(QStringLiteral("wifi:"), Qt::CaseInsensitive);
+    settings.addKnownScale(address, type, name);
+    settings.setPrimaryScale(address);
+    bleManager.setSavedScaleAddress(address, type, name);
 }
 
 // Called from BOTH places that create or re-adopt a WiFi scale driver.
@@ -1047,13 +1042,17 @@ int main(int argc, char *argv[])
     DIAG_DEBUG(APP, "main") << "Simulation mode:" << (settings.app()->simulationMode() ? "ON" : "off");
     de1Device.setSimulationMode(settings.app()->simulationMode());
     std::unique_ptr<ScaleDevice> physicalScale;
-    FlowScale flowScale;  // Virtual scale using DE1 flow data (fallback when no BLE scale)
+    FlowScale flowScale;  // Virtual scale using DE1 flow data (fallback when there is no other)
+    IntegratedScale builtInScale(&de1Device);
+    // Reached by QML through a static raw pointer that nothing nulls, so it has to outlive
+    // the engine.
+    ScaleDeviceProxy scaleProxy;
+    ActiveScale activeScale(flowScale, builtInScale, scaleProxy);
     ShotDataModel shotDataModel;
     SteamDataModel steamDataModel;
     SteamHealthTracker steamHealthTracker;
     MachineState machineState(&de1Device);
     machineState.setSettings(&settings);
-    machineState.setScale(&flowScale);  // Start with FlowScale, switch to physical scale if found
     flowScale.setSettings(&settings);
     ProfileStorage profileStorage;
 #ifndef Q_OS_IOS
@@ -1087,13 +1086,28 @@ int main(int argc, char *argv[])
                      });
 
     ShotTimingController timingController(&de1Device);
-    timingController.setScale(&flowScale);  // Start with FlowScale, switch to physical if found
     timingController.setSettings(&settings);
     timingController.setMachineState(&machineState);
     machineState.setTimingController(&timingController);
     mainController.setTimingController(&timingController);
     mainController.setBLEManager(&bleManager);
     mainController.setFlowScale(&flowScale);
+
+    // Everything that follows the scale connects to the proxy, once; ActiveScale changes
+    // the scale behind it.
+    const auto useActiveScale = [&machineState, &timingController, &scaleProxy]() {
+        machineState.setScale(scaleProxy.target());
+        timingController.setScale(scaleProxy.target());
+    };
+    QObject::connect(&scaleProxy, &ScaleDeviceProxy::targetChanged, &timingController, useActiveScale);
+    useActiveScale();
+    QObject::connect(&scaleProxy, &ScaleDeviceProxy::weightChanged,
+                     &mainController, &MainController::onScaleWeightChanged);
+    QObject::connect(&scaleProxy, &ScaleDeviceProxy::connectedChanged, &mainController,
+                     [&mainController, &scaleProxy]() {
+                         mainController.mqttClient()->onScaleConnectedChanged(
+                             scaleProxy.connected() && !scaleProxy.isFlowScale());
+                     });
 
     QObject::connect(&timingController, &ShotTimingController::weightSampleReady,
                      &shotDataModel, qOverload<double, double, double>(&ShotDataModel::addWeightSample));
@@ -1177,8 +1191,7 @@ int main(int argc, char *argv[])
     weightProcessor.moveToThread(&weightThread);
     weightThread.start();
 
-    // Initially FlowScale; reconnected when a physical scale is found
-    QObject::connect(&flowScale, &ScaleDevice::weightSampleReceived,
+    QObject::connect(&scaleProxy, &ScaleDeviceProxy::weightSampleReceived,
                      &weightProcessor, &WeightProcessor::processWeight);
 
     // WeightProcessor → DE1Device: stop-at-weight. DirectConnection on the worker, then a
@@ -1528,10 +1541,6 @@ int main(int argc, char *argv[])
         }
     }
 
-    // Disconnected if a physical scale is found
-    QObject::connect(&flowScale, &ScaleDevice::weightChanged,
-                     &mainController, &MainController::onScaleWeightChanged);
-
     ScreensaverVideoManager screensaverManager(&sharedNetworkManager, &settings, &profileStorage);
 #ifdef Q_OS_IOS
     // Restore screen brightness if the app crashed while dimmed
@@ -1785,9 +1794,6 @@ int main(int argc, char *argv[])
     // mainController.shotHistory() is not ready this early.
     FlowCalibrationModel flowCalibrationModel;
 
-    // The stable QML identity for whichever scale is live; callers below re-point it with
-    // setTarget(). Declared here for the same lifetime rule.
-    ScaleDeviceProxy scaleProxy;
     RefractometerProxy refractometerProxy;
 #if defined(Q_OS_IOS) || defined(Q_OS_MACOS)
     BelkaPortalDevice belkaPortal([] { return new CoreBluetoothScaleBleTransport(); });
@@ -1826,13 +1832,7 @@ int main(int argc, char *argv[])
     QObject::connect(server, &ShotServer::remoteObjectClientClosed,
                      &preparationSource, &NativePreparationServiceSource::closeClient);
     NativeHostSessionServiceSource hostSessionSource(settings, de1Device,
-        machineState, mainController, scaleProxy, bleManager,
-#ifndef Q_OS_IOS
-        &usbScaleManager,
-#else
-        nullptr,
-#endif
-        belkaPortal, accessibilityManager);
+        machineState, mainController, scaleProxy, bleManager, belkaPortal, accessibilityManager);
     NativeMachineControlServiceSource machineControlServiceSource(
         mainController, settings, machineState, de1Device,
         bleManager, batteryManager, scaleProxy);
@@ -1914,9 +1914,9 @@ int main(int argc, char *argv[])
     NativeSettingsConnectionsServiceSource settingsConnectionsSource(
         settings, bleManager, de1Device, scaleProxy, machineState,
 #ifndef Q_OS_IOS
-        &usbManager, &usbScaleManager,
+        &usbManager,
 #else
-        nullptr, nullptr,
+        nullptr,
 #endif
         belkaPortal, *mainController.hdsFirmwareUpdate());
     settingsConnectionsSource.setShotHistory(mainController.shotHistory());
@@ -2184,7 +2184,7 @@ int main(int argc, char *argv[])
     const auto scaleRampRunsUnderScreensaver =
         [&settings, &scaleReconnectAttempt, &reconnectDelays]() {
             return settings.keepScaleOn()
-                && !scaleAddressIsWifi(settings.scaleAddress())
+                && !ScaleAddress::isWifi(settings.scaleAddress())
                 && scaleReconnectAttempt < static_cast<int>(reconnectDelays.size());
         };
 
@@ -2263,11 +2263,11 @@ int main(int argc, char *argv[])
         }
         // Re-arming for an undialable address would spin forever, and
         // resetScaleConnectionState() would stop the BLE connection timer each tick.
-        if (!scaleAddressIsLadderDialable(settings.scaleAddress())) {
+        if (!ScaleAddress::isDialable(settings.scaleAddress())) {
             bleManager.scaleInfo(QStringLiteral(
                 "Scale reconnect: saved scale is not dialable by this ladder "
-                "(USB is handled by UsbScaleManager; sim: is the simulator's "
-                "synthetic entry) — stopping retries"), QStringLiteral("main"));
+                "(it arrives by cable, with its machine, or from the simulator) "
+                "— stopping retries"), QStringLiteral("main"));
             return;
         }
         // The bounded ramp changes retry spacing. On the endless tail, shared
@@ -2300,7 +2300,7 @@ int main(int argc, char *argv[])
             DIAG_DEBUG(SCALE, "main") << "Scale reconnect (startup): no saved address, skipping";
             return;
         }
-        if (!scaleAddressIsLadderDialable(settings.scaleAddress())) {
+        if (!ScaleAddress::isDialable(settings.scaleAddress())) {
             return;
         }
         if (scaleAutoReconnectSuppressed) {
@@ -2328,7 +2328,7 @@ int main(int argc, char *argv[])
         if (bleManager.isScaleSimulated())
             return;  // rising edge — the teardown in setScaleSimulated is correct
         // Armed against "sim:", the ladder ends in a "No Scale Found" dialog every 60 s.
-        if (!scaleAddressIsLadderDialable(settings.scaleAddress())
+        if (!ScaleAddress::isDialable(settings.scaleAddress())
             || scaleAutoReconnectSuppressed
             || scaleReconnectTimer.isActive())
             return;
@@ -2349,7 +2349,7 @@ int main(int argc, char *argv[])
                      [&settings, &bleManager, &scaleReconnectTimer,
                       &reconnectDelays, &scaleAutoReconnectSuppressed, &screensaverManager,
                       &machineState, &scaleHunting, scaleRampRunsUnderScreensaver]() {
-        if (!scaleAddressIsLadderDialable(settings.scaleAddress())) return;
+        if (!ScaleAddress::isDialable(settings.scaleAddress())) return;
         if (scaleAutoReconnectSuppressed) return;
         // Hunt: outside an operation the next attempt starts as this one fails.
         // Mid-operation the spaced ramp stands, sparing the DE1 link. Suspended,
@@ -2400,7 +2400,7 @@ int main(int argc, char *argv[])
                       &scaleAutoReconnectSuppressed](const QString& reason,
                                                      int firstDelayMs) {
         if (physicalScale && physicalScale->isConnected()) return;
-        if (!scaleAddressIsLadderDialable(settings.scaleAddress())) return;
+        if (!ScaleAddress::isDialable(settings.scaleAddress())) return;
         if (scaleAutoReconnectSuppressed) {
             // DEBUG: the screensaver usually closes BECAUSE the DE1 woke, a few
             // ms before the wake handler clears the hold and logs the restart.
@@ -2425,7 +2425,7 @@ int main(int argc, char *argv[])
     constexpr int kWifiPreferIntervalMs = 30000;
 
     auto onWifiBackupAndIdle = [&settings, &physicalScale, &machineState]() -> bool {
-        if (!scaleAddressIsWifi(settings.scaleAddress()))
+        if (!ScaleAddress::isWifi(settings.scaleAddress()))
             return false;
         if (!physicalScale || !physicalScale->isConnected())
             return false;                                  // nothing connected → reconnect machinery owns it
@@ -2445,7 +2445,7 @@ int main(int argc, char *argv[])
     QObject::connect(&wifiPreferTimer, &QTimer::timeout,
                      [&settings, &bleManager, onWifiBackupAndIdle]() {
         if (!onWifiBackupAndIdle()) return;
-        const QString hostname = settings.scaleAddress().mid(QStringLiteral("wifi:").size());
+        const QString hostname = ScaleAddress::wifiHost(settings.scaleAddress());
         const QString cachedIp = settings.network()->wifiScaleIp(hostname);
         if (cachedIp.isEmpty()) return;  // no cheap probe target (mDNS is unreliable here) — skip this cycle
         bleManager.probeWifiPrimaryReachable(cachedIp);
@@ -2594,31 +2594,25 @@ int main(int argc, char *argv[])
         }
     });
 
-    QObject::connect(&bleManager, &BLEManager::scaleDiscovered, handlerScope.get(),
-                     [&physicalScale, &flowScale, &machineState, &mainController, &bleManager, &settings, &timingController, &de1Device, &weightProcessor, &scaleProxy, &scaleReconnectTimer, &scaleReconnectAttempt, &scaleAutoReconnectSuppressed, &scaleLcdRestorePending, &screensaverManager
-                     // For the scale connection made below
-                     , handlerScopePtr = handlerScope.get()
 #ifndef Q_OS_IOS
-                     , &usbScaleManager
+    // The USB scale lives in UsbScaleManager, outside physicalScale. disconnectScale() keeps it
+    // AVAILABLE (still plugged in), and is unconditional because it also cancels a USB connect
+    // waiting on the DE1 probe.
+    const auto releaseUsbScale = [&usbScaleManager]() { usbScaleManager.disconnectScale(); };
+#else
+    const auto releaseUsbScale = []() {};
 #endif
-                     ](const QBluetoothDeviceInfo& device, const QString& type) {
+
+    QObject::connect(&bleManager, &BLEManager::scaleDiscovered, handlerScope.get(),
+                     [&physicalScale, &activeScale, &scaleProxy, &machineState, &bleManager, &settings, &de1Device, &weightProcessor, &scaleReconnectTimer, &scaleReconnectAttempt, &scaleAutoReconnectSuppressed, &scaleLcdRestorePending, &screensaverManager,
+                      // For the scale connection made below
+                      handlerScopePtr = handlerScope.get(),
+                      releaseUsbScale](const QBluetoothDeviceInfo& device, const QString& type) {
         // A fresh mDNS resolution (BLEManager::pendingWifiResolvedIp()) is dialed
         // first via connectToHost()'s preferredIp but never cached: the cache is
         // written only by verified connects (DecentScaleWifi::onRecognizedAsHds)
         // and eviction, so a stale scan-time IP cannot clobber a fresher one.
-#ifndef Q_OS_IOS
-        // Tear down an active USB scale FIRST: it lives in UsbScaleManager, outside
-        // physicalScale, and would otherwise keep feeding weight too.
-        // disconnectScale() keeps it AVAILABLE (still plugged in).
-        if (usbScaleManager.scale()) {
-            QObject::disconnect(usbScaleManager.scale(), &ScaleDevice::weightChanged,
-                                &mainController, &MainController::onScaleWeightChanged);
-            QObject::disconnect(usbScaleManager.scale(), &ScaleDevice::weightSampleReceived,
-                                &weightProcessor, &WeightProcessor::processWeight);
-        }
-        // Unconditional: also cancels a USB connect waiting on the DE1 probe.
-        usbScaleManager.disconnectScale();
-#endif
+        releaseUsbScale();
         // Single-scale invariant: at most one physical scale is connected at a
         // time. This caps concurrent forced-HIGH BLE links at two — DE1 + scale —
         // the proven-good PR Kulitorum/Decenza#1097 baseline; a third reintroduces
@@ -2637,10 +2631,7 @@ int main(int argc, char *argv[])
             if (ScaleFactory::resolveScaleType(physicalScale->type()) != ScaleFactory::resolveScaleType(type)) {
                 DIAG_DEBUG(SCALE, "main") << "Scale type changed from" << physicalScale->type() << "to" << type << "- creating new scale";
                 // IMPORTANT: Clear all references before deleting the scale to prevent dangling pointers
-                machineState.setScale(&flowScale);
-                timingController.setScale(&flowScale);
-                QObject::connect(&flowScale, &ScaleDevice::weightSampleReceived,
-                                 &weightProcessor, &WeightProcessor::processWeight);
+                activeScale.setExternal(nullptr);
                 bleManager.setScaleDevice(nullptr);
                 physicalScale.reset();
                 if (scaleReconnectTimer.isActive()) {
@@ -2655,9 +2646,6 @@ int main(int argc, char *argv[])
                 // Decent scale the type alternates every cycle. User-driven cases
                 // clear it in disconnectScaleRequested.
             } else {
-                machineState.setScale(physicalScale.get());
-                timingController.setScale(physicalScale.get());
-                scaleProxy.setTarget(physicalScale.get());
                 if (type == ScaleTypeIds::scaleTypeId(ScaleType::DecentScaleWifi)) {
                     if (auto* wifi = qobject_cast<DecentScaleWifi*>(physicalScale.get())) {
                         wireWifiScaleDriver(wifi, settings, bleManager);
@@ -2685,7 +2673,7 @@ int main(int argc, char *argv[])
         // A BLE identifier is the MAC/UUID.
         const bool isWifi = (type == ScaleTypeIds::scaleTypeId(ScaleType::DecentScaleWifi));
         const QString hostname = isWifi ? bleManager.pendingWifiHostname() : QString();
-        const QString deviceId = isWifi ? (QStringLiteral("wifi:") + hostname)
+        const QString deviceId = isWifi ? ScaleAddress::forWifiHost(hostname)
                                          : getDeviceIdentifier(device);
         // Hostname-derived label, so two WiFi scales are distinguishable in
         // Known Devices (see pendingWifiDisplayName()).
@@ -2704,21 +2692,18 @@ int main(int argc, char *argv[])
                 QStringLiteral("Validating manual WiFi scale at %1 — deferring persistence "
                                "until it answers as an HDS (%2)").arg(hostname, deviceId),
                 QStringLiteral("main"));
+        } else if (!isFallbackConnect) {
+            selectScale(settings, bleManager, deviceId, type, displayName);
         } else {
             settings.addKnownScale(deviceId, type, displayName);
-            if (!isFallbackConnect) {
-                settings.setPrimaryScale(deviceId);
-                bleManager.setSavedScaleAddress(deviceId, type, displayName);
-            } else {
-                bleManager.scaleInfo(
-                    QStringLiteral("WiFi fallback connected to %1 — saved WiFi primary %2 preserved")
-                        .arg(displayName, settings.scaleAddress()),
-                    QStringLiteral("main"));
-            }
+            bleManager.scaleInfo(
+                QStringLiteral("WiFi fallback connected to %1 — saved WiFi primary %2 preserved")
+                    .arg(displayName, settings.scaleAddress()),
+                QStringLiteral("main"));
         }
 
-        machineState.setScale(physicalScale.get());
-        timingController.setScale(physicalScale.get());
+        // Before the connectedChanged handler below, which names the scale that takes over.
+        activeScale.setExternal(physicalScale.get());
 
         // For auto-scan control
         bleManager.setScaleDevice(physicalScale.get());
@@ -2729,16 +2714,6 @@ int main(int argc, char *argv[])
         // the retry loop can't resolve.
         QObject::connect(physicalScale.get(), &ScaleDevice::errorOccurred,
                          &bleManager, &BLEManager::errorOccurred);
-
-        QObject::disconnect(&flowScale, &ScaleDevice::weightChanged,
-                            &mainController, &MainController::onScaleWeightChanged);
-        QObject::disconnect(&flowScale, &ScaleDevice::weightSampleReceived,
-                            &weightProcessor, &WeightProcessor::processWeight);
-
-        // Permanent for the scale's lifetime. The WeightProcessor connection is
-        // managed by the connectedChanged lambda below, to avoid double-connecting.
-        QObject::connect(physicalScale.get(), &ScaleDevice::weightChanged,
-                         &mainController, &MainController::onScaleWeightChanged);
 
         // Connection-priority backoff (#1093/#1176): feed the scale-agnostic
         // transport its detection inputs, with the transport as context so they
@@ -2779,7 +2754,7 @@ int main(int argc, char *argv[])
         }
 
         QObject::connect(physicalScale.get(), &ScaleDevice::connectedChanged, handlerScopePtr,
-                         [&physicalScale, &flowScale, &machineState, &bleManager, &mainController, &timingController, &weightProcessor, &scaleProxy, &scaleReconnectTimer, &scaleReconnectAttempt, &settings, &scaleAutoReconnectSuppressed, &scaleLcdRestorePending, &screensaverManager]() {
+                         [&physicalScale, &scaleProxy, &bleManager, &scaleReconnectTimer, &scaleReconnectAttempt, &settings, &scaleAutoReconnectSuppressed, &scaleLcdRestorePending, &screensaverManager]() {
             if (physicalScale && physicalScale->isConnected()) {
                 scaleReconnectTimer.stop();
                 scaleReconnectAttempt = 0;
@@ -2799,43 +2774,21 @@ int main(int argc, char *argv[])
                     physicalScale->wake();
                     scaleLcdRestorePending = false;
                 }
-                machineState.setScale(physicalScale.get());
-                timingController.setScale(physicalScale.get());
-                scaleProxy.setTarget(physicalScale.get());
-                QObject::disconnect(&flowScale, &ScaleDevice::weightChanged,
-                                    &mainController, &MainController::onScaleWeightChanged);
-                QObject::disconnect(&flowScale, &ScaleDevice::weightSampleReceived,
-                                    &weightProcessor, &WeightProcessor::processWeight);
-                QObject::connect(physicalScale.get(), &ScaleDevice::weightSampleReceived,
-                                 &weightProcessor, &WeightProcessor::processWeight);
-                mainController.mqttClient()->onScaleConnectedChanged(true);
                 settings.setUseFlowScale(false);
                 DIAG_DEBUG(SCALE, "main") << "Scale connected - switched to physical scale, disabled FlowScale";
             } else if (physicalScale) {
-                machineState.setScale(&flowScale);
-                timingController.setScale(&flowScale);
-                scaleProxy.setTarget(&flowScale);
-                QObject::disconnect(physicalScale.get(), &ScaleDevice::weightSampleReceived,
-                                    &weightProcessor, &WeightProcessor::processWeight);
-                QObject::connect(&flowScale, &ScaleDevice::weightChanged,
-                                 &mainController, &MainController::onScaleWeightChanged);
-                QObject::connect(&flowScale, &ScaleDevice::weightSampleReceived,
-                                 &weightProcessor, &WeightProcessor::processWeight);
-                mainController.mqttClient()->onScaleConnectedChanged(false);
                 emit bleManager.scaleDisconnected();
-                DIAG_DEBUG(SCALE, "main") << "Scale disconnected - switched to FlowScale";
+                DIAG_DEBUG(SCALE, "main") << "Scale disconnected - switched to" << scaleProxy.name();
                 // Not while the DE1-sleep handler holds the reconnect (see
                 // scaleAutoReconnectSuppressed); its wake branch re-arms it.
                 if (scaleAutoReconnectSuppressed) {
                     DIAG_DEBUG(SCALE, "main") << "Scale disconnect was deliberate (DE1-sleep) - auto-reconnect suppressed until DE1 wakes";
                 } else {
                     bleManager.requestScaleReconnectRampRestart(
-                        QStringLiteral("Scale disconnected, weight now estimated from flow"));
+                        QStringLiteral("Scale disconnected, now using %1").arg(scaleProxy.name()));
                 }
             }
         });
-
-        scaleProxy.setTarget(physicalScale.get());
 
         if (isWifi) {
             if (auto* wifi = qobject_cast<DecentScaleWifi*>(physicalScale.get())) {
@@ -2856,9 +2809,7 @@ int main(int argc, char *argv[])
                             QStringLiteral("Manual WiFi scale at %1 validated as HDS — "
                                            "committing persistence (%2)").arg(hostname, deviceId),
                             QStringLiteral("main"));
-                        settings.addKnownScale(deviceId, type, displayName);
-                        settings.setPrimaryScale(deviceId);
-                        bleManager.setSavedScaleAddress(deviceId, type, displayName);
+                        selectScale(settings, bleManager, deviceId, type, displayName);
                         emit bleManager.manualWifiValidationSucceeded(hostname);
                     },
                     Qt::SingleShotConnection);
@@ -2890,7 +2841,7 @@ int main(int argc, char *argv[])
 
     // Handle disconnect request when starting a new scan
     QObject::connect(&bleManager, &BLEManager::disconnectScaleRequested, handlerScope.get(),
-                     [&physicalScale, &flowScale, &machineState, &scaleProxy, &mainController, &bleManager, &timingController, &weightProcessor, &scaleReconnectTimer, &scaleReconnectAttempt, &scaleAutoReconnectSuppressed, &wasInSleep, &scaleLcdRestorePending]() {
+                     [&physicalScale, &activeScale, &bleManager, &scaleReconnectTimer, &scaleReconnectAttempt, &scaleAutoReconnectSuppressed, &wasInSleep, &scaleLcdRestorePending]() {
         scaleReconnectTimer.stop();
         // Clear the outgoing scale's sleep-related state, or the wake handler and
         // LCD-restore flag stay armed for a now-deleted scale.
@@ -2900,22 +2851,28 @@ int main(int argc, char *argv[])
         scaleReconnectAttempt = 0;
         if (physicalScale) {
             DIAG_DEBUG(SCALE, "main") << "Disconnecting scale before scan";
-            machineState.setScale(&flowScale);
-            timingController.setScale(&flowScale);
-            scaleProxy.setTarget(&flowScale);
-            // Disconnect first to avoid duplicate connections if connectedChanged fires during reset().
-            QObject::disconnect(&flowScale, &ScaleDevice::weightChanged,
-                                &mainController, &MainController::onScaleWeightChanged);
-            QObject::disconnect(&flowScale, &ScaleDevice::weightSampleReceived,
-                                &weightProcessor, &WeightProcessor::processWeight);
-            QObject::connect(&flowScale, &ScaleDevice::weightChanged,
-                             &mainController, &MainController::onScaleWeightChanged);
-            QObject::connect(&flowScale, &ScaleDevice::weightSampleReceived,
-                             &weightProcessor, &WeightProcessor::processWeight);
-            mainController.mqttClient()->onScaleConnectedChanged(false);
+            activeScale.setExternal(nullptr);
             bleManager.setScaleDevice(nullptr);
             physicalScale.reset();
         }
+    });
+
+    QObject::connect(&bleManager, &BLEManager::machineScaleSelected, handlerScope.get(),
+                     [&bleManager, &settings, releaseUsbScale]() {
+        releaseUsbScale();
+        selectScale(settings, bleManager, ScaleAddress::kMachine,
+                    ScaleTypeIds::scaleTypeId(ScaleType::Integrated),
+                    ScaleTypeIds::scaleTypeName(ScaleType::Integrated));
+    });
+    QObject::connect(&builtInScale, &ScaleDevice::connectedChanged, handlerScope.get(),
+                     [&builtInScale, &bleManager, &settings]() {
+        const bool attached = builtInScale.isConnected();
+        bleManager.setAttachedScaleAvailable(ScaleType::Integrated, attached);
+        // The first one ever seen is preferred to whatever was selected. After that the
+        // user's selection stands, and unselected it only fills in (see ActiveScale).
+        const bool firstTime = !settings.knownScaleAddresses().contains(ScaleAddress::kMachine);
+        if (attached && (firstTime || settings.scaleAddress() == ScaleAddress::kMachine))
+            bleManager.connectToScale(ScaleAddress::kMachine);
     });
 
     // === Refractometer (DiFluid R1 / R2 / RS) ===
@@ -3117,35 +3074,20 @@ int main(int argc, char *argv[])
 
 #ifndef Q_OS_IOS
     QObject::connect(&usbScaleManager, &UsbScaleManager::scaleDiscovered,
-                     [&physicalScale, &flowScale, &machineState, &mainController, &scaleProxy,
-                      &bleManager, &timingController, &weightProcessor, &settings](UsbDecentScale* usbScale) {
+                     [&physicalScale, &activeScale, &bleManager, &settings](UsbDecentScale* usbScale) {
         if (physicalScale && physicalScale->isConnected()) {
             bleManager.scaleDebug(QStringLiteral("USB scale available but a BLE scale is already "
                                                  "connected — ignoring"), QStringLiteral("main"));
             return;
         }
 
+        activeScale.setExternal(usbScale);
+
         // A disconnected BLE scale
         if (physicalScale) {
-            machineState.setScale(&flowScale);
-            timingController.setScale(&flowScale);
             bleManager.setScaleDevice(nullptr);
             physicalScale.reset();
         }
-
-        machineState.setScale(usbScale);
-        timingController.setScale(usbScale);
-        scaleProxy.setTarget(usbScale);
-
-        QObject::disconnect(&flowScale, &ScaleDevice::weightChanged,
-                            &mainController, &MainController::onScaleWeightChanged);
-        QObject::disconnect(&flowScale, &ScaleDevice::weightSampleReceived,
-                            &weightProcessor, &WeightProcessor::processWeight);
-
-        QObject::connect(usbScale, &ScaleDevice::weightChanged,
-                         &mainController, &MainController::onScaleWeightChanged);
-        QObject::connect(usbScale, &ScaleDevice::weightSampleReceived,
-                         &weightProcessor, &WeightProcessor::processWeight);
 
         // NOTE: deliberately NOT wiring usbScale's errorOccurred to the error
         // dialog: UsbDecentScale emits nothing there (#1658), and
@@ -3155,51 +3097,20 @@ int main(int argc, char *argv[])
 
         // Always set as primary: unlike BLE/WiFi there is no fallback path, so
         // selecting USB is always an explicit primary choice.
-        const QString kUsbScaleAddress = QStringLiteral("usb:decent");
-        const QString kUsbScaleType = QStringLiteral("decent-usb");
-        const QString kUsbScaleName = QStringLiteral("Half Decent Scale (USB)");
-        settings.addKnownScale(kUsbScaleAddress, kUsbScaleType, kUsbScaleName);
-        settings.setPrimaryScale(kUsbScaleAddress);
-        bleManager.setSavedScaleAddress(kUsbScaleAddress, kUsbScaleType, kUsbScaleName);
-
-        mainController.mqttClient()->onScaleConnectedChanged(true);
+        selectScale(settings, bleManager, ScaleAddress::kUsb, usbScale->type(), usbScale->name());
 
         bleManager.scaleInfo(QStringLiteral("Switched to USB scale: %1").arg(usbScale->name()),
                              QStringLiteral("main"));
     });
 
     QObject::connect(&usbScaleManager, &UsbScaleManager::scaleLost,
-                     [&physicalScale, &flowScale, &machineState, &mainController, &scaleProxy,
-                      &timingController, &weightProcessor, &usbScaleManager, &bleManager]() {
-        if (usbScaleManager.scale()) {
-            QObject::disconnect(usbScaleManager.scale(), &ScaleDevice::weightChanged,
-                                &mainController, &MainController::onScaleWeightChanged);
-            QObject::disconnect(usbScaleManager.scale(), &ScaleDevice::weightSampleReceived,
-                                &weightProcessor, &WeightProcessor::processWeight);
-        }
-
-        if (physicalScale && physicalScale->isConnected()) {
-            machineState.setScale(physicalScale.get());
-            timingController.setScale(physicalScale.get());
-            scaleProxy.setTarget(physicalScale.get());
-            bleManager.scaleInfo(QStringLiteral("USB scale lost — falling back to BLE scale"),
-                                 QStringLiteral("main"));
-        } else {
-            machineState.setScale(&flowScale);
-            timingController.setScale(&flowScale);
-            scaleProxy.setTarget(&flowScale);
-            QObject::connect(&flowScale, &ScaleDevice::weightChanged,
-                             &mainController, &MainController::onScaleWeightChanged);
-            QObject::connect(&flowScale, &ScaleDevice::weightSampleReceived,
-                             &weightProcessor, &WeightProcessor::processWeight);
-            bleManager.scaleInfo(QStringLiteral("USB scale lost — falling back to FlowScale"),
-                                 QStringLiteral("main"));
-            // Only on the FlowScale fallback: falling back to a connected BLE
-            // scale is a switch, not a disconnect.
-            emit bleManager.scaleDisconnected();
-        }
-
-        mainController.mqttClient()->onScaleConnectedChanged(false);
+                     [&physicalScale, &activeScale, &scaleProxy, &bleManager]() {
+        // Another scale was connected when it arrived, so it was never taken up.
+        if (physicalScale && physicalScale->isConnected()) return;
+        activeScale.setExternal(nullptr);
+        bleManager.scaleInfo(QStringLiteral("USB scale lost — now using %1").arg(scaleProxy.name()),
+                             QStringLiteral("main"));
+        emit bleManager.scaleDisconnected();
     });
 
     // USB scale presence (probe-confirmed, NOT connected): list it as selectable.
@@ -3207,8 +3118,8 @@ int main(int argc, char *argv[])
     // tested over Bluetooth/WiFi.
     QObject::connect(&usbScaleManager, &UsbScaleManager::usbScaleAvailable,
                      [&bleManager, &usbScaleManager, &settings]() {
-        bleManager.setUsbScaleAvailable(true, QStringLiteral("Half Decent Scale (USB)"));
-        if (settings.scaleAddress() == QStringLiteral("usb:decent")) {
+        bleManager.setAttachedScaleAvailable(ScaleType::DecentScaleUsb, true);
+        if (settings.scaleAddress() == ScaleAddress::kUsb) {
             bleManager.scaleInfo(QStringLiteral("USB scale available and is saved primary — "
                                                 "auto-connecting"), QStringLiteral("main"));
             usbScaleManager.connectToScale();
@@ -3219,7 +3130,7 @@ int main(int argc, char *argv[])
     });
     QObject::connect(&usbScaleManager, &UsbScaleManager::usbScaleUnavailable,
                      [&bleManager]() {
-        bleManager.setUsbScaleAvailable(false, QStringLiteral("Half Decent Scale (USB)"));
+        bleManager.setAttachedScaleAvailable(ScaleType::DecentScaleUsb, false);
     });
 
     QObject::connect(&bleManager, &BLEManager::usbConnectRequested,
@@ -3289,7 +3200,6 @@ int main(int argc, char *argv[])
     BLEManagerForeign::s_singletonInstance = &bleManager;
     DE1DeviceForeign::s_singletonInstance = &de1Device;
     ScaleDeviceForeign::s_singletonInstance = &scaleProxy;
-    scaleProxy.setTarget(&flowScale);  // FlowScale initially, re-pointed as hardware comes and goes
     MachineStateForeign::s_singletonInstance = &machineState;
     ShotDataModelForeign::s_singletonInstance = &shotDataModel;
     SteamDataModelForeign::s_singletonInstance = &steamDataModel;
@@ -3314,13 +3224,6 @@ int main(int argc, char *argv[])
     WidgetLibraryForeign::s_singletonInstance = &widgetLibrary;
     McpServerForeign::s_singletonInstance = &mcpServer;
     ShotHistoryExporterForeign::s_singletonInstance = &shotHistoryExporter;
-#ifndef Q_OS_IOS
-    // Absent on iOS (no src/usb/, no SerialPort), where evaluating the names is a ReferenceError;
-    // every QML call site is guarded on Qt.platform.os. See USBManagerForeign in
-    // contextsingletons_qml.h.
-    USBManagerForeign::s_singletonInstance = &usbManager;
-    UsbScaleManagerForeign::s_singletonInstance = &usbScaleManager;
-#endif
 
     // Declared above `engine` (see there); only the wiring is here, where its dependencies exist.
     flowCalibrationModel.setStorage(mainController.shotHistory());
@@ -3445,46 +3348,29 @@ int main(int argc, char *argv[])
         simulatedScalePtr = std::make_unique<SimulatedScale>();
         auto& simulatedScale = *simulatedScalePtr;
 
-        QObject::disconnect(&flowScale, &ScaleDevice::weightChanged,
-                            &mainController, &MainController::onScaleWeightChanged);
-        QObject::connect(&simulatedScale, &ScaleDevice::weightChanged,
-                         &mainController, &MainController::onScaleWeightChanged);
-
-        machineState.setScale(&simulatedScale);
-        timingController.setScale(&simulatedScale);
-        scaleProxy.setTarget(&simulatedScale);
-
         // Register as a known scale so UI gated on Settings.knownScales (keepScaleOn
         // toggle, alerts toggle, known-devices picker) is reachable in simulation.
         // Idempotent: addKnownScale dedupes by address. Removed on non-sim startup below.
-        const QString kSimulatedScaleAddress = QStringLiteral("sim:00:00:00:00:00:00");
-        settings.addKnownScale(kSimulatedScaleAddress,
+        settings.addKnownScale(ScaleAddress::kSimulated,
                                QStringLiteral("simulated"),
                                QStringLiteral("Simulated Scale"));
         if (settings.primaryScaleAddress().isEmpty()) {
-            settings.setPrimaryScale(kSimulatedScaleAddress);
+            settings.setPrimaryScale(ScaleAddress::kSimulated);
         }
 
-        QObject::disconnect(&flowScale, &ScaleDevice::weightSampleReceived,
-                            &weightProcessor, &WeightProcessor::processWeight);
-
-        // Disabled → isConnected()=false suppresses SAV skip, and weight signals
-        // are cut so SAW doesn't fire either.
-        auto applySimulatedScaleEnabled = [&de1Simulator, &simulatedScale, &weightProcessor, &settings]() {
+        // Disabled is a real "no external scale": the one that serves without it takes over.
+        auto applySimulatedScaleEnabled = [&de1Simulator, &simulatedScale, &activeScale, &settings]() {
             if (settings.app()->simulatedScaleEnabled()) {
                 simulatedScale.simulateConnection();
+                activeScale.setExternal(&simulatedScale);
                 QObject::connect(&de1Simulator, &DE1Simulator::scaleWeightChanged,
                                  &simulatedScale, &SimulatedScale::setSimulatedWeight,
                                  Qt::UniqueConnection);
-                QObject::connect(&simulatedScale, &ScaleDevice::weightSampleReceived,
-                                 &weightProcessor, &WeightProcessor::processWeight,
-                                 Qt::UniqueConnection);
             } else {
                 simulatedScale.simulateDisconnection();
+                activeScale.setExternal(nullptr);
                 QObject::disconnect(&de1Simulator, &DE1Simulator::scaleWeightChanged,
                                     &simulatedScale, &SimulatedScale::setSimulatedWeight);
-                QObject::disconnect(&simulatedScale, &ScaleDevice::weightSampleReceived,
-                                    &weightProcessor, &WeightProcessor::processWeight);
             }
         };
         QObject::connect(settings.app(), &SettingsApp::simulatedScaleEnabledChanged,
@@ -3527,7 +3413,7 @@ int main(int argc, char *argv[])
     // Purge the simulated-scale entry when not running in simulation mode, so a
     // prior simulation session's placeholder doesn't leak into the real connection UI.
     if (!settings.app()->simulationMode()) {
-        settings.removeKnownScale(QStringLiteral("sim:00:00:00:00:00:00"));
+        settings.removeKnownScale(ScaleAddress::kSimulated);
     }
 
 #ifdef Q_OS_ANDROID

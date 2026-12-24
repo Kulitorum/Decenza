@@ -21,6 +21,8 @@ Item {
         const value = updateTab.updateSnapshot.firmware
         return value || null
     }
+    readonly property string machineSerial: typeof updateTab.updateSnapshot.deviceSerialNumber === "string"
+                                            ? updateTab.updateSnapshot.deviceSerialNumber : ""
     // The replica snapshot is intentionally empty while disconnected. Keep
     // defaults for fields used by controls whose QML property type is strict.
     readonly property var app: {
@@ -377,6 +379,7 @@ Item {
                 title: TranslationManager.translate("firmware.card.title", "DE1 Firmware")
                 description: TranslationManager.translate("settings.search.firmwareDesc", "Check, update, or downgrade the DE1 machine firmware")
                 keywords: ["firmware", "de1", "update", "downgrade", "nightly", "stable", "flash", "serial", "serial number"]
+                availability: "firmwareUpdates"
                 showHeader: false
                 contentMargins: Theme.scaled(10)
                 spacing: Theme.scaled(4)
@@ -425,11 +428,6 @@ Item {
                                     .arg(updateTab.fw.availableVersion)
                                     .arg(updateTab.fw.installedVersion > 0 ? updateTab.fw.installedVersion : "—")
                             }
-                            if (updateTab.fw.unsupportedMachine) {
-                                return TranslationManager.translate(
-                                    "firmware.tab.unsupportedMachine",
-                                    "Firmware updates for this machine are not available in Decenza.")
-                            }
                             if (updateTab.fw.installedVersion > 0) {
                                 return TranslationManager.translate(
                                     "firmware.card.upToDate",
@@ -474,21 +472,43 @@ Item {
                     wrapMode: Text.WordWrap
                 }
 
-                // Selectable so the serial can be copied into a support message.
-                TextEdit {
-                    readonly property string serial: typeof updateTab.updateSnapshot.deviceSerialNumber === "string"
-                                                     ? updateTab.updateSnapshot.deviceSerialNumber : ""
+                MachineSerialNumber {
                     Layout.fillWidth: true
-                    text: serial !== ""
-                          ? TranslationManager.translate("settings.about.serialNumber", "Serial number: %1").arg(serial)
-                          : TranslationManager.translate("settings.about.serialUnknown", "Serial number unknown — connect DE1")
-                    readOnly: true
-                    selectByMouse: true
-                    font: Theme.captionFont
+                    serial: updateTab.machineSerial
+                }
+            }
+
+            // The same card for a machine Decenza has no firmware for: what is installed, no update.
+            SettingsCard {
+                searchId: "machineFirmware"
+                title: TranslationManager.translate("firmware.card.machineTitle", "Machine Firmware")
+                description: TranslationManager.translate("settings.search.machineFirmwareDesc", "Installed firmware and serial number of the connected machine")
+                keywords: ["firmware", "version", "serial", "serial number"]
+                availability: "noFirmwareUpdates"
+                contentMargins: Theme.scaled(10)
+                spacing: Theme.scaled(4)
+
+                Text {
+                    Layout.fillWidth: true
+                    text: TranslationManager.translate("firmware.tab.installed", "Installed: v%1")
+                          .arg(updateTab.fw && updateTab.fw.installedVersion > 0 ? updateTab.fw.installedVersion : "—")
+                    color: Theme.textColor
+                    font.pixelSize: Theme.scaled(13)
+                    wrapMode: Text.WordWrap
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: TranslationManager.translate("firmware.card.noUpdates", "Firmware updates for this machine are not available in Decenza.")
                     color: Theme.textSecondaryColor
-                    wrapMode: TextEdit.Wrap
-                    Accessible.role: Accessible.StaticText
-                    Accessible.name: text
+                    font.pixelSize: Theme.scaled(12)
+                    wrapMode: Text.WordWrap
+                }
+
+                MachineSerialNumber {
+                    visible: serial !== ""
+                    Layout.fillWidth: true
+                    serial: updateTab.machineSerial
                 }
             }
 

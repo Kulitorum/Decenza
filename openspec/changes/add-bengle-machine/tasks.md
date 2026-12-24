@@ -18,6 +18,7 @@ Builds and tests run through Qt Creator, asking first. Byte expectations come fr
 
 - [x] 2.1 Read the model number before `sendInitialSettings`; select the model; reset on disconnect and on a transport switch. Verify in `tst_de1device_mmrreads` with `MockTransport`: nothing but the read and the wake is written before the answer; an unanswered read ends in the DE1 path with a warning; a second machine is identified afresh.
 - [x] 2.2 Offer and start bundled firmware only for an identified machine whose family matches the manifest, leaving the retry of a started update alone. Show the build and a short explanation on the Firmware tab for a Bengle. Verify in `tst_firmwareupdater`: Bengle, unknown model, DE1, and retry after a failed flash.
+- [x] 2.3 One UI for the connected machine (design 12): a firmware card per kind of machine, each with its settings condition; the DE1 firmware dialog loses its branch for other machines. Verify: `settings_search_index.py` lists both cards with opposite conditions; the value behind them is tested in `tst_firmwareupdater` for a DE1, a Bengle, an unread model and no machine.
 
 ## 3. Bengle profile and shot data
 
@@ -27,11 +28,11 @@ Builds and tests run through Qt Creator, asking first. Byte expectations come fr
 
 ## 4. Built-in scale
 
-- [ ] 4.1 Add `IntegratedScale` with its type id (all three places in `scaletypeids.h`, plus its `sensorLag` entry). Verify: `tst_saw_settings` vocabulary test covers it.
-- [ ] 4.2 Switch to it on identification, to an external scale picked by hand, and back when that one disconnects. Verify: test the selection as one function rather than through `main.cpp`.
-- [ ] 4.3 Stop automatic pursuit in `tryDirectConnectToScale` while it serves, and undo an automatic connect that finished earlier. Resume for a DE1. Verify: tests for all three `device-reconnect` scenarios.
-- [ ] 4.4 Let a weight sample carry a measured flow and use it in `WeightProcessor`. Verify in `tst_weightprocessor`: a drop to zero mid-shot with steady measured flow gives no negative flow; scales without one behave as before.
-- [ ] 4.5 Count it as a configured scale for volume stops. Verify in `tst_machinestate`.
+- [x] 4.1 Add `IntegratedScale` with its type id (all three places in `scaletypeids.h`; it needs no `sensorLag` row, because the machine ends its shots). Verify: `tst_saw_settings` vocabulary test covers it.
+- [x] 4.2 Decide the active scale in one class (external if connected, else built-in, else flow estimate) and connect listeners to the scale proxy once, replacing the wiring repeated in `main.cpp`. Verify by test: each hand-over, that samples reach a listener once, and that a DE1 behaves as before.
+- [x] 4.3 List the built-in scale and make it selectable, as the USB scale is; select it on the first connection, disconnecting a scale that connected earlier. Read the kind of a saved address in one helper. Verify by test: the kinds of saved address and that a built-in one is never dialed (`tst_wifiscaleresult`). Selecting it in the list needs the running app: checked with the simulated Bengle in 8.3.
+- [x] 4.4 Let a weight sample carry a measured flow and use it in `WeightProcessor`. Verify in `tst_weightprocessor`: a drop to zero mid-shot with steady measured flow gives no negative flow; scales without one behave as before.
+- [x] 4.5 Confirm it counts as a configured scale for volume stops, which its saved address should give without new code. Verify in `tst_sav`.
 
 ## 5. The machine ends the shot
 
@@ -55,8 +56,8 @@ Builds and tests run through Qt Creator, asking first. Byte expectations come fr
 ## 8. Simulated Bengle
 
 - [ ] 8.1 Pass feature register writes to the simulator. Add the simulated Bengle: weight, weight flow, an optional milk probe (absent by default), stop at the received weight and milk temperature. Verify in `tst_de1simulator`: it stops only for a correctly scaled value.
-- [ ] 8.2 Add "Simulate a Bengle" to the Simulation Mode card, applied at the next launch, and under it "With milk probe", applied at once so that plugging one in can be tried. Verify: it is absent, and not searchable, without the simulator.
-- [ ] 8.3 Ask Jeff to start the desktop app with it on. Check a shot, a step with an exit weight, a tare, steam without a probe (ends on the pitcher's time) and with one (ends at 60 C), the Firmware tab, and the web client's Steam page.
+- [ ] 8.2 Add a picker for the simulated model to Settings -> Debug, beside Simulated Scale: every model in `machinemodels.cpp` and the Bengle, DE1PRO by default, applied at once. The version text names the chosen model. Add "Simulated Milk Probe", shown for a model that can have one and also applied at once. Verify: a test that a choice changes the model and is kept; both are absent, and not searchable, in a release build.
+- [ ] 8.3 Ask Jeff to start the desktop app and choose the Bengle. Check a shot, a step with an exit weight, a tare, steam without a probe (ends on the pitcher's time) and with one (ends at 60 C), that the About tab shows one firmware card, selecting another scale and back, and the web client's Steam page.
 
 ## 9. Finish
 

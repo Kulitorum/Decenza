@@ -206,6 +206,19 @@ private slots:
                  qPrintable(QString("Rising 2g/s should give ~2.0 flow, got %1").arg(flowRate)));
     }
 
+    // A scale that zeroes itself as the pour starts: the slope reads -5 g/s here.
+    void measuredFlowReplacesTheSlope() {
+        WeightProcessor wp;
+        installFakeClock(wp);
+        QSignalSpy spy(&wp, &WeightProcessor::flowRatesReady);
+        for (int i = 0; i < 8; ++i) {
+            wp.processWeight(8.0 - i, 1.5);
+            m_fakeClock += 200;
+        }
+        QCOMPARE(spy.last().at(1).toDouble(), 1.5);
+        QCOMPARE(spy.last().at(2).toDouble(), 1.5);
+    }
+
     // A bursty transport must not blind the short-flow estimate.
     //
     // Regression for the Half Decent WiFi scale: frames arrive several to a read,

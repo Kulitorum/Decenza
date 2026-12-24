@@ -6,34 +6,46 @@ Defines how the app uses a scale built into the espresso machine: when it is the
 
 ## ADDED Requirements
 
-### Requirement: The built-in scale is the scale
+### Requirement: The built-in scale is the preferred scale
 
-When a connected machine has a built-in scale and no external scale is connected, the system SHALL use the built-in scale for every feature that uses a connected scale. When the machine disconnects, the built-in scale SHALL be shown as disconnected.
+The first time a machine with a built-in scale connects, the system SHALL select the built-in scale, in place of any scale selected before, and SHALL keep the other scales in the list. While the built-in scale is selected, it SHALL be in use whenever that machine is connected, for every feature that uses a connected scale. When the machine disconnects, the built-in scale SHALL be shown as disconnected.
 
-#### Scenario: Machine connects
+#### Scenario: First connection
 
-- **WHEN** a machine with a built-in scale connects and no external scale is connected
-- **THEN** the weight readout shows the built-in scale's weight
-- **AND** the system does not estimate weight from flow
+- **GIVEN** a saved Bluetooth scale
+- **WHEN** a machine with a built-in scale connects for the first time
+- **THEN** the built-in scale is selected and the weight readout shows its weight
+- **AND** the Bluetooth scale is still listed
 
 #### Scenario: Machine disconnects
 
 - **WHEN** that machine disconnects
 - **THEN** the built-in scale is no longer shown as connected
 
-### Requirement: An external scale can be chosen by hand
+### Requirement: Another scale can be selected
 
-When the user connects an external scale by hand, the system SHALL use it in place of the built-in scale until it disconnects, and SHALL then return to the built-in scale.
+The system SHALL list the built-in scale with the other scales while its machine is connected, and SHALL let the user select any of them. The selection SHALL be kept across disconnections and restarts until the user selects another scale. While the selected scale is not connected, the system SHALL use the built-in scale rather than estimate weight from flow.
 
-#### Scenario: Picking an external scale
+#### Scenario: Selecting an external scale
 
-- **WHEN** the user picks an external scale from the device list while the built-in scale is in use
+- **WHEN** the user selects an external scale while the built-in scale is in use
 - **THEN** the external scale connects and becomes the active scale
+
+#### Scenario: The selection is kept
+
+- **GIVEN** the user selected an external scale on a machine with a built-in scale
+- **WHEN** the app restarts and both are available
+- **THEN** the external scale becomes the active scale
 
 #### Scenario: The external scale goes away
 
-- **WHEN** that external scale disconnects while the machine is still connected
-- **THEN** the built-in scale becomes the active scale again
+- **WHEN** the selected external scale disconnects while the machine is still connected
+- **THEN** the built-in scale becomes the active scale until the external scale returns
+
+#### Scenario: Selecting the built-in scale again
+
+- **WHEN** the user selects the built-in scale while an external scale is in use
+- **THEN** the external scale is disconnected and the built-in scale becomes the active scale
 
 ### Requirement: Taring the built-in scale
 

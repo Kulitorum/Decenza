@@ -22,6 +22,7 @@
 #include "bledeviceid.h"
 #include "core/logcollapse.h"
 #include "network/wifiscaleresult.h"
+#include "scales/scaleaddress.h"
 
 class ScaleDevice;
 class RefractometerDevice;
@@ -37,7 +38,7 @@ class AppleBtState;
 struct ScaleEntry {
     QBluetoothDeviceInfo device;  // Valid for BLE; default-constructed for WiFi.
     QString type;                 // e.g. "decent", "acaia", "decent-wifi"
-    QString transport;            // "ble" or "wifi"
+    QString transport;            // "ble", "wifi", "usb" or "machine"
     QString name;                 // Display name (carries " (WiFi)" suffix for WiFi entries)
     QString address;              // Routing handle: BLE MAC/UUID, or "wifi:<hostname>"
     // Defaults match the firmware's DNS-SD advertisement, so a scale found by
@@ -95,7 +96,7 @@ public:
     // entry. It is NOT a connectable address; callers acting on "a scale is
     // saved" must exclude it — hasSavedScale() alone is true for it.
     bool savedScaleIsSimulated() const {
-        return m_savedScaleAddress.startsWith(QStringLiteral("sim:"), Qt::CaseInsensitive);
+        return ScaleAddress::kind(m_savedScaleAddress) == ScaleAddress::Kind::Simulated;
     }
 
     // Optional. Translates errorOccurred strings; log lines stay in English.
@@ -361,10 +362,10 @@ public:
     ScaleDevice* scaleDevice() const { return m_scaleDevice; }
     void setScaleDevice(ScaleDevice* scale);
 
-    // Add or remove a synthetic USB scale row in the discovered-scales list,
-    // at the STABLE address "usb:decent" (transport "usb", type "decent-usb").
-    // Selecting it emits usbConnectRequested(); UsbScaleManager does the open.
-    void setUsbScaleAvailable(bool available, const QString& name);
+    // Add or remove the row of a scale that comes with something already attached:
+    // the USB scale, or the machine's own (ScaleType::Integrated). Selecting it
+    // emits usbConnectRequested() or machineScaleSelected().
+    void setAttachedScaleAvailable(ScaleType type, bool available);
 
     // A scan-initiated USB probe pass completed, so the composite `scanning`
     // property can drop its USB third. Safe when none is outstanding.
@@ -567,6 +568,8 @@ signals:
     // The user selected the synthetic USB scale entry. UsbScaleManager does
     // the connect and emits its own scaleDiscovered.
     void usbConnectRequested();
+    // The user selected the machine's own scale. Any other has been let go.
+    void machineScaleSelected();
 
     // Emitted when a scan wants USB probed alongside BLE and WiFi. main.cpp
     // owns UsbScaleManager, so BLEManager asks rather than calling directly.
@@ -640,6 +643,7 @@ private slots:
 
 private:
     bool isDE1Device(const QBluetoothDeviceInfo& device) const;
+    void connectAttachedScale(const QString& address);
     void startScaleConnectionTimer();
     void stopScaleConnectionTimer();
     QString getScaleType(const QBluetoothDeviceInfo& device) const;
@@ -673,7 +677,7 @@ public:
     static bool shouldBrowseOnReconnect(const QString& savedScaleAddress,
                                         bool directAttemptFailed,
                                         bool browseAlreadyRunning) {
-        if (!savedScaleAddress.startsWith(QStringLiteral("wifi:"), Qt::CaseInsensitive))
+        if (!ScaleAddress::isWifi(savedScaleAddress))
             return false;
         if (!directAttemptFailed) return false;
         if (browseAlreadyRunning) return false;
@@ -698,8 +702,7 @@ public:
     static bool browsedScaleIsSavedPrimary(const QString& hostname,
                                            const QString& savedScaleAddress) {
         if (savedScaleAddress.isEmpty() || hostname.isEmpty()) return false;
-        const QString address = QStringLiteral("wifi:") + hostname;
-        return address.compare(savedScaleAddress, Qt::CaseInsensitive) == 0;
+        return ScaleAddress::forWifiHost(hostname).compare(savedScaleAddress, Qt::CaseInsensitive) == 0;
     }
 
     /// Whether a connect should clear m_wifiDirectAttemptFailed, which gates

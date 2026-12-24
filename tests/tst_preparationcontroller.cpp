@@ -3,12 +3,16 @@
 #include <QSettings>
 #include <QRegularExpression>
 
+#include "ble/activescale.h"
 #include "ble/de1device.h"
 #include "ble/scaledeviceproxy.h"
+#include "ble/scales/integratedscale.h"
 #include "controllers/preparationcontroller.h"
 #include "core/settings.h"
 #include "machine/machinestate.h"
+#include "machine/models/bengle/bengleregisters.h"
 #include "mocks/MockScaleDevice.h"
+#include "mocks/MockTransport.h"
 #include "helpers/diagnosticcapture.h"
 
 namespace {
@@ -18,6 +22,29 @@ const QString kIdleRow = QStringLiteral("client-a/idleRow");
 class tst_PreparationController : public QObject
 {
     Q_OBJECT
+
+    // The scales as main() wires them, with nothing connected.
+    struct ScalesFixture {
+        MockTransport transport;
+        DE1Device machine;
+        MockScaleDevice flow;
+        MockScaleDevice external;
+        IntegratedScale builtIn{&machine};
+        ScaleDeviceProxy proxy;
+        ActiveScale active{flow, builtIn, proxy};
+
+        ScalesFixture()
+        {
+            machine.setTransport(&transport);
+            flow.mockSetConnected(true);
+        }
+
+        void connectMachine(uint32_t model)
+        {
+            transport.emitConnectedSim();
+            transport.answerRegister(DE1::MMR::MACHINE_MODEL, model);
+        }
+    };
 
     struct Fixture {
         DE1Device device;
@@ -115,6 +142,59 @@ private slots:
         AppSettings store;
         store.clear();
         store.sync();
+    }
+
+    void theActiveScaleFollowsWhatIsConnected()
+    {
+        ScalesFixture f;
+        QVERIFY(f.proxy.target() == &f.flow);
+        f.connectMachine(3);
+        QVERIFY(f.proxy.target() == &f.flow);
+        f.transport.setConnectedSim(false);
+
+        f.connectMachine(128);
+        QVERIFY(f.proxy.target() == &f.builtIn);
+        f.active.setExternal(&f.external);
+        QVERIFY(f.proxy.target() == &f.builtIn);
+        f.external.mockSetConnected(true);
+        QVERIFY(f.proxy.target() == &f.external);
+        f.external.markExpectedDisconnect();
+        f.external.mockSetConnected(false);
+        QVERIFY(f.proxy.target() == &f.builtIn);
+        f.external.mockSetConnected(true);
+        f.active.setExternal(nullptr);
+        QVERIFY(f.proxy.target() == &f.builtIn);
+
+        f.transport.setConnectedSim(false);
+        QVERIFY(f.proxy.target() == &f.flow);
+    }
+
+    void theBuiltInScaleWeighsAndTaresThroughItsMachine()
+    {
+        ScalesFixture f;
+        f.connectMachine(128);
+        QSignalSpy samples(&f.proxy, &ScaleDeviceProxy::weightSampleReceived);
+        // Decaid's golden packet, as in tst_shotsampledecode: 36.5 g at 1.8 g/s.
+        const QByteArray packet = QByteArray::fromHex(
+            "12340384028a00fa00af00b4242222602454232802480734ee109a01");
+        emit f.transport.dataReceived(Bengle::SHOT_SAMPLE, packet);
+        QCOMPARE(samples.count(), 1);
+        QCOMPARE(samples.first().at(0).toDouble(), 36.5);
+        QCOMPARE(samples.first().at(1).value<std::optional<double>>().value(), 1.8);
+
+        // The same command twice: the second must not be skipped as an unchanged setting.
+        f.transport.clearWrites();
+        f.proxy.tare();
+        f.proxy.tare();
+        const QList<QByteArray> tares = f.transport.writesFor(DE1::Characteristic::WRITE_TO_MMR);
+        QCOMPARE(tares.size(), 2);
+        for (const QByteArray& tare : tares)
+            QCOMPARE(tare.mid(1, 7), QByteArray::fromHex("80388c01000000"));
+
+        f.active.setExternal(&f.external);
+        f.external.mockSetConnected(true);
+        emit f.transport.dataReceived(Bengle::SHOT_SAMPLE, packet);
+        QCOMPARE(samples.count(), 1);
     }
 
     void milkDiagnosticsSummarizeSamplesAndRemoval()

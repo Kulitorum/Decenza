@@ -1882,6 +1882,15 @@ void DE1Device::writeMMR(uint32_t address, uint32_t value,
     m_transport->write(DE1::Characteristic::WRITE_TO_MMR, buildMMRPayload(address, value));
 }
 
+void DE1Device::tareIntegratedScale() {
+    const IntegratedScaleFeature* scale = m_model->integratedScale();
+    if (!scale) return;
+    const RegisterWrite tare = scale->tare();
+    // A command, not a setting: a repeat must not be skipped as unchanged.
+    m_lastMMRValues.remove(tare.address);
+    writeMMR(tare.address, tare.value, QStringLiteral("tare"));
+}
+
 void DE1Device::writeMMRUrgent(uint32_t address, uint32_t value, const QString& reason) {
     if (!m_transport) return;
 

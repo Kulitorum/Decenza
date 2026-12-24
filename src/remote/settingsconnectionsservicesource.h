@@ -19,7 +19,6 @@ class Settings;
 class RefractometerProxy;
 class ShotHistoryStorage;
 class USBManager;
-class UsbScaleManager;
 
 // Native implementation delegates to the application's existing managers.
 // `MachineControlService.scanForDevices()` remains the sole scan command.
@@ -31,7 +30,6 @@ public:
                                            DE1Device& de1Device, ScaleDeviceProxy& scaleDevice,
                                            MachineState& machineState,
                                            USBManager* usbManager,
-                                           UsbScaleManager* usbScaleManager,
                                            BelkaPortalDevice& portalDevice,
                                            HdsFirmwareUpdateController& hdsFirmwareUpdate,
                                            QObject* parent = nullptr);
@@ -68,7 +66,6 @@ private:
     MachineState& m_machineState;
 #ifndef Q_OS_IOS
     QPointer<USBManager> m_usbManager;
-    QPointer<UsbScaleManager> m_usbScaleManager;
 #endif
     BelkaPortalDevice& m_portalDevice;
     HdsFirmwareUpdateController& m_hdsFirmwareUpdate;

@@ -11,7 +11,6 @@ class MachineState;
 class MainController;
 class ScaleDeviceProxy;
 class BLEManager;
-class UsbScaleManager;
 class BelkaPortalDevice;
 class AccessibilityManager;
 
@@ -21,7 +20,7 @@ class NativeHostSessionServiceSource final : public HostSessionStateSimpleSource
 public:
     NativeHostSessionServiceSource(Settings& settings, DE1Device& device,
         MachineState& machineState, MainController& controller, ScaleDeviceProxy& scale,
-        BLEManager& ble, UsbScaleManager* usbScale, BelkaPortalDevice& portal,
+        BLEManager& ble, BelkaPortalDevice& portal,
         AccessibilityManager& accessibility, QObject* parent = nullptr);
     void setIdentity(const QString& packageId, const QString& hostId);
     void setAppearance(const QVariantMap& appearance);
@@ -29,8 +28,7 @@ public:
     static MachineUiSnapshot captureMachineUi(DE1Device& m_device,
         MachineState& m_machineState, MainController& m_mainController,
         ScaleDeviceProxy& m_scaleDeviceProxy, BLEManager& m_bleManager,
-        UsbScaleManager* m_usbScaleManager, Settings& m_settings,
-        BelkaPortalDevice& m_belkaPortal);
+        Settings& m_settings, BelkaPortalDevice& m_belkaPortal);
 
 private:
     void publish();
@@ -40,7 +38,6 @@ private:
     MainController& m_mainController;
     ScaleDeviceProxy& m_scaleDeviceProxy;
     BLEManager& m_bleManager;
-    UsbScaleManager* m_usbScaleManager = nullptr;
     BelkaPortalDevice& m_belkaPortal;
     AccessibilityManager& m_accessibility;
     QVariantMap m_appearance;

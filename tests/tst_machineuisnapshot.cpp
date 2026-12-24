@@ -92,7 +92,6 @@ QJsonObject validObject()
         {QStringLiteral("scaleBatteryLevel"), 67},
         {QStringLiteral("scaleCharging"), true},
         {QStringLiteral("bleScaleConnectionFailed"), false},
-        {QStringLiteral("usbScaleConnected"), true},
         {QStringLiteral("primaryScaleAddress"), QStringLiteral("AA:BB:CC:DD:EE:FF")},
         {QStringLiteral("controlContextId"), QString()}
     };
@@ -206,7 +205,6 @@ private slots:
         source.scaleConnected = true;
         source.scaleIsFlowScale = false;
         source.bleScaleConnectionFailed = false;
-        source.usbScaleConnected = true;
         source.primaryScaleAddress = QStringLiteral("AA:BB:CC:DD:EE:FF");
         source.controlContextId = QUuid::createUuid().toString(QUuid::WithoutBraces);
 
@@ -279,7 +277,6 @@ private slots:
         QCOMPARE(parsed.scaleConnected, source.scaleConnected);
         QCOMPARE(parsed.scaleIsFlowScale, source.scaleIsFlowScale);
         QCOMPARE(parsed.bleScaleConnectionFailed, source.bleScaleConnectionFailed);
-        QCOMPARE(parsed.usbScaleConnected, source.usbScaleConnected);
         QCOMPARE(parsed.primaryScaleAddress, source.primaryScaleAddress);
         QCOMPARE(parsed.controlContextId, source.controlContextId);
     }
@@ -367,7 +364,6 @@ private slots:
             {"scaleBatteryLevel", QStringLiteral("67")},
             {"scaleCharging", 0},
             {"bleScaleConnectionFailed", 0},
-            {"usbScaleConnected", QStringLiteral("true")},
             {"primaryScaleAddress", false},
             {"controlContextId", false}
         };

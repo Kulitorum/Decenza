@@ -85,6 +85,11 @@ const QList<DescaleStep>& BengleModel::descaleSteps() const
     return de1.descaleSteps();
 }
 
+RegisterWrite BengleModel::tare() const
+{
+    return {Bengle::MMR::SCALE_TARE, 1};
+}
+
 const DE1::MMR::RegisterInfo* BengleModel::registerInfo(uint32_t address) const
 {
     for (const auto& info : Bengle::MMR::kRegisters) {

@@ -459,7 +459,6 @@ ApplicationWindow {
     }
     Binding { target: ScaleDevice; property: "session"; value: session }
     Binding { target: BLEManager; property: "session"; value: session }
-    Binding { target: UsbScaleManager; property: "session"; value: session }
     Binding { target: ProfileManager; property: "session"; value: session }
     Binding { target: DE1Device; property: "session"; value: session }
     Binding { target: MachineState; property: "session"; value: session }

@@ -14,11 +14,11 @@ Duplication and needless complexity found in the code being moved is removed in 
 
 - Recognise a Bengle by the model number it reports, before any setting or profile is sent to it. A Bengle on a USB cable is found too.
 - Send profiles in the Bengle's format, and read its detailed shot data in place of the DE1's.
-- Use the built-in scale as the scale. A saved external scale is no longer connected automatically while a Bengle is connected; one can still be picked by hand.
+- Use the built-in scale as the scale, unless the user selects another one.
 - Let the Bengle end the shot at the target weight when its own scale is in use. Decenza's learned stop timing does not apply to those shots. Profile steps that advance by weight stay with Decenza.
 - When a milk probe is present, show its temperature while steaming and stop steam at a target milk temperature. A probe is optional; without one, steam works as it does today.
 - Never offer a Bengle the bundled DE1 firmware.
-- Add a simulated Bengle to Simulation Mode, so all of this can be used without the machine.
+- Let a debug build choose which model to simulate, a Bengle among them, so all of this can be used without the machine.
 
 **Not included:** Bengle firmware updates, the raw EBus debug port, and pump shaping. Decaid limits firmware updates to testers, a failed one could leave a machine unusable, and nobody here can test it. No profile or screen in Decaid sets pump shaping.
 
@@ -36,7 +36,8 @@ The machine's own features (cup warmer, lights, on-machine schedule, scale calib
 
 - `firmware-update`: bundled firmware is offered only once the machine has reported its model, and never to a Bengle.
 - `usb-device-discovery`: a Bengle on a cable is recognised by its USB identifiers and product name.
-- `device-reconnect`: a saved external scale is not pursued while a machine with a built-in scale is connected.
+- `device-reconnect`: an external scale is not pursued while the built-in scale is the selected one.
+- `settings-ui`: a setting that depends on the connected machine is hidden, on its tab and in search, while the machine lacks it.
 - `stop-at-weight-learning`: a shot the machine stopped still settles for its final weight, but teaches nothing.
 
 ## Impact

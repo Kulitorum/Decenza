@@ -23,8 +23,8 @@
 // live call in main.cpp; openspec/changes/archive/2026-07-29-fix-qmllint-usability/tasks.md §4
 // records how the last three were moved.
 //
-// On iOS, USBManager and UsbScaleManager are not registered at all: naming them includes
-// <QSerialPort>, which that platform does not build. A name whose INSTANCE is optional (PR
+// Nothing here may name a type from src/usb/: its headers include <QSerialPort>, which iOS does
+// not build, and that broke the v2.0.1 iOS release. A name whose INSTANCE is optional (PR
 // Kulitorum/Decenza#1687) uses decenzaOptionalSingleton() below.
 //
 // LIFETIME — READ BEFORE ADDING AN ENTRY
@@ -70,12 +70,6 @@
 #include "../ble/scaledeviceproxy.h"
 #include "../ble/refractometers/refractometerproxy.h"
 #include "../ble/belkaportaldevice.h"
-// usbmanager.h/usbscalemanager.h include <QSerialPort>, which iOS does not build; unguarded,
-// they broke the iOS release build. See the note above USBManagerForeign below.
-#ifndef Q_OS_IOS
-#include "../usb/usbmanager.h"
-#include "../usb/usbscalemanager.h"
-#endif
 
 // Guarded on DECENZA_SIMULATOR, which is what ghcsimulator.h itself guards on: the class drives
 // DE1Simulator and cannot exist without it. True for every desktop configuration and for Debug on
@@ -120,8 +114,7 @@ T* decenzaPublishedSingleton(T* instance, QJSEngine* engine, const char* qmlName
 // name main() unconditionally owns and wrong for one whose object is optional on a build that does
 // register the type — a qCritical on every launch would be noise reporting the intended state.
 //
-// GHCSimulator is the only caller. USBManager and UsbScaleManager register and publish behind
-// the SAME `#ifndef Q_OS_IOS`, so a null there is a real publish-order defect: they use the loud form.
+// GHCSimulator is the only caller.
 //
 // CRITICAL: a null instance does NOT make the name read as `undefined` in QML. The Qt 6.11.1
 // sources:
@@ -146,7 +139,7 @@ T* decenzaPublishedSingleton(T* instance, QJSEngine* engine, const char* qmlName
 //     if (typeof X !== "undefined" && X) X.doThing()  // passes, then throws
 //
 // The other case is the opposite and needs the opposite guard: a type NOT registered on the build
-// at all (USBManager and UsbScaleManager on iOS). The name then resolves to nothing, and
+// at all. The name then resolves to nothing, and
 // qv4qmlcontext.cpp:552-553 ends the lookup with `engine->throwReferenceError(name->toQString())`
 // — so the bare `X` in `X.doThing !== undefined` throws before the member is reached. Guard the
 // PLATFORM there. (`typeof X` happens to be honest in this case: Runtime::TypeofName::call clears
@@ -578,59 +571,6 @@ public:
         return decenzaPublishedSingleton(s_singletonInstance, engine, "McpServer");
     }
 };
-
-// USBManager and UsbScaleManager are declared inside `#ifndef Q_OS_IOS` in main.cpp, and these two
-// structs are behind the same guard, so the type and the instance appear and disappear together.
-// That is why they take decenzaPublishedSingleton() and not the quiet decenzaOptionalSingleton():
-// a null instance here is no longer a platform, it is a publish-order defect, and it should say so.
-//
-// The pair is NOT registered on iOS: the headers include <QSerialPort>, and iOS builds no part of
-// src/usb/ and links no SerialPort module (naming them there broke the v2.0.1 iOS build).
-//
-// So, as before PR Kulitorum/Decenza#1687: on iOS the NAMES do not resolve, so
-// evaluating one throws a ReferenceError (qv4qmlcontext.cpp:552-553) rather than reading
-// `undefined`. Both native QML reads (main.qml:1233, ScaleWeightItem.qml:48) short-circuit on
-// `Qt.platform.os` first; the settings page reads USB through its service instead. Keep it that
-// way, and never guard these two by the member alone.
-//
-// Nothing is lost on the qmllint gate, which runs on Linux where both types are registered.
-//
-// No PR-time job compiles iOS (the six-platform rule in CI_CD.md). Check a change here with
-// `gh workflow run release.yml -f platforms=ios --ref <branch> -f upload_to_release=false`.
-
-// 8 references across 1 QML file.
-#ifndef Q_OS_IOS
-struct USBManagerForeign
-{
-    Q_GADGET
-    QML_FOREIGN(USBManager)
-    QML_SINGLETON
-    QML_NAMED_ELEMENT(USBManager)
-
-public:
-    inline static USBManager* s_singletonInstance = nullptr;
-    static USBManager* create(QQmlEngine*, QJSEngine* engine)
-    {
-        return decenzaPublishedSingleton(s_singletonInstance, engine, "USBManager");
-    }
-};
-
-// 2 references across 2 QML files.
-struct UsbScaleManagerForeign
-{
-    Q_GADGET
-    QML_FOREIGN(UsbScaleManager)
-    QML_SINGLETON
-    QML_NAMED_ELEMENT(UsbScaleManager)
-
-public:
-    inline static UsbScaleManager* s_singletonInstance = nullptr;
-    static UsbScaleManager* create(QQmlEngine*, QJSEngine* engine)
-    {
-        return decenzaPublishedSingleton(s_singletonInstance, engine, "UsbScaleManager");
-    }
-};
-#endif // !Q_OS_IOS
 
 // 3 references in main.qml, plus GHCSimulatorWindow.qml which its own engine loads.
 //

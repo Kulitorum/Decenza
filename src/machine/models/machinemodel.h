@@ -12,6 +12,20 @@
 
 class Profile;
 
+struct RegisterWrite {
+    uint32_t address;
+    uint32_t value;
+};
+
+// Optional features. A model returns null for one its machine does not have.
+class IntegratedScaleFeature {
+public:
+    virtual RegisterWrite tare() const = 0;
+
+protected:
+    ~IntegratedScaleFeature() = default;
+};
+
 struct DescaleStep {
     DE1::SubState subState;
     int seconds;
@@ -46,6 +60,8 @@ public:
 
     // In the order the machine runs them within one cycle.
     virtual const QList<DescaleStep>& descaleSteps() const = 0;
+
+    virtual const IntegratedScaleFeature* integratedScale() const { return nullptr; }
 
     // A register for a log line, by name and in its own unit.
     QString describeAddress(uint32_t address) const {

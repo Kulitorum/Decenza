@@ -213,9 +213,9 @@ void MachineState::setScale(ScaleDevice* scale) {
 }
 
 void MachineState::syncServingScale() {
-    // A closure, not a pushed value: main.cpp swaps the serving scale at a dozen sites and
-    // connectedChanged fires independently, so a pushed value would go stale the first
-    // time one was missed. Raw identity only; the fallback belongs to SettingsCalibration.
+    // A closure, not a pushed value: connectedChanged fires independently of a change of
+    // scale, so a pushed value could go stale. Raw identity only; the fallback belongs to
+    // SettingsCalibration.
     if (!m_settings || !m_settings->calibration())
         return;
     m_settings->calibration()->setServingScaleTypeProvider([this]() -> QString {
@@ -1099,8 +1099,8 @@ void MachineState::checkStopAtVolume() {
         && !m_settings->scaleAddress().isEmpty()) return;
 
     // Basic profiles with a scale skip SAV (de1app's skip_sav_check): their volume (e.g.
-    // 36ml in Default) is invisible to users and fires at ~15g in the cup. SimulatedScale
-    // and USB scales have no saved address, so the isConnected() term covers them.
+    // 36ml in Default) is invisible to users and fires at ~15g in the cup. A simulated
+    // scale may have no saved address, so the isConnected() term covers it.
     bool isBasicProfile = (m_profileType == QLatin1String("settings_2a")
                         || m_profileType == QLatin1String("settings_2b"));
     bool scaleConfigured = (m_settings && !m_settings->scaleAddress().isEmpty())

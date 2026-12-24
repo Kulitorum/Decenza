@@ -112,8 +112,8 @@ private slots:
         MockScaleDevice scale;
         WeightProcessor wp;
         configureActiveShot(wp);
-        QObject::connect(&scale, &ScaleDevice::weightChanged,
-                         &wp, &WeightProcessor::processWeight);
+        QObject::connect(&scale, &ScaleDevice::weightChanged, &wp,
+                         [&wp](double weight) { wp.processWeight(weight); });
 
         QSignalSpy confirmed(&wp, &WeightProcessor::scaleFeedStallConfirmed);
 
