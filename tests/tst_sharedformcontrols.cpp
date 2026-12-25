@@ -37,7 +37,52 @@ private slots:
     void boxTextsFollowTheShownNumber();
     void stringBrowserRefreshRetainsRowsAndAcceptsDeferredChanges();
     void stringBrowserEditingRowSurvivesScrollingOffscreen();
+    void aStopDoesNotWaitForAStart();
 };
+
+void NumericAccessibilityRegression::aStopDoesNotWaitForAStart()
+{
+    QFile file(QFINDTESTDATA("../qml/components/MachineFeatureWrite.qml"));
+    QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
+    QString write = qmlBlock(QString::fromUtf8(file.readAll()), QStringLiteral("QtObject {"));
+    write.replace(QStringLiteral("MachineFeaturesService"), QStringLiteral("root.service"));
+    write.replace(QStringLiteral("TranslationManager"), QStringLiteral("root"));
+    const QString fixture = QStringLiteral(R"(
+import QtQml
+QtObject {
+    id: root
+    property var sent: []
+    property int failures: 0
+    function translate(key, fallback) { return fallback }
+    property QtObject service: QtObject {
+        property bool ready: true
+        property var snapshot: ({})
+        signal operationCompleted(string requestId, string operation, bool success, var result, string reason)
+        function execute(feature, operation, args) { root.sent.push(operation); return "" + root.sent.length }
+    }
+    property QtObject write: %1
+    function run() {
+        write.feature = "scaleCalibration"
+        write.failed.connect(() => ++failures)
+        write.submit("start", {})
+        write.submit("start", {})
+        write.submitNow("cancel", {})
+        service.operationCompleted("1", "start", false, null, "notTaken")
+        const waiting = write.busy
+        service.operationCompleted("2", "cancel", true, null, "")
+        return [sent.join(), failures, waiting, write.busy].join(" ")
+    }
+})").arg(write.replace(QStringLiteral("required property string feature"),
+                       QStringLiteral("property string feature")));
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(fixture.toUtf8(), QUrl());
+    std::unique_ptr<QObject> object(component.create());
+    QVERIFY2(object, qPrintable(component.errorString()));
+    QVariant result;
+    QVERIFY(QMetaObject::invokeMethod(object.get(), "run", Q_RETURN_ARG(QVariant, result)));
+    QCOMPARE(result.toString(), QStringLiteral("start,cancel 0 true false"));
+}
 
 void NumericAccessibilityRegression::hostEchoesAndCommittedSteps()
 {

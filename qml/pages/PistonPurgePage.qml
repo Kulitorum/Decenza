@@ -102,5 +102,5 @@ MachineProcedurePage {
     stopAccessibleName: TranslationManager.translate("pistonPurge.stop.accessible", "Stop the piston purge")
 
     onStartRequested: submit("start", {})
-    onStopRequested: submit("stop", {})
+    onStopRequested: stop("stop")
 }

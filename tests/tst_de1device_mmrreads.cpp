@@ -794,6 +794,18 @@ private slots:
         QCOMPARE(f.shown("task"), QStringLiteral("firstSensor"));
         QCOMPARE(f.feature.execute(QStringLiteral("cancel"), {}), QString());
         QCOMPARE(f.transport.registerWrites(), (Writes{{SCALE_CAL_COMMAND, 0}}));
+        f.report(0x000000FF);
+
+        // While the weight is on its way: it is not measured once confirmed.
+        f.begin(0x000000FF, 0x01000FFF);
+        f.report(0x05020001);
+        QCOMPARE(f.start(), QString());
+        f.transport.clearWrites();
+        QCOMPARE(f.feature.execute(QStringLiteral("cancel"), {}), QString());
+        QCOMPARE(f.transport.registerWrites(), (Writes{{SCALE_CAL_COMMAND, 0}}));
+        f.report(0x000000FF);
+        QVERIFY(f.transport.registerWrites().isEmpty());
+        QCOMPARE(f.shown("task"), QStringLiteral("zero"));
     }
 
     // An older Bengle never answers a register it lacks.
