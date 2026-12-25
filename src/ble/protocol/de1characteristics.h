@@ -247,6 +247,14 @@ namespace MMR {
     constexpr uint32_t USB_CHARGER          = 0x803854;  // USB charger on/off (1=on, 0=off)
     constexpr uint32_t REFILL_KIT           = 0x80385C;
 
+// In place of a divisor, for a number that only reads in hex.
+constexpr int kColor = -1;   // #RRGGBB
+constexpr int kPacked = -2;  // several fields in one register
+
+inline QString packedText(uint32_t value) {
+    return QStringLiteral("0x%1").arg(value, 8, 16, QLatin1Char('0'));
+}
+
 // A register's NAME, SCALE and UNIT, in one table, so a log line carries the
 // quantity rather than a raw address and number. These logs are read by users'
 // AI assistants, which act on them.
@@ -256,10 +264,6 @@ namespace MMR {
 // evidenced by the code that WRITES the register (the UI slider's displayText,
 // or the caller's own ×10), not by the value's magnitude — STEAM_FLOW reads
 // like tenths and is hundredths (SteamPage.qml flowToDisplay divides by 100).
-// In place of a divisor, for a number that only reads in hex.
-constexpr int kColor = -1;   // #RRGGBB
-constexpr int kPacked = -2;  // several fields in one register
-
 struct RegisterInfo {
     uint32_t address;
     const char* name;
@@ -330,7 +334,7 @@ inline QString describeRegister(uint32_t address, uint32_t value, const Register
     } else if (info->divisor == kColor) {
         derived = QStringLiteral("#%1").arg(value, 6, 16, QLatin1Char('0'));
     } else if (info->divisor == kPacked) {
-        derived = QStringLiteral("0x%1").arg(value, 8, 16, QLatin1Char('0'));
+        derived = packedText(value);
     } else if (info->divisor == 1) {
         derived = QStringLiteral("%1 %2").arg(value).arg(QString::fromUtf8(info->unit));
     } else if (info->divisor > 1) {

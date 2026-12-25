@@ -55,6 +55,7 @@ protected:
     void send(const QList<RegisterWrite>& writes);
     void logInfo(const QString& text) const;
     void logWarning(const QString& text) const;
+    static QString onOff(std::optional<bool> value);
 
     virtual QList<uint32_t> registers() const = 0;
     virtual QList<uint32_t> liveRegisters() const = 0;

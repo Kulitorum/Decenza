@@ -22,6 +22,12 @@ MachineFeature::MachineFeature(DE1Device* machine, const QString& name, QObject*
 void MachineFeature::logInfo(const QString& text) const { DE1_INFO_STDERR_DYN(m_name, text); }
 void MachineFeature::logWarning(const QString& text) const { DE1_WARN_STDERR_DYN(m_name, text); }
 
+QString MachineFeature::onOff(std::optional<bool> value)
+{
+    if (!value) return QStringLiteral("unknown");
+    return *value ? QStringLiteral("on") : QStringLiteral("off");
+}
+
 QString MachineFeature::execute(const QString&, const QVariantMap&)
 {
     return QStringLiteral("unsupportedOperation");

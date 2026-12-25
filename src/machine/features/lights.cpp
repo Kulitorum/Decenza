@@ -51,7 +51,7 @@ Lights::Pair Lights::pairOf(const LightsState& colours, bool asleep)
 
 QVariantMap Lights::snapshot() const
 {
-    QVariantMap map{{QStringLiteral("saving"), saving()}, {QStringLiteral("known"), known()}};
+    QVariantMap map{{QStringLiteral("known"), known()}};
     for (const Light& light : kLights)
         if (state().*light.colour)
             map.insert(QLatin1String(light.name), colourName(state().*light.colour));

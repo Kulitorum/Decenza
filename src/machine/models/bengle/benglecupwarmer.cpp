@@ -20,26 +20,20 @@ public:
 
     bool read(uint32_t address, std::optional<uint32_t> value, CupWarmerState& state) const override
     {
-        const auto flag = [value]() -> std::optional<bool> {
-            return value ? std::optional(*value != 0) : std::nullopt;
-        };
-        const auto number = [value]() -> std::optional<int> {
-            return value ? std::optional(static_cast<int>(*value)) : std::nullopt;
-        };
         switch (address) {
-        case CUP_WARMER_ON: state.on = flag(); return true;
-        case CUP_WARMER_TARGET: state.targetC = number(); return true;
+        case CUP_WARMER_ON: state.on = Bengle::flag(value); return true;
+        case CUP_WARMER_TARGET: state.targetC = Bengle::number(value); return true;
         case CUP_WARMER_TEMPERATURE:
             state.plateC.reset();
-            if (const auto tenths = number(); tenths && *tenths > 0) state.plateC = *tenths / 10.0;
+            if (const auto tenths = Bengle::number(value); tenths && *tenths > 0) state.plateC = *tenths / 10.0;
             return true;
         case CUP_WARMER_FAULT:
             state.fault.reset();
             if (value) state.fault = fault(*value);
             return true;
-        case WARM_AHEAD_ON: state.warmAhead = flag(); return true;
-        case WARM_AHEAD_MINUTES: state.warmAheadMinutes = number(); return true;
-        case WARM_AHEAD_HEATING: state.warmingAhead = flag(); return true;
+        case WARM_AHEAD_ON: state.warmAhead = Bengle::flag(value); return true;
+        case WARM_AHEAD_MINUTES: state.warmAheadMinutes = Bengle::number(value); return true;
+        case WARM_AHEAD_HEATING: state.warmingAhead = Bengle::flag(value); return true;
         default: return false;
         }
     }

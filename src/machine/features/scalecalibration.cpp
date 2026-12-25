@@ -48,11 +48,10 @@ QString inWords(const std::optional<ScaleCalibrationState::Report>& report)
         progress = QStringLiteral(", %1, %2 s left")
                        .arg(report->settling ? QStringLiteral("settling") : QStringLiteral("averaging"))
                        .arg(report->secondsLeft);
-    return QStringLiteral("%1, sensor %2%3, problem %4 (0x%5)")
+    return QStringLiteral("%1, sensor %2%3, problem %4 (%5)")
         .arg(stepName(report->step),
              report->sensor == 0 ? QStringLiteral("none") : QString::number(report->sensor),
-             progress, problemName(report->problem))
-        .arg(report->raw, 8, 16, QLatin1Char('0'));
+             progress, problemName(report->problem), DE1::MMR::packedText(report->raw));
 }
 
 } // namespace
@@ -87,7 +86,6 @@ QVariantMap ScaleCalibration::snapshot() const
         map.insert(QStringLiteral("step"), stepName(state().report->step));
         map.insert(QStringLiteral("stepNumber"), state().report->stepNumber);
         map.insert(QStringLiteral("sensor"), state().report->sensor);
-        map.insert(QStringLiteral("settling"), state().report->settling);
         map.insert(QStringLiteral("secondsLeft"), state().report->secondsLeft);
         map.insert(QStringLiteral("problemNumber"), state().report->problemNumber);
     }

@@ -14,13 +14,10 @@ public:
 
     bool read(uint32_t address, std::optional<uint32_t> value, WakeScheduleState& state) const override
     {
-        const auto number = [value]() -> std::optional<int> {
-            return value ? std::optional(static_cast<int>(*value)) : std::nullopt;
-        };
         switch (address) {
-        case CLOCK: state.clock = number(); return true;
-        case SCHEDULE_ON: state.on = value ? std::optional(*value != 0) : std::nullopt; return true;
-        case SLEEP_AFTER_IDLE: state.idleMinutes = number(); return true;
+        case CLOCK: state.clock = Bengle::number(value); return true;
+        case SCHEDULE_ON: state.on = Bengle::flag(value); return true;
+        case SLEEP_AFTER_IDLE: state.idleMinutes = Bengle::number(value); return true;
         default: return false;
         }
     }

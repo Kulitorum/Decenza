@@ -133,10 +133,9 @@ void WakeSchedule::forget()
 
 QString WakeSchedule::describe() const
 {
-    const QString unknown = QStringLiteral("unknown");
     const auto idle = state().idleMinutes;
     return QStringLiteral("schedule %1, sleep after idle %2")
-        .arg(!state().on ? unknown : *state().on ? QStringLiteral("on") : QStringLiteral("off"),
-             !idle ? unknown : *idle == 0 ? QStringLiteral("never")
+        .arg(onOff(state().on),
+             !idle ? QStringLiteral("unknown") : *idle == 0 ? QStringLiteral("never")
                                           : QStringLiteral("%1 min").arg(*idle));
 }

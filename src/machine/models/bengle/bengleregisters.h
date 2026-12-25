@@ -17,24 +17,24 @@ constexpr uint32_t STOP_WEIGHT = 0x803864;  // The machine ends the shot here; k
 constexpr uint32_t SCALE_TARE  = 0x80388C;  // Write 1
 constexpr uint32_t MILK_TARGET = 0x8038A8;  // The machine ends the steam here
 
-// "Kept" survives a power cycle. A build that lacks a register never answers a read of it and
+// "Stored" survives a power cycle. A build that lacks a register never answers a read of it and
 // ignores a write (Decaid, doc/plans/archive/bengle-feature-completion/).
-constexpr uint32_t CUP_WARMER_TARGET      = 0x803874;  // Kept
+constexpr uint32_t CUP_WARMER_TARGET      = 0x803874;  // Stored
 constexpr uint32_t CUP_WARMER_ON          = 0x8038AC;  // Off after each power cycle
 constexpr uint32_t CUP_WARMER_TEMPERATURE = 0x8038CC;  // 0 or less is no reading. Decaid only
 constexpr uint32_t CUP_WARMER_FAULT       = 0x8038B8;  // de1app only: 1 open or short, 2 runaway
-constexpr uint32_t WARM_AHEAD_ON          = 0x8038D0;  // Kept
-constexpr uint32_t WARM_AHEAD_MINUTES     = 0x8038D4;  // Kept
+constexpr uint32_t WARM_AHEAD_ON          = 0x8038D0;  // Stored
+constexpr uint32_t WARM_AHEAD_MINUTES     = 0x8038D4;  // Stored
 constexpr uint32_t WARM_AHEAD_HEATING     = 0x8038D8;  // Decaid only
 
 constexpr uint32_t FRONT_LIGHT_SHOWN  = 0x803890;
 constexpr uint32_t REAR_LIGHT_SHOWN   = 0x803894;
-constexpr uint32_t FRONT_LIGHT_AWAKE  = 0x803898;  // Kept, as the three below
+constexpr uint32_t FRONT_LIGHT_AWAKE  = 0x803898;  // Stored, as the three below
 constexpr uint32_t REAR_LIGHT_AWAKE   = 0x80389C;
 constexpr uint32_t FRONT_LIGHT_ASLEEP = 0x8038A0;
 constexpr uint32_t REAR_LIGHT_ASLEEP  = 0x8038A4;
 
-constexpr uint32_t SLEEP_AFTER_IDLE = 0x8038BC;  // Kept
+constexpr uint32_t SLEEP_AFTER_IDLE = 0x8038BC;  // Stored
 constexpr uint32_t CLOCK            = 0x8038C0;  // Seconds since Sunday 0:00 local; lost with power
 constexpr uint32_t ADD_WAKE_PERIOD  = 0x8038C4;  // day << 22 | start minute << 11 | end minute
 constexpr uint32_t SCHEDULE_ON      = 0x8038C8;  // Writing 0 also clears the periods

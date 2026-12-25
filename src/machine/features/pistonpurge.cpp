@@ -45,10 +45,9 @@ QString resultName(Result result)
 QString inWords(const std::optional<PistonPurgeState::Status>& status)
 {
     if (!status) return QStringLiteral("no status");
-    return QStringLiteral("purge %1, cause %2, last result %3 (0x%4)")
+    return QStringLiteral("purge %1, cause %2, last result %3 (%4)")
         .arg(status->required ? QStringLiteral("required") : QStringLiteral("not required"),
-             causeName(status->cause), resultName(status->result))
-        .arg(status->raw, 8, 16, QLatin1Char('0'));
+             causeName(status->cause), resultName(status->result), DE1::MMR::packedText(status->raw));
 }
 
 } // namespace
@@ -224,7 +223,7 @@ void PistonPurge::forget()
 QString PistonPurge::describe() const
 {
     if (!state().support) return QStringLiteral("nothing about its features");
-    return QStringLiteral("features 0x%1, piston purge %2")
-        .arg(state().support->raw, 8, 16, QLatin1Char('0'))
-        .arg(offered() ? QStringLiteral("supported") : QStringLiteral("not supported"));
+    return QStringLiteral("features %1, piston purge %2")
+        .arg(DE1::MMR::packedText(state().support->raw),
+             offered() ? QStringLiteral("supported") : QStringLiteral("not supported"));
 }

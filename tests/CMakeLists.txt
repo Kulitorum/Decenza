@@ -117,12 +117,6 @@ set(MACHINE_SOURCES
     ${CMAKE_SOURCE_DIR}/src/machine/models/bengle/benglewakeschedule.cpp
     ${CMAKE_SOURCE_DIR}/src/machine/models/bengle/benglescalecalibration.cpp
     ${CMAKE_SOURCE_DIR}/src/machine/models/bengle/benglepistonpurge.cpp
-    ${CMAKE_SOURCE_DIR}/src/machine/features/machinefeature.cpp
-    ${CMAKE_SOURCE_DIR}/src/machine/features/cupwarmer.cpp
-    ${CMAKE_SOURCE_DIR}/src/machine/features/lights.cpp
-    ${CMAKE_SOURCE_DIR}/src/machine/features/wakeschedule.cpp
-    ${CMAKE_SOURCE_DIR}/src/machine/features/scalecalibration.cpp
-    ${CMAKE_SOURCE_DIR}/src/machine/features/pistonpurge.cpp
 )
 
 set(BLE_SOURCES
@@ -654,6 +648,19 @@ add_decenza_test(tst_simulatedscale
     tst_simulatedscale.cpp
 )
 
+# Shared by tst_de1simulator and tst_de1device_mmrreads. The models they drive stay in
+# decenza_testlib: DE1Device needs those everywhere.
+add_library(decenza_machinefeatureslib STATIC
+    ${CMAKE_SOURCE_DIR}/src/machine/features/machinefeature.cpp
+    ${CMAKE_SOURCE_DIR}/src/machine/features/cupwarmer.cpp
+    ${CMAKE_SOURCE_DIR}/src/machine/features/lights.cpp
+    ${CMAKE_SOURCE_DIR}/src/machine/features/wakeschedule.cpp
+    ${CMAKE_SOURCE_DIR}/src/machine/features/scalecalibration.cpp
+    ${CMAKE_SOURCE_DIR}/src/machine/features/pistonpurge.cpp
+)
+set_target_properties(decenza_machinefeatureslib PROPERTIES AUTOMOC ON AUTOMOC_PATH_PREFIX OFF)
+target_link_libraries(decenza_machinefeatureslib PUBLIC decenza_testlib)
+
 # --- tst_de1simulator: simulator frame stepping ---
 # The simulator drives every shot pulled without a machine, so a fault here reads
 # as a fault in the profile — which is exactly how the zero-length-frame bug was
@@ -661,6 +668,7 @@ add_decenza_test(tst_simulatedscale
 add_decenza_test(tst_de1simulator
     tst_de1simulator.cpp
 )
+target_link_libraries(tst_de1simulator PRIVATE decenza_machinefeatureslib)
 
 # --- tst_livesteamcoach: during-steam coaching milestones, gating, completion ---
 add_decenza_test(tst_livesteamcoach
@@ -1105,6 +1113,7 @@ add_decenza_test(tst_de1device_mmrreads
     tst_de1device_mmrreads.cpp
     mocks/MockTransport.h
 )
+target_link_libraries(tst_de1device_mmrreads PRIVATE decenza_machinefeatureslib)
 
 # --- tst_shotsampledecode: SetMixTemp/SetHeadTemp offsets in both BLE specs ---
 add_decenza_test(tst_shotsampledecode
@@ -1800,6 +1809,7 @@ set(DECENZA_TESTLIB_PCH_REUSERS
     decenza_refractometerlib
     decenza_mcpserverlib
     decenza_aimanagertestlib
+    decenza_machinefeatureslib
 )
 if(DECENZA_ENABLE_PCH)
     foreach(_lib IN LISTS DECENZA_TESTLIB_PCH_REUSERS)

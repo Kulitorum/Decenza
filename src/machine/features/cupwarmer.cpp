@@ -31,7 +31,6 @@ int CupWarmer::targetC() const
 QVariantMap CupWarmer::snapshot() const
 {
     QVariantMap map{
-        {QStringLiteral("saving"), saving()},
         {QStringLiteral("targetC"), targetC()},
         {QStringLiteral("minC"), kMinC},
         {QStringLiteral("maxC"), kMaxC},
@@ -95,9 +94,6 @@ void CupWarmer::forget()
 QString CupWarmer::describe() const
 {
     const QString unknown = QStringLiteral("unknown");
-    const auto onOff = [&unknown](const std::optional<bool>& value) {
-        return !value ? unknown : *value ? QStringLiteral("on") : QStringLiteral("off");
-    };
     return QStringLiteral("%1, target %2, plate %3, fault %4, warm ahead %5, lead %6")
         .arg(onOff(state().on),
              state().targetC ? QStringLiteral("%1 C").arg(*state().targetC) : unknown,
