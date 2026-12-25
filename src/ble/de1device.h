@@ -517,10 +517,9 @@ private:
         return QString::fromLatin1(name ? name : "Unknown");
     }
 
-    // One-shot MMR read with timeout + bounded retry for the post-connect
-    // informational reads (GHC info, machine identity, heater voltage,
-    // refill-kit status), so a dropped READ_FROM_MMR notification (e.g. the
-    // post-connect subscription race) cannot leave a value silently missing.
+    // One-shot MMR read with timeout + bounded retry, so a dropped READ_FROM_MMR
+    // notification (e.g. the post-connect subscription race) cannot leave a value
+    // silently missing.
     // See docs/CLAUDE_MD/BLE_PROTOCOL.md (harden-de1-ble-reliability).
     void issueMMRReadWithRetry(uint32_t address, const QString& reason,
                                std::optional<uint32_t> written = std::nullopt);

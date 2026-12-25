@@ -1055,15 +1055,16 @@ void DE1Device::finishIdentification() {
 }
 
 void DE1Device::parseMMRResponse(const QByteArray& data) {
-    if (data.size() < 5) return;
+    // Incomplete is no answer: the read stays pending and is asked again.
+    if (data.size() < 8) {
+        MMR_LOG(QStringLiteral("read: incomplete answer ignored: %1")
+                    .arg(QString::fromLatin1(data.toHex(' '))));
+        return;
+    }
 
     const uint8_t* d = reinterpret_cast<const uint8_t*>(data.constData());
-
     const uint32_t address = registerAddress(data);
-
-    // Four-byte registers answer little-endian; a shorter reply carries no value.
-    const bool hasValue = data.size() >= 8;
-    const uint32_t value = hasValue ? qFromLittleEndian<uint32_t>(d + 4) : 0;
+    const uint32_t value = qFromLittleEndian<uint32_t>(d + 4);
 
     if (address == DE1::MMR::GHC_INFO) {
         m_ghcStatusKnown = true;
@@ -1099,11 +1100,11 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
         }
     }
     // 1300 = pcb 1.3
-    else if (address == DE1::MMR::CPU_BOARD_MODEL && hasValue) {
+    else if (address == DE1::MMR::CPU_BOARD_MODEL) {
         m_cpuBoardModel = value;
         rebuildVersionLine3();
     }
-    else if (address == DE1::MMR::MACHINE_MODEL && hasValue) {
+    else if (address == DE1::MMR::MACHINE_MODEL) {
         const MachineModel* previous = m_model;
         selectModel(static_cast<int>(value));
         rebuildVersionLine3();
@@ -1111,7 +1112,7 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
         // already sent were in the wrong format.
         if (m_model != previous) m_awaitingModel = true;
     }
-    else if (address == DE1::MMR::FIRMWARE_VERSION && hasValue) {
+    else if (address == DE1::MMR::FIRMWARE_VERSION) {
         m_firmwareBuildNumber = static_cast<int>(value);
         rebuildVersionLine3();
         // INFO: what anyone asks for first when triaging a machine report. The raw
@@ -1121,7 +1122,7 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
                         .arg(m_machineModel)
                         .arg(connectionType()));
     }
-    else if (address == DE1::MMR::HEATER_VOLTAGE && hasValue) {
+    else if (address == DE1::MMR::HEATER_VOLTAGE) {
         const int voltage = static_cast<int>(value);
         if (voltage != m_heaterVoltage) {
             m_heaterVoltage = voltage;
@@ -1130,7 +1131,7 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
         }
     }
     // de1app's get_sn reads the same register.
-    else if (address == DE1::MMR::SERIAL_NUMBER && hasValue) {
+    else if (address == DE1::MMR::SERIAL_NUMBER) {
         DEVICE_INFO(QStringLiteral("Serial number read: %1%2")
                         .arg(value)
                         .arg(value == 0 ? QStringLiteral(" (the DE1 reports no serial)") : QString()));
@@ -1156,13 +1157,7 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
 
     // Below every handler so they see the response first. Handlers above must not
     // return early, or the read stays pending and is retried after it was answered.
-    if (hasValue) {
-        finishRegisterRead(address, value);
-    } else {
-        MMR_LOG(QStringLiteral("read: %1 answered without a value: %2")
-                    .arg(m_model->describeAddress(address), QString::fromLatin1(data.toHex(' '))));
-        m_pendingMMRReads.remove(address);
-    }
+    finishRegisterRead(address, value);
     if (m_pendingMMRReads.isEmpty()) m_mmrReadRetryTimer.stop();
 
     if (address == DE1::MMR::MACHINE_MODEL)

@@ -215,6 +215,14 @@ private slots:
         QVERIFY(f.device.m_pendingMMRReads.contains(DE1::MMR::GHC_INFO));
     }
 
+    void aShortAnswerCountsAsNone() {
+        TestFixture f;
+        f.device.issueMMRReadWithRetry(DE1::MMR::GHC_INFO, QStringLiteral("GHC info"));
+        emit f.transport.dataReceived(DE1::Characteristic::READ_FROM_MMR, ghcResponse(3).left(7));
+        QVERIFY(f.device.m_pendingMMRReads.contains(DE1::MMR::GHC_INFO));
+        QVERIFY(f.device.isHeadless());
+    }
+
     void droppedGhcRecoversWhenRetrySucceeds() {
         TestFixture f;
         f.device.issueMMRReadWithRetry(DE1::MMR::GHC_INFO, QStringLiteral("GHC info"));
