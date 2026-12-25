@@ -293,8 +293,11 @@ bool ShotReviewActions::openExternalUrl(const QString& text) const
     return url.isValid() && !url.scheme().isEmpty() && QDesktopServices::openUrl(url);
 }
 
-void ShotReviewActions::setRefractometerHunt(bool active, const QString& reviewId)
-{ send(QStringLiteral("refractometerHunt"), {{QStringLiteral("active"), active}, {QStringLiteral("reviewId"), reviewId}}); }
+void ShotReviewActions::setRefractometerHunt(bool active, bool covered, const QString& reviewId)
+{
+    send(QStringLiteral("refractometerHunt"), {{QStringLiteral("active"), active},
+         {QStringLiteral("covered"), covered}, {QStringLiteral("reviewId"), reviewId}});
+}
 void ShotReviewActions::scanForDevices(const QString& reviewId)
 { send(QStringLiteral("scanForDevices"), {{QStringLiteral("reviewId"), reviewId}}); }
 void ShotReviewActions::requestRefractometerMeasurement(const QString& reviewId)

@@ -2702,6 +2702,8 @@ private slots:
         QVERIFY(sent);
         QVERIFY(sent->is(DiFluidFrame::MEAS_SINGLE));
         QVERIFY(sent->payload.isEmpty());
+        // A hot sample takes up to 40 s, with nothing sent meanwhile.
+        QVERIFY(rs.m_measurementTimer.remainingTime() > 40000);
 
         rs.onCharacteristicChanged(Refractometer::DiFluidRS::CHARACTERISTIC,
                                    rsDeviceFrame(DiFluidFrame::MEAS_SINGLE, kCapturedMeasurement));

@@ -609,8 +609,10 @@ void NativeShotReviewActionSource::completeCarryPreview(const QString& requestId
 
 void NativeShotReviewActionSource::synchronizeReviewSessions()
 {
-    m_bleManager.setRefractometerHunt(m_sessions.hasActiveReviews());
-    if (!m_sessions.hasActiveReviews() && !m_sessions.measuring())
+    const bool keepLink = m_sessions.takesReadings();
+    m_bleManager.setRefractometerHunt(m_sessions.hasActiveReviews(),
+        keepLink ? QStringLiteral("review-covered") : QString());
+    if (!keepLink && !m_sessions.measuring())
         m_refractometer.disconnectFromDevice();
     publishRefractometerState();
 }
@@ -735,11 +737,16 @@ void NativeShotReviewActionSource::execute(QString requestId, QString operation,
         }
         if (operation == QLatin1String("refractometerHunt")) {
             const QVariant active = arguments.value(QStringLiteral("active"));
-            if (arguments.size() != 1 || active.metaType().id() != QMetaType::Bool) {
+            const QVariant covered = arguments.value(QStringLiteral("covered"));
+            if (arguments.size() != 2 || active.metaType().id() != QMetaType::Bool
+                || covered.metaType().id() != QMetaType::Bool || (active.toBool() && covered.toBool())) {
                 fail(QStringLiteral("Invalid refractometer hunt request."));
                 return;
             }
-            m_sessions.setActive(clientId, reviewId, active.toBool());
+            if (covered.toBool())
+                m_sessions.setCovered(clientId, reviewId);
+            else
+                m_sessions.setActive(clientId, reviewId, active.toBool());
             synchronizeReviewSessions();
         } else {
             if (!arguments.isEmpty()) {

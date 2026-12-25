@@ -90,7 +90,8 @@ public:
     Q_INVOKABLE QString requestShotProse(const QVariantMap& shot);
     Q_INVOKABLE bool copyToClipboard(const QString& text) const;
     Q_INVOKABLE bool openExternalUrl(const QString& url) const;
-    Q_INVOKABLE void setRefractometerHunt(bool active, const QString& reviewId);
+    // covered: not active, but still taking readings (ShotReviewSessions::setCovered).
+    Q_INVOKABLE void setRefractometerHunt(bool active, bool covered, const QString& reviewId);
     Q_INVOKABLE void scanForDevices(const QString& reviewId);
     Q_INVOKABLE void requestRefractometerMeasurement(const QString& reviewId);
 signals:
