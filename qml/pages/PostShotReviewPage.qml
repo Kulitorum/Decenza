@@ -67,8 +67,7 @@ T.Page {
                 if (success && ShotReviewActions.ready
                         && postShotReviewPage._leaseRequestClientId === ShotReviewActions.clientId) {
                     postShotReviewPage._leasedClientId = ShotReviewActions.clientId
-                    if (postShotReviewPage._reviewActive)
-                        ShotReviewActions.setRefractometerHunt(true, postShotReviewPage._reviewSessionId)
+                    postShotReviewPage._updateRefractometerHunt()
                 }
             }
             if (!success && (ownLease || result.reviewId === postShotReviewPage._reviewSessionId))
@@ -175,14 +174,32 @@ T.Page {
             postShotReviewPage._huntAfterFrame = false
             postShotReviewPage._reviewActive = true
             postShotReviewPage._ensureReviewLease()
-            if (postShotReviewPage._leasedClientId !== "")
-                ShotReviewActions.setRefractometerHunt(true, postShotReviewPage._reviewSessionId)
+            postShotReviewPage._updateRefractometerHunt()
         }
+    }
+
+    // Read from the page on top, not in onDeactivating: Qt changes a page's status before the
+    // stack's current item (6.12.1 qquickstackview.cpp:641-645), so the cover is unknown there.
+    readonly property string _refractometerUse: {
+        const top = AppShell.currentPage
+        if (top === postShotReviewPage) return "hunt"
+        // A reading can still be on its way while milk is steamed. A new shot is left out, so
+        // the radio is the machine's and the scale's.
+        const name = top ? top.objectName : ""
+        return name === "steamPage" || name === "hotWaterPage" || name === "flushPage"
+            ? "keep" : "release"
+    }
+    on_RefractometerUseChanged: _updateRefractometerHunt()
+    function _updateRefractometerHunt() {
+        if (_leasedClientId === "" || (_refractometerUse === "hunt" && !_reviewActive)) return
+        // The host keeps hunting while another review still observes the device.
+        ShotReviewActions.setRefractometerHunt(_refractometerUse === "hunt",
+                                               _refractometerUse === "keep", _reviewSessionId)
     }
 
     // Flush edits while the page is live; destruction only releases its leases.
     Component.onDestruction: {
-        ShotReviewActions.setRefractometerHunt(false, _reviewSessionId)
+        ShotReviewActions.setRefractometerHunt(false, false, _reviewSessionId)
         HomePresetActions.withdrawMilkSample("review")
         // Only queues network requests: no DB write or Keyboard.commit(), which are
         // unsafe during destruction. A failure is logged by the uploader.
@@ -192,10 +209,8 @@ T.Page {
     // Fires only on stack transitions (back, a child page pushed), NOT on app backgrounding,
     // where the suspended event loop is what stops scan activity.
     StackView.onDeactivating: {
-        // The host keeps hunting while another review still observes the device.
         _huntAfterFrame = false
         _reviewActive = false
-        ShotReviewActions.setRefractometerHunt(false, _reviewSessionId)
         HomePresetActions.withdrawMilkSample("review")
         // Saves the latest refractometer reading even if it was still settling; accepted, since a
         // late reading is within measurement error. An early one reads high.
@@ -1050,11 +1065,11 @@ T.Page {
     // failed measurement was once autosaved onto a shot).
     readonly property real kMaximumPlausibleTds: 35.0
 
-    // Gated by visibility so device-initiated readings between shots don't land on whichever
-    // shot is loaded. The browser never talks to the machine's BLE stack, only to this service.
+    // Gated so device-initiated readings between shots don't land on whichever shot is loaded.
+    // The browser never talks to the machine's BLE stack, only to this service.
     Connections {
         target: ShotReviewActions.refractometerConnected ? ShotReviewActions : null
-        enabled: postShotReviewPage.visible
+        enabled: postShotReviewPage._refractometerUse !== "release"
             && ShotReviewActions.refractometerOwnerReviewId === postShotReviewPage._reviewSessionId
         function onRefractometerReading(reviewId, tds) {
             if (reviewId !== postShotReviewPage._reviewSessionId) return

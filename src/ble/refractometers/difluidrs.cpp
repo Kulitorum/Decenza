@@ -35,7 +35,9 @@ DiFluidRS::DiFluidRS(ScaleBleTransport* transport, QObject* parent)
     });
 
     m_measurementTimer.setSingleShot(true);
-    m_measurementTimer.setInterval(15000);
+    // The RS sends nothing until the sample's temperature settles, 30-40 s for a hot one.
+    // An R2 reports progress meanwhile, so its limit can be shorter.
+    m_measurementTimer.setInterval(60000);
     connect(&m_measurementTimer, &QTimer::timeout, this, [this]() {
         if (!m_measuring) return;
         RS_WARN(QString("Measurement timeout — no result from the RS for %1 ms")

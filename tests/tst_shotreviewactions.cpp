@@ -581,6 +581,30 @@ private slots:
         QVERIFY(sessions.measurementOwner().isEmpty());
     }
 
+    void coveredReviewTakesReadingsWithoutHunting()
+    {
+        ShotReviewSessions sessions;
+        sessions.openClient(id(1), true);
+        QCOMPARE(sessions.hold(id(1), id(101), 11), ShotReviewSessions::Hold::FirstForShot);
+        QVERIFY(!sessions.setCovered(id(2), id(101)));
+        QVERIFY(sessions.setActive(id(1), id(101), true));
+        QVERIFY(sessions.beginMeasurement(id(1), id(101)));
+
+        QVERIFY(sessions.setCovered(id(1), id(101)));
+        QVERIFY(!sessions.hasActiveReviews());
+        QVERIFY(sessions.takesReadings());
+        // The app gave up waiting, then the device answered.
+        sessions.finishMeasurement();
+        QVERIFY(sessions.takesReadings());
+        sessions.noteMeasurementStarted();
+        QCOMPARE(sessions.measurementOwner(), id(101));
+        sessions.finishMeasurement();
+
+        QVERIFY(sessions.setActive(id(1), id(101), false));
+        QVERIFY(!sessions.takesReadings());
+        QVERIFY(sessions.measurementOwner().isEmpty());
+    }
+
     void sharedShotReleasesOnlyAfterTheFinalView()
     {
         ShotReviewSessions sessions;
@@ -757,7 +781,7 @@ private slots:
             function makeView(viewId, shotId) {
                 return {
                     _reviewSessionId: viewId, editShotId: shotId,
-                    visible: true, isEditMode: true,
+                    _refractometerUse: "hunt", isEditMode: true,
                     kMinimumPlausibleTds: 3, kMaximumPlausibleTds: 35,
                     editDrinkTds: 0, r2CommitPending: false,
                     avgDone: 0, avgTotal: 0, commitCalls: 0, writes: 0,
@@ -813,6 +837,54 @@ private slots:
         QVERIFY2(!result.isError(), qPrintable(result.toString()));
         QCOMPARE(run(QStringLiteral("views[0].writes")).toInt(), 1);
         QCOMPARE(run(QStringLiteral("views[1].writes")).toInt(), 1);
+
+        run(QStringLiteral("views[1]._refractometerUse = 'keep'; both(function() { deliverTds(9.0); });"));
+        QCOMPARE(run(QStringLiteral("views[1].editDrinkTds")).toNumber(), 9.0);
+        run(QStringLiteral("views[1]._refractometerUse = 'release'; both(function() { deliverTds(10.0); });"));
+        QCOMPARE(run(QStringLiteral("views[1].editDrinkTds")).toNumber(), 9.0);
+    }
+
+    void operationOverReviewKeepsTheRefractometer_data()
+    {
+        QTest::addColumn<QString>("top");
+        QTest::addColumn<QString>("sent");
+        QTest::newRow("review") << QStringLiteral("postShotReviewPage") << QStringLiteral("true,false,view-a");
+        QTest::newRow("steam") << QStringLiteral("steamPage") << QStringLiteral("false,true,view-a");
+        QTest::newRow("hot water") << QStringLiteral("hotWaterPage") << QStringLiteral("false,true,view-a");
+        QTest::newRow("flush") << QStringLiteral("flushPage") << QStringLiteral("false,true,view-a");
+        QTest::newRow("new shot") << QStringLiteral("espressoPage") << QStringLiteral("false,false,view-a");
+        QTest::newRow("settings") << QStringLiteral("settingsPage") << QStringLiteral("false,false,view-a");
+        QTest::newRow("no page") << QString() << QStringLiteral("false,false,view-a");
+    }
+
+    void operationOverReviewKeepsTheRefractometer()
+    {
+        QFETCH(QString, top);
+        QFETCH(QString, sent);
+        QFile file(QStringLiteral(DECENZA_SOURCE_DIR "/qml/pages/PostShotReviewPage.qml"));
+        QVERIFY2(file.open(QIODevice::ReadOnly | QIODevice::Text), qPrintable(file.errorString()));
+        const QString source = QString::fromUtf8(file.readAll());
+        const QString use = sourceBody(source, QStringLiteral("readonly property string _refractometerUse:"));
+        const QString update = sourceFunction(source, QStringLiteral("_updateRefractometerHunt"));
+        QVERIFY(!use.isEmpty() && !update.isEmpty());
+        QJSEngine engine;
+        const QJSValue result = engine.evaluate(QStringLiteral("(function(name) {"
+            "var sent = [], _reviewSessionId = 'view-a', _leasedClientId = 'client', _reviewActive = false;"
+            "var ShotReviewActions = {setRefractometerHunt: function(a, c, id) { sent.push([a, c, id].join()); }};"
+            "var postShotReviewPage = {objectName: 'postShotReviewPage'};"
+            "var AppShell = {currentPage: name === postShotReviewPage.objectName ? postShotReviewPage"
+            "                             : name ? {objectName: name} : null};"
+            "function evaluateUse() ") + use + QStringLiteral(
+            "var _refractometerUse = evaluateUse();") + update + QStringLiteral(
+            "_updateRefractometerHunt();"
+            // The search waits for the page's first frame.
+            "if (_refractometerUse === 'hunt') {"
+            "    if (sent.length) return 'sent early';"
+            "    _reviewActive = true; _updateRefractometerHunt();"
+            "}"
+            "return sent.join(';'); })")).call({top});
+        QVERIFY2(!result.isError(), qPrintable(result.toString()));
+        QCOMPARE(result.toString(), sent);
     }
 
     void reviewBeanSelectionDoesNotActivateBag()
@@ -1279,13 +1351,14 @@ private slots:
 
         // These calls travel to the host as correlated commands. The test source
         // records them but does not scan or connect any physical BLE device.
-        actions->setRefractometerHunt(true, reviewId);
+        actions->setRefractometerHunt(true, false, reviewId);
         actions->scanForDevices(reviewId);
         actions->requestRefractometerMeasurement(reviewId);
         QTRY_COMPARE(source.calls.size(), 3);
         QCOMPARE(source.calls.at(0).operation, QStringLiteral("refractometerHunt"));
         QCOMPARE(source.calls.at(0).arguments,
                  (QVariantMap{{QStringLiteral("active"), true},
+                              {QStringLiteral("covered"), false},
                               {QStringLiteral("reviewId"), reviewId},
                               {QStringLiteral("clientId"), clientId}}));
         QCOMPARE(source.calls.at(1).operation, QStringLiteral("scanForDevices"));

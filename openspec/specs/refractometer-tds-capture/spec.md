@@ -7,7 +7,7 @@ Governs when DiFluid R2 refractometer `tdsChanged` readings are allowed to popul
 
 ### Requirement: Refractometer readings only populate the active shot review page
 
-Refractometer TDS readings from the DiFluid R2 (received via the BLE `tdsChanged` signal) SHALL populate shot review fields only when the PostShotReviewPage is the active page in the QML navigation stack. When the review page is not active, the system SHALL silently drop any incoming `tdsChanged` signal without modifying `Settings.dyeDrinkTds`, `Settings.dyeDrinkEy`, any shot record, or any other persisted state.
+Refractometer TDS readings (received via the BLE `tdsChanged` signal) SHALL populate shot review fields only when the PostShotReviewPage is the active page in the QML navigation stack, or is covered by the Steam, Hot Water or Flush page. Otherwise the system SHALL silently drop any incoming `tdsChanged` signal without modifying `Settings.dyeDrinkTds`, `Settings.dyeDrinkEy`, any shot record, or any other persisted state.
 
 #### Scenario: Reading arrives while review page is active
 
@@ -16,6 +16,12 @@ Refractometer TDS readings from the DiFluid R2 (received via the BLE `tdsChanged
 - **THEN** the page's local `editDrinkTds` field is set to the received value
 - **AND** the page's local `editDrinkEy` field is recomputed from the current `editDoseWeight` and `editDrinkWeight`
 - **AND** the user can review the value, edit it, and save it to the shot record via the existing save flow
+
+#### Scenario: Reading arrives while steaming over the review
+
+- **WHEN** the Steam, Hot Water or Flush page covers a PostShotReviewPage
+- **AND** the refractometer emits a valid reading, including one that arrives after the app stopped waiting for it
+- **THEN** the reading is saved to that review's shot and shown when the user returns to it
 
 #### Scenario: Reading arrives while review page is not active
 

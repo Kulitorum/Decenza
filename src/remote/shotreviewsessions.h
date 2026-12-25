@@ -64,7 +64,7 @@ public:
         }
         if (clientLeases >= MaximumLeasesPerClient)
             return Hold::Rejected;
-        m_reviews.insert(reviewId, {clientId, shotId, false});
+        m_reviews.insert(reviewId, {clientId, shotId, Presence::Away});
         const int previous = m_shotLeases.value(shotId);
         m_shotLeases.insert(shotId, previous + 1);
         return previous == 0 ? Hold::FirstForShot : Hold::AdditionalForShot;
@@ -93,16 +93,19 @@ public:
 
     bool setActive(const QString& clientId, const QString& reviewId, bool active)
     {
-        if (!owns(clientId, reviewId))
-            return false;
-        m_reviews[reviewId].active = active;
-        selectOwner();
-        return true;
+        return setPresence(clientId, reviewId, active ? Presence::Active : Presence::Away);
+    }
+
+    // Steam, Hot Water or Flush is over the review. It still takes readings, but
+    // must not start a scan or a connect while the machine runs.
+    bool setCovered(const QString& clientId, const QString& reviewId)
+    {
+        return setPresence(clientId, reviewId, Presence::Covered);
     }
 
     bool beginMeasurement(const QString& clientId, const QString& reviewId)
     {
-        if (m_measuring || !owns(clientId, reviewId) || !m_reviews.value(reviewId).active)
+        if (m_measuring || !owns(clientId, reviewId) || m_reviews.value(reviewId).presence != Presence::Active)
             return false;
         m_owner = reviewId;
         m_measuring = true;
@@ -125,15 +128,32 @@ public:
     bool measuring() const { return m_measuring; }
     bool hasActiveReviews() const
     {
-        for (const Review& review : m_reviews) {
-            if (review.active)
-                return true;
-        }
-        return false;
+        return std::any_of(m_reviews.cbegin(), m_reviews.cend(),
+                           [](const Review& review) { return review.presence == Presence::Active; });
+    }
+    bool takesReadings() const
+    {
+        return std::any_of(m_reviews.cbegin(), m_reviews.cend(),
+                           [](const Review& review) { return review.takesReadings(); });
     }
 
 private:
-    struct Review { QString clientId; qint64 shotId; bool active; };
+    enum class Presence { Away, Covered, Active };
+    struct Review {
+        QString clientId;
+        qint64 shotId;
+        Presence presence;
+        bool takesReadings() const { return presence != Presence::Away; }
+    };
+
+    bool setPresence(const QString& clientId, const QString& reviewId, Presence presence)
+    {
+        if (!owns(clientId, reviewId))
+            return false;
+        m_reviews[reviewId].presence = presence;
+        selectOwner();
+        return true;
+    }
 
     static bool validId(const QString& id)
     {
@@ -148,11 +168,11 @@ private:
         if (m_measuring)
             return;
         const auto current = m_reviews.constFind(m_owner);
-        const bool currentActive = current != m_reviews.cend() && current->active;
+        const bool currentActive = current != m_reviews.cend() && current->takesReadings();
         if (currentActive && m_clients.value(current->clientId))
             return;
         for (auto it = m_reviews.cbegin(); it != m_reviews.cend(); ++it) {
-            if (it->active && m_clients.value(it->clientId)) {
+            if (it->takesReadings() && m_clients.value(it->clientId)) {
                 m_owner = it.key();
                 return;
             }
@@ -161,7 +181,7 @@ private:
             return;
         m_owner.clear();
         for (auto it = m_reviews.cbegin(); it != m_reviews.cend(); ++it) {
-            if (it->active) {
+            if (it->takesReadings()) {
                 m_owner = it.key();
                 return;
             }
