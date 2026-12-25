@@ -43,6 +43,8 @@ class ReportedFeature {
 public:
     // Read on connection, in this order.
     virtual QList<uint32_t> registers() const = 0;
+    // Those of them the machine changes by itself, to read again while a screen shows them.
+    virtual QList<uint32_t> liveRegisters() const { return {}; }
     // Takes an answer, or no answer, into the state. False for a register of another feature.
     virtual bool read(uint32_t address, std::optional<uint32_t> value, State& state) const = 0;
 
@@ -64,8 +66,6 @@ struct CupWarmerState {
 
 class CupWarmerFeature : public ReportedFeature<CupWarmerState> {
 public:
-    // What changes by itself while the warmer is in use.
-    virtual QList<uint32_t> liveRegisters() const = 0;
     virtual RegisterWrite switchTo(bool on) const = 0;
     virtual RegisterWrite target(int celsius) const = 0;
     virtual QList<RegisterWrite> warmAhead(bool on, int minutes) const = 0;
@@ -117,4 +117,47 @@ public:
 
 protected:
     ~WakeScheduleFeature() = default;
+};
+
+struct ScaleCalibrationState {
+    enum class Step { Idle, Zeroing, Measuring, Taring, Done, Failed, Unknown };
+    enum class Problem {
+        None,
+        Incomplete,      // the other sensor is not measured yet
+        NoZero,
+        NotSettled,
+        BadWeight,
+        BadDelta,        // the weight changed the reading too little or too much
+        IllConditioned,  // the two measurements do not tell the sensors apart
+        OutOfRange,
+        NotIsolated,     // the weight rests on both sensors
+        Unknown
+    };
+    struct Report {
+        uint32_t raw;
+        Step step;
+        int stepNumber;  // the machine's own, as problemNumber
+        int sensor;  // 1 or 2; 0: none recognised
+        bool settling;
+        int secondsLeft;
+        Problem problem;
+        int problemNumber;  // the machine's own, for one the app has no name for
+    };
+
+    std::optional<Report> report;
+    std::optional<double> weightG;
+};
+
+// Calibrating the built-in scale: a zero, then a known weight on each of its two sensors, in
+// either order. A command is refused without an answer; only the report shows it.
+class ScaleCalibrationFeature : public ReportedFeature<ScaleCalibrationState> {
+public:
+    virtual RegisterWrite zero() const = 0;
+    virtual RegisterWrite weight(double grams) const = 0;
+    // Finds the loaded sensor by itself. The machine saves once it has both.
+    virtual RegisterWrite measure() const = 0;
+    virtual RegisterWrite cancel() const = 0;
+
+protected:
+    ~ScaleCalibrationFeature() = default;
 };

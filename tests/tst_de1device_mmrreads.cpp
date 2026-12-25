@@ -8,6 +8,7 @@
 #include "core/settings_hardware.h"
 #include "machine/features/cupwarmer.h"
 #include "machine/features/lights.h"
+#include "machine/features/scalecalibration.h"
 #include "machine/features/wakeschedule.h"
 #include "machine/models/bengle/bengleregisters.h"
 #include "machine/models/machinemodel.h"
@@ -122,6 +123,36 @@ private:
         settings.setAutoWakeStayAwakeMinutes(stayAwakeMinutes);
         settings.setAutoSleepMinutes(autoSleepMinutes);
     }
+
+    // A Bengle that can calibrate its scale, awake and with nothing done yet.
+    struct Calibrating : BengleWith<ScaleCalibration> {
+        Calibrating() : BengleWith({{Bengle::MMR::SCALE_CAL_WEIGHT, 2000},
+                                    {Bengle::MMR::SCALE_CAL_STATE, 0x000000FF}}) { wake(); }
+        void wake() {
+            emit transport.dataReceived(DE1::Characteristic::STATE_INFO, QByteArray::fromHex("0200"));
+        }
+        QString start(double grams = 200) {
+            return feature.execute(QStringLiteral("start"), {{QStringLiteral("grams"), grams}});
+        }
+        // The next answer the app is waiting for.
+        void report(uint32_t packed) {
+            feature.refresh();
+            holds[Bengle::MMR::SCALE_CAL_STATE] = packed;
+            answer();
+        }
+        // Up to the machine's first report on the step.
+        void begin(uint32_t before, uint32_t after) {
+            QCOMPARE(start(), QString());
+            if (shown("task") != QLatin1String("zero")) answer();  // the weight
+            report(before);
+            report(after);
+        }
+        void measured(uint32_t before, uint32_t after) {
+            begin(before, 0x02000FFF);
+            report(after);
+        }
+        QString shown(const char* key) const { return feature.snapshot().value(QLatin1String(key)).toString(); }
+    };
 
 private slots:
     void init() { QTest::failOnWarning(); }
@@ -547,6 +578,135 @@ private slots:
         f.transport.clearWrites();
         f.device.goToSleep();
         QCOMPARE(f.transport.takeRegisterValues(SCHEDULE_ON), (QList<uint32_t>{0, 1}));
+    }
+
+    void theScaleIsCalibratedOneStepAtATime() {
+        using namespace Bengle::MMR;
+        MessageCapture log;
+        Calibrating f;
+        QCOMPARE(f.shown("task"), QStringLiteral("zero"));
+
+        QCOMPARE(f.start(), QString());
+        QCOMPARE(f.start(), QStringLiteral("busy"));
+        f.answer();
+        QCOMPARE(f.transport.registerWrites(), (Writes{{SCALE_CAL_COMMAND, 1}}));
+        f.report(0x01000AFF);  // zeroing, settling, 10 s left
+        QCOMPARE(f.shown("step"), QStringLiteral("zeroing"));
+        QCOMPARE(f.shown("secondsLeft"), QStringLiteral("10"));
+        QCOMPARE(log.count(QStringLiteral("zeroing, sensor none, settling, 10 s left, problem none (0x01000aff)")), 1);
+        f.report(0x05020001);  // done; what it says of the sensors is about the steps to come
+        QCOMPARE(f.shown("task"), QStringLiteral("firstSensor"));
+
+        // The weight is confirmed before the machine measures with it.
+        QCOMPARE(f.start(500.5), QString());
+        QCOMPARE(f.transport.registerWrites(), (Writes{{SCALE_CAL_WEIGHT, 5005}}));
+        f.answer();
+        QVERIFY(f.transport.registerWrites().isEmpty());
+        f.answer();
+        QCOMPARE(f.transport.registerWrites(), (Writes{{SCALE_CAL_COMMAND, 2}}));
+        f.report(0x02000FFF);
+        f.report(0x02110500);  // sensor 1 recognised, averaging
+        QCOMPARE(f.shown("sensor"), QStringLiteral("1"));
+        f.report(0x05120001);
+        QCOMPARE(f.shown("task"), QStringLiteral("otherSensor"));
+        QCOMPARE(f.shown("problem"), QString());
+
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("Sensor 1 was measured twice")));
+        f.measured(0x05120001, 0x05120001);
+        QCOMPARE(f.shown("problem"), QStringLiteral("sameSensor"));
+        f.measured(0x05120001, 0x05220000);
+        QCOMPARE(f.shown("task"), QStringLiteral("saved"));
+        QCOMPARE(log.count(QStringLiteral("calibration saved")), 1);
+    }
+
+    void aCalibrationStepThatFailsSaysWhy_data() {
+        QTest::addColumn<uint>("report");
+        QTest::addColumn<QString>("problem");
+        const auto failed = [](const char* problem, uint number) {
+            QTest::newRow(problem) << (0x06030000u | number) << QString::fromLatin1(problem);
+        };
+        failed("noZero", 2);
+        failed("notSettled", 3);
+        failed("badWeight", 4);
+        failed("badDelta", 5);
+        failed("illConditioned", 6);
+        failed("outOfRange", 7);
+        failed("notIsolated", 8);
+        failed("unknown", 9);
+        QTest::newRow("done, but with a problem") << 0x05020003u << QStringLiteral("notSettled");
+        QTest::newRow("back to idle") << 0x000000FFu << QStringLiteral("stopped");
+    }
+    void aCalibrationStepThatFailsSaysWhy() {
+        QFETCH(uint, report);
+        QFETCH(QString, problem);
+        Calibrating f;
+        f.begin(0x000000FF, 0x01000FFF);
+        f.report(0x05020001);
+        MessageCapture log(MessageCapture::SwallowAll);
+        f.measured(0x05020001, report);
+        QCOMPARE(f.shown("problem"), problem);
+        QCOMPARE(f.shown("task"), QStringLiteral("firstSensor"));  // to be repeated
+        QCOMPARE(f.feature.snapshot().value(QStringLiteral("running")).toBool(), false);
+        MessageCapture::Entry warning;
+        QVERIFY(log.single(problem == QLatin1String("stopped") ? QStringLiteral("ended the step by itself")
+                                                               : QStringLiteral("The step failed"), &warning));
+        QCOMPARE(warning.type, QtWarningMsg);
+    }
+
+    void aCalibrationCommandTheMachineIgnoresIsRefused() {
+        Calibrating f;
+        MessageCapture log(MessageCapture::SwallowAll);
+        f.begin(0x000000FF, 0x000000FF);
+        QCOMPARE(f.shown("problem"), QStringLiteral("refused"));
+        MessageCapture::Entry warning;
+        QVERIFY(log.single(QStringLiteral("refused the command"), &warning));
+        QCOMPARE(warning.text.count(QStringLiteral("(0x000000ff)")), 2);  // before and after
+
+        emit f.transport.dataReceived(DE1::Characteristic::STATE_INFO, QByteArray::fromHex("0000"));
+        QCOMPARE(f.start(), QStringLiteral("notReady"));
+        QCOMPARE(f.shown("blocked"), QStringLiteral("asleep"));
+    }
+
+    void aWeightTheMachineDidNotTakeIsNotMeasured() {
+        using namespace Bengle::MMR;
+        Calibrating f;
+        f.begin(0x000000FF, 0x01000FFF);
+        f.report(0x05020001);
+        MessageCapture log(MessageCapture::SwallowAll);
+        QCOMPARE(f.start(500), QString());
+        f.answer({SCALE_CAL_WEIGHT});
+        QCOMPARE(f.shown("problem"), QStringLiteral("weightNotTaken"));
+        f.answer();
+        QVERIFY(f.transport.registerWrites().isEmpty());
+    }
+
+    void cancellingACalibrationIsConfirmed() {
+        using namespace Bengle::MMR;
+        MessageCapture log;
+        Calibrating f;
+        QCOMPARE(f.feature.execute(QStringLiteral("cancel"), {}), QString());
+        QVERIFY(f.transport.registerWrites().isEmpty());
+
+        f.begin(0x000000FF, 0x01000FFF);
+        f.feature.refresh();
+        QCOMPARE(f.feature.execute(QStringLiteral("cancel"), {}), QString());
+        QCOMPARE(f.transport.registerWrites(), (Writes{{SCALE_CAL_COMMAND, 0}}));
+        f.transport.answerRegister(SCALE_CAL_STATE, 0x01000AFF);  // asked before the cancel
+        f.transport.answerRegister(SCALE_CAL_STATE, 0x000000FF);
+        QCOMPARE(log.count(QStringLiteral("Cancelled")), 1);
+        QCOMPARE(f.shown("task"), QStringLiteral("zero"));
+    }
+
+    // An older Bengle never answers a register it lacks.
+    void calibrationIsOfferedOnlyWhenTheMachineReportsOnIt() {
+        TestFixture f;
+        ScaleCalibration calibration(&f.device);
+        f.transport.emitConnectedSim();
+        f.transport.answerRegister(DE1::MMR::MACHINE_MODEL, 128);
+        QVERIFY(calibration.available());
+        MessageCapture log(MessageCapture::SwallowAll);
+        while (!f.device.m_pendingMMRReads.isEmpty()) expireAndSweep(f.device);
+        QVERIFY(!calibration.offered());
     }
 
     void aStateWithoutANameIsLoggedByNumber() {

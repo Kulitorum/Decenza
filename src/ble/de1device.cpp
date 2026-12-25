@@ -967,7 +967,7 @@ void DE1Device::issueMMRReadWithRetry(uint32_t address, const QString& reason,
     PendingMMRRead read{MMR_READ_MAX_RETRIES, monotonicMsNow() + MMR_READ_TIMEOUT_MS, reason,
                         written};
     if (const auto earlier = m_pendingMMRReads.constFind(address);
-        written && earlier != m_pendingMMRReads.constEnd())
+        earlier != m_pendingMMRReads.constEnd())
         read.outdatedAnswers = earlier->outdatedAnswers + 1;
     m_pendingMMRReads.insert(address, read);
     if (!m_mmrReadRetryTimer.isActive()) {

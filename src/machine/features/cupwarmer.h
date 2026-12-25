@@ -21,7 +21,6 @@ public:
     QString execute(const QString& operation, const QVariantMap& arguments) override;
 
 protected:
-    QList<uint32_t> liveRegisters() const override { return feature()->liveRegisters(); }
     QString describe() const override;
     void onTaken(uint32_t address) override;
     void forget() override;

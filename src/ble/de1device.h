@@ -313,6 +313,10 @@ public slots:
     void readRegister(uint32_t address, const QString& reason) {
         if (!m_pendingMMRReads.contains(address)) issueMMRReadWithRetry(address, reason);
     }
+    // After a command that changes the register: an answer to an earlier read does not count.
+    void readRegisterAgain(uint32_t address, const QString& reason) {
+        issueMMRReadWithRetry(address, reason);
+    }
     // A Kept value the machine then reports differently is a warning in the log. Without the
     // hardware here, that is how an owner's log shows a setting that did not take.
     void writeRegister(const RegisterWrite& write, const QString& reason);
@@ -669,7 +673,7 @@ private:
         qint64 deadlineMs;
         QString reason;
         std::optional<uint32_t> written = std::nullopt;  // what a Kept write expects to read
-        // Answers still due to earlier reads of this register, from before the last write.
+        // Answers still due to earlier reads of this register.
         int outdatedAnswers = 0;
     };
     QHash<uint32_t, PendingMMRRead> m_pendingMMRReads;

@@ -16,7 +16,7 @@ void NativeMachineFeaturesServiceSource::publish()
 {
     QVariantMap snapshot;
     for (const MachineFeature* feature : std::as_const(m_features))
-        if (feature->available()) snapshot.insert(feature->name(), feature->snapshot());
+        if (feature->offered()) snapshot.insert(feature->name(), feature->snapshot());
     setSnapshot(snapshot);
 }
 

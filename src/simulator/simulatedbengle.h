@@ -11,9 +11,9 @@
 #include "machine/models/bengle/bengleregisters.h"
 
 // What a Bengle adds to the simulated machine: its own scale, a milk probe, the two stops it
-// makes by itself, a cup warmer, lights and a schedule. It undoes the register scaling with numbers
-// of its own, so a stop happens at the right value only if the app wrote the right register the
-// right way. Not modelled: sleeping when idle, which a real one does only while no app is connected.
+// makes by itself, a cup warmer, lights, a schedule and scale calibration. It undoes the register
+// scaling with numbers of its own, so a stop happens at the right value only if the app wrote the
+// right register the right way. Not modelled: sleeping when idle, which a real one does only while no app is connected.
 class SimulatedBengle {
 public:
     // True if the write changed what the machine reports.
@@ -31,6 +31,7 @@ public:
             if (value == 0) m_periods.clear();
             m_held[address] = value;
             return false;
+        case Bengle::MMR::SCALE_CAL_COMMAND: commandCalibration(value); return false;
         default:
             // Like a real one, it ignores a register it does not have.
             if (m_held.contains(address)) m_held[address] = value;
@@ -51,6 +52,7 @@ public:
     // the machine is awake and idle; the schedule heats it also asleep, until the period ends.
     bool passTime(double seconds, DE1::State state) {
         using namespace Bengle::MMR;
+        runCalibration(seconds);
         const bool wasInPeriod = inPeriod(0);
         if (m_clockSec) m_clockSec = std::fmod(*m_clockSec + seconds, kWeekSec);
 
@@ -101,6 +103,37 @@ private:
         });
     }
 
+    // Each step takes 15 s, as on a real one. The second measurement after a zero always fails,
+    // to show what a failure looks like; the third is of the other sensor.
+    void commandCalibration(uint32_t command) {
+        if (command == 0) {
+            m_calibrationLeftSec = 0;
+            reportCalibration(0, 0, 0, 0xFF);
+        } else if (m_calibrationLeftSec <= 0 && command <= 2) {
+            m_measurements = command == 1 ? 0 : m_measurements + 1;
+            m_calibrationLeftSec = 15;
+            runCalibration(0);
+        }
+    }
+    void runCalibration(double seconds) {
+        if (m_calibrationLeftSec <= 0) return;
+        m_calibrationLeftSec -= seconds;
+        const bool zeroing = m_measurements == 0;
+        const uint32_t sensor = zeroing || m_measurements == 2 ? 0 : m_measurements == 1 ? 1 : 2;
+        if (m_calibrationLeftSec > 0)
+            reportCalibration(zeroing ? 1 : 2, m_calibrationLeftSec > 5 ? 0 : 1, sensor, 0xFF);
+        else if (m_measurements == 2)
+            reportCalibration(6, 3, 0, 3);
+        else
+            reportCalibration(5, 2, sensor, m_measurements < 3 ? 1 : 0);
+    }
+    void reportCalibration(uint32_t step, uint32_t subStep, uint32_t sensor, uint32_t problem) {
+        m_held[Bengle::MMR::SCALE_CAL_STATE] = step << 24 | sensor << 20 | subStep << 16
+            | static_cast<uint32_t>(std::ceil(std::max(m_calibrationLeftSec, 0.0))) << 8 | problem;
+    }
+    double m_calibrationLeftSec = 0;
+    int m_measurements = 0;  // since the last zero
+
     static constexpr double kWeekSec = 7 * 24 * 3600.0;
     std::optional<double> m_clockSec;  // lost with power, as the periods are
     QList<Period> m_periods;
@@ -121,6 +154,7 @@ private:
         {Bengle::MMR::FRONT_LIGHT_AWAKE, 0xFFFFFF}, {Bengle::MMR::REAR_LIGHT_AWAKE, 0xFFC880},
         {Bengle::MMR::FRONT_LIGHT_ASLEEP, 0x101010}, {Bengle::MMR::REAR_LIGHT_ASLEEP, 0x000000},
         {Bengle::MMR::SCHEDULE_ON, 0},         {Bengle::MMR::SLEEP_AFTER_IDLE, 60},
+        {Bengle::MMR::SCALE_CAL_WEIGHT, 2000}, {Bengle::MMR::SCALE_CAL_STATE, 0xFF},
     };
     double m_plateC = kRoomC;
 

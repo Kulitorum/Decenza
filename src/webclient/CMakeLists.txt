@@ -85,7 +85,7 @@ set(shared_qml_files
     SharedEquipmentDialog.qml SharedEquipmentDialogButton.qml SharedEquipmentSuggestionField.qml
     EquipmentInfoDialogView.qml
     ShotGraph.qml CupFillView.qml ExtractionViewSelector.qml PortalReadout.qml GraphLegend.qml PreferenceWrite.qml
-    MachineFeatureWrite.qml CupWarmerCard.qml LightsCard.qml
+    MachineFeatureWrite.qml MachineProcedurePage.qml CupWarmerCard.qml LightsCard.qml
     ShotGraphView.qml ShotGraphData.qml ShotGraphOptions.qml ShotGraphStyle.qml
     GraphRightAxisLabelsView.qml GraphEndMarkerArea.qml GraphUtils.js
     SharedTextField.qml FormControlStyle.qml SharedSuggestionField.qml RecipeNameEditor.qml
@@ -244,7 +244,7 @@ set(_steam_page "${CMAKE_CURRENT_SOURCE_DIR}/../../qml/pages/SteamPage.qml")
 set_source_files_properties("${_steam_page}" PROPERTIES QT_RESOURCE_ALIAS "pages/SteamPage.qml")
 
 set(shared_recipe_destination_sources)
-foreach(page IN ITEMS settings/LayoutEditorZone SettingsPage settings/SettingsConnectionsTab settings/SettingsMachineTab settings/SettingsLayoutTab settings/SettingsSearchDialog ProfileImportPage VisualizerBrowserPage VisualizerMultiImportPage settings/SettingsHistoryDataTab settings/DeviceMigrationDialog settings/SettingsDebugTab AISettingsPage settings/SettingsAITab DescalingPage TransportPage settings/AddLanguagePage settings/StringBrowserPage settings/SettingsLanguageTab settings/SettingsVisualizerTab settings/SettingsHomeAutomationTab settings/SettingsUpdateTab settings/SettingsFirmwareTab settings/SettingsScreensaverTab settings/SettingsThemesTab settings/SettingsCalibrationTab SensorCalibrationPage FlowCalibrationPage ScreensaverPage IdlePage AutoFavoritesPage AutoFavoriteInfoPage ProfileSelectorPage EspressoPage HotWaterPage FlushPage BeanInfoPage ShotHistoryPage PostShotReviewPage ProfileInfoPage ProfileEditorPage SimpleProfileEditorPage FlowEditorPage PressureEditorPage DFlowEditorPage ShotComparisonPage)
+foreach(page IN ITEMS settings/LayoutEditorZone SettingsPage settings/SettingsConnectionsTab settings/SettingsMachineTab settings/SettingsLayoutTab settings/SettingsSearchDialog ProfileImportPage VisualizerBrowserPage VisualizerMultiImportPage settings/SettingsHistoryDataTab settings/DeviceMigrationDialog settings/SettingsDebugTab AISettingsPage settings/SettingsAITab DescalingPage TransportPage settings/AddLanguagePage settings/StringBrowserPage settings/SettingsLanguageTab settings/SettingsVisualizerTab settings/SettingsHomeAutomationTab settings/SettingsUpdateTab settings/SettingsFirmwareTab settings/SettingsScreensaverTab settings/SettingsThemesTab settings/SettingsCalibrationTab SensorCalibrationPage FlowCalibrationPage ScaleCalibrationPage ScreensaverPage IdlePage AutoFavoritesPage AutoFavoriteInfoPage ProfileSelectorPage EspressoPage HotWaterPage FlushPage BeanInfoPage ShotHistoryPage PostShotReviewPage ProfileInfoPage ProfileEditorPage SimpleProfileEditorPage FlowEditorPage PressureEditorPage DFlowEditorPage ShotComparisonPage)
     set(source "${CMAKE_CURRENT_SOURCE_DIR}/../../qml/pages/${page}.qml")
     set_source_files_properties("${source}" PROPERTIES QT_RESOURCE_ALIAS "pages/${page}.qml")
     list(APPEND shared_recipe_destination_sources "${source}")

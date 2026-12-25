@@ -323,7 +323,7 @@ void TestRecipeSearch::recipeSortKeyUsesSharedNormalization()
 // Every condition SettingsSearchRegistry.qml defines.
 static const QStringList kEveryCondition{"android", "windows", "simulator", "debug", "debugWindows",
                                          "firmwareUpdates", "noFirmwareUpdates", "cupWarmer",
-                                         "lights"};
+                                         "lights", "scaleCalibration"};
 
 QJSValue TestRecipeSearch::settingsMatcher(const QStringList& available, const QVariantMap& translations)
 {

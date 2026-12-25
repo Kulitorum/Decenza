@@ -930,6 +930,7 @@ T.ApplicationWindow {
             "shotHistoryPage": TranslationManager.translate("main.pageShotHistory", "Shot history"),
             "descalingPage": TranslationManager.translate("main.pageDescalingScreen", "Descaling screen"),
             "transportPage": TranslationManager.translate("main.pageTransportScreen", "Transport mode screen"),
+            "scaleCalibrationPage": TranslationManager.translate("scaleCalibration.title", "Built-in Scale Calibration"),
             "sensorCalibrationPage": TranslationManager.translate("main.pageSensorCalibration", "Sensor calibration screen"),
             "visualizerBrowserPage": TranslationManager.translate("main.pageVisualizerBrowser", "Visualizer browser"),
             "profileImportPage": TranslationManager.translate("main.pageImportProfiles", "Import profiles"),

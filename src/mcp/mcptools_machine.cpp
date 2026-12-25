@@ -120,7 +120,7 @@ static McpToolAction cupWarmerAction(CupWarmer* warmer, const QString& action,
     return McpRegistryHelpers::asyncAction(action, "control",
         [warmer, action, argument, type, featureArgument](
             const QJsonObject& args, std::function<void(QJsonObject)> respond) {
-            if (!warmer || !warmer->available()) {
+            if (!warmer || !warmer->offered()) {
                 respond({{"error", "The connected machine has no cup warmer"}});
                 return;
             }
@@ -182,7 +182,7 @@ void registerMachineTools(McpToolRegistry* registry, DE1Device* device,
                 addMilkTemperature(result, *device);
             }
 
-            if (cupWarmer && cupWarmer->available()) {
+            if (cupWarmer && cupWarmer->offered()) {
                 // Not announced by the machine, so the next call has it if this one does not.
                 cupWarmer->refresh();
                 result["cupWarmer"] = cupWarmerJson(*cupWarmer);

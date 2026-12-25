@@ -14,6 +14,9 @@ MachineFeature::MachineFeature(DE1Device* machine, const QString& name, QObject*
             [this](uint32_t address, uint32_t value) { onAnswer(address, value); });
     connect(machine, &DE1Device::registerReadFailed, this,
             [this](uint32_t address) { onAnswer(address, std::nullopt); });
+    // For blockedBy().
+    connect(machine, &DE1Device::stateChanged, this, &MachineFeature::changed);
+    connect(machine, &DE1Device::subStateChanged, this, &MachineFeature::changed);
 }
 
 void MachineFeature::logInfo(const QString& text) const { DE1_INFO_STDERR_DYN(m_name, text); }
@@ -37,6 +40,20 @@ void MachineFeature::run(const QString& operation, const QVariantMap& arguments,
     }, Qt::SingleShotConnection);
 }
 
+QString MachineFeature::blockedBy() const
+{
+    switch (m_machine->state()) {
+    case DE1::State::Sleep:
+    case DE1::State::GoingToSleep: return QStringLiteral("asleep");
+    case DE1::State::Idle:
+    case DE1::State::SchedIdle: break;
+    default: return QStringLiteral("busy");
+    }
+    const DE1::SubState subState = m_machine->subState();
+    return subState == DE1::SubState::Heating || subState == DE1::SubState::FinalHeating
+        ? QStringLiteral("heating") : QString();
+}
+
 void MachineFeature::readAll()
 {
     if (!available()) return;
@@ -52,6 +69,12 @@ void MachineFeature::refresh()
     const QList<uint32_t> addresses = liveRegisters();
     for (uint32_t address : addresses)
         if (!m_unanswered.contains(address)) m_machine->readRegister(address, m_name);
+}
+
+void MachineFeature::refreshAfterCommand()
+{
+    const QList<uint32_t> addresses = liveRegisters();
+    for (uint32_t address : addresses) m_machine->readRegisterAgain(address, m_name);
 }
 
 void MachineFeature::send(const QList<RegisterWrite>& writes)
@@ -81,9 +104,9 @@ void MachineFeature::onAnswer(uint32_t address, std::optional<uint32_t> value)
     onTaken(address);
 
     // The device has already logged the failed read, or the value that was not taken.
-    if (!value) m_unanswered.insert(address);
-
-    const bool lastRead = m_reading.remove(address) && m_reading.isEmpty();
+    const bool first = m_reading.remove(address);
+    if (first && !value) m_unanswered.insert(address);
+    const bool lastRead = first && m_reading.isEmpty();
     bool lastSaved = false;
     if (const auto expected = m_expected.constFind(address); expected != m_expected.constEnd()) {
         if (value != *expected) m_taken = false;

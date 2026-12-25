@@ -22,6 +22,7 @@
 #include "../src/simulator/de1simulator.h"
 #include "../src/ble/de1device.h"
 #include "../src/machine/features/cupwarmer.h"
+#include "../src/machine/features/scalecalibration.h"
 #include "../src/simulator/simulatedbengle.h"
 #include "../src/machine/models/machinemodels.h"
 #include "../src/profile/profile.h"
@@ -246,6 +247,28 @@ private slots:
         QVERIFY(warming());
         pass(120);
         QVERIFY(!warming());
+    }
+
+    void aBengleCalibratesItsScaleWithOneFailure() {
+        SimulatedBengle bengle;
+        const ScaleCalibrationFeature& feature = *MachineModels::forNumber(SimulatedMachine::kBengle).scaleCalibration();
+        const auto run = [&](const RegisterWrite& command) {
+            bengle.write(command.address, command.value, 0);
+            bengle.passTime(15, DE1::State::Idle);
+            ScaleCalibrationState state;
+            const uint32_t address = feature.liveRegisters().constFirst();
+            feature.read(address, bengle.read(address), state);
+            return *state.report;
+        };
+        using Step = ScaleCalibrationState::Step;
+        using Problem = ScaleCalibrationState::Problem;
+        QCOMPARE(run(feature.zero()).step, Step::Done);
+        QCOMPARE(run(feature.measure()).sensor, 1);
+        QCOMPARE(run(feature.measure()).problem, Problem::NotSettled);
+        const auto last = run(feature.measure());
+        QCOMPARE(last.sensor, 2);
+        QCOMPARE(last.step, Step::Done);
+        QCOMPARE(last.problem, Problem::None);
     }
 
     void aBengleEndsTheSteamAtTheMilkTemperatureItWasSent() {

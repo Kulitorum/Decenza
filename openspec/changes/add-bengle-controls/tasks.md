@@ -30,9 +30,9 @@ Starts after `add-bengle-machine` has landed. Builds and tests run through Qt Cr
 
 ## 5. Scale calibration
 
-- [ ] 5.1 Add the feature interface, Bengle translation of the packed state, and controller. Verify by test: every step, sensor and problem value, an unknown value, a refused command, and cancel on leaving. Verify the log: each step with its raw state, and a refusal with the state before and after.
+- [x] 5.1 Add the feature interface, Bengle translation of the packed state, and controller. Verify by test: every step, sensor and problem value, an unknown value, a refused command, and cancel on leaving. Verify the log: each step with its raw state, and a refusal with the state before and after.
 - [ ] 5.2 Add the guided page and its row on Settings -> Calibration. Verify: Start is unavailable unless awake and idle; every problem has text saying what to do.
-- [ ] 5.3 Model it in the simulated Bengle, with one failing measurement.
+- [x] 5.3 Model it in the simulated Bengle, with one failing measurement.
 
 ## 6. Piston purge
 

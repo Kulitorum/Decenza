@@ -24,6 +24,7 @@ public:
     const CupWarmerFeature* cupWarmer() const override { return &Bengle::cupWarmer(); }
     const LightsFeature* lights() const override { return &Bengle::lights(); }
     const WakeScheduleFeature* wakeSchedule() const override { return &Bengle::wakeSchedule(); }
+    const ScaleCalibrationFeature* scaleCalibration() const override { return &Bengle::scaleCalibration(); }
 
 private:
     RegisterWrite tare() const override;

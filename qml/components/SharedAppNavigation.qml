@@ -119,6 +119,7 @@ T.StackView {
     readonly property Component autoFavoriteInfoPage: Component { AutoFavoriteInfoPage {} }
     readonly property Component visualizerMultiImportPage: Component { VisualizerMultiImportPage {} }
     readonly property Component flowCalibrationPage: Component { FlowCalibrationPage {} }
+    readonly property Component scaleCalibrationPage: Component { ScaleCalibrationPage {} }
     readonly property Component aiSettingsPage: Component { AISettingsPage {} }
     readonly property Component stringBrowserPage: Component { StringBrowserPage {} }
     readonly property Component addLanguagePage: Component { AddLanguagePage {} }
@@ -364,6 +365,11 @@ T.StackView {
         root.pushPage(flowCalibrationPage)
     }
 
+    function goToScaleCalibration() {
+        if (!startNavigation()) return
+        root.pushPage(scaleCalibrationPage)
+    }
+
     function goToAISettings() {
         if (!startNavigation()) return
         root.pushPage(aiSettingsPage)
@@ -422,6 +428,7 @@ T.StackView {
         else if (component === descalingPage) route = "descaling"
         else if (component === transportPage) route = "transport"
         else if (component === flowCalibrationPage) route = "flowCalibration"
+        else if (component === scaleCalibrationPage) route = "scaleCalibration"
         else if (component === sensorCalibrationPage) { route = "sensorCalibration"; args = props }
         else if (component === settingsPage) { route = "settings"; args = props }
         else if (component === profileImportPage) route = "profileImport"
@@ -474,6 +481,7 @@ T.StackView {
         case "descaling": return descalingPage
         case "transport": return transportPage
         case "flowCalibration": return flowCalibrationPage
+        case "scaleCalibration": return scaleCalibrationPage
         case "sensorCalibration": return sensorCalibrationPage
         case "settings": return settingsPage
         case "profileImport": return profileImportPage
@@ -538,6 +546,7 @@ T.StackView {
         function onAutoFavoriteInfoRequested(options) { root.goToAutoFavoriteInfo(options) }
         function onVisualizerMultiImportRequested() { root.goToVisualizerMultiImport() }
         function onFlowCalibrationRequested() { root.goToFlowCalibration() }
+        function onScaleCalibrationRequested() { root.goToScaleCalibration() }
         function onAiSettingsRequested() { root.goToAISettings() }
         function onStringBrowserRequested() { root.goToStringBrowser() }
         function onAddLanguageRequested() { root.goToAddLanguage() }

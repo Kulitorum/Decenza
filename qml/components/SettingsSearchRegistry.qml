@@ -21,6 +21,7 @@ QtObject {
     // Likewise, not on every reading of a machine feature.
     readonly property bool _cupWarmer: MachineFeaturesService.snapshot.cupWarmer !== undefined
     readonly property bool _lights: MachineFeaturesService.snapshot.lights !== undefined
+    readonly property bool _scaleCalibration: MachineFeaturesService.snapshot.scaleCalibration !== undefined
 
     // Platform, build and connected-machine conditions a SettingsCard's `availability` or an
     // isAvailable() call in a row's `visible:` may name. The same name decides whether it is shown
@@ -36,7 +37,8 @@ QtObject {
         "firmwareUpdates": !_noFirmwareUpdates,
         "noFirmwareUpdates": _noFirmwareUpdates,
         "cupWarmer": _cupWarmer,
-        "lights": _lights
+        "lights": _lights,
+        "scaleCalibration": _scaleCalibration
     })
 
     // Out-of-settings destinations a `SettingsSearch.route` may name. SettingsPage dispatches each.

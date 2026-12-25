@@ -518,6 +518,7 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/components/ProfileKnowledgeDialog.qml` | 18 / 26 | native + Wasm | presentation; `PostShotReviewPage.qml` (26.3) |
 | `qml/components/PreferenceWrite.qml` | 26 | native + Wasm | state/style/interaction producer; `AutoFavoriteInfoPage.qml` (18) |
 | `qml/components/MachineFeatureWrite.qml` | 21 | native + Wasm | requests to a feature of the connected machine; `CupWarmerCard.qml`, `LightsCard.qml` (21) |
+| `qml/components/MachineProcedurePage.qml` | 19 | native + Wasm | presentation; `ScaleCalibrationPage.qml` (19) |
 | `qml/components/CupWarmerCard.qml` | 21 | native + Wasm | presentation; `SettingsMachineTab.qml` (21) |
 | `qml/components/LightsCard.qml` | 21 | native + Wasm | presentation; `SettingsMachineTab.qml` (21) |
 | `qml/components/ProfilePicker.qml` | 18 / 26 | native + Wasm | presentation; `ProfileSelectorPage.qml` (18) |
@@ -720,6 +721,7 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/pages/ProfileSelectorPage.qml` | 18 | native + Wasm | presentation; `ProfileSelectorPage.qml` (18) |
 | `qml/pages/RecipeWizardPage.qml` | 12 / 26 | native + Wasm | presentation; `RecipeWizardPage.qml` (26.2) |
 | `qml/pages/RecipesPage.qml` | 12 / 26 | native + Wasm | presentation; `RecipesPage.qml` (26.2) |
+| `qml/pages/ScaleCalibrationPage.qml` | 19 | native + Wasm | presentation; `ScaleCalibrationPage.qml` (19) |
 | `qml/pages/ScreensaverPage.qml` | 25 | native + Wasm | presentation; `ScreensaverPage.qml` (25) |
 | `qml/pages/SensorCalibrationPage.qml` | 19 | native + Wasm | presentation; `SensorCalibrationPage.qml` (19) |
 | `qml/pages/SettingsPage.qml` | 20 | native + Wasm | presentation; `SettingsPage.qml` (20) |

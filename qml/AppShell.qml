@@ -150,6 +150,7 @@ QtObject {
     signal autoFavoriteInfoRequested(var options)
     signal visualizerMultiImportRequested()
     signal flowCalibrationRequested()
+    signal scaleCalibrationRequested()
     signal aiSettingsRequested()
     signal stringBrowserRequested()
     signal addLanguageRequested()

@@ -6,7 +6,7 @@
 var routeNames = [
     "home", "recipes", "history", "beans", "equipment", "espresso", "steam",
     "hotwater", "flush", "profiles", "favorites", "favoriteInfo",
-    "screensaver", "descaling", "transport", "flowCalibration", "sensorCalibration",
+    "screensaver", "descaling", "transport", "flowCalibration", "scaleCalibration", "sensorCalibration",
     "settings", "profileImport", "visualizer", "visualizerMultiImport", "ai",
     "addLanguage", "stringBrowser", "shotDetail", "shotComparison", "postShotReview",
     "profileInfo", "profileEditor", "recipeWizard"

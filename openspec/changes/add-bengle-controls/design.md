@@ -86,7 +86,7 @@ A pure function takes the Auto-Wake days, Stay awake and Auto-Sleep and returns 
 
 ### 6. Scale calibration trusts the machine's state, not the command
 
-The state is one packed register: step, sensor, sub-step, seconds left and problem. A command can be refused silently, so the controller reads the state before and after, and treats an unchanged step as refused. The page is laid out like `SensorCalibrationPage`.
+The state is one packed register: step, sensor, sub-step, seconds left and problem. A command can be refused silently, so the controller reads the state before and after, and treats an unchanged step as refused. The weight is read back before the machine measures with it, so a lost write cannot save a wrong calibration. The page's frame (`MachineProcedurePage.qml`) is shared with the piston purge.
 
 ### 7. Piston purge: ask, opt in, then follow
 

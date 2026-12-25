@@ -23,10 +23,12 @@ public:
     // Its key in the shared snapshot, and its tag in the log.
     QString name() const { return m_name; }
     virtual bool available() const = 0;
+    // Whether to show it. A machine may have to be asked if it can do it.
+    virtual bool offered() const { return available(); }
     // Until everything sent has been read back.
     bool saving() const { return !m_expected.isEmpty(); }
 
-    // For the screens and the MCP tools, where the feature has any. Only while available.
+    // For the screens and the MCP tools, where the feature has any. Only while offered.
     virtual QVariantMap snapshot() const { return {}; }
     // Empty if it was started, else why not. While saving() then is true, settled() follows.
     virtual QString execute(const QString& operation, const QVariantMap& arguments);
@@ -45,13 +47,17 @@ protected:
     MachineFeature(DE1Device* machine, const QString& name, QObject* parent);
 
     DE1Device& machine() const { return *m_machine; }
+    // Why the user cannot start a procedure now: "asleep", "busy" or "heating". Else empty.
+    QString blockedBy() const;
     void readAll();
+    // refresh() after a command: what the machine answered before it does not count.
+    void refreshAfterCommand();
     void send(const QList<RegisterWrite>& writes);
     void logInfo(const QString& text) const;
     void logWarning(const QString& text) const;
 
     virtual QList<uint32_t> registers() const = 0;
-    virtual QList<uint32_t> liveRegisters() const { return {}; }
+    virtual QList<uint32_t> liveRegisters() const = 0;
     // Takes an answer, or no answer, into the state. False if the register is not this feature's.
     virtual bool take(uint32_t address, std::optional<uint32_t> value) = 0;
     virtual void forget() = 0;
@@ -85,6 +91,7 @@ protected:
 
     const Feature* feature() const { return (machine().model().*Get)(); }
     QList<uint32_t> registers() const final { return feature()->registers(); }
+    QList<uint32_t> liveRegisters() const final { return feature()->liveRegisters(); }
     bool take(uint32_t address, std::optional<uint32_t> value) final {
         return feature()->read(address, value, m_state);
     }

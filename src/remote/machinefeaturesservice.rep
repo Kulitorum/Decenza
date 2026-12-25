@@ -1,5 +1,5 @@
 // The connected machine's optional features, for the screens. The snapshot has one entry per
-// feature the machine has, keyed by the feature's name (src/machine/features/).
+// feature the machine offers, keyed by the feature's name (src/machine/features/).
 class MachineFeaturesState
 {
     PROP(QVariantMap snapshot READONLY)
