@@ -13,6 +13,7 @@ class SettingsAutoWake : public QObject {
     Q_PROPERTY(QVariantList autoWakeSchedule READ autoWakeSchedule WRITE setAutoWakeSchedule NOTIFY autoWakeScheduleChanged FINAL)
     Q_PROPERTY(bool autoWakeStayAwakeEnabled READ autoWakeStayAwakeEnabled WRITE setAutoWakeStayAwakeEnabled NOTIFY autoWakeStayAwakeEnabledChanged FINAL)
     Q_PROPERTY(int autoWakeStayAwakeMinutes READ autoWakeStayAwakeMinutes WRITE setAutoWakeStayAwakeMinutes NOTIFY autoWakeStayAwakeMinutesChanged FINAL)
+    Q_PROPERTY(int autoSleepMinutes READ autoSleepMinutes WRITE setAutoSleepMinutes NOTIFY autoSleepMinutesChanged FINAL)
 
 public:
     explicit SettingsAutoWake(QObject* parent = nullptr);
@@ -29,6 +30,10 @@ public:
     int autoWakeStayAwakeMinutes() const;
     void setAutoWakeStayAwakeMinutes(int minutes);
 
+    // 0: never.
+    int autoSleepMinutes() const;
+    void setAutoSleepMinutes(int minutes);
+
     // Full warm-ups (leaving Sleep, through Heating, to the first Ready), oldest first, at
     // most kWarmupHistorySize. /api/power/status reports their median.
     static constexpr qsizetype kWarmupHistorySize = 10;
@@ -43,6 +48,7 @@ signals:
     void autoWakeScheduleChanged();
     void autoWakeStayAwakeEnabledChanged();
     void autoWakeStayAwakeMinutesChanged();
+    void autoSleepMinutesChanged();
 
 private:
     mutable AppSettings m_settings;

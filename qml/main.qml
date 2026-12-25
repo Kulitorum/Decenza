@@ -305,16 +305,13 @@ T.ApplicationWindow {
         onTriggered: Qt.quit()
     }
 
-    property int autoSleepMinutes: {
-        var val = Settings.value("autoSleepMinutes", 60)
-        return (val === undefined || val === null) ? 60 : parseInt(val)
-    }
+    readonly property int autoSleepMinutes: Settings.autoWake.autoSleepMinutes
 
     // Sleep when sleepCountdownNormal (reset on user activity) has expired AND we are
     // not inside a scheduled stay-awake window. The window is evaluated from the
     // schedule and wall clock, so it survives restarts, manual wakes and suspension (#1203).
     onAutoSleepMinutesChanged: {
-        if (autoSleepMinutes > 0 && sleepCountdownNormal < 0) {
+        if (autoSleepMinutes > 0 && (sleepCountdownNormal < 0 || !screensaverActive)) {
             sleepCountdownNormal = autoSleepMinutes
             stayAwakeSuppressionLogged = false
             WebDebugLogger.debug("AutoSleep", "main", ["Setting changed: normal=" + sleepCountdownNormal].map(String).join(" "))
@@ -503,14 +500,7 @@ T.ApplicationWindow {
     Connections {
         target: Settings
         function onValueChanged(key) {
-            if (key === "autoSleepMinutes") {
-                let val = Settings.value("autoSleepMinutes", 60)
-                root.autoSleepMinutes = (val === undefined || val === null) ? 60 : parseInt(val)
-                if (!root.screensaverActive && root.autoSleepMinutes > 0) {
-                    root.sleepCountdownNormal = root.autoSleepMinutes
-                    root.stayAwakeSuppressionLogged = false
-                }
-            } else if (key === "ui/configurePageScale") {
+            if (key === "ui/configurePageScale") {
                 let val = Settings.value("ui/configurePageScale", false)
                 WebDebugLogger.debug("App", "main", ["configurePageScale changed:", val, "type:", typeof val].map(String).join(" "))
                 Theme.configurePageScaleEnabled = (val === true || val === "true")

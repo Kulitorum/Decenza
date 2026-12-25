@@ -92,7 +92,7 @@ struct SettingsRestore final
         , autoUpdate(targetSettings->upload()->autoUpdate())
         , minDuration(targetSettings->upload()->minDuration())
         , screensaverValues(captureScreensaverSettings(targetSettings))
-        , autoSleepMinutes(targetSettings->value(QStringLiteral("autoSleepMinutes"), 60).toInt())
+        , autoSleepMinutes(targetSettings->autoWake()->autoSleepMinutes())
         , autoWakeEnabled(targetSettings->autoWake()->autoWakeEnabled())
         , autoWakeSchedule(targetSettings->autoWake()->autoWakeSchedule())
         , stayAwakeEnabled(targetSettings->autoWake()->autoWakeStayAwakeEnabled())
@@ -131,7 +131,7 @@ struct SettingsRestore final
         settings->upload()->setMinDuration(minDuration);
         for (auto it = screensaverValues.cbegin(); it != screensaverValues.cend(); ++it)
             settings->setValue(it.key(), it.value());
-        settings->setValue(QStringLiteral("autoSleepMinutes"), autoSleepMinutes);
+        settings->autoWake()->setAutoSleepMinutes(autoSleepMinutes);
         settings->autoWake()->setAutoWakeEnabled(autoWakeEnabled);
         settings->autoWake()->setAutoWakeSchedule(autoWakeSchedule);
         settings->autoWake()->setAutoWakeStayAwakeEnabled(stayAwakeEnabled);
@@ -263,7 +263,7 @@ private:
             settings.setValue(QStringLiteral("screensaver/pipesSpeed"), 0.5);
             settings.setValue(QStringLiteral("screensaver/dimPercent"), 0);
             settings.setValue(QStringLiteral("screensaver/dimDelayMinutes"), 15);
-            settings.setValue(QStringLiteral("autoSleepMinutes"), 60);
+            settings.autoWake()->setAutoSleepMinutes(60);
             settings.setValue(QStringLiteral("ui/configurePageScale"), false);
             settings.setValue(QStringLiteral("developer/simulationMode"), false);
             settings.setValue(QStringLiteral("smartBatteryCharging"), BatteryManager::On);
@@ -884,7 +884,7 @@ private slots:
             QTRY_COMPARE(completed.count(), rejectedCount);
             QVERIFY(!completed.last().at(3).toBool());
             QCOMPARE(completed.last().at(5).toString(), QStringLiteral("invalidValue"));
-            QCOMPARE(f.settings.value(QStringLiteral("autoSleepMinutes")).toInt(), 60);
+            QCOMPARE(f.settings.autoWake()->autoSleepMinutes(), 60);
         }
 
         const QVariantList invalidSchedules{
@@ -924,7 +924,7 @@ private slots:
                                  25, revision);
         QTRY_COMPARE(completed.count(), rejectedCount + 2);
         QVERIFY(completed.last().at(3).toBool());
-        QCOMPARE(f.settings.value(QStringLiteral("autoSleepMinutes")).toInt(), 25);
+        QCOMPARE(f.settings.autoWake()->autoSleepMinutes(), 25);
 
         const QString staleId = requestId();
         f.service->setPreference(staleId, QStringLiteral("screensaver"), QStringLiteral("autoSleepMinutes"),
@@ -932,7 +932,7 @@ private slots:
         QTRY_COMPARE(completed.count(), rejectedCount + 3);
         QVERIFY(!completed.last().at(3).toBool());
         QCOMPARE(completed.last().at(5).toString(), QStringLiteral("stalePreferences"));
-        QCOMPARE(f.settings.value(QStringLiteral("autoSleepMinutes")).toInt(), 25);
+        QCOMPARE(f.settings.autoWake()->autoSleepMinutes(), 25);
     }
 
     void machineAndBatteryPreferencesUseCanonicalValidatedSetters()

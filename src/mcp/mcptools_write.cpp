@@ -987,7 +987,7 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             }
             if (args.contains("autoSleepMinutes")) {
                 int v = args["autoSleepMinutes"].toInt();
-                addSetter([settings, v]() { settings->setValue("autoSleepMinutes", v); });
+                addSetter([settings, v]() { settings->autoWake()->setAutoSleepMinutes(v); });
                 updated << "autoSleepMinutes";
             }
             if (args.contains("postShotReviewTimeout")) {
