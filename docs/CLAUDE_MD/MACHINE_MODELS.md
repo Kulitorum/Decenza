@@ -16,11 +16,14 @@ controllers, QML, web client, MCP     "may auto calibration go above 1.8?"
 | File | Holds |
 |---|---|
 | `machinemodel.h` | The interface: name, profile bytes, shot data, firmware family and rules, descale steps, register names for the log |
+| `featureinterfaces.h` | What only some machines have: one interface and one state struct per feature |
 | `machinemodels.{h,cpp}` | The one list of model numbers and names, Bluetooth names and USB ids; `forNumber()` picks the model |
 | `profilewire.{h,cpp}` | The profile layout the machines share, given each one's number format |
 | `de1/de1model.{h,cpp}` | The DE1's answers |
 | `bengle/benglemodel.{h,cpp}` | The Bengle's answers |
 | `bengle/bengleregisters.h` | The Bengle's own characteristic and registers, and their log names |
+| `bengle/bengle<feature>.cpp` | The Bengle's bytes for one feature each |
+| `../features/` | One controller per feature: reads it on connection, sends what the user asks for, logs its story |
 
 The ids of shared USB chips are written once, in `src/usb/usbids.h`. An id that other makers' boards
 also use needs the USB product name beside it. Android's `device_filter.xml` repeats the ids and
@@ -58,9 +61,37 @@ as a DE1, with a warning. The model is forgotten on disconnect and on a Bluetoot
 - **A register every machine has:** `DE1::MMR` in `src/ble/protocol/de1characteristics.h`, as before.
 - **A register one machine has:** its `<machine>registers.h`, with a `RegisterInfo` row so the log names
   it and shows its unit. Log through `m_model->describeRegister()`, which finds both kinds.
-- **A feature one machine has:** a small interface in `machinemodel.h` that turns a request into
-  register writes, and a virtual that returns it or null (`integratedScale()`). Callers ask whether
-  it is there. `DE1Device` sends the writes. In simulation they reach `DE1Simulator::writeRegister()`,
-  where `simulatedbengle.h` acts on them with its own scaling, so a wrong write shows without a machine.
+- **A feature one machine has:** a small interface in `featureinterfaces.h` that turns a request into
+  register writes and answers into a state, and a virtual on `MachineModel` that returns it or null
+  (`cupWarmer()`). A controller derived from `ReportedMachineFeature` does the rest. If users see it,
+  add the controller to `NativeMachineFeaturesServiceSource` in `main.cpp`: its snapshot then reaches
+  the native and web QML, and is empty while the connected machine lacks the feature.
+  In simulation the writes reach `DE1Simulator::writeRegister()`, where `simulatedbengle.h` acts on
+  them with its own scaling, so a wrong write shows without a machine.
 - **Data one machine sends:** an optional field on `ShotSample`, empty from the machines without it.
   Code that uses it asks whether the value is there, not which machine sent it.
+
+## What nobody here has seen on a real Bengle
+
+None of the Bengle code has run against one. Its bytes come from Decaid and de1app:
+
+| Feature | Known from |
+|---|---|
+| Cup warmer, lights, clock and schedule | Decaid and de1app |
+| Scale calibration, piston purge | Decaid only |
+| Reading back the clock, the idle minutes and the schedule's on/off | Decaid's register table; neither app reads them |
+| Purge support announced with bit `0x04` alone | Nobody: Decaid always sends `0x01` with it |
+
+A value the app has no name for is shown and logged with its number.
+
+## Reading a feature's story in a submitted log
+
+Filter the log by `[DE1]`. Each feature then tells, under its own tag (`[cupWarmer]`, `[lights]`,
+`[wakeSchedule]`, `[scaleCalibration]`, `[pistonPurge]`):
+
+1. `The machine holds: ...` after connecting: what it reported, or that it did not answer.
+2. What the user asked for, and how it ended. A warning means refused, unanswered, unknown, or a value
+   that is not the one sent.
+
+The `[MMR]` lines between them are the registers written and read, by name with the raw number.
+Packed registers keep their raw value beside the words, so a wrong decoding can be seen in the log.
