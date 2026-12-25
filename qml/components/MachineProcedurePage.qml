@@ -117,6 +117,8 @@ T.Page {
                         color: Theme.textSecondaryColor
                         font: Theme.bodyFont
                         wrapMode: Text.WordWrap
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
                     }
 
                     ColumnLayout {
@@ -158,6 +160,8 @@ T.Page {
                         color: Theme.errorColor
                         font: Theme.bodyFont
                         wrapMode: Text.WordWrap
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
                     }
 
                     Text {
@@ -167,6 +171,8 @@ T.Page {
                         color: Theme.warningColor
                         font: Theme.bodyFont
                         wrapMode: Text.WordWrap
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
                     }
 
                     RowLayout {

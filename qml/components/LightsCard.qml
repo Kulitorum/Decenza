@@ -99,6 +99,8 @@ SettingsCard {
         font.family: Theme.bodyFont.family
         font.pixelSize: Theme.scaled(12)
         wrapMode: Text.WordWrap
+        Accessible.role: Accessible.StaticText
+        Accessible.name: text
     }
 
     DecenzaDialog {

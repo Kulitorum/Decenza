@@ -157,6 +157,7 @@ void DE1Simulator::setGrindSetting(const QString& setting)
 
 void DE1Simulator::setModel(const MachineModel& model)
 {
+    if (m_state == DE1::State::PistonPurge) stop();  // only a Bengle can go on with it
     // The Bengle is the only one with a scale of its own.
     if (model.integratedScale()) {
         m_bengle.emplace();

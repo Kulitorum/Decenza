@@ -14,8 +14,7 @@ MachineProcedurePage {
     readonly property bool done: outcome === "done" && !PistonPurgeStatus.required
 
     running: step !== "idle"
-    // The machine announces each stage, but not how the purge ended.
-    polls: machine.awaiting === true
+    polls: false  // PistonPurgeStatus does, on every page
     heading: {
         if (running) return TranslationManager.translate("pistonPurge.running.title", "The purge is running")
         if (done) return TranslationManager.translate("pistonPurge.done.title", "The machine is ready")

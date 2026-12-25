@@ -765,6 +765,8 @@ KeyboardAwareContainer {
                         color: Theme.warningColor
                         font: Theme.labelFont
                         wrapMode: Text.WordWrap
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
                     }
 
                     SettingsActionRow {

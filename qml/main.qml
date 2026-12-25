@@ -1802,6 +1802,8 @@ T.ApplicationWindow {
                 font: Theme.bodyFont
                 wrapMode: Text.Wrap
                 width: parent.width
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
             }
 
             Row {
