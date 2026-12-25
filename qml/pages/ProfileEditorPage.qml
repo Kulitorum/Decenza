@@ -608,7 +608,8 @@ T.Page {
                 ValueInput {
                     Layout.preferredWidth: Theme.scaled(160); valueColor: Theme.temperatureColor
                     accessibleName: TranslationManager.translate("profileEditor.preheatTankAccessible", "Preheat water tank temperature")
-                    from: Theme.cToDisplay(0); to: Theme.cToDisplay(45); stepSize: 1; suffix: Theme.tempUnitSuffix()
+                    from: Theme.cToDisplay(0); to: Theme.cToDisplay(45); suffix: Theme.tempUnitSuffix()
+                    stepSize: Theme.cDeltaToDisplay(1); decimals: 0  // stored in whole Celsius
                     value: Theme.cToDisplay(profileEditorPage.profile ? (profileEditorPage.profile.tank_desired_water_temperature ?? 0) : 0)
                     onValueModified: function(newValue) {
                         if (profileEditorPage.profile) {
