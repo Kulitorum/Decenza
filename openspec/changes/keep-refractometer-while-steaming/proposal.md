@@ -11,7 +11,7 @@ after 15 and showed an error.
 
 - While the Steam, Hot Water or Flush page covers a shot review, a connected refractometer stays
   connected and its readings are saved to that review's shot.
-- Nothing scans for or connects a refractometer during that time, as before.
+- No new scan or connection starts during that time. One already being set up finishes.
 - Any other page over the review, a new shot included, still disconnects it.
 - The app waits 60 seconds for a reading requested from an RS.
 

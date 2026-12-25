@@ -19,7 +19,7 @@ Continuous scanning SHALL end when the post-shot review page deactivates (anothe
 #### Scenario: Steaming without a connected refractometer does not scan
 
 - **WHEN** no refractometer is connected and the Steam, Hot Water or Flush page covers the review
-- **THEN** no scan or connect is attempted for it until the review page is on top again
+- **THEN** no new scan or connect is started for it until the review page is on top again
 
 #### Scenario: A covering operation gives way to another page
 
