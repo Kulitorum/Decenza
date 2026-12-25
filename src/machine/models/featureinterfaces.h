@@ -84,7 +84,7 @@ struct LightsState {
 
 class LightsFeature : public ReportedFeature<LightsState> {
 public:
-    // Every colour must be known: a save sends all four.
+    // Only the colours that are set.
     virtual QList<RegisterWrite> save(const LightsState& colours) const = 0;
     // Until the machine next sleeps or wakes.
     virtual QList<RegisterWrite> show(uint32_t front, uint32_t rear) const = 0;

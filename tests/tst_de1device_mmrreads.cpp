@@ -454,7 +454,7 @@ private slots:
         QCOMPARE(warning.type, QtWarningMsg);
     }
 
-    void savingALightWritesAllFour() {
+    void savingALightLeavesTheOthersAlone() {
         using namespace Bengle::MMR;
         MessageCapture log;
         BengleWith<Lights> f(fourLights());
@@ -463,14 +463,17 @@ private slots:
         QCOMPARE(f.feature.execute(QStringLiteral("save"),
                                    {{QStringLiteral("light"), QStringLiteral("rearAsleep")},
                                     {QStringLiteral("color"), QStringLiteral("#0000ff")}}), QString());
+        // From another device, before the machine has confirmed the first.
+        QCOMPARE(f.feature.execute(QStringLiteral("save"),
+                                   {{QStringLiteral("light"), QStringLiteral("frontAwake")},
+                                    {QStringLiteral("color"), QStringLiteral("#ff0000")}}), QString());
         QCOMPARE(f.transport.registerWrites(),
-                 (Writes{{FRONT_LIGHT_AWAKE, 0xFFFFFF}, {REAR_LIGHT_AWAKE, 0xFFC880},
-                         {FRONT_LIGHT_ASLEEP, 0x101010}, {REAR_LIGHT_ASLEEP, 0x0000FF}}));
+                 (Writes{{REAR_LIGHT_ASLEEP, 0x0000FF}, {FRONT_LIGHT_AWAKE, 0xFF0000}}));
         f.answer();
         QCOMPARE(f.feature.snapshot().value(QStringLiteral("rearAsleep")).toString(), QStringLiteral("#0000ff"));
+        QCOMPARE(f.feature.snapshot().value(QStringLiteral("frontAwake")).toString(), QStringLiteral("#ff0000"));
     }
 
-    // Saving writes all four, so one that is unknown would be overwritten with a guess.
     void anUnreadLightBlocksSaving() {
         BengleWith<Lights> f({});
         MessageCapture log(MessageCapture::SwallowAll);

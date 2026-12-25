@@ -67,12 +67,13 @@ The references disagree. de1app stores the switch and sends it on every connecti
 
 Write order follows both references. Lead time goes before switching warm-ahead on; switching off goes before a new lead time. The plate temperature is polled every 2 s while the card is visible, as in de1app, and not otherwise.
 
-### 4. Lights: save writes four colours, preview writes two
+### 4. Lights: save writes one colour, preview writes two
 
+- A save writes only the chosen colour. de1app and Decaid write all four, which would undo a change another device had just made.
 - A preview goes to the "shown now" registers. Older firmware may save those, so a preview is sent when a drag ends rather than during it, and repeats are skipped.
 - Closing the picker reads the saved colours again and shows the pair for the machine's current state.
 - The existing `ColorEditor` is reused.
-- Decaid keeps an unread colour as "unknown" rather than black, because saving would otherwise overwrite good colours. The same rule applies here.
+- Decaid keeps an unread colour as "unknown" rather than black. The same rule applies here.
 
 ### 5. Schedule: one function builds what the machine holds
 

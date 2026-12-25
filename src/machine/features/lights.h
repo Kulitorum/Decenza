@@ -7,7 +7,7 @@ class Lights final
 public:
     explicit Lights(DE1Device* machine, QObject* parent = nullptr);
 
-    // Every colour is known. A save sends all four, so it would overwrite an unknown one.
+    // Every colour has been read.
     bool known() const;
 
     QVariantMap snapshot() const override;

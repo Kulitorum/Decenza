@@ -84,7 +84,8 @@ QString Lights::execute(const QString& operation, const QVariantMap& arguments)
     });
     if (light == std::end(kLights) || !colour.isValid()) return QStringLiteral("invalidArguments");
 
-    LightsState wanted = state();
+    // The others are not sent: another device may just have changed one.
+    LightsState wanted = save ? LightsState() : state();
     wanted.*light->colour = colour.rgb() & 0xFFFFFF;
     if (save) {
         logInfo(QStringLiteral("Saving %1 as %2").arg(name, colour.name()));

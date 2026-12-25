@@ -15,6 +15,11 @@ When the connected machine has lights, Settings -> Machine SHALL offer a Lights 
 - **WHEN** the user saves a new front colour for awake
 - **THEN** the machine keeps it, and the other three colours are unchanged
 
+#### Scenario: Two devices at once
+
+- **WHEN** a second device saves another light before the machine has confirmed the first
+- **THEN** the machine keeps both
+
 #### Scenario: Machine without lights
 
 - **WHEN** a DE1 is connected

@@ -26,10 +26,15 @@ public:
 
     QList<RegisterWrite> save(const LightsState& colours) const override
     {
-        return {{FRONT_LIGHT_AWAKE, *colours.frontAwake, RegisterWrite::Kept},
-                {REAR_LIGHT_AWAKE, *colours.rearAwake, RegisterWrite::Kept},
-                {FRONT_LIGHT_ASLEEP, *colours.frontAsleep, RegisterWrite::Kept},
-                {REAR_LIGHT_ASLEEP, *colours.rearAsleep, RegisterWrite::Kept}};
+        QList<RegisterWrite> writes;
+        const auto add = [&writes](uint32_t address, std::optional<uint32_t> colour) {
+            if (colour) writes.append({address, *colour, RegisterWrite::Kept});
+        };
+        add(FRONT_LIGHT_AWAKE, colours.frontAwake);
+        add(REAR_LIGHT_AWAKE, colours.rearAwake);
+        add(FRONT_LIGHT_ASLEEP, colours.frontAsleep);
+        add(REAR_LIGHT_ASLEEP, colours.rearAsleep);
+        return writes;
     }
 
     QList<RegisterWrite> show(uint32_t front, uint32_t rear) const override

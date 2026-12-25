@@ -18,7 +18,7 @@ Starts after `add-bengle-machine` has landed. Builds and tests run through Qt Cr
 
 ## 3. Lights
 
-- [x] 3.1 Add the feature interface, Bengle translation and controller. Verify by test: a save writes all four, a failed read blocks saving, preview skips repeats, and closing restores the pair for the current state. Verify the log: the four colours on connection, and which colour failed to read or save.
+- [x] 3.1 Add the feature interface, Bengle translation and controller. Verify by test: a save writes only the chosen colour, a failed read blocks saving, preview skips repeats, and closing restores the pair for the current state. Verify the log: the four colours on connection, and which colour failed to read or save.
 - [x] 3.2 Add the card with `ColorEditor`. Verify: a drag sends one preview, at its end.
 - [x] 3.3 Model it in the simulated Bengle.
 
