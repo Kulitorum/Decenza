@@ -317,13 +317,20 @@ private slots:
     }
 
     // Two quick changes: the answer to the first must not be judged against, or shown as, the second.
+    void anAnswerFromBeforeTheLastWriteIsNotItsAnswer_data() {
+        QTest::addColumn<bool>("late");
+        QTest::newRow("in time") << false;
+        QTest::newRow("after the app has asked again") << true;  // the Bluetooth queue was stuck
+    }
     void anAnswerFromBeforeTheLastWriteIsNotItsAnswer() {
+        QFETCH(bool, late);
         TestFixture f;
         f.device.selectModel(128);
         QSignalSpy answers(&f.device, &DE1Device::registerRead);
         for (int celsius : {60, 65})
             f.device.writeRegister(f.device.model().cupWarmer()->target(celsius),
                                    QStringLiteral("cup warmer"));
+        if (late) expireAndSweep(f.device);
         f.transport.answerRegister(Bengle::MMR::CUP_WARMER_TARGET, 60);  // failOnWarning() is on
         QCOMPARE(answers.count(), 0);
         f.transport.answerRegister(Bengle::MMR::CUP_WARMER_TARGET, 65);
