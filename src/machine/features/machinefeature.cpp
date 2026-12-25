@@ -37,6 +37,8 @@ void MachineFeature::run(const QString& operation, const QVariantMap& arguments,
                          std::function<void(const QString& refused)> done)
 {
     const QString refused = execute(operation, arguments);
+    if (!refused.isEmpty())
+        logWarning(QStringLiteral("The app did not do \"%1\": %2").arg(operation, refused));
     if (!refused.isEmpty() || !saving()) {
         done(refused);
         return;

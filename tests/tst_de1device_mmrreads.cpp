@@ -427,20 +427,36 @@ private slots:
         QCOMPARE(f.transport.registerWrites(), (Writes{{WARM_AHEAD_ON, 0}, {WARM_AHEAD_MINUTES, 120}}));
     }
 
-    void aRefusedCupWarmerTargetShowsWhatTheMachineHolds() {
+    void aChangeTheMachineDoesNotTakeIsSaid_data() {
+        QTest::addColumn<QString>("answer");
+        QTest::newRow("it holds the old value") << QStringLiteral("refused");
+        QTest::newRow("it does not answer") << QStringLiteral("none");
+        QTest::newRow("it disconnects") << QStringLiteral("disconnected");
+    }
+    void aChangeTheMachineDoesNotTakeIsSaid() {
+        QFETCH(QString, answer);
         BengleWith<CupWarmer> f(coldCupWarmer());
         QStringList outcomes;
-        MessageCapture log(MessageCapture::SwallowAll);
-        const auto setTarget = [&](int celsius, const QSet<uint32_t>& refused) {
+        const auto setTarget = [&](int celsius) {
             f.feature.run(QStringLiteral("target"), {{QStringLiteral("celsius"), celsius}},
                           [&outcomes](const QString& reason) { outcomes << reason; });
-            f.answer(refused);
         };
-        setTarget(60, {});
-        setTarget(75, {Bengle::MMR::CUP_WARMER_TARGET});
+        setTarget(60);
+        f.answer();
+        setTarget(75);
+        MessageCapture log(MessageCapture::SwallowAll);
+        if (answer == QLatin1String("refused")) {
+            f.answer({Bengle::MMR::CUP_WARMER_TARGET});
+            QCOMPARE(f.feature.targetC(), 60);
+            QCOMPARE(log.count(QStringLiteral("NOT TAKEN")), 1);
+        } else if (answer == QLatin1String("none")) {
+            while (!f.device.m_pendingMMRReads.isEmpty()) expireAndSweep(f.device);
+            QCOMPARE(log.count(QStringLiteral("read FAILED after retries: CupWarmerTarget")), 1);
+        } else {
+            f.transport.setConnectedSim(false);
+        }
         QCOMPARE(outcomes, (QStringList{QString(), QStringLiteral("notTaken")}));
-        QCOMPARE(f.feature.targetC(), 60);
-        QCOMPARE(log.count(QStringLiteral("NOT TAKEN")), 1);
+        QVERIFY(!f.feature.saving());
     }
 
     // The machine does not announce it, so what the app has can be old.
@@ -535,6 +551,16 @@ private slots:
             f.answer();
             QCOMPARE(f.transport.registerWrites(), saved);
         }
+
+        // Saved while previewed, as the colour picker does: it stays lit.
+        emit f.transport.dataReceived(DE1::Characteristic::STATE_INFO, QByteArray::fromHex("0200"));
+        f.feature.execute(QStringLiteral("preview"), red);
+        f.transport.clearWrites();
+        f.feature.execute(QStringLiteral("save"), red);
+        f.feature.execute(QStringLiteral("endPreview"), {});
+        QCOMPARE(f.transport.registerWrites(), (Writes{{FRONT_LIGHT_AWAKE, 0xFF0000}}));
+        f.answer();
+        QVERIFY(f.transport.registerWrites().isEmpty());
     }
 
     void autoWakeBecomesPeriods_data() {
@@ -729,7 +755,7 @@ private slots:
         Calibrating f;
         f.begin(0x000000FF, 0x01000FFF);
         f.report(0x05020001);
-        MessageCapture log(MessageCapture::SwallowAll);
+        const ScopedWarningFilter expected(QStringLiteral("NOT TAKEN|does not hold the weight"));
         QCOMPARE(f.start(500), QString());
         f.answer({SCALE_CAL_WEIGHT});
         QCOMPARE(f.shown("problem"), QStringLiteral("weightNotTaken"));
@@ -768,7 +794,7 @@ private slots:
         f.transport.emitConnectedSim();
         f.transport.answerRegister(DE1::MMR::MACHINE_MODEL, 128);
         QVERIFY(calibration.available());
-        MessageCapture log(MessageCapture::SwallowAll);
+        const ScopedWarningFilter expected(QStringLiteral("after retries"));
         while (!f.device.m_pendingMMRReads.isEmpty()) expireAndSweep(f.device);
         QVERIFY(!calibration.offered());
     }
@@ -919,7 +945,11 @@ private slots:
         Purging f;
         f.machine(state.constData());
         QCOMPARE(f.shown("blocked"), QVariant(blocked));
-        QCOMPARE(f.execute("start"), blocked.isEmpty() ? QString() : QStringLiteral("notReady"));
+        QString refused;
+        MessageCapture log(MessageCapture::SwallowAll);
+        f.feature.run(QStringLiteral("start"), {}, [&refused](const QString& reason) { refused = reason; });
+        QCOMPARE(refused, blocked.isEmpty() ? QString() : QStringLiteral("notReady"));
+        QCOMPARE(log.count(QStringLiteral("The app did not do \"start\": notReady")), blocked.isEmpty() ? 0 : 1);
         QCOMPARE(f.requested().size(), qsizetype(blocked.isEmpty() ? 1 : 0));
     }
 
@@ -936,7 +966,7 @@ private slots:
     void aFailedStatusReadKeepsThePistonPurgeRequired() {
         Purging f;
         f.answer();
-        MessageCapture log(MessageCapture::SwallowAll);
+        const ScopedWarningFilter expected(QStringLiteral("after retries"));
         f.feature.refresh();
         while (!f.device.m_pendingMMRReads.isEmpty()) expireAndSweep(f.device);
         QCOMPARE(f.shown("required"), QVariant(true));
@@ -958,10 +988,10 @@ private slots:
     }
 
     void reconnectingDuringAPistonPurgeLeavesItRunning() {
-        MessageCapture log(MessageCapture::SwallowAll);
         Purging f;
         f.answer();
         f.machine("1705");
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("DISCONNECTED while PistonPurge"));
         f.transport.setConnectedSim(false);
         QVERIFY(!f.feature.offered());
         f.transport.clearWrites();
