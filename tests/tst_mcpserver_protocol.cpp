@@ -2536,6 +2536,37 @@ private slots:
                     .contains("needs_confirmation"));
     }
 
+    void theCupWarmerIsConfirmedOnlyWhenAllControlIs()
+    {
+        McpServer server;
+        Settings settings;
+        settings.mcp()->setMcpAccessLevel(2);
+        server.setSettings(&settings);
+        int switched = 0;
+        server.toolRegistry()->registerActionTool(
+            "cup_warmer", "stand-in", QJsonObject{{"type", "object"}, {"properties", QJsonObject{}}},
+            {McpRegistryHelpers::syncAction("switch", "control",
+                [&switched](const QJsonObject&) -> QJsonObject { ++switched; return {}; })});
+        const QString sid = openSession(server, "2025-11-25");
+        const auto switchOn = [&](QJsonObject arguments) {
+            arguments["action"] = "switch";
+            return confirmationPayloadText(sendHttp(server, "POST",
+                rpcBody("tools/call", {{"name", "cup_warmer"}, {"arguments", arguments}}, 90), sid));
+        };
+
+        settings.mcp()->setMcpConfirmationLevel(1);
+        QVERIFY(!switchOn({}).contains("needs_confirmation"));
+        QCOMPARE(switched, 1);
+
+        settings.mcp()->setMcpConfirmationLevel(2);
+        const QString asked = switchOn({});
+        QVERIFY2(asked.contains("needs_confirmation") && asked.contains("Change the cup warmer"),
+                 qPrintable(asked));
+        QCOMPARE(switched, 1);
+        switchOn({{"confirmed", true}});
+        QCOMPARE(switched, 2);
+    }
+
     // Starting the machine is confirmed on the machine's own screen, and NOT a
     // second time in chat. Both halves are one string equality apart from silence:
     // if `needsInAppConfirmation`'s name stops matching the registration, a network

@@ -443,6 +443,20 @@ private slots:
         QCOMPARE(log.count(QStringLiteral("NOT TAKEN")), 1);
     }
 
+    // The machine does not announce it, so what the app has can be old.
+    void theAgeOfThePlateTemperatureIsKnown() {
+        BengleWith<CupWarmer> f(coldCupWarmer());
+        QVERIFY(f.feature.plateReadSecondsAgo().has_value());
+        f.feature.m_plateReadAt = f.feature.m_plateReadAt.addSecs(-3600);
+        QVERIFY(*f.feature.plateReadSecondsAgo() >= 3600);
+        f.feature.refresh();
+        QVERIFY(*f.feature.plateReadSecondsAgo() >= 3600);
+        f.answer();
+        QVERIFY(*f.feature.plateReadSecondsAgo() < 60);
+        f.transport.setConnectedSim(false);
+        QVERIFY(!f.feature.plateReadSecondsAgo());
+    }
+
     void pollingTheCupWarmerLogsOnlyWhatChanged() {
         BengleWith<CupWarmer> f(coldCupWarmer());
         const auto poll = [&f] { f.feature.refresh(); f.answer(); };

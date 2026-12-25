@@ -111,7 +111,9 @@ static QJsonObject cupWarmerJson(const CupWarmer& warmer)
     };
     return {{"on", value("on")}, {"plateTemperatureC", value("plateC")}, {"fault", value("fault")},
             {"targetTemperatureC", warmer.state().targetC.value_or(0) > 0
-                                       ? QJsonValue(warmer.targetC()) : QJsonValue(QJsonValue::Null)}};
+                                       ? QJsonValue(warmer.targetC()) : QJsonValue(QJsonValue::Null)},
+            {"plateReadSecondsAgo", warmer.plateReadSecondsAgo()
+                                        ? QJsonValue(*warmer.plateReadSecondsAgo()) : QJsonValue(QJsonValue::Null)}};
 }
 
 static McpToolAction cupWarmerAction(CupWarmer* warmer, const QString& action,
@@ -218,11 +220,13 @@ void registerMachineTools(McpToolRegistry* registry, DE1Device* device,
         "cup_warmer",
         "The cup warmer on machines that have one: action=switch turns it on or off, action=target "
         "sets its temperature. It heats only while the machine is awake and idle. "
-        "machine_get_state shows it as cupWarmer.",
+        "machine_get_state shows it as cupWarmer, and reads the plate again for the next call: ask "
+        "twice if plateReadSecondsAgo is high.",
         QJsonObject{{"type", "object"}, {"properties", QJsonObject{
             {"on", QJsonObject{{"type", "boolean"}, {"description", "switch: true to warm cups"}}},
             {"temperatureC", QJsonObject{{"type", "number"}, {"minimum", CupWarmer::kMinC},
-                {"maximum", CupWarmer::kMaxC}, {"description", "target: plate temperature"}}}
+                {"maximum", CupWarmer::kMaxC}, {"description", "target: plate temperature"}}},
+            {"confirmed", QJsonObject{{"type", "boolean"}, {"description", "Set to true after user confirms this action in chat"}}}
         }}},
         {cupWarmerAction(cupWarmer, "switch", "on", QJsonValue::Bool, "on"),
          cupWarmerAction(cupWarmer, "target", "temperatureC", QJsonValue::Double, "celsius")},

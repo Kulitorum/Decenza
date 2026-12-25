@@ -66,7 +66,7 @@ The card SHALL offer to warm cups before a scheduled wake, with a lead time from
 
 ### Requirement: Cup warmer over MCP
 
-The MCP machine state SHALL include the cup warmer's switch, target, current temperature and reported fault when the machine has one, with nothing in place of a value the machine does not hold or has not reported, and a tool action SHALL change the switch and target.
+The MCP machine state SHALL include the cup warmer's switch, target, current temperature and reported fault when the machine has one, with how long ago the temperature was read and nothing in place of a value the machine does not hold or has not reported. A tool action SHALL change the switch and target, and SHALL ask the user first when every control action needs confirmation.
 
 #### Scenario: Reading the state
 

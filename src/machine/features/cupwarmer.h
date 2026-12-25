@@ -2,6 +2,8 @@
 
 #include "machinefeature.h"
 
+#include <QDateTime>
+
 class CupWarmer final
     : public ReportedMachineFeature<CupWarmerFeature, CupWarmerState, &MachineModel::cupWarmer> {
 public:
@@ -15,6 +17,8 @@ public:
 
     // What the machine holds, else what to propose.
     int targetC() const;
+    // The machine does not announce the plate's temperature or fault. Empty if never read.
+    std::optional<qint64> plateReadSecondsAgo() const;
 
     QVariantMap snapshot() const override;
     // "switch" {on}, "target" {celsius}, "warmAhead" {on, minutes}.
@@ -27,4 +31,9 @@ protected:
 
 private:
     CupWarmerState::Fault m_loggedFault = CupWarmerState::Fault::None;
+    QDateTime m_plateReadAt;
+
+#ifdef DECENZA_TESTING
+    friend class tst_DE1DeviceMMRReads;
+#endif
 };
