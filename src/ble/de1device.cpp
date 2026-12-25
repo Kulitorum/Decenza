@@ -1525,6 +1525,7 @@ void DE1Device::skipToNextFrame() {
 bool DE1Device::goToSleep() {
 #ifdef DECENZA_SIMULATOR
     if (m_simulationMode && m_simulator) {
+        emit aboutToSleep();
         m_simulator->goToSleep();
         return true;
     }
@@ -1566,6 +1567,7 @@ bool DE1Device::goToSleep() {
 
     if (!m_transport) return false;
     clearTransportQueue();
+    emit aboutToSleep();
 
     writeRequestedState(DE1::State::Sleep, StateWrite::Urgent);
     return true;
@@ -1956,6 +1958,8 @@ void DE1Device::writeRegister(const RegisterWrite& write, const QString& reason)
     writeMMR(write.address, write.value, reason);
     if (write.kind == RegisterWrite::Kept)
         issueMMRReadWithRetry(write.address, reason, write.value);
+    else if (write.kind == RegisterWrite::Moving)
+        readRegister(write.address, reason);
 }
 
 void DE1Device::tareIntegratedScale() {

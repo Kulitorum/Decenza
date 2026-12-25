@@ -6,4 +6,5 @@
 namespace Bengle {
 const CupWarmerFeature& cupWarmer();
 const LightsFeature& lights();
+const WakeScheduleFeature& wakeSchedule();
 }

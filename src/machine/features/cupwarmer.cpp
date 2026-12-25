@@ -76,7 +76,7 @@ QString CupWarmer::execute(const QString& operation, const QVariantMap& argument
     return QStringLiteral("unsupportedOperation");
 }
 
-void CupWarmer::onTaken()
+void CupWarmer::onTaken(uint32_t)
 {
     const auto fault = state().fault;
     if (!fault || std::exchange(m_loggedFault, *fault) == *fault) return;

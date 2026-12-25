@@ -26,10 +26,10 @@ public:
     // Until everything sent has been read back.
     bool saving() const { return !m_expected.isEmpty(); }
 
-    // For the screens and the MCP tools. Only while available.
-    virtual QVariantMap snapshot() const = 0;
+    // For the screens and the MCP tools, where the feature has any. Only while available.
+    virtual QVariantMap snapshot() const { return {}; }
     // Empty if it was started, else why not. While saving() then is true, settled() follows.
-    virtual QString execute(const QString& operation, const QVariantMap& arguments) = 0;
+    virtual QString execute(const QString& operation, const QVariantMap& arguments);
     // execute(), then done(): empty once the machine holds what was asked, else why not.
     void run(const QString& operation, const QVariantMap& arguments,
              std::function<void(const QString& refused)> done);
@@ -58,7 +58,7 @@ protected:
     // The whole state in words, for the log.
     virtual QString describe() const = 0;
     // After each answer, for a feature that logs a change the machine made by itself.
-    virtual void onTaken() {}
+    virtual void onTaken(uint32_t address) { Q_UNUSED(address); }
     virtual void onAllRead() {}
 
 private:

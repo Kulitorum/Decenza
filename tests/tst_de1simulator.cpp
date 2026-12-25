@@ -23,7 +23,7 @@
 #include "../src/ble/de1device.h"
 #include "../src/machine/features/cupwarmer.h"
 #include "../src/simulator/simulatedbengle.h"
-#include "../src/machine/models/machinemodel.h"
+#include "../src/machine/models/machinemodels.h"
 #include "../src/profile/profile.h"
 #include "../src/profile/profileframe.h"
 
@@ -214,10 +214,38 @@ private slots:
         bengle.write(Bengle::MMR::CUP_WARMER_TARGET, 70, 0);
         bengle.write(Bengle::MMR::CUP_WARMER_ON, 1, 0);
         const uint32_t cold = plate();
-        bengle.passTime(600, false);
+        bengle.passTime(600, DE1::State::Sleep);
         QCOMPARE(plate(), cold);
-        bengle.passTime(600, true);
+        bengle.passTime(600, DE1::State::Idle);
         QCOMPARE(plate(), 700u);
+    }
+
+    // What the app sends, unpacked by the simulated machine with numbers of its own.
+    void aBengleWakesAndWarmsCupsByItsSchedule() {
+        SimulatedBengle bengle;
+        const auto send = [&bengle](const QList<RegisterWrite>& writes) {
+            for (const RegisterWrite& write : writes) bengle.write(write.address, write.value, 0);
+        };
+        const auto warming = [&bengle] { return *bengle.read(Bengle::MMR::WARM_AHEAD_HEATING) != 0; };
+        const auto pass = [&bengle](int minutes, int seconds = 0) {
+            return bengle.passTime(minutes * 60 + seconds, DE1::State::Sleep);
+        };
+        const MachineModel& model = MachineModels::forNumber(SimulatedMachine::kBengle);
+        send({model.cupWarmer()->target(70)});
+        send(model.cupWarmer()->warmAhead(true, 30));
+        const int mondayAt6 = (24 + 6) * 3600;
+        send(model.wakeSchedule()->store({{1, 7 * 60, 9 * 60}}, mondayAt6));
+
+        QVERIFY(!pass(29, 59));
+        QVERIFY(!warming());
+        QVERIFY(!pass(0, 1));
+        QVERIFY(warming());
+        QVERIFY(!pass(29, 59));
+        QVERIFY(pass(0, 1));   // 7:00
+        QVERIFY(!pass(0, 1));  // put to sleep by hand, it stays asleep
+        QVERIFY(warming());
+        pass(120);
+        QVERIFY(!warming());
     }
 
     void aBengleEndsTheSteamAtTheMilkTemperatureItWasSent() {

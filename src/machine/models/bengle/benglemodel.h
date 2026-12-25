@@ -23,6 +23,7 @@ public:
     const MilkTemperatureStopFeature* milkTemperatureStop() const override { return this; }
     const CupWarmerFeature* cupWarmer() const override { return &Bengle::cupWarmer(); }
     const LightsFeature* lights() const override { return &Bengle::lights(); }
+    const WakeScheduleFeature* wakeSchedule() const override { return &Bengle::wakeSchedule(); }
 
 private:
     RegisterWrite tare() const override;

@@ -250,6 +250,7 @@ extern "C" const char* __ubsan_default_options()
 #include "core/networklogging.h"
 #include "machine/features/cupwarmer.h"
 #include "machine/features/lights.h"
+#include "machine/features/wakeschedule.h"
 #include "machine/machinestate.h"
 #include "machine/sawlogging.h"
 #include "machine/weightprocessor.h"
@@ -1050,6 +1051,7 @@ int main(int argc, char *argv[])
     IntegratedScale builtInScale(&de1Device);
     CupWarmer cupWarmer(&de1Device);
     Lights lights(&de1Device);
+    WakeSchedule wakeSchedule(&de1Device, *settings.autoWake());
     // Reached by QML through a static raw pointer that nothing nulls, so it has to outlive
     // the engine.
     ScaleDeviceProxy scaleProxy;

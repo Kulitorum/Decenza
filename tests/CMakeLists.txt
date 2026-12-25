@@ -114,9 +114,11 @@ set(MACHINE_SOURCES
     ${CMAKE_SOURCE_DIR}/src/machine/models/bengle/benglemodel.cpp
     ${CMAKE_SOURCE_DIR}/src/machine/models/bengle/benglecupwarmer.cpp
     ${CMAKE_SOURCE_DIR}/src/machine/models/bengle/benglelights.cpp
+    ${CMAKE_SOURCE_DIR}/src/machine/models/bengle/benglewakeschedule.cpp
     ${CMAKE_SOURCE_DIR}/src/machine/features/machinefeature.cpp
     ${CMAKE_SOURCE_DIR}/src/machine/features/cupwarmer.cpp
     ${CMAKE_SOURCE_DIR}/src/machine/features/lights.cpp
+    ${CMAKE_SOURCE_DIR}/src/machine/features/wakeschedule.cpp
 )
 
 set(BLE_SOURCES

@@ -23,7 +23,7 @@ public:
 protected:
     QList<uint32_t> liveRegisters() const override { return feature()->liveRegisters(); }
     QString describe() const override;
-    void onTaken() override;
+    void onTaken(uint32_t address) override;
     void forget() override;
 
 private:

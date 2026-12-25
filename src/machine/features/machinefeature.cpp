@@ -19,6 +19,11 @@ MachineFeature::MachineFeature(DE1Device* machine, const QString& name, QObject*
 void MachineFeature::logInfo(const QString& text) const { DE1_INFO_STDERR_DYN(m_name, text); }
 void MachineFeature::logWarning(const QString& text) const { DE1_WARN_STDERR_DYN(m_name, text); }
 
+QString MachineFeature::execute(const QString&, const QVariantMap&)
+{
+    return QStringLiteral("unsupportedOperation");
+}
+
 void MachineFeature::run(const QString& operation, const QVariantMap& arguments,
                          std::function<void(const QString& refused)> done)
 {
@@ -73,7 +78,7 @@ void MachineFeature::onMachineChanged()
 void MachineFeature::onAnswer(uint32_t address, std::optional<uint32_t> value)
 {
     if (!available() || !take(address, value)) return;
-    onTaken();
+    onTaken(address);
 
     // The device has already logged the failed read, or the value that was not taken.
     if (!value) m_unanswered.insert(address);

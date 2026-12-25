@@ -1,16 +1,19 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 
+#include <QList>
 #include <QMap>
 
 #include "machine/models/bengle/bengleregisters.h"
 
 // What a Bengle adds to the simulated machine: its own scale, a milk probe, the two stops it
-// makes by itself, a cup warmer and lights. It undoes the register scaling with numbers of its
-// own, so a stop happens at the right value only if the app wrote the right register the right way.
+// makes by itself, a cup warmer, lights and a schedule. It undoes the register scaling with numbers
+// of its own, so a stop happens at the right value only if the app wrote the right register the
+// right way. Not modelled: sleeping when idle, which a real one does only while no app is connected.
 class SimulatedBengle {
 public:
     // True if the write changed what the machine reports.
@@ -22,6 +25,12 @@ public:
             if (value != 1) return false;
             m_tareG = grossWeightG;
             return true;
+        case Bengle::MMR::CLOCK: m_clockSec = value; return false;
+        case Bengle::MMR::ADD_WAKE_PERIOD: addPeriod(value); return false;
+        case Bengle::MMR::SCHEDULE_ON:
+            if (value == 0) m_periods.clear();
+            m_held[address] = value;
+            return false;
         default:
             // Like a real one, it ignores a register it does not have.
             if (m_held.contains(address)) m_held[address] = value;
@@ -33,16 +42,27 @@ public:
     std::optional<uint32_t> read(uint32_t address) const {
         if (address == Bengle::MMR::CUP_WARMER_TEMPERATURE)
             return static_cast<uint32_t>(m_plateC * 10.0);
+        if (address == Bengle::MMR::CLOCK) return static_cast<uint32_t>(m_clockSec.value_or(0));
         const auto held = m_held.constFind(address);
         return held == m_held.constEnd() ? std::nullopt : std::optional(*held);
     }
 
-    // The plate heats only while the machine is awake and idle.
-    void passTime(double seconds, bool idle) {
-        const double targetC = idle && m_held[Bengle::MMR::CUP_WARMER_ON] != 0
-            ? m_held[Bengle::MMR::CUP_WARMER_TARGET] : kRoomC;
+    // True if the schedule wakes the machine now. Switched on by hand, the plate heats only while
+    // the machine is awake and idle; the schedule heats it also asleep, until the period ends.
+    bool passTime(double seconds, DE1::State state) {
+        using namespace Bengle::MMR;
+        const bool wasInPeriod = inPeriod(0);
+        if (m_clockSec) m_clockSec = std::fmod(*m_clockSec + seconds, kWeekSec);
+
+        const bool ahead = m_held[WARM_AHEAD_ON] != 0 && inPeriod(m_held[WARM_AHEAD_MINUTES] * 60.0);
+        m_held[WARM_AHEAD_HEATING] = ahead;
+        const bool byHand = m_held[CUP_WARMER_ON] != 0 && state == DE1::State::Idle;
+        const double heldC = m_held[CUP_WARMER_TARGET];
+        const double targetC = (ahead || byHand) && heldC > 0 ? heldC : kRoomC;
         m_plateC = m_plateC < targetC ? std::min(m_plateC + kPlateRiseCPerSec * seconds, targetC)
                                       : std::max(m_plateC - kPlateFallCPerSec * seconds, targetC);
+
+        return state == DE1::State::Sleep && !wasInPeriod && inPeriod(0);
     }
 
     // Falling asleep or waking puts that state's saved pair on the lights.
@@ -65,6 +85,26 @@ public:
     bool endsSteam() const { return m_milkTargetC > 0 && m_milkC >= m_milkTargetC; }
 
 private:
+    struct Period { double startSec; double lengthSec; };  // from Sunday 0:00
+
+    void addPeriod(uint32_t packed) {
+        const uint32_t day = packed >> 22, start = packed >> 11 & 0x7FF, end = packed & 0x7FF;
+        if (day > 6 || start >= end || end > 1440 || m_periods.size() == 32) return;
+        m_periods.append({(day * 1440 + start) * 60.0, (end - start) * 60.0});
+    }
+    // Counting the time ahead of each period too.
+    bool inPeriod(double aheadSec) const {
+        if (!m_clockSec || m_held[Bengle::MMR::SCHEDULE_ON] == 0) return false;
+        return std::any_of(m_periods.cbegin(), m_periods.cend(), [&](const Period& period) {
+            return std::fmod(*m_clockSec - period.startSec + aheadSec + kWeekSec, kWeekSec)
+                < aheadSec + period.lengthSec;
+        });
+    }
+
+    static constexpr double kWeekSec = 7 * 24 * 3600.0;
+    std::optional<double> m_clockSec;  // lost with power, as the periods are
+    QList<Period> m_periods;
+
     static constexpr double kFridgeMilkC = 5.0;
     static constexpr double kMilkRiseCPerSec = 2.0;  // a guess: 60 C in about half a minute
 
@@ -80,6 +120,7 @@ private:
         {Bengle::MMR::FRONT_LIGHT_SHOWN, 0xFFFFFF}, {Bengle::MMR::REAR_LIGHT_SHOWN, 0xFFC880},
         {Bengle::MMR::FRONT_LIGHT_AWAKE, 0xFFFFFF}, {Bengle::MMR::REAR_LIGHT_AWAKE, 0xFFC880},
         {Bengle::MMR::FRONT_LIGHT_ASLEEP, 0x101010}, {Bengle::MMR::REAR_LIGHT_ASLEEP, 0x000000},
+        {Bengle::MMR::SCHEDULE_ON, 0},         {Bengle::MMR::SLEEP_AFTER_IDLE, 60},
     };
     double m_plateC = kRoomC;
 

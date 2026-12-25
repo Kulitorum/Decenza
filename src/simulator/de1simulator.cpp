@@ -28,8 +28,11 @@ DE1Simulator::DE1Simulator(QObject* parent)
     m_tickTimer.setInterval(TICK_INTERVAL_MS);
     connect(&m_tickTimer, &QTimer::timeout, this, &DE1Simulator::onSimulationTimerTick);
     m_bengleTimer.setInterval(1000);
-    connect(&m_bengleTimer, &QTimer::timeout, this,
-            [this] { m_bengle->passTime(1.0, m_state == DE1::State::Idle); });
+    connect(&m_bengleTimer, &QTimer::timeout, this, [this] {
+        if (!m_bengle->passTime(1.0, m_state)) return;
+        SIM_INFO(QStringLiteral("A scheduled wake starts"));
+        wakeUp();
+    });
     initNoisePermutation();
 }
 

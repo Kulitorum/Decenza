@@ -55,6 +55,7 @@ public:
     virtual const MilkTemperatureStopFeature* milkTemperatureStop() const { return nullptr; }
     virtual const CupWarmerFeature* cupWarmer() const { return nullptr; }
     virtual const LightsFeature* lights() const { return nullptr; }
+    virtual const WakeScheduleFeature* wakeSchedule() const { return nullptr; }
 
     // A register for a log line, by name and in its own unit.
     QString describeAddress(uint32_t address) const {

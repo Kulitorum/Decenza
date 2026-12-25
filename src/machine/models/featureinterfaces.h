@@ -9,6 +9,7 @@ struct RegisterWrite {
     enum Kind {
         Setting,  // skipped when it was the last value sent
         Kept,     // always sent, then read back
+        Moving,   // as Kept, but it runs on, so what is read back is not the value sent
         Command,  // always sent
     };
     uint32_t address;
@@ -90,4 +91,30 @@ public:
 
 protected:
     ~LightsFeature() = default;
+};
+
+// Within one day, which starts with Sunday as 0. The end is exclusive, 1440 at most.
+struct WakePeriod {
+    int day;
+    int startMinute;
+    int endMinute;
+};
+
+struct WakeScheduleState {
+    std::optional<bool> on;
+    std::optional<int> idleMinutes;  // 0: never
+    std::optional<int> clock;        // seconds since Sunday 0:00, local
+};
+
+// A machine that wakes and sleeps by its own clock, also without the app.
+class WakeScheduleFeature : public ReportedFeature<WakeScheduleState> {
+public:
+    // Replaces the periods the machine holds. None turns its schedule off.
+    virtual QList<RegisterWrite> store(const QList<WakePeriod>& periods, int clock) const = 0;
+    virtual RegisterWrite setClock(int clock) const = 0;
+    // How long it stays awake unused while no app is connected. 0: for ever.
+    virtual RegisterWrite sleepAfterIdle(int minutes) const = 0;
+
+protected:
+    ~WakeScheduleFeature() = default;
 };

@@ -4,9 +4,11 @@
 
 #include "ble/de1device.h"
 #include "ble/protocol/de1characteristics.h"
+#include "core/settings_autowake.h"
 #include "core/settings_hardware.h"
 #include "machine/features/cupwarmer.h"
 #include "machine/features/lights.h"
+#include "machine/features/wakeschedule.h"
 #include "machine/models/bengle/bengleregisters.h"
 #include "machine/models/machinemodel.h"
 #include "profile/profile.h"
@@ -61,24 +63,30 @@ private:
     // A connected Bengle that has answered every read of what it holds.
     template <class Feature>
     struct BengleWith : TestFixture {
-        Feature feature{&device};
+        Feature feature;
         QMap<uint32_t, uint32_t> holds;
         Writes connectionWrites;
 
-        explicit BengleWith(const QMap<uint32_t, uint32_t>& registers) : holds(registers) {
+        template <class... Args>
+        explicit BengleWith(const QMap<uint32_t, uint32_t>& registers, const Args&... args)
+            : feature(&device, args...), holds(registers) {
             transport.emitConnectedSim();
             transport.answerRegister(DE1::MMR::MACHINE_MODEL, 128);
             connectionWrites = transport.registerWrites();
             answer();
         }
         // The machine takes what was sent, except the refused, then answers the waiting reads.
+        // What the app sends or asks on an answer waits for the next call.
         void answer(const QSet<uint32_t>& refused = {}) {
             for (const auto& [address, value] : transport.registerWrites())
                 if (holds.contains(address) && !refused.contains(address)) holds[address] = value;
             transport.clearWrites();
+            QList<uint32_t> asked;
             for (auto it = holds.cbegin(); it != holds.cend(); ++it)
-                while (device.m_pendingMMRReads.contains(it.key()))
-                    transport.answerRegister(it.key(), it.value());
+                if (const auto read = device.m_pendingMMRReads.constFind(it.key());
+                    read != device.m_pendingMMRReads.constEnd())
+                    asked += QList<uint32_t>(read->outdatedAnswers + 1, it.key());
+            for (uint32_t address : asked) transport.answerRegister(address, holds.value(address));
         }
     };
 
@@ -92,6 +100,27 @@ private:
         using namespace Bengle::MMR;
         return {{FRONT_LIGHT_AWAKE, 0xFFFFFF}, {REAR_LIGHT_AWAKE, 0xFFC880},
                 {FRONT_LIGHT_ASLEEP, 0x101010}, {REAR_LIGHT_ASLEEP, 0x000000}};
+    }
+    // As after a power cut: the clock and the schedule are gone.
+    static QMap<uint32_t, uint32_t> noSchedule() {
+        using namespace Bengle::MMR;
+        return {{CLOCK, 0}, {SCHEDULE_ON, 0}, {SLEEP_AFTER_IDLE, 60}};
+    }
+
+    // One wake a day, Monday first; empty is off.
+    static void setWakes(SettingsAutoWake& settings, const QStringList& wakes, int stayAwakeMinutes,
+                         int autoSleepMinutes) {
+        QVariantList days;
+        for (int i = 0; i < 7; ++i) {
+            const QTime at = QTime::fromString(wakes.value(i), QStringLiteral("HH:mm"));
+            days << QVariantMap{{QStringLiteral("enabled"), at.isValid()},
+                                {QStringLiteral("hour"), at.isValid() ? at.hour() : 7},
+                                {QStringLiteral("minute"), at.isValid() ? at.minute() : 0}};
+        }
+        settings.setAutoWakeSchedule(days);
+        settings.setAutoWakeStayAwakeEnabled(stayAwakeMinutes > 0);
+        settings.setAutoWakeStayAwakeMinutes(stayAwakeMinutes);
+        settings.setAutoSleepMinutes(autoSleepMinutes);
     }
 
 private slots:
@@ -258,6 +287,9 @@ private slots:
         TestFixture f;
         CupWarmer warmer(&f.device);
         Lights lights(&f.device);
+        SettingsAutoWake settings;
+        setWakes(settings, {"07:00"}, 120, 60);
+        WakeSchedule schedule(&f.device, settings);
         f.transport.emitConnectedSim();
         f.transport.answerRegister(DE1::MMR::MACHINE_MODEL, 3);
         const qsizetype reads = countReadRequests(f.transport);
@@ -268,6 +300,11 @@ private slots:
             QCOMPARE(feature->execute(QStringLiteral("read"), {}), QStringLiteral("unavailable"));
         }
         QCOMPARE(countReadRequests(f.transport), reads);
+
+        f.transport.clearWrites();
+        settings.setAutoSleepMinutes(30);
+        f.device.goToSleep();
+        QVERIFY(f.transport.registerWrites().isEmpty());
     }
 
     // A connection only reads: after a power cycle the cup warmer stays off until the user wants it.
@@ -411,6 +448,105 @@ private slots:
             f.answer();
             QCOMPARE(f.transport.registerWrites(), saved);
         }
+    }
+
+    void autoWakeBecomesPeriods_data() {
+        QTest::addColumn<QStringList>("wakes");
+        QTest::addColumn<int>("stayAwake");
+        QTest::addColumn<int>("autoSleep");
+        QTest::addColumn<QString>("periods");
+        const QStringList monday{"07:00"};
+        QTest::newRow("Stay awake") << monday << 120 << 60 << "Mon 07:00-09:00";
+        QTest::newRow("Auto-Sleep") << monday << 0 << 60 << "Mon 07:00-08:00";
+        QTest::newRow("Auto-Sleep never") << monday << 0 << 0 << "Mon 07:00-11:00";
+        QTest::newRow("the longest") << QStringList{"", "", "", "", "", "", "08:30"} << 720 << 60
+                                     << "Sun 08:30-20:30";
+        QTest::newRow("up to midnight") << QStringList{"", "", "", "", "22:00"} << 120 << 60
+                                        << "Fri 22:00-24:00";
+        QTest::newRow("Saturday into Sunday") << QStringList{"", "", "", "", "", "23:00"} << 180 << 60
+                                              << "Sat 23:00-24:00, Sun 00:00-02:00";
+        QTest::newRow("no days") << QStringList{} << 120 << 60 << "no wake times";
+    }
+    void autoWakeBecomesPeriods() {
+        QFETCH(QStringList, wakes);
+        QFETCH(int, stayAwake);
+        QFETCH(int, autoSleep);
+        SettingsAutoWake settings;
+        setWakes(settings, wakes, stayAwake, autoSleep);
+        QTEST(WakeSchedule::inWords(WakeSchedule::periods(settings)), "periods");
+    }
+
+    void theScheduleIsStoredOnConnectionAndOnEachChange() {
+        using namespace Bengle::MMR;
+        SettingsAutoWake settings;
+        setWakes(settings, {"07:00"}, 120, 60);
+        MessageCapture log;
+        BengleWith<WakeSchedule> f(noSchedule(), settings);
+
+        Writes sent = f.transport.registerWrites();
+        const uint32_t clock = sent.value(1).second;
+        // de1app's packing: (dow<<22)|(startMin<<11)|endMin, Sunday 0.
+        QCOMPARE(sent, (Writes{{SCHEDULE_ON, 0}, {CLOCK, clock}, {ADD_WAKE_PERIOD, 5055004},
+                               {SCHEDULE_ON, 1}, {SLEEP_AFTER_IDLE, 60}}));
+        const QDateTime now = QDateTime::currentDateTime();
+        const int today = now.date().dayOfWeek() % 7 * 86400;
+        QVERIFY(qAbs(today + now.time().msecsSinceStartOfDay() / 1000 - static_cast<int>(clock)) <= 5);
+
+        f.answer();
+        QCOMPARE(log.count(QStringLiteral("Storing Mon 07:00-09:00; Auto-Sleep 60 min")), 1);
+        QCOMPARE(log.count(QStringLiteral("The machine holds: schedule on, sleep after idle 60 min")), 1);
+        QCOMPARE(log.count(QStringLiteral("The machine's clock: ")), 2);  // found, then set
+
+        settings.setAutoSleepMinutes(0);
+        QCOMPARE(f.transport.registerWrites().constLast(), std::pair(SLEEP_AFTER_IDLE, 0u));
+        f.answer();
+        setWakes(settings, {}, 120, 0);
+        f.answer();
+        QCOMPARE(f.feature.state().on, std::optional(false));
+    }
+
+    // The machine's clock drifts and knows no daylight saving, so each sleep sets it. The sleep
+    // also empties the queue, so a schedule not confirmed yet goes out again.
+    void eachSleepSetsTheClockFirst() {
+        using namespace Bengle::MMR;
+        SettingsAutoWake settings;
+        setWakes(settings, {"07:00"}, 120, 60);
+        BengleWith<WakeSchedule> f(noSchedule(), settings);
+        f.answer();
+
+        f.device.goToSleep();
+        QCOMPARE(f.transport.registerWrites().size(), 1);
+        QCOMPARE(f.transport.registerWrites().constFirst().first, CLOCK);
+        QCOMPARE(f.transport.writes.constFirst().first, DE1::Characteristic::WRITE_TO_MMR);
+        QCOMPARE(f.transport.writes.constLast().first, DE1::Characteristic::REQUESTED_STATE);
+        f.answer();
+
+        settings.setAutoWakeStayAwakeMinutes(60);
+        f.transport.clearWrites();
+        f.device.goToSleep();
+        const Writes sent = f.transport.registerWrites();
+        QCOMPARE(sent, (Writes{{SCHEDULE_ON, 0}, {CLOCK, sent.value(1).second},
+                               {ADD_WAKE_PERIOD, 5054944}, {SCHEDULE_ON, 1}, {SLEEP_AFTER_IDLE, 60}}));
+    }
+
+    void aScheduleTheMachineDidNotTakeWarns() {
+        using namespace Bengle::MMR;
+        SettingsAutoWake settings;
+        setWakes(settings, {"07:00"}, 120, 60);
+        BengleWith<WakeSchedule> f(noSchedule(), settings);
+        f.holds[CLOCK] = (f.transport.registerWrites().value(1).second + 3 * 86400) % (7 * 86400);
+
+        MessageCapture log(MessageCapture::SwallowAll);
+        f.answer({CLOCK, SCHEDULE_ON});
+        MessageCapture::Entry warning;
+        QVERIFY(log.single(QStringLiteral("The machine's clock: "), &warning));
+        QCOMPARE(warning.type, QtWarningMsg);
+        QVERIFY(log.single(QStringLiteral("NOT TAKEN"), &warning));
+        QVERIFY2(warning.text.contains(QStringLiteral("ScheduleOn")), qPrintable(warning.text));
+
+        f.transport.clearWrites();
+        f.device.goToSleep();
+        QCOMPARE(f.transport.takeRegisterValues(SCHEDULE_ON), (QList<uint32_t>{0, 1}));
     }
 
     void aStateWithoutANameIsLoggedByNumber() {

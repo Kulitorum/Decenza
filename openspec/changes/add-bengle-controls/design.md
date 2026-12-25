@@ -80,6 +80,8 @@ A pure function takes the Auto-Wake days, Stay awake and Auto-Sleep and returns 
 
 - **Length without Stay awake.** de1app sends one-minute periods and lets the idle time end them; Decaid sends 240 minutes. Warm-ahead heating ends with the period, so one minute would turn the plate off at the moment of waking. The Auto-Sleep time keeps the plate warm for as long as the app would keep the machine awake.
 - **Clock.** The machine has no battery-backed clock and may stay connected for weeks. It is set on connection and before each sleep the app sends, the last moment before the machine needs it. de1app uses a 30-minute timer instead.
+- **A sleep empties the app's send queue,** so a schedule the machine has not confirmed yet is sent again whole before it, instead of the clock alone.
+- The machine acts on the idle minutes only while no app is connected (Decaid's notes), so the two never compete.
 - Both the app and the machine may wake it at the same minute. The second request finds it awake.
 
 ### 6. Scale calibration trusts the machine's state, not the command

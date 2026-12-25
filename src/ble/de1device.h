@@ -420,6 +420,8 @@ signals:
     void initialSettingsComplete();
     // The machine, real or simulated, is identified and has its initial settings.
     void machineReady();
+    // The app is about to send the sleep, with the write queue empty: a write made here goes first.
+    void aboutToSleep();
     // The app asked the machine to stop, for whatever reason.
     void idleRequested();
     void registerRead(uint32_t address, uint32_t value);

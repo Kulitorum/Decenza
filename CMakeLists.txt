@@ -781,9 +781,11 @@ set(SOURCES
     src/machine/models/bengle/benglemodel.cpp
     src/machine/models/bengle/benglecupwarmer.cpp
     src/machine/models/bengle/benglelights.cpp
+    src/machine/models/bengle/benglewakeschedule.cpp
     src/machine/features/machinefeature.cpp
     src/machine/features/cupwarmer.cpp
     src/machine/features/lights.cpp
+    src/machine/features/wakeschedule.cpp
     src/machine/stepexitarbiter.cpp
     src/profile/profile.cpp
     src/profile/de1apptclfields.cpp
@@ -1220,6 +1222,7 @@ set(HEADERS
     src/machine/features/machinefeature.h
     src/machine/features/cupwarmer.h
     src/machine/features/lights.h
+    src/machine/features/wakeschedule.h
     src/usb/usbids.h
     src/machine/frameexitreason.h
     src/machine/weightprocessor.h

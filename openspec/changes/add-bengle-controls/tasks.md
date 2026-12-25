@@ -24,9 +24,9 @@ Starts after `add-bengle-machine` has landed. Builds and tests run through Qt Cr
 
 ## 4. Schedule on the machine
 
-- [ ] 4.1 Write the function that builds periods from the settings. Verify by test: Sunday numbering, Stay awake on and off, Auto-Sleep Never, periods across midnight including Saturday to Sunday, a 720-minute period, and no days.
-- [ ] 4.2 Send clear, clock, periods and enable, and the idle minutes, on connection and on change; set the clock before each sleep the app sends. Verify with `MockTransport`: order, bytes against de1app's packing, and nothing sent to a DE1. Verify the log: periods as days and times, the clock sent and the clock read back, and a schedule the machine did not switch on.
-- [ ] 4.3 Model the clock, periods and idle sleep in the simulated Bengle, including warm-ahead.
+- [x] 4.1 Write the function that builds periods from the settings. Verify by test: Sunday numbering, Stay awake on and off, Auto-Sleep Never, periods across midnight including Saturday to Sunday, a 720-minute period, and no days.
+- [x] 4.2 Send clear, clock, periods and enable, and the idle minutes, on connection and on change; set the clock before each sleep the app sends. Verify with `MockTransport`: order, bytes against de1app's packing, and nothing sent to a DE1. Verify the log: periods as days and times, the clock sent and the clock read back, and a schedule the machine did not switch on.
+- [x] 4.3 Model the clock and periods in the simulated Bengle, including warm-ahead. It keeps the idle minutes but does not act on them: a machine does so only while no app is connected, and the simulated one always has the app.
 
 ## 5. Scale calibration
 
