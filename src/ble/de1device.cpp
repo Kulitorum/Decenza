@@ -216,11 +216,19 @@ void DE1Device::onTransportDisconnected() {
     // qlowenergycontroller_darwin.mm's _q_disconnected() emits disconnected()
     // without setError() (RemoteHostClosedError appears only in the bluez and
     // winrt backends).
+    // Listed as the QUIET states, so a firmware state added later defaults to
+    // being reported. Init and NoRequest are transient/unknown at startup.
+    const bool wasResting = (m_state == DE1::State::Sleep
+                             || m_state == DE1::State::GoingToSleep
+                             || m_state == DE1::State::Idle
+                             || m_state == DE1::State::SchedIdle
+                             || m_state == DE1::State::Init
+                             || m_state == DE1::State::NoRequest);
     // A failed attempt reaches here too (BleTransport synthesizes disconnected()),
     // with m_state left from the LAST session.
     if (!std::exchange(m_linkWasUp, false)) {
         DEVICE_INFO(QStringLiteral("Connect attempt failed before the DE1 was ready"));
-    } else if (!isResting()) {
+    } else if (!wasResting) {
         DEVICE_WARN(QStringLiteral("DE1 DISCONNECTED while %1 — unrequested drop")
                         .arg(DE1::stateToString(m_state)));
     } else {
@@ -635,6 +643,7 @@ void DE1Device::parseStateInfo(const QByteArray& data) {
 
     m_state = newState;
     m_subState = newSubState;
+    if (stateChanged) m_sleepSent = false;
     updateSteamPurgeRequest();
     updateDescaleProgressState(previousState, previousSubState);
 
@@ -1256,6 +1265,7 @@ void DE1Device::requestState(DE1::State state) {
 
 void DE1Device::writeRequestedState(DE1::State state, StateWrite urgency) {
     trackSteamPurgeRequest(state);
+    m_sleepSent = state == DE1::State::Sleep;
     // Separates a wake that never reached the machine from one the app never
     // sent (SM-X210, 2026-09-19).
     DEVICE_LOG(QStringLiteral("Requesting state: %1%2")
@@ -1393,14 +1403,6 @@ void DE1Device::requestMaintenanceState(DE1::State state) {
         return;
     }
     requestState(state);
-}
-
-// Listed as the QUIET states, so a firmware state added later defaults to
-// busy. Init and NoRequest are transient/unknown at startup.
-bool DE1Device::isResting() const {
-    return m_state == DE1::State::Sleep || m_state == DE1::State::GoingToSleep
-           || m_state == DE1::State::Idle || m_state == DE1::State::SchedIdle
-           || m_state == DE1::State::Init || m_state == DE1::State::NoRequest;
 }
 
 // The window in which old firmware discards a maintenance request. The
@@ -1602,10 +1604,10 @@ void DE1Device::wakeUp() {
         oweWakeToConnect();
         return;
     }
-    // Idle is also the stop: an Auto-Wake time that comes during a shot would end it.
-    if (!isResting()) {
-        DEVICE_INFO(QStringLiteral("Wake requested during %1; the machine is awake, so nothing is sent")
-                        .arg(DE1::stateToString(m_state)));
+    // Idle is also the stop, so an awake machine is left alone.
+    if (m_state != DE1::State::Sleep && m_state != DE1::State::GoingToSleep && !m_sleepSent) {
+        DEVICE_LOG(QStringLiteral("Wake requested; the machine is awake (%1), so nothing is sent")
+                       .arg(DE1::stateToString(m_state)));
         return;
     }
     requestState(DE1::State::Idle);

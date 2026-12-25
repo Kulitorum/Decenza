@@ -568,7 +568,6 @@ private:
     void requestMaintenanceState(DE1::State state);
     bool applyColdMaintenanceWorkaround(DE1::State state);
     bool isMachineHeating() const;
-    bool isResting() const;
     void flushPendingMaintenanceState();
 
     // Owned when created internally via connectToDevice(); set externally via setTransport() for USB
@@ -576,6 +575,7 @@ private:
     bool m_ownsTransport = false;
 
     DE1::State m_state = DE1::State::Sleep;
+    bool m_sleepSent = false;  // Sent, while m_state still shows the state before it
     enum class SteamPurgeRequest { None, Pending, Acknowledged, Running, Cancelling };
     SteamPurgeRequest m_steamPurgeRequest = SteamPurgeRequest::None;
     DE1::SubState m_subState = DE1::SubState::Ready;

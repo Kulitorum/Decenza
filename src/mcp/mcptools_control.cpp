@@ -65,7 +65,7 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
             }
             device->wakeUp();
             result["success"] = true;
-            result["message"] = "Wake command sent";
+            result["message"] = "Wake requested";
             return result;
         },
         "control", McpTierCore);

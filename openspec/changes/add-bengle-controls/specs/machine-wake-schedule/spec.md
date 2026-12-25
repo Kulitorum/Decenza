@@ -50,15 +50,20 @@ The system SHALL store the Auto-Sleep time on the machine, and SHALL store "neve
 - **WHEN** the tablet switches off while the machine is awake and idle
 - **THEN** the machine goes to sleep by itself about 60 minutes later
 
-### Requirement: A wake never stops what the machine is doing
+### Requirement: A wake does nothing to an awake machine
 
-On any machine, a wake the app sends, scheduled or asked for, SHALL leave a running operation alone.
+On any connected machine, the app SHALL send a wake, scheduled or asked for, only when the machine is asleep or has just been sent to sleep.
 
-#### Scenario: Up before Auto-Wake
+#### Scenario: Machine already awake
 
 - **GIVEN** Auto-Wake is 7:00
-- **WHEN** the user is pulling a shot at 7:00
-- **THEN** the shot goes on
+- **WHEN** 7:00 comes and the machine is awake
+- **THEN** the app sends the machine nothing
+
+#### Scenario: Woken again at once
+
+- **WHEN** the user puts the machine to sleep and touches the screen before the machine reports that it sleeps
+- **THEN** the machine wakes
 
 ### Requirement: The machine's clock is set to local time
 
