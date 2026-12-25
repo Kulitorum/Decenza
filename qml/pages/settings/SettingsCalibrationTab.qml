@@ -371,6 +371,16 @@ Item {
                             }
                         }
                     }
+
+                    SettingsActionRow {
+                        SettingsSearch.keywords: ["built-in", "scale", "weight", "gram", "zero", "platform"]
+                        visible: SettingsSearchRegistry.isAvailable("scaleCalibration")
+                        emoji: "⚖️"
+                        title: TranslationManager.translate("scaleCalibration.title", "Built-in Scale Calibration")
+                        description: TranslationManager.translate("scaleCalibration.row.desc", "Needs a weight you know exactly")
+                        accessibleName: TranslationManager.translate("scaleCalibration.title", "Built-in Scale Calibration")
+                        onTriggered: AppShell.scaleCalibrationRequested()
+                    }
                 }
             }
 

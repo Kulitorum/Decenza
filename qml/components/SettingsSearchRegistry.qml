@@ -18,6 +18,11 @@ QtObject {
     // Its own property so `conditions` is rebuilt when it flips, not on every firmware progress
     // update, which replaces the whole snapshot.
     readonly property bool _noFirmwareUpdates: UpdateService.snapshot.firmware?.unsupportedMachine === true
+    // Likewise, not on every reading of a machine feature.
+    readonly property bool _cupWarmer: MachineFeaturesService.snapshot.cupWarmer !== undefined
+    readonly property bool _lights: MachineFeaturesService.snapshot.lights !== undefined
+    readonly property bool _scaleCalibration: MachineFeaturesService.snapshot.scaleCalibration !== undefined
+    readonly property bool _pistonPurge: MachineFeaturesService.snapshot.pistonPurge !== undefined
 
     // Platform, build and connected-machine conditions a SettingsCard's `availability` or an
     // isAvailable() call in a row's `visible:` may name. The same name decides whether it is shown
@@ -31,7 +36,11 @@ QtObject {
         "debug": SettingsPreferencesService.preferences["app.isDebugBuild"] === true,
         // One of the two firmware cards; with no machine, the DE1's.
         "firmwareUpdates": !_noFirmwareUpdates,
-        "noFirmwareUpdates": _noFirmwareUpdates
+        "noFirmwareUpdates": _noFirmwareUpdates,
+        "cupWarmer": _cupWarmer,
+        "lights": _lights,
+        "scaleCalibration": _scaleCalibration,
+        "pistonPurge": _pistonPurge
     })
 
     // Out-of-settings destinations a `SettingsSearch.route` may name. SettingsPage dispatches each.

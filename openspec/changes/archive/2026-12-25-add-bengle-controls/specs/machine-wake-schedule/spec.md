@@ -50,6 +50,21 @@ The system SHALL store the Auto-Sleep time on the machine, and SHALL store "neve
 - **WHEN** the tablet switches off while the machine is awake and idle
 - **THEN** the machine goes to sleep by itself about 60 minutes later
 
+### Requirement: A wake does nothing to an awake machine
+
+On any connected machine, the app SHALL send a wake, scheduled or asked for, only when the machine is asleep or has just been sent to sleep.
+
+#### Scenario: Machine already awake
+
+- **GIVEN** Auto-Wake is 7:00
+- **WHEN** 7:00 comes and the machine is awake
+- **THEN** the app sends the machine nothing
+
+#### Scenario: Woken again at once
+
+- **WHEN** the user puts the machine to sleep and touches the screen before the machine reports that it sleeps
+- **THEN** the machine wakes
+
 ### Requirement: The machine's clock is set to local time
 
 The system SHALL set the machine's clock to the tablet's local time before storing the schedule, and again each time the app puts the machine to sleep.

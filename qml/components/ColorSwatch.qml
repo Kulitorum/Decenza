@@ -9,6 +9,7 @@ Rectangle {
     property color colorValue: Theme.primaryColor
     property bool selected: false
     property bool inUse: false
+    property bool showHex: true
 
     signal clicked()
 
@@ -32,9 +33,8 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
         }
 
-        // Name and hex combined
         Text {
-            text: root.displayName + " " + root.colorValue
+            text: root.showHex ? root.displayName + " " + root.colorValue : root.displayName
             color: Theme.textColor
             font.pixelSize: Theme.scaled(14)
             anchors.verticalCenter: parent.verticalCenter

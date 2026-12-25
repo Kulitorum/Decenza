@@ -77,6 +77,7 @@ crash.
 | Cleaning | Cleaning |
 | Transport | Transport |
 | SteamPurge | Purging |
+| PistonPurge | Piston Purge |
 
 ## Display rules (consumers)
 

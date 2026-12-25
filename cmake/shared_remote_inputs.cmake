@@ -98,6 +98,9 @@ set(DECENZA_SHARED_REMOTE_SOURCES
     "${CMAKE_SOURCE_DIR}/src/remote/updateservice.h"
     "${CMAKE_SOURCE_DIR}/src/remote/updateservice.cpp"
     "${CMAKE_SOURCE_DIR}/src/remote/updateservice_qml.h"
+    "${CMAKE_SOURCE_DIR}/src/remote/machinefeaturesservice.h"
+    "${CMAKE_SOURCE_DIR}/src/remote/machinefeaturesservice.cpp"
+    "${CMAKE_SOURCE_DIR}/src/remote/machinefeaturesservice_qml.h"
     "${CMAKE_SOURCE_DIR}/src/remote/shotuploadservice.h"
     "${CMAKE_SOURCE_DIR}/src/remote/externalurlopener.h"
     "${CMAKE_SOURCE_DIR}/src/remote/externalurlopener.cpp"
@@ -182,6 +185,7 @@ set(DECENZA_SHARED_REMOTE_REPLICA_NAMES
     visualizerprofileimportservice
     aisettingsservice
     updateservice
+    machinefeaturesservice
     shotuploadservice
     languageservice
     systemlogservice

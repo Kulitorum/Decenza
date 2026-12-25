@@ -113,6 +113,7 @@ QtObject {
     signal visualizerBrowserRequested()
     signal descalingRequested()
     signal transportRequested()
+    signal pistonPurgeRequested()
     // sensor indexes the SensorCalibration table.
     signal sensorCalibrationRequested(int sensor)
     signal brewSettingsRequested()
@@ -150,6 +151,7 @@ QtObject {
     signal autoFavoriteInfoRequested(var options)
     signal visualizerMultiImportRequested()
     signal flowCalibrationRequested()
+    signal scaleCalibrationRequested()
     signal aiSettingsRequested()
     signal stringBrowserRequested()
     signal addLanguageRequested()

@@ -5,6 +5,7 @@
 #include <QString>
 
 #include <cstdint>
+#include <iterator>
 #include <optional>
 
 #include "binarycodec.h"
@@ -187,10 +188,11 @@ enum class State : uint8_t {
     Clean           = 0x12,
     InBootLoader    = 0x13,
     AirPurge        = 0x14,
-    SchedIdle       = 0x15
+    SchedIdle       = 0x15,
+    PistonPurge     = 0x17
 };
 
-// Received in STATE_INFO notifications.
+// Received in STATE_INFO notifications. In State::PistonPurge the same numbers are its stages.
 enum class SubState : uint8_t {
     Ready           = 0,
     Heating         = 1,
@@ -213,6 +215,7 @@ enum class SubState : uint8_t {
     PausedSteam     = 18,
     UserNotPresent  = 19,
     Puffing         = 20,
+    PurgeNeeded     = 26,  // Idle, but makes no drinks before a piston purge
     // Front standby switch is cutting AC power to the machine (no power, cannot make
     // coffee). Some firmware reports this unreliably: gate any use of it on
     // MachineModel::reportsStandbySwitch().
@@ -243,6 +246,14 @@ namespace MMR {
     constexpr uint32_t STEAM_TWO_TAP_STOP   = 0x803850;  // SteamPurgeMode: 0=off, 1=two taps to stop steam (first tap → puffs, second → purge)
     constexpr uint32_t USB_CHARGER          = 0x803854;  // USB charger on/off (1=on, 0=off)
     constexpr uint32_t REFILL_KIT           = 0x80385C;
+
+// In place of a divisor, for a number that only reads in hex.
+constexpr int kColor = -1;   // #RRGGBB
+constexpr int kPacked = -2;  // several fields in one register
+
+inline QString packedText(uint32_t value) {
+    return QStringLiteral("0x%1").arg(value, 8, 16, QLatin1Char('0'));
+}
 
 // A register's NAME, SCALE and UNIT, in one table, so a log line carries the
 // quantity rather than a raw address and number. These logs are read by users'
@@ -320,6 +331,10 @@ inline QString describeRegister(uint32_t address, uint32_t value, const Register
         derived = value ? QStringLiteral("two taps to stop") : QStringLiteral("off");
     } else if (address == REFILL_KIT) {
         derived = value ? QStringLiteral("present") : QStringLiteral("absent");
+    } else if (info->divisor == kColor) {
+        derived = QStringLiteral("#%1").arg(value, 6, 16, QLatin1Char('0'));
+    } else if (info->divisor == kPacked) {
+        derived = packedText(value);
     } else if (info->divisor == 1) {
         derived = QStringLiteral("%1 %2").arg(value).arg(QString::fromUtf8(info->unit));
     } else if (info->divisor > 1) {
@@ -340,7 +355,8 @@ inline QString describeRegister(uint32_t address, uint32_t value, const Register
 }
 
 // Utility functions
-inline QString stateToString(State state) {
+// Null for a number this app has no name for.
+inline const char* stateName(State state) {
     switch (state) {
         case State::Sleep:          return "Sleep";
         case State::GoingToSleep:   return "GoingToSleep";
@@ -364,11 +380,22 @@ inline QString stateToString(State state) {
         case State::InBootLoader:   return "InBootLoader";
         case State::AirPurge:       return "AirPurge";
         case State::SchedIdle:      return "SchedIdle";
-        default:                    return "Unknown";
+        case State::PistonPurge:    return "PistonPurge";
+        default:                    return nullptr;
     }
 }
 
-inline QString subStateToString(SubState subState) {
+// From Decaid c32f64fb (impl/de1/de1.models.dart). A stage may run more than once.
+inline const char* purgeStageName(uint8_t stage) {
+    static constexpr const char* names[] = {
+        "PurgeCheck", "PurgeOpen", "PurgeFill", "PurgeFast", "PurgeBottom",
+        "PurgeRetractM1", "PurgeWalkM1", "PurgeSeatM1", "PurgeRetractM2", "PurgeWalkM2",
+        "PurgeSeatM2", "PurgeRetractSlow", "PurgeFlush", "PurgeDone"};
+    return stage >= 1 && stage <= std::size(names) ? names[stage - 1] : nullptr;
+}
+
+inline const char* subStateName(State state, SubState subState) {
+    if (state == State::PistonPurge) return purgeStageName(static_cast<uint8_t>(subState));
     switch (subState) {
         case SubState::Ready:           return "Ready";
         case SubState::Heating:         return "Heating";
@@ -391,9 +418,22 @@ inline QString subStateToString(SubState subState) {
         case SubState::PausedSteam:     return "PausedSteam";
         case SubState::UserNotPresent:  return "UserNotPresent";
         case SubState::Puffing:         return "Puffing";
+        case SubState::PurgeNeeded:     return "PurgeNeeded";
         case SubState::Error_NoAC:      return "Error_NoAC";
-        default:                        return "Unknown";
+        default:                        return nullptr;
     }
+}
+
+// For the log, where an owner's report must carry the number of a state added after this build.
+inline QString nameOrNumber(const char* name, uint8_t number) {
+    return name ? QString::fromLatin1(name)
+                : QStringLiteral("Unknown (0x%1)").arg(number, 2, 16, QLatin1Char('0'));
+}
+inline QString stateToString(State state) {
+    return nameOrNumber(stateName(state), static_cast<uint8_t>(state));
+}
+inline QString subStateToString(State state, SubState subState) {
+    return nameOrNumber(subStateName(state, subState), static_cast<uint8_t>(subState));
 }
 
 } // namespace DE1

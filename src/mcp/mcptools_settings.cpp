@@ -118,7 +118,7 @@ void registerSettingsReadTools(McpToolRegistry* registry, Settings* settings,
             if (include("themeMode", "machine")) result["themeMode"] = settings->theme()->themeMode();
             if (include("darkThemeName", "machine")) result["darkThemeName"] = settings->theme()->darkThemeName();
             if (include("lightThemeName", "machine")) result["lightThemeName"] = settings->theme()->lightThemeName();
-            if (include("autoSleepMinutes", "machine")) result["autoSleepMinutes"] = settings->value("autoSleepMinutes", 60).toInt();
+            if (include("autoSleepMinutes", "machine")) result["autoSleepMinutes"] = settings->autoWake()->autoSleepMinutes();
             if (include("postShotReviewTimeout", "machine")) result["postShotReviewTimeout"] = settings->value("postShotReviewTimeout", 31).toInt();
             if (include("keepWarmWhenIdle", "machine")) result["keepWarmWhenIdle"] = settings->brew()->keepWarmWhenIdle();
             if (include("letRecipeDecide", "machine")) result["letRecipeDecide"] = settings->brew()->letRecipeDecide();

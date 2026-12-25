@@ -76,6 +76,8 @@
 #include "remote/aisettingsservicesource.h"
 #include "remote/updateservice.h"
 #include "remote/updateservicesource.h"
+#include "remote/machinefeaturesservice.h"
+#include "remote/machinefeaturesservicesource.h"
 #include "remote/shotuploadservice.h"
 #include "remote/shotuploadservicesource.h"
 #include "remote/languageservice.h"
@@ -246,6 +248,11 @@ extern "C" const char* __ubsan_default_options()
 #endif
 #include "core/fontlogging.h"
 #include "core/networklogging.h"
+#include "machine/features/cupwarmer.h"
+#include "machine/features/lights.h"
+#include "machine/features/pistonpurge.h"
+#include "machine/features/scalecalibration.h"
+#include "machine/features/wakeschedule.h"
 #include "machine/machinestate.h"
 #include "machine/sawlogging.h"
 #include "machine/weightprocessor.h"
@@ -1044,6 +1051,11 @@ int main(int argc, char *argv[])
     std::unique_ptr<ScaleDevice> physicalScale;
     FlowScale flowScale;  // Virtual scale using DE1 flow data (fallback when there is no other)
     IntegratedScale builtInScale(&de1Device);
+    CupWarmer cupWarmer(&de1Device);
+    Lights lights(&de1Device);
+    ScaleCalibration scaleCalibration(&de1Device);
+    PistonPurge pistonPurge(&de1Device);
+    WakeSchedule wakeSchedule(&de1Device, *settings.autoWake());
     // Reached by QML through a static raw pointer that nothing nulls, so it has to outlive
     // the engine.
     ScaleDeviceProxy scaleProxy;
@@ -1584,6 +1596,7 @@ int main(int argc, char *argv[])
     mcpServer.setScreensaverVideoManager(&screensaverManager);
     mcpServer.setTranslationManager(&translationManager);
     mcpServer.setBatteryManager(&batteryManager);
+    mcpServer.setCupWarmer(&cupWarmer);
     mainController.shotServer()->setMcpServer(&mcpServer);
 
     // Remote access: a dedicated tokenized listener (separate from ShotServer)
@@ -1653,7 +1666,7 @@ int main(int argc, char *argv[])
                      &mainController, &MainController::autoWakeTriggered);
     QObject::connect(&autoWakeManager, &AutoWakeManager::wakeRequested,
                      [&physicalScale, &bleManager, &settings, &de1Device, &de1ReconnectTimer, &de1ReconnectAttempt]() {
-        QStringList did{QStringLiteral("DE1 wake sent")};  // DE1Device::wakeUp, connected above
+        QStringList did{QStringLiteral("DE1 wake requested")};  // DE1Device::wakeUp, connected above
         if (!de1Device.isConnected() && !de1Device.isConnecting()) {
             de1ReconnectAttempt = 0;
             if (!de1ReconnectTimer.isActive()) {
@@ -1957,6 +1970,7 @@ int main(int argc, char *argv[])
     NativeMqttServiceSource mqttServiceSource(settings, *mainController.mqttClient(), *server);
     NativeUpdateServiceSource updateServiceSource(mainController.updateChecker(), *mainController.firmwareUpdater(),
         settings.app(), de1Device, [&mainController] { mainController.checkForSoftwareUpdates(true); });
+    NativeMachineFeaturesServiceSource machineFeaturesSource({&cupWarmer, &lights, &scaleCalibration, &pistonPurge});
     NativeGlobalSupportServiceSource globalSupportSource(crashReporter, mainController, *mainController.profileManager(), mcpServer);
     NativeShotServerSettingsSource shotServerSettingsSource(settings, *mainController.shotServer(), mainController, remoteAccess);
     NativeVisualizerProfileImportServiceSource visualizerProfileImportSource(mainController.visualizerImporter());
@@ -2055,6 +2069,7 @@ int main(int argc, char *argv[])
         || !sharedServiceHost.enableRemoting<VisualizerProfileImportStateSourceAPI>(&visualizerProfileImportSource)
         || !sharedServiceHost.enableRemoting<AISettingsStateSourceAPI>(&aiSettingsSource)
         || !sharedServiceHost.enableRemoting<UpdateStateSourceAPI>(&updateServiceSource)
+        || !sharedServiceHost.enableRemoting<MachineFeaturesStateSourceAPI>(&machineFeaturesSource)
         || !sharedServiceHost.enableRemoting<LanguageStateSourceAPI>(&languageServiceSource)
         || !sharedServiceHost.enableRemoting<SystemLogStateSourceAPI>(&systemLogServiceSource)
         || !sharedServiceHost.enableRemoting<ComparisonStateSourceAPI>(&comparisonServiceSource)

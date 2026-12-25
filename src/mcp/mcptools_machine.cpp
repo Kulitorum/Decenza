@@ -2,6 +2,7 @@
 #include "mcptoolregistry.h"
 #include "../ble/de1device.h"
 #include "../machine/machinestate.h"
+#include "../machine/features/cupwarmer.h"
 #include "../machine/steamhealthtracker.h"
 #include "../models/shotdatamodel.h"
 #include "../controllers/maincontroller.h"
@@ -101,9 +102,49 @@ static void addMilkTemperature(QJsonObject& result, const DE1Device& device)
     if (celsius) result["milkTemperatureC"] = *celsius;
 }
 
+static QJsonObject cupWarmerJson(const CupWarmer& warmer)
+{
+    // Null where the machine has not reported it, or holds no target.
+    const QVariantMap shown = warmer.snapshot();
+    const auto value = [&shown](const char* key) {
+        return QJsonValue::fromVariant(shown.value(QLatin1String(key)));
+    };
+    return {{"on", value("on")}, {"plateTemperatureC", value("plateC")}, {"fault", value("fault")},
+            {"targetTemperatureC", warmer.state().targetC.value_or(0) > 0
+                                       ? QJsonValue(warmer.targetC()) : QJsonValue(QJsonValue::Null)},
+            {"plateReadSecondsAgo", warmer.plateReadSecondsAgo()
+                                        ? QJsonValue(*warmer.plateReadSecondsAgo()) : QJsonValue(QJsonValue::Null)}};
+}
+
+static McpToolAction cupWarmerAction(CupWarmer* warmer, const QString& action,
+                                     const QString& argument, QJsonValue::Type type,
+                                     const QString& featureArgument)
+{
+    return McpRegistryHelpers::asyncAction(action, "control",
+        [warmer, action, argument, type, featureArgument](
+            const QJsonObject& args, std::function<void(QJsonObject)> respond) {
+            if (!warmer || !warmer->offered()) {
+                respond({{"error", "The connected machine has no cup warmer"}});
+                return;
+            }
+            const QJsonValue value = args.value(argument);
+            if (value.type() != type) {
+                respond({{"error", QStringLiteral("action=%1 needs %2").arg(action, argument)}});
+                return;
+            }
+            warmer->run(action, {{featureArgument, value.toVariant()}},
+                        [warmer, respond](const QString& refused) {
+                QJsonObject result = cupWarmerJson(*warmer);
+                if (refused.isEmpty()) result["success"] = true;
+                else result["error"] = "The machine did not take the change; its values are shown";
+                respond(result);
+            });
+        });
+}
+
 void registerMachineTools(McpToolRegistry* registry, DE1Device* device,
                           MachineState* machineState, MainController* mainController,
-                          ProfileManager* profileManager)
+                          ProfileManager* profileManager, CupWarmer* cupWarmer)
 {
     registry->registerTool(
         "machine_get_state",
@@ -111,10 +152,10 @@ void registerMachineTools(McpToolRegistry* registry, DE1Device* device,
         "firmware version, and live shot scalars. `phase` is the canonical state field — one of "
         "Disconnected | Sleep | Idle | Heating | Ready | EspressoPreheating | Preinfusion | "
         "Pouring | Ending | Steaming | HotWater | Flushing | Refill | Descaling | Cleaning | "
-        "Transport | SteamPurge. "
+        "Transport | SteamPurge | PistonPurge. "
         "Platform/OS info has moved to app_get_info to keep poll responses small.",
         QJsonObject{{"type", "object"}, {"properties", QJsonObject{}}},
-        [device, machineState, profileManager, mainController](const QJsonObject&) -> QJsonObject {
+        [device, machineState, profileManager, mainController, cupWarmer](const QJsonObject&) -> QJsonObject {
             QJsonObject result;
             auto now = QDateTime::currentDateTime();
             result["currentDateTime"] = now.toOffsetFromUtc(now.offsetFromUtc()).toString(Qt::ISODate);
@@ -144,6 +185,12 @@ void registerMachineTools(McpToolRegistry* registry, DE1Device* device,
                 addMilkTemperature(result, *device);
             }
 
+            if (cupWarmer && cupWarmer->offered()) {
+                // Not announced by the machine, so the next call has it if this one does not.
+                cupWarmer->refresh();
+                result["cupWarmer"] = cupWarmerJson(*cupWarmer);
+            }
+
             // Per MCP 2025-06-18: link the result to the canonical resource so
             // subscribing clients see updates flow through decenza://machine/state.
             QJsonObject link;
@@ -168,6 +215,22 @@ void registerMachineTools(McpToolRegistry* registry, DE1Device* device,
             return result;
         },
         "read", McpTierCore);
+
+    registry->registerActionTool(
+        "cup_warmer",
+        "The cup warmer on machines that have one: action=switch turns it on or off, action=target "
+        "sets its temperature. It heats only while the machine is awake and idle. "
+        "machine_get_state shows it as cupWarmer, and reads the plate again for the next call: ask "
+        "twice if plateReadSecondsAgo is high.",
+        QJsonObject{{"type", "object"}, {"properties", QJsonObject{
+            {"on", QJsonObject{{"type", "boolean"}, {"description", "switch: true to warm cups"}}},
+            {"temperatureC", QJsonObject{{"type", "number"}, {"minimum", CupWarmer::kMinC},
+                {"maximum", CupWarmer::kMaxC}, {"description", "target: plate temperature"}}},
+            {"confirmed", QJsonObject{{"type", "boolean"}, {"description", "Set to true after user confirms this action in chat"}}}
+        }}},
+        {cupWarmerAction(cupWarmer, "switch", "on", QJsonValue::Bool, "on"),
+         cupWarmerAction(cupWarmer, "target", "temperatureC", QJsonValue::Double, "celsius")},
+        McpTierNiche);
 
     // Separate from machine_get_state so polling loops don't
     // re-ship ~10 unchanging fields per response (#988).

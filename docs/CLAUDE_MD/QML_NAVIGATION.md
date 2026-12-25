@@ -44,7 +44,7 @@ add a signal to `AppShell.qml` and one line to the `Connections` block. All four
 
 ## Operation pages are pushed, whoever started them
 
-Espresso, steam, hot water, flush, descaling and transport go through `showOperationPage()`,
+Espresso, steam, hot water, flush, descaling, transport and the piston purge go through `showOperationPage()`,
 whether the user tapped a widget or the machine changed phase (group head, GHC, timer). Leaving
 one is a pop back to wherever the user was: Stop and Back emit `AppShell.dismissRequested()`;
 completion, disconnect, the shot-end timer and Space call `leaveOperationPage()`.

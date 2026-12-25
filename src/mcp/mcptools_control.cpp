@@ -65,7 +65,7 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
             }
             device->wakeUp();
             result["success"] = true;
-            result["message"] = "Wake command sent";
+            result["message"] = "Wake requested";
             return result;
         },
         "control", McpTierCore);
@@ -82,7 +82,7 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
                 result["error"] = "Machine not connected";
                 return result;
             }
-            if (machineState && machineState->isFlowing()) {
+            if (machineState && machineState->isOperating()) {
                 result["error"] = "Cannot sleep while operation is in progress";
                 return result;
             }

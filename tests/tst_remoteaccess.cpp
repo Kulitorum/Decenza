@@ -62,7 +62,8 @@ class MemoryMonitor;
 class AIManager;
 class VisualizerUploader;
 class RecipeStorage;
-void registerMachineTools(McpToolRegistry*, DE1Device*, MachineState*, MainController*, ProfileManager*) {}
+class CupWarmer;
+void registerMachineTools(McpToolRegistry*, DE1Device*, MachineState*, MainController*, ProfileManager*, CupWarmer*) {}
 void registerShotTools(McpToolRegistry*, ShotHistoryStorage*) {}
 void registerProfileTools(McpToolRegistry*, ProfileManager*) {}
 void registerPresetsTools(McpToolRegistry*, Settings*, MainController*) {}

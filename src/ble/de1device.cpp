@@ -175,6 +175,11 @@ void DE1Device::onTransportConnected() {
     m_wakeOwed = false;
     switch (pendingSleep) {
     case ConnectSleep::None:
+        if (m_state == DE1::State::PistonPurge) {
+            DEVICE_INFO(QStringLiteral("Connected; not waking, which would stop the piston purge "
+                                       "that was running"));
+            break;
+        }
         if (m_appAsleep && !wakeOwed) {
             DEVICE_INFO(QStringLiteral("Connected while the app is asleep; leaving the machine asleep"));
             break;
@@ -242,17 +247,21 @@ void DE1Device::onTransportDisconnected() {
 // onTransportDisconnected() never follows it. The firmware build, version and heater voltage
 // stay until the next machine reports its own.
 void DE1Device::forgetMachine() {
-    // The keepalive run ends here, or the first keepalive after a reconnect
-    // would print the PREVIOUS session's count.
-    for (const auto& [addressKey, collapsed] :
-         m_keepaliveLog.flushAll(QDateTime::currentMSecsSinceEpoch())) {
-        // The collapse key is the address in hex (see writeMMR).
-        bool keyIsAddress = false;
-        const uint32_t address = addressKey.toUInt(&keyIsAddress, 16);
-        MMR_LOG(QStringLiteral("keepalive %1%2")
-                    .arg(keyIsAddress ? m_model->describeAddress(address) : addressKey,
-                         LogCollapse::suffix(collapsed)));
-    }
+    // These runs end here, or their first line after a reconnect would print the
+    // PREVIOUS session's count.
+    const auto flushByAddress = [this](LogCollapse& log, const QString& tag) {
+        for (const auto& [addressKey, collapsed] :
+             log.flushAll(QDateTime::currentMSecsSinceEpoch())) {
+            // The collapse key is the address in hex (see writeMMR).
+            bool keyIsAddress = false;
+            const uint32_t address = addressKey.toUInt(&keyIsAddress, 16);
+            MMR_LOG(QStringLiteral("%1 %2%3")
+                        .arg(tag, keyIsAddress ? m_model->describeAddress(address) : addressKey,
+                             LogCollapse::suffix(collapsed)));
+        }
+    };
+    flushByAddress(m_keepaliveLog, QStringLiteral("keepalive"));
+    flushByAddress(m_registerReadLog, QStringLiteral("read"));
 
     // Re-seed the water-level filter and clear the log endpoints, so the next
     // session neither ramps from the old average nor logs a delta against it.
@@ -496,6 +505,7 @@ void DE1Device::setSimulatedModel(int number) {
 #endif
     // As a reconnect does: nothing is known of the machine, then its model is.
     m_lastMMRValues.clear();
+    m_pendingMMRReads.clear();
     selectModel(0);
     selectModel(number);
     m_firmwareVersion = simulatedVersionText();
@@ -503,6 +513,7 @@ void DE1Device::setSimulatedModel(int number) {
 #ifdef DECENZA_SIMULATOR
     if (m_simulator) m_simulator->publishSample();
 #endif
+    emit machineReady();
 }
 
 void DE1Device::setSettings(SettingsHardware* settings) {
@@ -624,8 +635,15 @@ void DE1Device::parseStateInfo(const QByteArray& data) {
                       .arg(DE1::stateToString(m_state), DE1::stateToString(newState), water));
     }
 
+    // Named ones are routine; one this app has no name for is what a newer firmware adds.
+    if (subStateChanged && !DE1::subStateName(newState, newSubState)) {
+        PHASE_LOG(QStringLiteral("%1: sub-state %2")
+                      .arg(DE1::stateToString(newState), DE1::subStateToString(newState, newSubState)));
+    }
+
     m_state = newState;
     m_subState = newSubState;
+    if (stateChanged) m_sleepSent = false;
     updateSteamPurgeRequest();
     updateDescaleProgressState(previousState, previousSubState);
 
@@ -684,7 +702,7 @@ void DE1Device::updateDescaleProgressState(DE1::State previousState,
             }
             m_descaleTicker->start();
             DESCALE_LOG(QStringLiteral("start: cycle 1 %1 (water %2 ml)")
-                            .arg(DE1::subStateToString(m_subState))
+                            .arg(DE1::subStateToString(m_state, m_subState))
                             .arg(m_waterLevelMl));
         } else if (subStateChanged && m_descaleTimer.isValid()) {
             const qint64 nowMs = m_descaleTimer.elapsed();
@@ -701,8 +719,8 @@ void DE1Device::updateDescaleProgressState(DE1::State previousState,
             if (wrapped) ++m_descaleCycle;
             DESCALE_LOG(QStringLiteral("cycle %1 %2 → %3 after %4 s (t=%5 s, water %6 ml)%7")
                             .arg(m_descaleCycle)
-                            .arg(DE1::subStateToString(previousSubState))
-                            .arg(DE1::subStateToString(m_subState))
+                            .arg(DE1::subStateToString(DE1::State::Descale, previousSubState))
+                            .arg(DE1::subStateToString(m_state, m_subState))
                             .arg((nowMs - m_descaleStepStartMs) / 1000.0, 0, 'f', 1)
                             .arg(nowMs / 1000.0, 0, 'f', 1)
                             .arg(m_waterLevelMl)
@@ -713,7 +731,7 @@ void DE1Device::updateDescaleProgressState(DE1::State previousState,
         if (m_descaleTicker) m_descaleTicker->stop();
         DESCALE_LOG(QStringLiteral("end: %1 cycles, last step %2 after %3 s, total %4 s (water %5 ml)")
                         .arg(m_descaleCycle)
-                        .arg(DE1::subStateToString(previousSubState))
+                        .arg(DE1::subStateToString(DE1::State::Descale, previousSubState))
                         .arg((m_descaleTimer.elapsed() - m_descaleStepStartMs) / 1000.0, 0, 'f', 1)
                         .arg(m_descaleTimer.elapsed() / 1000.0, 0, 'f', 1)
                         .arg(m_waterLevelMl));
@@ -933,17 +951,31 @@ void DE1Device::rebuildVersionLine3() {
     emit firmwareVersionChanged();
 }
 
-void DE1Device::sendMMRReadRequest(uint32_t address) const {
+void DE1Device::sendMMRReadRequest(uint32_t address) {
+#ifdef DECENZA_SIMULATOR
+    if (toSimulator()) {
+        if (const std::optional<uint32_t> value = m_simulator->readRegister(address))
+            QMetaObject::invokeMethod(this, [this, answer = registerPacket(4, address, *value)] {
+                parseMMRResponse(answer);
+            }, Qt::QueuedConnection);
+        return;
+    }
+#endif
     if (!m_transport) return;
     // Length 0 means "read 4 bytes".
     m_transport->write(DE1::Characteristic::READ_FROM_MMR, registerPacket(0, address, 0));
 }
 
-void DE1Device::issueMMRReadWithRetry(uint32_t address, const QString& reason) {
-    if (!m_transport) return;
+void DE1Device::issueMMRReadWithRetry(uint32_t address, const QString& reason,
+                                      std::optional<uint32_t> written) {
+    if (!m_transport && !toSimulator()) return;
     sendMMRReadRequest(address);
-    m_pendingMMRReads.insert(address, PendingMMRRead{
-        MMR_READ_MAX_RETRIES, monotonicMsNow() + MMR_READ_TIMEOUT_MS, reason});
+    PendingMMRRead read{MMR_READ_MAX_RETRIES, monotonicMsNow() + MMR_READ_TIMEOUT_MS, reason,
+                        written};
+    if (const auto earlier = m_pendingMMRReads.constFind(address);
+        earlier != m_pendingMMRReads.constEnd())
+        read.outdatedAnswers = earlier->outdatedAnswers + 1;
+    m_pendingMMRReads.insert(address, read);
     if (!m_mmrReadRetryTimer.isActive()) {
         m_mmrReadRetryTimer.start();
     }
@@ -972,6 +1004,7 @@ void DE1Device::checkMMRReadTimeouts() {
                           it.value().reason));
         sendMMRReadRequest(address);
         it.value().deadlineMs = now + MMR_READ_TIMEOUT_MS;
+        it.value().outdatedAnswers = 0;  // lost, or they would have come before the timeout
     }
 
     for (uint32_t address : toExpire) {
@@ -996,6 +1029,9 @@ void DE1Device::checkMMRReadTimeouts() {
         m_mmrReadRetryTimer.stop();
     }
 
+    // After the bookkeeping: a listener may read again.
+    for (uint32_t address : toExpire) emit registerReadFailed(address);
+
     if (toExpire.contains(DE1::MMR::MACHINE_MODEL))
         finishIdentification();
 }
@@ -1019,15 +1055,16 @@ void DE1Device::finishIdentification() {
 }
 
 void DE1Device::parseMMRResponse(const QByteArray& data) {
-    if (data.size() < 5) return;
+    // Incomplete is no answer: the read stays pending and is asked again.
+    if (data.size() < 8) {
+        MMR_LOG(QStringLiteral("read: incomplete answer ignored: %1")
+                    .arg(QString::fromLatin1(data.toHex(' '))));
+        return;
+    }
 
     const uint8_t* d = reinterpret_cast<const uint8_t*>(data.constData());
-
     const uint32_t address = registerAddress(data);
-
-    // Four-byte registers answer little-endian; a shorter reply carries no value.
-    const bool hasValue = data.size() >= 8;
-    const uint32_t value = hasValue ? qFromLittleEndian<uint32_t>(d + 4) : 0;
+    const uint32_t value = qFromLittleEndian<uint32_t>(d + 4);
 
     if (address == DE1::MMR::GHC_INFO) {
         m_ghcStatusKnown = true;
@@ -1063,11 +1100,11 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
         }
     }
     // 1300 = pcb 1.3
-    else if (address == DE1::MMR::CPU_BOARD_MODEL && hasValue) {
+    else if (address == DE1::MMR::CPU_BOARD_MODEL) {
         m_cpuBoardModel = value;
         rebuildVersionLine3();
     }
-    else if (address == DE1::MMR::MACHINE_MODEL && hasValue) {
+    else if (address == DE1::MMR::MACHINE_MODEL) {
         const MachineModel* previous = m_model;
         selectModel(static_cast<int>(value));
         rebuildVersionLine3();
@@ -1075,7 +1112,7 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
         // already sent were in the wrong format.
         if (m_model != previous) m_awaitingModel = true;
     }
-    else if (address == DE1::MMR::FIRMWARE_VERSION && hasValue) {
+    else if (address == DE1::MMR::FIRMWARE_VERSION) {
         m_firmwareBuildNumber = static_cast<int>(value);
         rebuildVersionLine3();
         // INFO: what anyone asks for first when triaging a machine report. The raw
@@ -1085,7 +1122,7 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
                         .arg(m_machineModel)
                         .arg(connectionType()));
     }
-    else if (address == DE1::MMR::HEATER_VOLTAGE && hasValue) {
+    else if (address == DE1::MMR::HEATER_VOLTAGE) {
         const int voltage = static_cast<int>(value);
         if (voltage != m_heaterVoltage) {
             m_heaterVoltage = voltage;
@@ -1094,7 +1131,7 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
         }
     }
     // de1app's get_sn reads the same register.
-    else if (address == DE1::MMR::SERIAL_NUMBER && hasValue) {
+    else if (address == DE1::MMR::SERIAL_NUMBER) {
         DEVICE_INFO(QStringLiteral("Serial number read: %1%2")
                         .arg(value)
                         .arg(value == 0 ? QStringLiteral(" (the DE1 reports no serial)") : QString()));
@@ -1120,16 +1157,39 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
 
     // Below every handler so they see the response first. Handlers above must not
     // return early, or the read stays pending and is retried after it was answered.
-    auto pendingReadIt = m_pendingMMRReads.find(address);
-    if (pendingReadIt != m_pendingMMRReads.end()) {
-        m_pendingMMRReads.erase(pendingReadIt);
-        if (m_pendingMMRReads.isEmpty()) {
-            m_mmrReadRetryTimer.stop();
-        }
-    }
+    finishRegisterRead(address, value);
+    if (m_pendingMMRReads.isEmpty()) m_mmrReadRetryTimer.stop();
 
     if (address == DE1::MMR::MACHINE_MODEL)
         finishIdentification();
+}
+
+void DE1Device::finishRegisterRead(uint32_t address, uint32_t value) {
+    const auto pending = m_pendingMMRReads.find(address);
+    const bool asked = pending != m_pendingMMRReads.end();
+
+    // The one line for every answer, so a register nobody handles still leaves its value.
+    const QString text = QStringLiteral("read: %1 [%2]")
+                             .arg(m_model->describeRegister(address, value),
+                                  asked ? pending->reason : QStringLiteral("late or not asked for"));
+    LogCollapse::Collapsed collapsed;
+    if (m_registerReadLog.shouldLog(QString::number(address, 16), text,
+                                    QDateTime::currentMSecsSinceEpoch(), &collapsed))
+        MMR_LOG(text + LogCollapse::suffix(collapsed));
+
+    if (asked) {
+        if (pending->outdatedAnswers > 0) {
+            --pending->outdatedAnswers;
+            return;
+        }
+        if (pending->written && *pending->written != value) {
+            MMR_WARN(QStringLiteral("NOT TAKEN: sent %1, the machine holds %2 [%3]")
+                         .arg(m_model->describeRegister(address, *pending->written),
+                              m_model->describeRegister(address, value), pending->reason));
+        }
+        m_pendingMMRReads.erase(pending);
+    }
+    emit registerRead(address, value);
 }
 
 // -- Machine control methods (delegate through transport) --
@@ -1181,6 +1241,9 @@ void DE1Device::requestState(DE1::State state) {
         case DE1::State::AirPurge:
             m_simulator->startAirPurge();
             break;
+        case DE1::State::PistonPurge:
+            m_simulator->startPistonPurge();
+            break;
         case DE1::State::SkipToNext:
             m_simulator->skipFrame();
             break;
@@ -1197,6 +1260,7 @@ void DE1Device::requestState(DE1::State state) {
 
 void DE1Device::writeRequestedState(DE1::State state, StateWrite urgency) {
     trackSteamPurgeRequest(state);
+    m_sleepSent = state == DE1::State::Sleep;
     // Separates a wake that never reached the machine from one the app never
     // sent (SM-X210, 2026-09-19).
     DEVICE_LOG(QStringLiteral("Requesting state: %1%2")
@@ -1466,6 +1530,7 @@ void DE1Device::skipToNextFrame() {
 bool DE1Device::goToSleep() {
 #ifdef DECENZA_SIMULATOR
     if (m_simulationMode && m_simulator) {
+        emit aboutToSleep();
         m_simulator->goToSleep();
         return true;
     }
@@ -1507,6 +1572,7 @@ bool DE1Device::goToSleep() {
 
     if (!m_transport) return false;
     clearTransportQueue();
+    emit aboutToSleep();
 
     writeRequestedState(DE1::State::Sleep, StateWrite::Urgent);
     return true;
@@ -1531,6 +1597,12 @@ void DE1Device::wakeUp() {
         DEVICE_INFO(QStringLiteral("Wake requested while the DE1 is disconnected; it will be "
                                    "sent once connected"));
         oweWakeToConnect();
+        return;
+    }
+    // Idle is also the stop, so an awake machine is left alone.
+    if (m_state != DE1::State::Sleep && m_state != DE1::State::GoingToSleep && !m_sleepSent) {
+        DEVICE_LOG(QStringLiteral("Wake requested; the machine is awake (%1), so nothing is sent")
+                       .arg(DE1::stateToString(m_state)));
         return;
     }
     requestState(DE1::State::Idle);
@@ -1816,8 +1888,7 @@ bool DE1Device::dropIfFirmwareFlashInProgress(uint32_t address, uint32_t value,
 
 void DE1Device::writeMMR(uint32_t address, uint32_t value,
                          const QString& reason, bool force) {
-    const bool toSimulator = m_simulationMode && m_simulator;
-    if (!m_transport && !toSimulator) return;
+    if (!m_transport && !toSimulator()) return;
 
     // Dropped noisily during a flash (see setFirmwareFlashInProgress) so a
     // regression shows in the logs. Dual-bank flash makes a corrupted upload
@@ -1884,7 +1955,7 @@ void DE1Device::writeMMR(uint32_t address, uint32_t value,
 
     m_lastMMRValues.insert(address, value);
 #ifdef DECENZA_SIMULATOR
-    if (toSimulator) {
+    if (toSimulator()) {
         m_simulator->writeRegister(address, value);
         return;
     }
@@ -1892,20 +1963,24 @@ void DE1Device::writeMMR(uint32_t address, uint32_t value,
     m_transport->write(DE1::Characteristic::WRITE_TO_MMR, buildMMRPayload(address, value));
 }
 
+void DE1Device::writeRegister(const RegisterWrite& write, const QString& reason) {
+    // Not writeMMR's force: that logs a repeat as a keepalive, and only once.
+    if (write.kind != RegisterWrite::Setting) m_lastMMRValues.remove(write.address);
+    writeMMR(write.address, write.value, reason);
+    if (write.kind == RegisterWrite::Kept)
+        issueMMRReadWithRetry(write.address, reason, write.value);
+    else if (write.kind == RegisterWrite::Moving)
+        readRegister(write.address, reason);
+}
+
 void DE1Device::tareIntegratedScale() {
-    const IntegratedScaleFeature* scale = m_model->integratedScale();
-    if (!scale) return;
-    const RegisterWrite tare = scale->tare();
-    // A command, not a setting: a repeat must not be skipped as unchanged.
-    m_lastMMRValues.remove(tare.address);
-    writeMMR(tare.address, tare.value, QStringLiteral("tare"));
+    if (const IntegratedScaleFeature* scale = m_model->integratedScale())
+        writeRegister(scale->tare(), QStringLiteral("tare"));
 }
 
 void DE1Device::setIntegratedScaleStopWeight(double grams) {
-    const IntegratedScaleFeature* scale = m_model->integratedScale();
-    if (!scale) return;
-    const RegisterWrite stop = scale->stopWeight(grams);
-    writeMMR(stop.address, stop.value, QStringLiteral("stop-weight"));
+    if (const IntegratedScaleFeature* scale = m_model->integratedScale())
+        writeRegister(scale->stopWeight(grams), QStringLiteral("stop-weight"));
 }
 
 bool DE1Device::canStopAtMilkTemperature() const {
@@ -1913,10 +1988,8 @@ bool DE1Device::canStopAtMilkTemperature() const {
 }
 
 void DE1Device::setMilkTemperatureTarget(double celsius) {
-    const MilkTemperatureStopFeature* stop = m_model->milkTemperatureStop();
-    if (!stop) return;
-    const RegisterWrite target = stop->milkTarget(celsius);
-    writeMMR(target.address, target.value, QStringLiteral("milk-target"));
+    if (const MilkTemperatureStopFeature* stop = m_model->milkTemperatureStop())
+        writeRegister(stop->milkTarget(celsius), QStringLiteral("milk-target"));
 }
 
 void DE1Device::writeMMRUrgent(uint32_t address, uint32_t value, const QString& reason) {
@@ -2310,6 +2383,7 @@ void DE1Device::sendInitialSettings() {
     // MainController applies user settings (profile upload, steam/hotwater/
     // flush settings, water refill level, flow calibration) on this.
     emit initialSettingsComplete();
+    emit machineReady();
 }
 
 // de1app's set_heater_tweaks(), with its documented defaults when there is no Settings object.

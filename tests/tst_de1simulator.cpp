@@ -21,7 +21,11 @@
 
 #include "../src/simulator/de1simulator.h"
 #include "../src/ble/de1device.h"
-#include "../src/machine/models/machinemodel.h"
+#include "../src/machine/features/cupwarmer.h"
+#include "../src/machine/features/pistonpurge.h"
+#include "../src/machine/features/scalecalibration.h"
+#include "../src/simulator/simulatedbengle.h"
+#include "../src/machine/models/machinemodels.h"
 #include "../src/profile/profile.h"
 #include "../src/profile/profileframe.h"
 
@@ -98,6 +102,9 @@ struct SimulatedMachine {
     SimulatedMachine() {
         device.setSimulationMode(true);
         device.setSimulator(&sim);
+        const auto follow = [this] { device.setSimulatedState(sim.state(), sim.subState()); };
+        QObject::connect(&sim, &DE1Simulator::stateChanged, &device, follow);
+        QObject::connect(&sim, &DE1Simulator::subStateChanged, &device, follow);
         QObject::connect(&sim, &DE1Simulator::shotSampleReceived,
                          &device, &DE1Device::emitSimulatedShotSample);
         QObject::connect(&device, &DE1Device::shotSampleReceived,
@@ -151,6 +158,7 @@ private slots:
     void choosingAModelChangesTheMachineAtOnce() {
         SimulatedMachine m;
         QVERIFY(m.device.firmwareVersion().contains(QStringLiteral("model=DE1PRO")));
+        QCOMPARE(m.sim.state(), m.device.state());  // else a plate stays cold on a machine shown as idle
 
         m.device.setSimulatedModel(SimulatedMachine::kBengle);
         QVERIFY(m.device.model().integratedScale());
@@ -185,6 +193,99 @@ private slots:
         m.sim.stop();
         m.device.tareIntegratedScale();
         QCOMPARE(*m.last.weight, 0.0);
+    }
+
+    // The registers answer over the simulated connection, as a real machine's do over Bluetooth.
+    void aBengleHoldsItsCupWarmerUntilItLosesPower() {
+        SimulatedMachine m;
+        CupWarmer warmer(&m.device);
+        m.device.setSimulatedModel(SimulatedMachine::kBengle);
+        QTRY_VERIFY(warmer.state().on.has_value());
+        QCOMPARE(*warmer.state().on, false);
+
+        QSignalSpy settled(&warmer, &MachineFeature::settled);
+        warmer.execute(QStringLiteral("switch"), {{QStringLiteral("on"), true}});
+        QTRY_COMPARE(settled.count(), 1);
+        QVERIFY(settled.at(0).at(0).toBool());
+        QCOMPARE(*warmer.state().on, true);
+
+        m.device.setSimulatedModel(SimulatedMachine::kBengle);
+        QTRY_VERIFY(warmer.state().on.has_value());
+        QCOMPARE(*warmer.state().on, false);
+    }
+
+    // What the app sends, unpacked by the simulated machine with numbers of its own.
+    void aBengleWakesAndWarmsCupsByItsSchedule() {
+        SimulatedBengle bengle;
+        const auto send = [&bengle](const QList<RegisterWrite>& writes) {
+            for (const RegisterWrite& write : writes) bengle.write(write.address, write.value, 0);
+        };
+        const auto warming = [&bengle] { return *bengle.read(Bengle::MMR::WARM_AHEAD_HEATING) != 0; };
+        const auto pass = [&bengle](int minutes, int seconds = 0) {
+            return bengle.passTime(minutes * 60 + seconds, DE1::State::Sleep);
+        };
+        const MachineModel& model = MachineModels::forNumber(SimulatedMachine::kBengle);
+        send({model.cupWarmer()->target(70)});
+        send(model.cupWarmer()->warmAhead(true, 30));
+        const int mondayAt6 = (24 + 6) * 3600;
+        send(model.wakeSchedule()->store({{1, 7 * 60, 9 * 60}}, mondayAt6));
+
+        QVERIFY(!pass(29, 59));
+        QVERIFY(!warming());
+        QVERIFY(!pass(0, 1));
+        QVERIFY(warming());
+        QVERIFY(!pass(29, 59));
+        QVERIFY(pass(0, 1));   // 7:00
+        QVERIFY(!pass(0, 1));  // put to sleep by hand, it stays asleep
+        QVERIFY(warming());
+        pass(120);
+        QVERIFY(!warming());
+    }
+
+    void aBenglePurgesOnceTheAppSaysItCan() {
+        SimulatedMachine m;
+        const PistonPurgeFeature& feature = *MachineModels::forNumber(SimulatedMachine::kBengle).pistonPurge();
+        const auto status = [&] {
+            PistonPurgeState state;
+            const uint32_t address = feature.liveRegisters().constFirst();
+            feature.read(address, m.sim.readRegister(address), state);
+            return *state.status;
+        };
+        qputenv("DECENZA_SIM_PISTON_PURGE", "1");
+        m.device.setSimulatedModel(SimulatedMachine::kBengle);
+        qunsetenv("DECENZA_SIM_PISTON_PURGE");
+        m.sim.wakeUp();
+        QVERIFY(status().required);
+        QCOMPARE(m.sim.subState(), DE1::SubState::Ready);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Cannot start a piston purge"));
+        m.device.requestState(DE1::State::PistonPurge);
+        QCOMPARE(m.sim.state(), DE1::State::Idle);
+
+        m.device.writeRegister(feature.announce(), QStringLiteral("test"));
+        QTRY_COMPARE(m.sim.subState(), DE1::SubState::PurgeNeeded);
+        m.sim.setPurgeStageSecondsForTesting(0.01);
+        m.device.requestState(DE1::State::PistonPurge);
+        QCOMPARE(m.sim.state(), DE1::State::PistonPurge);
+        m.sim.stop();
+        QCOMPARE(status().result, PistonPurgeState::Result::Stopped);
+        QVERIFY(status().required);
+
+        m.device.requestState(DE1::State::PistonPurge);
+        QTRY_COMPARE_WITH_TIMEOUT(m.sim.state(), DE1::State::Idle, 10000);
+        QCOMPARE(status().result, PistonPurgeState::Result::Done);
+        QVERIFY(status().required);  // until it has parked
+    }
+
+    // The simulated machine moves within the request, before the app has begun to wait for it.
+    void aPurgeThatStartsAtOnceIsSeenToStart() {
+        SimulatedMachine m;
+        PistonPurge purge(&m.device);
+        const auto shown = [&purge](const char* key) { return purge.snapshot().value(QLatin1String(key)); };
+        m.device.setSimulatedModel(SimulatedMachine::kBengle);
+        QTRY_VERIFY(shown("required").isValid());
+        QCOMPARE(purge.execute(QStringLiteral("start"), {}), QString());
+        QCOMPARE(shown("step"), QVariant(QStringLiteral("running")));
+        QCOMPARE(shown("awaiting"), QVariant(false));
     }
 
     void aBengleEndsTheSteamAtTheMilkTemperatureItWasSent() {

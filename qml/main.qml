@@ -305,16 +305,13 @@ T.ApplicationWindow {
         onTriggered: Qt.quit()
     }
 
-    property int autoSleepMinutes: {
-        var val = Settings.value("autoSleepMinutes", 60)
-        return (val === undefined || val === null) ? 60 : parseInt(val)
-    }
+    readonly property int autoSleepMinutes: Settings.autoWake.autoSleepMinutes
 
     // Sleep when sleepCountdownNormal (reset on user activity) has expired AND we are
     // not inside a scheduled stay-awake window. The window is evaluated from the
     // schedule and wall clock, so it survives restarts, manual wakes and suspension (#1203).
     onAutoSleepMinutesChanged: {
-        if (autoSleepMinutes > 0 && sleepCountdownNormal < 0) {
+        if (autoSleepMinutes > 0 && (sleepCountdownNormal < 0 || !screensaverActive)) {
             sleepCountdownNormal = autoSleepMinutes
             stayAwakeSuppressionLogged = false
             WebDebugLogger.debug("AutoSleep", "main", ["Setting changed: normal=" + sleepCountdownNormal].map(String).join(" "))
@@ -503,14 +500,7 @@ T.ApplicationWindow {
     Connections {
         target: Settings
         function onValueChanged(key) {
-            if (key === "autoSleepMinutes") {
-                let val = Settings.value("autoSleepMinutes", 60)
-                root.autoSleepMinutes = (val === undefined || val === null) ? 60 : parseInt(val)
-                if (!root.screensaverActive && root.autoSleepMinutes > 0) {
-                    root.sleepCountdownNormal = root.autoSleepMinutes
-                    root.stayAwakeSuppressionLogged = false
-                }
-            } else if (key === "ui/configurePageScale") {
+            if (key === "ui/configurePageScale") {
                 let val = Settings.value("ui/configurePageScale", false)
                 WebDebugLogger.debug("App", "main", ["configurePageScale changed:", val, "type:", typeof val].map(String).join(" "))
                 Theme.configurePageScaleEnabled = (val === true || val === "true")
@@ -575,6 +565,7 @@ T.ApplicationWindow {
             || firmwareFlashExitDialog.visible || firmwareRebootRequiredDialog.visible
             || noScaleAbortDialog.visible || globalSupportDialogs.crashReportDialog.visible
             || recipeActivationFailedDialog.visible || standbySwitchDialog.visible
+            || pistonPurgeDialog.visible
             || localNetworkDeniedDialog.visible || decentMachineDialog.visible
             || quitConfirmDialog.visible || bagGrindNoticeDialog.visible
     }
@@ -634,6 +625,12 @@ T.ApplicationWindow {
             case "standbySwitch":
                 if (MachineState.standbySwitchOpen)
                     standbySwitchDialog.open()
+                else
+                    showNextPendingPopup()
+                break
+            case "pistonPurge":
+                if (pistonPurgeDialog.wanted())
+                    pistonPurgeDialog.open()
                 else
                     showNextPendingPopup()
                 break
@@ -940,6 +937,8 @@ T.ApplicationWindow {
             "shotHistoryPage": TranslationManager.translate("main.pageShotHistory", "Shot history"),
             "descalingPage": TranslationManager.translate("main.pageDescalingScreen", "Descaling screen"),
             "transportPage": TranslationManager.translate("main.pageTransportScreen", "Transport mode screen"),
+            "pistonPurgePage": TranslationManager.translate("pistonPurge.title", "Piston Purge"),
+            "scaleCalibrationPage": TranslationManager.translate("scaleCalibration.title", "Built-in Scale Calibration"),
             "sensorCalibrationPage": TranslationManager.translate("main.pageSensorCalibration", "Sensor calibration screen"),
             "visualizerBrowserPage": TranslationManager.translate("main.pageVisualizerBrowser", "Visualizer browser"),
             "profileImportPage": TranslationManager.translate("main.pageImportProfiles", "Import profiles"),
@@ -1757,6 +1756,88 @@ T.ApplicationWindow {
             } else if (standbySwitchDialog.opened) {
                 standbySwitchDialog.close()
             }
+        }
+    }
+
+    // The machine refuses drinks until then. Dismissed, it stays on Settings -> Machine.
+    DecenzaDialog {
+        id: pistonPurgeDialog
+        logName: "Piston purge required"
+        modal: true
+        dim: true
+        anchors.centerIn: parent
+        width: Theme.dialogWidth + 2 * padding
+        closePolicy: Dialog.CloseOnEscape
+        padding: Theme.dialogPadding
+        onClosed: root.showNextPendingPopup()
+
+        // The page says it itself.
+        function wanted(): bool {
+            return PistonPurgeStatus.required
+                && (!pageStack.currentItem || pageStack.currentItem.objectName !== "pistonPurgePage")
+        }
+
+        background: Rectangle {
+            color: Theme.surfaceColor
+            radius: Theme.cardRadius
+            border.width: 2
+            border.color: Theme.primaryContrastColor
+        }
+
+        onOpened: AccessibilityManager.announce(PistonPurgeStatus.requiredText, true)
+
+        contentItem: Column {
+            spacing: Theme.spacingMedium
+
+            Tr {
+                key: "pistonPurge.required.title"
+                fallback: "A piston purge is needed"
+                font: Theme.subtitleFont
+                anchors.horizontalCenter: parent.horizontalCenter
+            }
+
+            Text {
+                text: PistonPurgeStatus.requiredText
+                color: Theme.textColor
+                font: Theme.bodyFont
+                wrapMode: Text.Wrap
+                width: parent.width
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+            }
+
+            Row {
+                spacing: Theme.spacingMedium
+                anchors.horizontalCenter: parent.horizontalCenter
+
+                AccessibleButton {
+                    text: TranslationManager.translate("common.button.notnow", "Not now")
+                    accessibleName: text
+                    onClicked: pistonPurgeDialog.close()
+                }
+
+                AccessibleButton {
+                    primary: true
+                    text: TranslationManager.translate("pistonPurge.title", "Piston Purge")
+                    accessibleName: TranslationManager.translate("settings.maintenance.pistonPurge.accessible", "Open piston purge")
+                    onClicked: {
+                        pistonPurgeDialog.close()
+                        AppShell.pistonPurgeRequested()
+                    }
+                }
+            }
+        }
+    }
+
+    Connections {
+        target: PistonPurgeStatus
+        function onRequiredChanged() {
+            if (!pistonPurgeDialog.wanted())
+                pistonPurgeDialog.close()
+            else if (root.screensaverActive || root.anyModalDialogVisible())
+                root.queuePopup("pistonPurge")
+            else
+                pistonPurgeDialog.open()
         }
     }
 
@@ -2861,6 +2942,7 @@ T.ApplicationWindow {
             { dialog: scaleDisconnectedDialog, id: "scaleDisconnected" },
             { dialog: refillDialog,            id: "refill" },
             { dialog: standbySwitchDialog,     id: "standbySwitch" },
+            { dialog: pistonPurgeDialog,       id: "pistonPurge" },
             { dialog: bleErrorDialog,          id: "bleError" },
             { dialog: chargingMismatchDialog,  id: "chargingMismatch" },
             { dialog: localNetworkDeniedDialog, id: "localNetworkDenied" },
@@ -3283,6 +3365,7 @@ T.ApplicationWindow {
     Tr { id: trAnnounceDescaling; key: "main.accessibility.descaling"; fallback: "Descaling in progress"; visible: false }
     Tr { id: trAnnounceCleaning; key: "main.accessibility.cleaning"; fallback: "Cleaning in progress"; visible: false }
     Tr { id: trAnnounceTransport; key: "main.accessibility.transport"; fallback: "Draining water for transport"; visible: false }
+    Tr { id: trAnnouncePistonPurge; key: "pistonPurge.running.title"; fallback: "The purge is running"; visible: false }
 
     Connections {
         target: MachineState
@@ -3340,6 +3423,9 @@ T.ApplicationWindow {
                     break
                 case MachineState.Phase.SteamPurge:
                     announcement = trAnnounceSteamPurge.text
+                    break
+                case MachineState.Phase.PistonPurge:
+                    announcement = trAnnouncePistonPurge.text
                     break
             }
 

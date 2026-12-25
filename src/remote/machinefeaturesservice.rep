@@ -1,0 +1,15 @@
+// The connected machine's optional features, for the screens. The snapshot has one entry per
+// feature the machine offers, keyed by the feature's name (src/machine/features/).
+class MachineFeaturesState
+{
+    PROP(QVariantMap snapshot READONLY)
+    PROP(bool ready READONLY)
+
+    // Reads what the machine changes by itself; a card repeats it while on screen.
+    SLOT(void poll(QString feature))
+    SLOT(void execute(QString requestId, QString feature, QString operation, QVariantMap arguments))
+
+    // Success: the machine holds what was asked, or was sent it if it keeps nothing.
+    SIGNAL(operationCompleted(QString requestId, QString operation,
+                              bool success, QVariantMap result, QString reason))
+}

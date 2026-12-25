@@ -195,7 +195,7 @@ access check and the rate limiter consult.
 | Category | Min Access Level | Tools (merged tools listed by verb where the verbs differ) |
 |----------|-----------------|-------|
 | `read` | 0 (Monitor) | machine_get_state, app_get_info, machine_get_telemetry, shots_list, shots_get_detail, shots_get_debug_log, shots_compare, profiles_list, profiles_get_active, profiles_get_detail, profiles_get_params, settings_get, get_agent_file, dialing_get_context, dialing_get_grinder_calibration, steam_get_health, recipe_list, recipe_get, `ai_conversations` (all), `auto_load` get, `bag` list, `equipment` list, `flow_calibration` get, `steam_pitcher` list, `water_vessel` list, `devices_wifi` results |
-| `control` | 1 (Control) | machine_wake, machine_sleep, machine_stop, machine_skip_frame, `machine_start` (all), `scale_timer` (all), scale_tare, shots_update, shots_upload, backup_now, `mqtt` (all), devices_connect_de1, devices_disconnect_scale, devices_reset_scale_priority, bag_extract_details, `bag` select, `equipment` select, `steam_pitcher` select, `water_vessel` select, `devices_wifi` browse |
+| `control` | 1 (Control) | machine_wake, machine_sleep, machine_stop, machine_skip_frame, `machine_start` (all), `cup_warmer` (all), `scale_timer` (all), scale_tare, shots_update, shots_upload, backup_now, `mqtt` (all), devices_connect_de1, devices_disconnect_scale, devices_reset_scale_priority, bag_extract_details, `bag` select, `equipment` select, `steam_pitcher` select, `water_vessel` select, `devices_wifi` browse |
 | `settings` | 2 (Full) | profiles_set_active, profiles_edit_params, profiles_save, profiles_delete, profiles_create, profiles_rename, shots_delete, settings_set, apply_theme, `reset_saw_learning` (all), recipe_create, recipe_update, recipe_create_from_shot, recipe_clone, recipe_archive, `auto_load` set/clear, `bag` create/update, `equipment` create/update/merge, `flow_calibration` set/clear, `steam_pitcher` add/update/delete, `water_vessel` add/update/delete |
 
 **An `action` the server cannot resolve is gated as the tool's STRICTEST verb**, not as its
@@ -217,6 +217,7 @@ Two confirmation mechanisms are used depending on where the user is:
 | machine_wake/sleep | No confirm | Confirm | Chat |
 | machine_stop | No confirm | Confirm | Chat |
 | machine_skip_frame | No confirm | Confirm | Chat |
+| cup_warmer (any action) | No confirm | Confirm | Chat |
 | profiles_set_active | **Confirm** | Confirm | Chat |
 | profiles_edit_params | **Confirm** | Confirm | Chat |
 | profiles_save | **Confirm** | Confirm | Chat |
@@ -359,11 +360,12 @@ by request), and the shared node through `ShotServerSettingsService`.
 | `machine_start` | Start an operation: `action` = `espresso` \| `steam` \| `hot_water` \| `flush`. Refuses brew arguments: set dose, yield, ratio, temperature or grind with `settings_set` first (they persist). Every action raises the in-app dialog. | control |
 | `machine_stop` | Stop current operation | control |
 | `machine_skip_frame` | Skip to next profile frame | control |
+| `cup_warmer` | On machines that have one: `action` = `switch` (`on`) \| `target` (`temperatureC`). Answers once the machine has reported what it holds. | control |
 
 ### Machine State
 | Tool | Description | Category |
 |------|-------------|----------|
-| `machine_get_state` | Phase, connection, readiness, heating status, water level (ml + mm), firmware version, active profile name. Platform/OS info has moved to `app_get_info` (#988) to keep tight polling responses small. | read |
+| `machine_get_state` | Phase, connection, readiness, heating status, water level (ml + mm), firmware version, active profile name, and `cupWarmer` on machines that have one, with `plateReadSecondsAgo` since the machine does not announce the plate's temperature: each call returns the last reading and asks for the next. Platform/OS info has moved to `app_get_info` (#988) to keep tight polling responses small. | read |
 | `app_get_info` | App and device info: appVersion, **buildNumber**, qtVersion, OS, kernel, architecture, deviceModel, screen size/DPI, devicePixelRatio. Diagnostics-grade — call once per session. `buildNumber` (`versionCode()`) is what identifies a build: one `appVersion` can ship many, since pre-releases are re-cut against a rolling version — v2.0.4 shipped as 3552, 3553 and 3554. Ask for it before concluding whether a fix is present in a field report. | read |
 | `machine_get_telemetry` | Live pressure, flow, temp, weight, goal values. During a shot, also returns the current shot's time-series data so far (not just the latest sample) so the AI can detect channeling or stalling mid-shot. | read |
 | `steam_get_health` | Detailed steam-system health: baseline + current pressure/temperature, flow-restriction progress toward warn thresholds, status, and recommendation. Used for steam-wand cleaning / descaling guidance. | read |

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "machine/models/bengle/benglefeatures.h"
 #include "machine/models/machinemodel.h"
 
 class BengleModel final : public MachineModel,
@@ -20,6 +21,11 @@ public:
 
     const IntegratedScaleFeature* integratedScale() const override { return this; }
     const MilkTemperatureStopFeature* milkTemperatureStop() const override { return this; }
+    const CupWarmerFeature* cupWarmer() const override { return &Bengle::cupWarmer(); }
+    const LightsFeature* lights() const override { return &Bengle::lights(); }
+    const WakeScheduleFeature* wakeSchedule() const override { return &Bengle::wakeSchedule(); }
+    const ScaleCalibrationFeature* scaleCalibration() const override { return &Bengle::scaleCalibration(); }
+    const PistonPurgeFeature* pistonPurge() const override { return &Bengle::pistonPurge(); }
 
 private:
     RegisterWrite tare() const override;

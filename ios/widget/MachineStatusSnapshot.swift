@@ -31,6 +31,7 @@ enum WidgetPhase {
         "Cleaning": "Cleaning",
         "Transport": "Transport",
         "SteamPurge": "Purging",
+        "PistonPurge": "Piston Purge",
     ]
     static func shortLabel(_ phase: String) -> String {
         if phase.isEmpty { return "Decenza" }

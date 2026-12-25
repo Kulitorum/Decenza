@@ -28,7 +28,7 @@
 // Tool registration functions (implemented in mcptools_*.cpp)
 void registerMachineTools(McpToolRegistry* registry, DE1Device* device,
                           MachineState* machineState, MainController* mainController,
-                          ProfileManager* profileManager);
+                          ProfileManager* profileManager, CupWarmer* cupWarmer);
 void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistory);
 class ProfileManager;
 void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileManager);
@@ -191,7 +191,8 @@ bool McpServer::isOriginAllowed(const QString& origin) const
 
 void McpServer::registerAllTools()
 {
-    registerMachineTools(m_toolRegistry, m_device, m_machineState, m_mainController, m_profileManager);
+    registerMachineTools(m_toolRegistry, m_device, m_machineState, m_mainController, m_profileManager,
+                         m_cupWarmer);
     registerShotTools(m_toolRegistry, m_shotHistory);
     registerProfileTools(m_toolRegistry, m_profileManager);
     registerPresetsTools(m_toolRegistry, m_settings, m_mainController);
@@ -2084,6 +2085,12 @@ bool McpServer::needsChatConfirmation(const QString& toolName, const QJsonObject
     if (needsInAppConfirmation(toolName, arguments))
         return false;
 
+    // Level 2 (All Control): also machine control that starts no operation.
+    if (level >= 2
+        && (toolName == "machine_wake" || toolName == "machine_sleep" || toolName == "machine_stop"
+            || toolName == "machine_skip_frame" || toolName == "cup_warmer"))
+        return true;
+
     // A merged tool answers per verb; an unresolvable `action` fails closed.
     if (m_toolRegistry->confirmationFor(toolName, arguments).required)
         return true;
@@ -2100,12 +2107,6 @@ bool McpServer::needsChatConfirmation(const QString& toolName, const QJsonObject
         toolName == "devices_disconnect_scale")
         return true;
 
-    // Level 2 (All Control): also non-start machine control ops
-    if (level >= 2) {
-        if (toolName == "machine_wake" || toolName == "machine_sleep" ||
-            toolName == "machine_stop" || toolName == "machine_skip_frame")
-            return true;
-    }
     return false;
 }
 
@@ -2129,6 +2130,7 @@ QString McpServer::confirmationDescription(const QString& toolName,
         {"machine_sleep", "Put the machine to sleep"},
         {"machine_stop", "Stop the current operation"},
         {"machine_skip_frame", "Skip to next profile frame"},
+        {"cup_warmer", "Change the cup warmer"},
         {"profiles_set_active", "Activate a different profile"},
         {"profiles_edit_params", "Edit profile parameters"},
         {"profiles_save", "Save profile to disk"},

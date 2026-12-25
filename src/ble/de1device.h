@@ -40,6 +40,7 @@ class SettingsHardware;
 class DE1Transport;
 class BleTransport;
 class MachineModel;
+struct RegisterWrite;
 
 class DE1Simulator;
 
@@ -105,8 +106,8 @@ public:
     DE1::SubState subState() const { return m_subState; }
     int stateInt() const { return static_cast<int>(m_state); }
     int subStateInt() const { return static_cast<int>(m_subState); }
-    QString stateString() const { return DE1::stateToString(m_state); }
-    QString subStateString() const { return DE1::subStateToString(m_subState); }
+    QString stateString() const { return shownName(DE1::stateName(m_state)); }
+    QString subStateString() const { return shownName(DE1::subStateName(m_state, m_subState)); }
 
     double pressure() const { return m_pressure; }
     double flow() const { return m_flow; }
@@ -307,6 +308,19 @@ public slots:
                   const QString& reason = QString(),
                   bool force = false);
 
+    // Answered by registerRead() or registerReadFailed(); the answer is logged either way.
+    // One still unanswered is not asked again.
+    void readRegister(uint32_t address, const QString& reason) {
+        if (!m_pendingMMRReads.contains(address)) issueMMRReadWithRetry(address, reason);
+    }
+    // After a command that changes the register: an answer to an earlier read does not count.
+    void readRegisterAgain(uint32_t address, const QString& reason) {
+        issueMMRReadWithRetry(address, reason);
+    }
+    // A Kept value the machine then reports differently is a warning in the log. Without the
+    // hardware here, that is how an owner's log shows a setting that did not take.
+    void writeRegister(const RegisterWrite& write, const QString& reason);
+
     // MMR write at the FRONT of the shared GATT queue, for writes that must go
     // out before the app suspends (ensureChargerOn on iOS). Always bypasses the
     // dedup check, but still updates m_lastMMRValues so a later identical
@@ -408,8 +422,15 @@ signals:
     // success.
     void profileUploaded(bool success, const QString& reason = QString());
     void initialSettingsComplete();
+    // The machine, real or simulated, is identified and has its initial settings.
+    void machineReady();
+    // The app is about to send the sleep, and has emptied the write queue. On Bluetooth the sleep
+    // still overtakes a write made here.
+    void aboutToSleep();
     // The app asked the machine to stop, for whatever reason.
     void idleRequested();
+    void registerRead(uint32_t address, uint32_t value);
+    void registerReadFailed(uint32_t address);  // no answer after the retries
     void errorOccurred(const QString& error);
     // Forwarded from the transport so consumers bind once to the stable
     // DE1Device and survive transport swaps.
@@ -492,13 +513,19 @@ private:
     void parseCalibration(const QByteArray& data);
     void rebuildVersionLine3();
 
-    // One-shot MMR read with timeout + bounded retry for the post-connect
-    // informational reads (GHC info, machine identity, heater voltage,
-    // refill-kit status), so a dropped READ_FROM_MMR notification (e.g. the
-    // post-connect subscription race) cannot leave a value silently missing.
+    static QString shownName(const char* name) {
+        return QString::fromLatin1(name ? name : "Unknown");
+    }
+
+    // One-shot MMR read with timeout + bounded retry, so a dropped READ_FROM_MMR
+    // notification (e.g. the post-connect subscription race) cannot leave a value
+    // silently missing.
     // See docs/CLAUDE_MD/BLE_PROTOCOL.md (harden-de1-ble-reliability).
-    void issueMMRReadWithRetry(uint32_t address, const QString& reason);
-    void sendMMRReadRequest(uint32_t address) const;
+    void issueMMRReadWithRetry(uint32_t address, const QString& reason,
+                               std::optional<uint32_t> written = std::nullopt);
+    void finishRegisterRead(uint32_t address, uint32_t value);
+    bool toSimulator() const { return m_simulationMode && m_simulator; }
+    void sendMMRReadRequest(uint32_t address);
     void checkMMRReadTimeouts();
 
     void selectModel(int number);
@@ -547,6 +574,7 @@ private:
     bool m_ownsTransport = false;
 
     DE1::State m_state = DE1::State::Sleep;
+    bool m_sleepSent = false;  // Sent, while m_state still shows the state before it
     enum class SteamPurgeRequest { None, Pending, Acknowledged, Running, Cancelling };
     SteamPurgeRequest m_steamPurgeRequest = SteamPurgeRequest::None;
     DE1::SubState m_subState = DE1::SubState::Ready;
@@ -637,12 +665,18 @@ private:
     // Episodic: a run is one connected session. Both flushed in forgetMachine().
     LogCollapse m_mmrSkipLog{LogCollapse::kChangesOnly};
     LogCollapse m_shotSettingsSkipLog{LogCollapse::kChangesOnly};
+    // Answers to register reads, keyed by address, so a polled value prints when it changes.
+    // Episodic, as above.
+    LogCollapse m_registerReadLog{LogCollapse::kChangesOnly};
     // Cleared on a response for that address, when retries are exhausted, and
     // on transport disconnect.
     struct PendingMMRRead {
         int attemptsRemaining;
         qint64 deadlineMs;
         QString reason;
+        std::optional<uint32_t> written = std::nullopt;  // what a Kept write expects to read
+        // Answers still due to earlier reads of this register.
+        int outdatedAnswers = 0;
     };
     QHash<uint32_t, PendingMMRRead> m_pendingMMRReads;
     QTimer m_mmrReadRetryTimer;

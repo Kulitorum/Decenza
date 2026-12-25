@@ -21,7 +21,7 @@ bool endsDrinkWait(DE1::State state)
     case DE1::State::Sleep: case DE1::State::GoingToSleep:
     case DE1::State::Espresso: case DE1::State::Steam: case DE1::State::HotWater:
     case DE1::State::HotWaterRinse: case DE1::State::SteamRinse: case DE1::State::Descale:
-    case DE1::State::Clean: case DE1::State::AirPurge:
+    case DE1::State::Clean: case DE1::State::AirPurge: case DE1::State::PistonPurge:
         return true;
     default:
         return false;

@@ -8,33 +8,9 @@
 #include <QString>
 
 #include "ble/protocol/de1characteristics.h"
+#include "machine/models/featureinterfaces.h"
 #include "machine/models/profilewire.h"
 #include "machine/shotsample.h"
-
-struct RegisterWrite {
-    uint32_t address;
-    uint32_t value;
-};
-
-// Optional features. A model returns null for one its machine does not have.
-class IntegratedScaleFeature {
-public:
-    virtual RegisterWrite tare() const = 0;
-    // Where the machine ends the shot by itself. 0 turns that off.
-    virtual RegisterWrite stopWeight(double grams) const = 0;
-
-protected:
-    ~IntegratedScaleFeature() = default;
-};
-
-class MilkTemperatureStopFeature {
-public:
-    // Where the machine ends the steam by itself. 0 turns that off.
-    virtual RegisterWrite milkTarget(double celsius) const = 0;
-
-protected:
-    ~MilkTemperatureStopFeature() = default;
-};
 
 struct DescaleStep {
     DE1::SubState subState;
@@ -77,6 +53,11 @@ public:
 
     virtual const IntegratedScaleFeature* integratedScale() const { return nullptr; }
     virtual const MilkTemperatureStopFeature* milkTemperatureStop() const { return nullptr; }
+    virtual const CupWarmerFeature* cupWarmer() const { return nullptr; }
+    virtual const LightsFeature* lights() const { return nullptr; }
+    virtual const WakeScheduleFeature* wakeSchedule() const { return nullptr; }
+    virtual const ScaleCalibrationFeature* scaleCalibration() const { return nullptr; }
+    virtual const PistonPurgeFeature* pistonPurge() const { return nullptr; }
 
     // A register for a log line, by name and in its own unit.
     QString describeAddress(uint32_t address) const {

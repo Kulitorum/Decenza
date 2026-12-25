@@ -100,8 +100,8 @@ bool MachineState::isFlowing() const {
                subState == DE1::SubState::Pouring;
     }
 
-    // Phase::Transport (air purge) is excluded: no scale participates and no UI reads
-    // its shotTime.
+    // Transport (air purge) and PistonPurge are excluded: no scale participates and no UI
+    // reads their shotTime.
     return m_phase == Phase::Preinfusion ||
            m_phase == Phase::Pouring ||
            m_phase == Phase::HotWater ||
@@ -451,7 +451,7 @@ void MachineState::updatePhase() {
                                                 "it (substate is now %2); the wait is %3 ms, so "
                                                 "%4")
                                      .arg(m_noAcEpisode.elapsed())
-                                     .arg(DE1::subStateToString(subState))
+                                     .arg(DE1::subStateToString(state, subState))
                                      .arg(m_noAcSettleTimer->interval())
                                      .arg(m_standbySwitchOpen
                                               ? QStringLiteral("the warning had already shown")
@@ -485,7 +485,7 @@ void MachineState::updatePhase() {
                              .arg(m_device->firmwareBuildNumber()));
         } else {
             STANDBY_INFO(QStringLiteral("warning cleared: substate is now %1")
-                             .arg(DE1::subStateToString(subState)));
+                             .arg(DE1::subStateToString(state, subState)));
         }
         emit standbySwitchOpenChanged();
     }
@@ -495,8 +495,8 @@ void MachineState::updatePhase() {
     if (state == DE1::State::Steam && oldPhase == Phase::Steaming
         && subState != previousSubState) {
         DIAG_DEBUG(STEAM, "MachineState").noquote() << QString("steam substate: %1 -> %2")
-            .arg(DE1::subStateToString(previousSubState),
-                 DE1::subStateToString(subState));
+            .arg(DE1::subStateToString(state, previousSubState),
+                 DE1::subStateToString(state, subState));
     }
 
     switch (state) {
@@ -572,6 +572,10 @@ void MachineState::updatePhase() {
 
         case DE1::State::AirPurge:
             m_phase = Phase::Transport;
+            break;
+
+        case DE1::State::PistonPurge:
+            m_phase = Phase::PistonPurge;
             break;
 
         // A firmware steam-wand purge the firmware ends itself, not a steam session
@@ -814,7 +818,7 @@ void MachineState::updatePhase() {
     if (!isFlowing() && m_shotTimer->isActive()) {
         if (m_device && m_device->state() == DE1::State::Steam) {
             DIAG_DEBUG(STEAM, "MachineState").noquote() << QString("steam flow stopped via substate change (substate=%1)")
-                .arg(DE1::subStateToString(m_device->subState()));
+                .arg(DE1::subStateToString(m_device->state(), m_device->subState()));
         } else {
             DIAG_DEBUG(SHOT, "MachineState") << "TIMER STOP: isFlowing() became false (substate change)";
         }

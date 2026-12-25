@@ -779,6 +779,17 @@ set(SOURCES
     src/machine/models/profilewire.cpp
     src/machine/models/de1/de1model.cpp
     src/machine/models/bengle/benglemodel.cpp
+    src/machine/models/bengle/benglecupwarmer.cpp
+    src/machine/models/bengle/benglelights.cpp
+    src/machine/models/bengle/benglewakeschedule.cpp
+    src/machine/models/bengle/benglescalecalibration.cpp
+    src/machine/models/bengle/benglepistonpurge.cpp
+    src/machine/features/machinefeature.cpp
+    src/machine/features/cupwarmer.cpp
+    src/machine/features/lights.cpp
+    src/machine/features/wakeschedule.cpp
+    src/machine/features/scalecalibration.cpp
+    src/machine/features/pistonpurge.cpp
     src/machine/stepexitarbiter.cpp
     src/profile/profile.cpp
     src/profile/de1apptclfields.cpp
@@ -958,6 +969,8 @@ set(SOURCES
     src/remote/aisettingsservicesource.cpp
     src/remote/updateservicesource.h
     src/remote/updateservicesource.cpp
+    src/remote/machinefeaturesservicesource.h
+    src/remote/machinefeaturesservicesource.cpp
     src/remote/shotuploadservicesource.h
     src/remote/shotuploadservicesource.cpp
     src/remote/shotuploadcommandpolicy.h
@@ -1206,8 +1219,16 @@ set(HEADERS
     src/machine/models/machinemodels.h
     src/machine/models/profilewire.h
     src/machine/models/de1/de1model.h
+    src/machine/models/featureinterfaces.h
     src/machine/models/bengle/benglemodel.h
+    src/machine/models/bengle/benglefeatures.h
     src/machine/models/bengle/bengleregisters.h
+    src/machine/features/machinefeature.h
+    src/machine/features/cupwarmer.h
+    src/machine/features/lights.h
+    src/machine/features/wakeschedule.h
+    src/machine/features/scalecalibration.h
+    src/machine/features/pistonpurge.h
     src/usb/usbids.h
     src/machine/frameexitreason.h
     src/machine/weightprocessor.h
@@ -1419,6 +1440,7 @@ qt6_add_repc_sources(Decenza src/remote/profileimportservice.rep)
 qt6_add_repc_sources(Decenza src/remote/visualizerprofileimportservice.rep)
 qt6_add_repc_sources(Decenza src/remote/aisettingsservice.rep)
 qt6_add_repc_sources(Decenza src/remote/updateservice.rep)
+qt6_add_repc_sources(Decenza src/remote/machinefeaturesservice.rep)
 qt6_add_repc_sources(Decenza src/remote/shotuploadservice.rep)
 qt6_add_repc_sources(Decenza src/remote/languageservice.rep)
 qt6_add_repc_sources(Decenza src/remote/preparationservice.rep)
@@ -1646,6 +1668,7 @@ set_source_files_properties(qml/components/BagLifecycleLabels.qml PROPERTIES QT_
 set_source_files_properties(qml/components/LastShotChartSource.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(qml/components/GraphSeries.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(qml/components/ComparisonText.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/components/PistonPurgeStatus.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(qml/components/PuckPrepLabels.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 # Define QML files list for dependency tracking
@@ -1687,6 +1710,8 @@ set(QML_FILES
     qml/pages/AutoFavoriteInfoPage.qml
     qml/pages/ShotComparisonPage.qml
     qml/pages/FlowCalibrationPage.qml
+    qml/pages/ScaleCalibrationPage.qml
+    qml/pages/PistonPurgePage.qml
     qml/pages/SensorCalibrationPage.qml
     qml/pages/ProfileInfoPage.qml
     qml/pages/settings/SettingsConnectionsTab.qml
@@ -1914,6 +1939,11 @@ set(QML_FILES
     qml/components/GraphChipRow.qml
     qml/components/ShotResultsCard.qml
     qml/components/PreferenceWrite.qml
+    qml/components/MachineFeatureWrite.qml
+    qml/components/MachineProcedurePage.qml
+    qml/components/PistonPurgeStatus.qml
+    qml/components/CupWarmerCard.qml
+    qml/components/LightsCard.qml
     qml/components/GraphLegend.qml
     qml/components/GraphFlowScaleCard.qml
     qml/components/GraphOptionsButton.qml

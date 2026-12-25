@@ -280,6 +280,19 @@ void NumericAccessibilityRegression::hostEchoesAndCommittedSteps()
     QVERIFY(object->setProperty("hostSaving", false));
     QCoreApplication::sendPostedEvents();
     QCOMPARE(commits(), 10);
+
+    // Whole Celsius shown in Fahrenheit: each press moves it by one degree Celsius.
+    QVERIFY(object->setProperty("slowSave", false));
+    QVERIFY(object->setProperty("stepSize", 1.8));
+    const auto celsiusAfter = [&](int celsius, const QString& press) {
+        object->setProperty("hostValue", celsius * 1.8 + 32);
+        iface->actionInterface()->doAction(press);
+        return qRound((object->property("requested").toDouble() - 32) / 1.8);
+    };
+    for (int celsius = 1; celsius <= 100; ++celsius) {
+        QCOMPARE(celsiusAfter(celsius, QAccessibleActionInterface::increaseAction()), celsius + 1);
+        QCOMPARE(celsiusAfter(celsius, QAccessibleActionInterface::decreaseAction()), celsius - 1);
+    }
 }
 
 // displayText computed from `value` shows the old number during a drag and while saving.

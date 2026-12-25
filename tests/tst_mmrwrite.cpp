@@ -499,6 +499,10 @@ private slots:
                  QStringLiteral("StopWeight 0x803864 = 3600 (36.00 g)"));
         QCOMPARE(bengle.describeRegister(Bengle::MMR::STOP_WEIGHT, 0),
                  QStringLiteral("StopWeight 0x803864 = 0 (off)"));
+        QCOMPARE(bengle.describeRegister(Bengle::MMR::FRONT_LIGHT_AWAKE, 0x00F0C8),
+                 QStringLiteral("FrontLightAwake 0x803898 = 61640 (#00f0c8)"));
+        QCOMPARE(bengle.describeRegister(Bengle::MMR::PURGE_STATUS, 0x00000101),
+                 QStringLiteral("PurgeStatus 0x803994 = 257 (0x00000101)"));
         QCOMPARE(De1Model().describeRegister(Bengle::MMR::STOP_WEIGHT, 3600),
                  QStringLiteral("0x803864 = 3600"));
     }

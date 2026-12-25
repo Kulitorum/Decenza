@@ -44,11 +44,14 @@ public:
     void setDose(double grams);
     void setGrindSetting(const QString& setting);
 
-    // Starts over as this model, with nothing written to it yet.
+    // Starts over as this model, with nothing written to it yet. With the environment variable
+    // DECENZA_SIM_PISTON_PURGE=1 a Bengle requires a piston purge.
     void setModel(const MachineModel& model);
     // Read only by a model that can have one.
     void setMilkProbe(bool attached);
     void writeRegister(uint32_t address, uint32_t value);
+    // Empty for one the machine does not answer.
+    std::optional<uint32_t> readRegister(uint32_t address) const;
     // The tick loop does this during an operation. A real machine also does it when idle.
     void publishSample();
 
@@ -62,6 +65,7 @@ public:
 #ifdef DECENZA_TESTING
     void setSteamPurgeSecondsForTesting(double seconds) { m_steamPurgeSeconds = seconds; }
     void setPreheatSecondsForTesting(double seconds) { m_preheatSeconds = seconds; }
+    void setPurgeStageSecondsForTesting(double seconds) { m_purgeStageSeconds = seconds; }
 #endif
 
 public slots:
@@ -74,6 +78,7 @@ public slots:
     void startClean();
     void startAirPurge();
     void startSteamPurge();
+    void startPistonPurge();
     void stop();
     void goToSleep();
     void wakeUp();
@@ -96,6 +101,8 @@ private slots:
 
 private:
     void setState(DE1::State state, DE1::SubState subState);
+    // Idle, with what a Bengle then asks for.
+    void setIdle();
     void startOperation(DE1::State state);
     void stopOperation();
     // Also publishes the zero to the scale.
@@ -123,7 +130,7 @@ private:
 
     // State
     bool m_running = false;
-    DE1::State m_state = DE1::State::Sleep;
+    DE1::State m_state = DE1::State::Idle;  // as DE1Device::setSimulationMode() starts
     DE1::SubState m_subState = DE1::SubState::Ready;
 
     // Profile
@@ -164,6 +171,7 @@ private:
     double m_weightFlow = 0.0;      // g/s
 
     std::optional<SimulatedBengle> m_bengle;
+    QTimer m_bengleTimer;  // what it does without being asked, also when idle
     bool m_milkProbe = false;
 
     // Plumbing state
@@ -264,6 +272,7 @@ private:
     int m_tickCount = 0;  // For 5Hz sample output
     double m_steamPurgeSeconds = STEAM_PURGE_SECONDS;
     double m_preheatSeconds = PREHEAT_DURATION;
+    double m_purgeStageSeconds = 2.0;  // a guess
 };
 
 #endif  // DECENZA_SIMULATOR

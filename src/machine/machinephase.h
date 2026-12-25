@@ -19,7 +19,8 @@
     X(Descaling)                    \
     X(Cleaning)                     \
     X(Transport)                    \
-    X(SteamPurge)
+    X(SteamPurge)                   \
+    X(PistonPurge)
 
 enum class MachinePhase {
 #define DECENZA_DECLARE_MACHINE_PHASE(name) name,

@@ -359,6 +359,14 @@ A setting that exists only on some platforms, on some builds, or with a machine 
 - **WHEN** a machine without firmware updates in Decenza is connected and user searches for "firmware"
 - **THEN** the DE1 firmware update is not offered, and the card with the machine's installed build is
 
+#### Scenario: Feature the machine lacks
+- **WHEN** a DE1 is connected and user searches for "cup warmer"
+- **THEN** the Cup Warmer card is not offered
+
+#### Scenario: Machine with the feature connects
+- **WHEN** a machine with a cup warmer connects while Settings is open
+- **THEN** the Cup Warmer card appears and search offers it
+
 ### Requirement: Network card in Connections
 The Connections tab SHALL show a Network card at the top of its left column, above the Machine card. It SHALL hold the "Enable Network" switch with the LAN address, the "Require authenticator code" switch with its set-up and reset actions, the Tailscale node controls, and the Remote Web Access controls.
 

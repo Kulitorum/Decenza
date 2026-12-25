@@ -30,6 +30,7 @@ class AccessibilityManager;
 class ScreensaverVideoManager;
 class TranslationManager;
 class BatteryManager;
+class CupWarmer;
 class VisualizerUploader;
 
 struct PendingConfirmation {
@@ -67,10 +68,10 @@ struct PendingConfirmation {
 // does not invalidate a cache; it makes a stale session visible by its old version.
 // scripts/check_mcp_tool_budget.py fails the PR if the registered tools moved without
 // this string. It hashes registrations, so a response-shape change is on the author.
-inline constexpr const char* McpSurfaceVersion = "1.33.0";
+inline constexpr const char* McpSurfaceVersion = "1.34.0";
 // Fingerprint of the tool surface this version was recorded against. Update it in
 // the same edit as the version; the check prints the value to paste.
-inline constexpr const char* McpSurfaceFingerprint = "d8c6cbeeb921";
+inline constexpr const char* McpSurfaceFingerprint = "9fdab4951d32";
 
 class McpServer : public QObject {
     Q_OBJECT
@@ -93,6 +94,7 @@ public:
     void setScreensaverVideoManager(ScreensaverVideoManager* mgr) { m_screensaverManager = mgr; }
     void setTranslationManager(TranslationManager* mgr) { m_translationManager = mgr; }
     void setBatteryManager(BatteryManager* mgr) { m_batteryManager = mgr; }
+    void setCupWarmer(CupWarmer* warmer) { m_cupWarmer = warmer; }
 
     // Called by ShotServer for /mcp routes, and by RemoteAccess for the
     // tokenized remote connector route. `remote` is informational only — the same
@@ -297,6 +299,7 @@ private:
     ScreensaverVideoManager* m_screensaverManager = nullptr;
     TranslationManager* m_translationManager = nullptr;
     BatteryManager* m_batteryManager = nullptr;
+    CupWarmer* m_cupWarmer = nullptr;
 
     // Registries
     McpToolRegistry* m_toolRegistry;

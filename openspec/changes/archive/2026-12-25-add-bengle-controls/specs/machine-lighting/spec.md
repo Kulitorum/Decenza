@@ -8,12 +8,17 @@ Defines how the user chooses the colours of the machine's own lights for when it
 
 ### Requirement: The user chooses four colours
 
-When the connected machine has lights, Settings -> Machine SHALL offer a Lights card with one colour each for the front and rear lights, awake and asleep. The card SHALL say that the switch on the front follows the front colour.
+When the connected machine has lights, Settings -> Machine SHALL offer a Lights card with one colour each for the front and rear lights, awake and asleep. The card SHALL group the colours by awake and asleep, name the light each belongs to and say how to change one. It SHALL say that the switch on the front follows the front colour.
 
 #### Scenario: Changing a colour
 
 - **WHEN** the user saves a new front colour for awake
 - **THEN** the machine keeps it, and the other three colours are unchanged
+
+#### Scenario: Two devices at once
+
+- **WHEN** a second device saves another light before the machine has confirmed the first
+- **THEN** the machine keeps both
 
 #### Scenario: Machine without lights
 

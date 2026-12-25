@@ -53,7 +53,8 @@ public class MachineStatusWidgetProvider extends AppWidgetProvider {
             Map.entry("Descaling", "Descaling"),
             Map.entry("Cleaning", "Cleaning"),
             Map.entry("Transport", "Transport"),
-            Map.entry("SteamPurge", "Purging"));
+            Map.entry("SteamPurge", "Purging"),
+            Map.entry("PistonPurge", "Piston Purge"));
 
     @Override
     public void onUpdate(Context context, AppWidgetManager mgr, int[] ids) {

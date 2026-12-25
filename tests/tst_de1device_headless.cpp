@@ -589,6 +589,45 @@ private slots:
         QCOMPARE(requestedStates(awake.transport), QList<QByteArray>{idle});
     }
 
+    void aWakeGoesOnlyToASleepingMachine_data() {
+        QTest::addColumn<QByteArray>("state");
+        QTest::addColumn<bool>("sent");
+        QTest::newRow("asleep") << QByteArray("0000") << true;
+        QTest::newRow("going to sleep") << QByteArray("0100") << true;
+        QTest::newRow("idle") << QByteArray("0200") << false;
+        QTest::newRow("espresso") << QByteArray("0405") << false;
+    }
+    void aWakeGoesOnlyToASleepingMachine() {
+        QFETCH(QByteArray, state);
+        QFETCH(bool, sent);
+        TestFixture f;
+        emit f.transport.dataReceived(DE1::Characteristic::STATE_INFO, QByteArray::fromHex(state));
+        f.transport.clearWrites();
+        f.device.wakeUp();
+        QCOMPARE(requestedStates(f.transport).size(), qsizetype(sent ? 1 : 0));
+    }
+
+    // The machine still reports Idle for a moment after the sleep is sent.
+    void aWakeRightAfterASleepIsSent() {
+        TestFixture f;
+        const auto report = [&f](const char* state) {
+            emit f.transport.dataReceived(DE1::Characteristic::STATE_INFO, QByteArray::fromHex(state));
+            f.transport.clearWrites();
+        };
+        report("0200");
+        QVERIFY(f.device.goToSleep());
+        f.transport.clearWrites();
+        f.device.wakeUp();
+        QCOMPARE(requestedStates(f.transport).size(), 1);
+
+        // Slept, then woken at the machine: that sleep no longer counts.
+        QVERIFY(f.device.goToSleep());
+        report("0000");
+        report("0200");
+        f.device.wakeUp();
+        QCOMPARE(requestedStates(f.transport).size(), 0);
+    }
+
     void disconnectIsANoOpWhenSubStateAlreadyReady() {
         // onTransportDisconnected() guards the reset on a value check, so an
         // already-quiet disconnect (the overwhelmingly common case) does not spam

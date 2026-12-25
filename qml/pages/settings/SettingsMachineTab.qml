@@ -757,6 +757,27 @@ KeyboardAwareContainer {
                         accessibleName: TranslationManager.translate("settings.maintenance.transport.accessible", "Open transport mode")
                         onTriggered: machineTab.openTransport()
                     }
+
+                    Text {
+                        Layout.fillWidth: true
+                        visible: PistonPurgeStatus.required
+                        text: PistonPurgeStatus.requiredText
+                        color: Theme.warningColor
+                        font: Theme.labelFont
+                        wrapMode: Text.WordWrap
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
+                    }
+
+                    SettingsActionRow {
+                        visible: SettingsSearchRegistry.isAvailable("pistonPurge")
+                        emoji: "🔩"
+                        title: TranslationManager.translate("pistonPurge.title", "Piston Purge")
+                        description: TranslationManager.translate("settings.maintenance.pistonPurge.desc", "Free the pistons of the machine's pumps")
+                        accessibleName: TranslationManager.translate("settings.maintenance.pistonPurge.accessible", "Open piston purge")
+                        SettingsSearch.keywords: ["pump"]
+                        onTriggered: AppShell.pistonPurgeRequested()
+                    }
                 }
 
             }
@@ -1209,6 +1230,16 @@ KeyboardAwareContainer {
                     }
                 }
 
+                LightsCard {
+                    searchId: "lights"
+                    availability: "lights"
+                    title: TranslationManager.translate("lights.title", "Lights")
+                    description: TranslationManager.translate("lights.desc", "Tap a colour to change the machine's front or rear light.")
+                    showDescription: true
+                    keywords: ["light", "lights", "led", "colour", "color", "front", "rear", "awake", "asleep"]
+                    onFailed: message => preferenceError.show(message)
+                }
+
             }
 
             // ========== RIGHT COLUMN: Water & Features ==========
@@ -1500,6 +1531,16 @@ KeyboardAwareContainer {
                             }
                         }
                     }
+                }
+
+                CupWarmerCard {
+                    searchId: "cupWarmer"
+                    availability: "cupWarmer"
+                    title: TranslationManager.translate("cupWarmer.title", "Cup Warmer")
+                    description: TranslationManager.translate("cupWarmer.desc", "Keep cups warm on top of the machine")
+                    keywords: ["cup", "cups", "warmer", "warm", "heat", "plate", "mat", "temperature", "ahead", "wake"]
+                    wakeScheduled: Array.from(machineTab.scalarPreference("screensaver.autoWakeSchedule", [])).some(day => day.enabled)
+                    onFailed: message => preferenceError.show(message)
                 }
 
                 // Pocket Integration (remote control via Pocket app)

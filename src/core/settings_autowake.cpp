@@ -78,6 +78,17 @@ void SettingsAutoWake::setAutoWakeStayAwakeMinutes(int minutes) {
     }
 }
 
+int SettingsAutoWake::autoSleepMinutes() const {
+    return m_settings.value("autoSleepMinutes", 60).toInt();
+}
+
+void SettingsAutoWake::setAutoSleepMinutes(int minutes) {
+    if (autoSleepMinutes() != minutes) {
+        m_settings.setValue("autoSleepMinutes", minutes);
+        emit autoSleepMinutesChanged();
+    }
+}
+
 QList<int> SettingsAutoWake::warmupHistorySeconds() const {
     QList<int> result;
     const QVariantList stored = m_settings.value(kWarmupKey).toList();

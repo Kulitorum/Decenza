@@ -186,10 +186,10 @@ NativeSettingsPreferencesSource::NativeSettingsPreferencesSource(Settings& setti
             [changed] { changed(QStringLiteral("screensaver")); });
     connect(autoWake, &SettingsAutoWake::autoWakeStayAwakeMinutesChanged, this,
             [changed] { changed(QStringLiteral("screensaver")); });
+    connect(autoWake, &SettingsAutoWake::autoSleepMinutesChanged, this,
+            [changed] { changed(QStringLiteral("screensaver")); });
     connect(&m_settings, &Settings::valueChanged, this, [changed](const QString& key) {
-        if (key == QLatin1String("autoSleepMinutes"))
-            changed(QStringLiteral("screensaver"));
-        else if (key == QLatin1String("ui/configurePageScale"))
+        if (key == QLatin1String("ui/configurePageScale"))
             changed(QStringLiteral("app"));
     });
 
@@ -495,8 +495,7 @@ QVariantMap NativeSettingsPreferencesSource::capturePreferences() const
         result.insert(QStringLiteral("battery.usbChargerEnabled"), m_batteryManager->usbChargerEnabled());
     }
     const auto* autoWake = m_settings.autoWake();
-    result.insert(QStringLiteral("screensaver.autoSleepMinutes"),
-                  m_settings.value(QStringLiteral("autoSleepMinutes"), 60));
+    result.insert(QStringLiteral("screensaver.autoSleepMinutes"), autoWake->autoSleepMinutes());
     result.insert(QStringLiteral("screensaver.autoWakeEnabled"), autoWake->autoWakeEnabled());
     result.insert(QStringLiteral("screensaver.autoWakeSchedule"), autoWake->autoWakeSchedule());
     result.insert(QStringLiteral("screensaver.autoWakeStayAwakeEnabled"), autoWake->autoWakeStayAwakeEnabled());
@@ -834,7 +833,7 @@ bool NativeSettingsPreferencesSource::validateAndApply(const QString& domain,
                 *reason = QStringLiteral("invalidValue");
                 return false;
             }
-            m_settings.setValue(QStringLiteral("autoSleepMinutes"), intValue);
+            autoWake->setAutoSleepMinutes(intValue);
             return true;
         }
         if (name == QLatin1String("autoWakeEnabled")) {
