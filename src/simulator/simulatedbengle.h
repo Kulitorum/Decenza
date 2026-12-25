@@ -166,7 +166,7 @@ private:
     QMap<uint32_t, uint32_t> m_held{
         {Bengle::MMR::CUP_WARMER_ON, 0},       {Bengle::MMR::CUP_WARMER_TARGET, 0},
         {Bengle::MMR::CUP_WARMER_FAULT, 0},    {Bengle::MMR::WARM_AHEAD_ON, 0},
-        {Bengle::MMR::WARM_AHEAD_MINUTES, 0},  {Bengle::MMR::WARM_AHEAD_HEATING, 0},
+        {Bengle::MMR::WARM_AHEAD_MINUTES, 30}, {Bengle::MMR::WARM_AHEAD_HEATING, 0},
         {Bengle::MMR::FRONT_LIGHT_SHOWN, 0xFFFFFF}, {Bengle::MMR::REAR_LIGHT_SHOWN, 0xFFC880},
         {Bengle::MMR::FRONT_LIGHT_AWAKE, 0xFFFFFF}, {Bengle::MMR::REAR_LIGHT_AWAKE, 0xFFC880},
         {Bengle::MMR::FRONT_LIGHT_ASLEEP, 0x101010}, {Bengle::MMR::REAR_LIGHT_ASLEEP, 0x000000},

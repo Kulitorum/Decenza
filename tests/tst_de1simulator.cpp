@@ -22,6 +22,7 @@
 #include "../src/simulator/de1simulator.h"
 #include "../src/ble/de1device.h"
 #include "../src/machine/features/cupwarmer.h"
+#include "../src/machine/features/pistonpurge.h"
 #include "../src/machine/features/scalecalibration.h"
 #include "../src/simulator/simulatedbengle.h"
 #include "../src/machine/models/machinemodels.h"
@@ -101,6 +102,9 @@ struct SimulatedMachine {
     SimulatedMachine() {
         device.setSimulationMode(true);
         device.setSimulator(&sim);
+        const auto follow = [this] { device.setSimulatedState(sim.state(), sim.subState()); };
+        QObject::connect(&sim, &DE1Simulator::stateChanged, &device, follow);
+        QObject::connect(&sim, &DE1Simulator::subStateChanged, &device, follow);
         QObject::connect(&sim, &DE1Simulator::shotSampleReceived,
                          &device, &DE1Device::emitSimulatedShotSample);
         QObject::connect(&device, &DE1Device::shotSampleReceived,
@@ -154,6 +158,7 @@ private slots:
     void choosingAModelChangesTheMachineAtOnce() {
         SimulatedMachine m;
         QVERIFY(m.device.firmwareVersion().contains(QStringLiteral("model=DE1PRO")));
+        QCOMPARE(m.sim.state(), m.device.state());  // else a plate stays cold on a machine shown as idle
 
         m.device.setSimulatedModel(SimulatedMachine::kBengle);
         QVERIFY(m.device.model().integratedScale());
@@ -302,6 +307,18 @@ private slots:
         QVERIFY(status().required);  // until it has parked
         QTRY_VERIFY(!status().required);
         QCOMPARE(m.sim.subState(), DE1::SubState::Ready);
+    }
+
+    // The simulated machine moves within the request, before the app has begun to wait for it.
+    void aPurgeThatStartsAtOnceIsSeenToStart() {
+        SimulatedMachine m;
+        PistonPurge purge(&m.device);
+        const auto shown = [&purge](const char* key) { return purge.snapshot().value(QLatin1String(key)); };
+        m.device.setSimulatedModel(SimulatedMachine::kBengle);
+        QTRY_VERIFY(shown("required").isValid());
+        QCOMPARE(purge.execute(QStringLiteral("start"), {}), QString());
+        QCOMPARE(shown("step"), QVariant(QStringLiteral("running")));
+        QCOMPARE(shown("awaiting"), QVariant(false));
     }
 
     void aBengleEndsTheSteamAtTheMilkTemperatureItWasSent() {

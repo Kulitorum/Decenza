@@ -130,7 +130,7 @@ private:
 
     // State
     bool m_running = false;
-    DE1::State m_state = DE1::State::Sleep;
+    DE1::State m_state = DE1::State::Idle;  // as DE1Device::setSimulationMode() starts
     DE1::SubState m_subState = DE1::SubState::Ready;
 
     // Profile

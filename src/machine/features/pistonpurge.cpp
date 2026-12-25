@@ -109,8 +109,9 @@ QString PistonPurge::execute(const QString& operation, const QVariantMap&)
 
     logInfo(QStringLiteral("Starting"));
     m_before = state().status;
-    machine().requestState(DE1::State::PistonPurge);
+    // In this order: the simulated machine starts within the request.
     await(Awaiting::Start);
+    machine().requestState(DE1::State::PistonPurge);
     return {};
 }
 
