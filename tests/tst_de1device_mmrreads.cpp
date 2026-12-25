@@ -459,17 +459,19 @@ private slots:
         QVERIFY(!f.feature.saving());
     }
 
-    // The machine does not announce it, so what the app has can be old.
-    void theAgeOfThePlateTemperatureIsKnown() {
-        BengleWith<CupWarmer> f(coldCupWarmer());
-        QVERIFY(f.feature.plateReadSecondsAgo().has_value());
-        f.feature.m_plateReadAt = f.feature.m_plateReadAt.addSecs(-3600);
-        QVERIFY(*f.feature.plateReadSecondsAgo() >= 3600);
+    void onlyATemperatureAnswerDatesThePlateTemperature() {
+        auto registers = coldCupWarmer();
+        registers.remove(Bengle::MMR::CUP_WARMER_TEMPERATURE);
+        BengleWith<CupWarmer> f(registers);
+        QVERIFY(f.feature.state().fault);
+        QVERIFY(!f.feature.plateReadSecondsAgo());
+        f.transport.answerRegister(Bengle::MMR::CUP_WARMER_TEMPERATURE, 615);
+        QVERIFY(f.feature.plateReadSecondsAgo());
+
+        const ScopedWarningFilter expected(QStringLiteral("after retries"));
         f.feature.refresh();
-        QVERIFY(*f.feature.plateReadSecondsAgo() >= 3600);
-        f.answer();
-        QVERIFY(*f.feature.plateReadSecondsAgo() < 60);
-        f.transport.setConnectedSim(false);
+        while (!f.device.m_pendingMMRReads.isEmpty()) expireAndSweep(f.device);
+        QVERIFY(!f.feature.state().plateC);
         QVERIFY(!f.feature.plateReadSecondsAgo());
     }
 

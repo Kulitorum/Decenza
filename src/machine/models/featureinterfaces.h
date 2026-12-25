@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <optional>
 
+#include <QDateTime>
 #include <QList>
 
 struct RegisterWrite {
@@ -58,6 +59,7 @@ struct CupWarmerState {
     std::optional<bool> on;
     std::optional<int> targetC;  // 0: the machine holds none
     std::optional<double> plateC;
+    QDateTime plateReadAt;       // the machine does not announce plateC
     std::optional<Fault> fault;
     std::optional<bool> warmAhead;
     std::optional<int> warmAheadMinutes;

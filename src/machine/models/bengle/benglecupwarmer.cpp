@@ -25,6 +25,7 @@ public:
         case CUP_WARMER_TARGET: state.targetC = Bengle::number(value); return true;
         case CUP_WARMER_TEMPERATURE:
             state.plateC.reset();
+            state.plateReadAt = value ? QDateTime::currentDateTimeUtc() : QDateTime();
             if (const auto tenths = Bengle::number(value); tenths && *tenths > 0) state.plateC = *tenths / 10.0;
             return true;
         case CUP_WARMER_FAULT:

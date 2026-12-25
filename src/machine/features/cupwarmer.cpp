@@ -30,8 +30,8 @@ int CupWarmer::targetC() const
 
 std::optional<qint64> CupWarmer::plateReadSecondsAgo() const
 {
-    if (!m_plateReadAt.isValid()) return std::nullopt;
-    return m_plateReadAt.secsTo(QDateTime::currentDateTimeUtc());
+    if (!state().plateReadAt.isValid()) return std::nullopt;
+    return state().plateReadAt.secsTo(QDateTime::currentDateTimeUtc());
 }
 
 QVariantMap CupWarmer::snapshot() const
@@ -85,10 +85,8 @@ QString CupWarmer::execute(const QString& operation, const QVariantMap& argument
     return QStringLiteral("unsupportedOperation");
 }
 
-void CupWarmer::onTaken(uint32_t address)
+void CupWarmer::onTaken(uint32_t)
 {
-    if (feature()->liveRegisters().contains(address)) m_plateReadAt = QDateTime::currentDateTimeUtc();
-
     const auto fault = state().fault;
     if (!fault || std::exchange(m_loggedFault, *fault) == *fault) return;
     if (*fault == CupWarmerState::Fault::None)
@@ -101,7 +99,6 @@ void CupWarmer::forget()
 {
     ReportedMachineFeature::forget();
     m_loggedFault = CupWarmerState::Fault::None;
-    m_plateReadAt = {};
 }
 
 QString CupWarmer::describe() const
