@@ -704,31 +704,12 @@ KeyboardAwareContainer {
                     }
                 }
 
-                CupWarmerCard {
-                    searchId: "cupWarmer"
-                    availability: "cupWarmer"
-                    title: TranslationManager.translate("cupWarmer.title", "Cup Warmer")
-                    description: TranslationManager.translate("cupWarmer.desc", "Keep cups warm on top of the machine")
-                    keywords: ["cup", "cups", "warmer", "warm", "heat", "plate", "mat", "temperature", "ahead", "wake"]
-                    wakeScheduled: Array.from(machineTab.scalarPreference("screensaver.autoWakeSchedule", [])).some(day => day.enabled)
-                    onFailed: message => preferenceError.show(message)
-                }
-
-                LightsCard {
-                    searchId: "lights"
-                    availability: "lights"
-                    title: TranslationManager.translate("lights.title", "Lights")
-                    description: TranslationManager.translate("lights.desc", "Colours of the machine's front and rear lights")
-                    keywords: ["light", "lights", "led", "colour", "color", "front", "rear", "awake", "asleep"]
-                    onFailed: message => preferenceError.show(message)
-                }
-
                 // Maintenance card
                 SettingsCard {
                     searchId: "maintenance"
                     title: TranslationManager.translate("settings.maintenance.title", "Maintenance")
                     description: TranslationManager.translate("settings.maintenance.description", "Keep your machine clean and ready for storage.")
-                    keywords: ["maintenance", "descale", "descaling", "transport", "drain", "air purge", "clean", "storage", "travel", "vacation", "empty", "water", "piston", "purge", "pump"]
+                    keywords: ["maintenance", "descale", "descaling", "transport", "drain", "air purge", "clean", "storage", "travel", "vacation", "empty", "water"]
                     showHeader: false
                     spacing: Theme.scaled(10)
 
@@ -792,6 +773,7 @@ KeyboardAwareContainer {
                         title: TranslationManager.translate("pistonPurge.title", "Piston Purge")
                         description: TranslationManager.translate("settings.maintenance.pistonPurge.desc", "Free the pistons of the machine's pumps")
                         accessibleName: TranslationManager.translate("settings.maintenance.pistonPurge.accessible", "Open piston purge")
+                        SettingsSearch.keywords: ["pump"]
                         onTriggered: AppShell.pistonPurgeRequested()
                     }
                 }
@@ -1246,6 +1228,16 @@ KeyboardAwareContainer {
                     }
                 }
 
+                LightsCard {
+                    searchId: "lights"
+                    availability: "lights"
+                    title: TranslationManager.translate("lights.title", "Lights")
+                    description: TranslationManager.translate("lights.desc", "Tap a colour to change the machine's front or rear light.")
+                    showDescription: true
+                    keywords: ["light", "lights", "led", "colour", "color", "front", "rear", "awake", "asleep"]
+                    onFailed: message => preferenceError.show(message)
+                }
+
             }
 
             // ========== RIGHT COLUMN: Water & Features ==========
@@ -1537,6 +1529,16 @@ KeyboardAwareContainer {
                             }
                         }
                     }
+                }
+
+                CupWarmerCard {
+                    searchId: "cupWarmer"
+                    availability: "cupWarmer"
+                    title: TranslationManager.translate("cupWarmer.title", "Cup Warmer")
+                    description: TranslationManager.translate("cupWarmer.desc", "Keep cups warm on top of the machine")
+                    keywords: ["cup", "cups", "warmer", "warm", "heat", "plate", "mat", "temperature", "ahead", "wake"]
+                    wakeScheduled: Array.from(machineTab.scalarPreference("screensaver.autoWakeSchedule", [])).some(day => day.enabled)
+                    onFailed: message => preferenceError.show(message)
                 }
 
                 // Pocket Integration (remote control via Pocket app)

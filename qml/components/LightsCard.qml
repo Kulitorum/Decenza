@@ -23,21 +23,52 @@ SettingsCard {
 
     Repeater {
         model: [
-            { light: "frontAwake", label: TranslationManager.translate("lights.frontAwake", "Front, awake") },
-            { light: "rearAwake", label: TranslationManager.translate("lights.rearAwake", "Rear, awake") },
-            { light: "frontAsleep", label: TranslationManager.translate("lights.frontAsleep", "Front, asleep") },
-            { light: "rearAsleep", label: TranslationManager.translate("lights.rearAsleep", "Rear, asleep") }
+            { light: "frontAwake", heading: TranslationManager.translate("lights.awake", "While awake"),
+              shortLabel: TranslationManager.translate("lights.front", "Front light"),
+              label: TranslationManager.translate("lights.frontAwake", "Front light colour while awake") },
+            { light: "rearAwake", heading: "",
+              shortLabel: TranslationManager.translate("lights.rear", "Rear light"),
+              label: TranslationManager.translate("lights.rearAwake", "Rear light colour while awake") },
+            { light: "frontAsleep", heading: TranslationManager.translate("lights.asleep", "While asleep"),
+              shortLabel: TranslationManager.translate("lights.front", "Front light"),
+              label: TranslationManager.translate("lights.frontAsleep", "Front light colour while asleep") },
+            { light: "rearAsleep", heading: "",
+              shortLabel: TranslationManager.translate("lights.rear", "Rear light"),
+              label: TranslationManager.translate("lights.rearAsleep", "Rear light colour while asleep") }
         ]
 
-        ColorSwatch {
+        ColumnLayout {
+            id: row
+
             required property var modelData
 
             Layout.fillWidth: true
             visible: card.lights.known === true
-            enabled: write.ready
-            displayName: modelData.label
-            colorValue: card.lights[modelData.light] ?? "transparent"
-            onClicked: picker.choose(modelData.light, modelData.label, colorValue)
+            spacing: Theme.scaled(4)
+
+            Text {
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: row.modelData.heading
+                color: Theme.textColor
+                font.family: Theme.bodyFont.family
+                font.pixelSize: Theme.scaled(14)
+                font.bold: true
+                wrapMode: Text.WordWrap
+                Accessible.role: Accessible.Heading
+                Accessible.name: text
+            }
+
+            ColorSwatch {
+                Layout.fillWidth: true
+                enabled: write.ready
+                displayName: row.modelData.shortLabel
+                showHex: false
+                colorValue: card.lights[row.modelData.light] ?? "transparent"
+                // The visible name needs its heading.
+                Accessible.name: row.modelData.label
+                onClicked: picker.choose(row.modelData.light, row.modelData.label, colorValue)
+            }
         }
     }
 
@@ -63,7 +94,7 @@ SettingsCard {
 
     Text {
         Layout.fillWidth: true
-        text: TranslationManager.translate("lights.switchFollows", "The switch on the front has the front colour.")
+        text: TranslationManager.translate("lights.switchFollows", "The switch on the front takes the front light's colour.")
         color: Theme.textSecondaryColor
         font.family: Theme.bodyFont.family
         font.pixelSize: Theme.scaled(12)

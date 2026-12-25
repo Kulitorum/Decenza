@@ -73,7 +73,9 @@ SettingsCard {
             value: Theme.cToDisplay(write.displayedValue("target", "celsius", card.warmer.targetC ?? 0))
             from: Theme.cToDisplay(card.warmer.minC ?? 0)
             to: Theme.cToDisplay(card.warmer.maxC ?? 0)
-            stepSize: 1
+            // The machine holds whole Celsius: a step of 1 F could round back to where it was.
+            stepSize: Theme.cDeltaToDisplay(1)
+            decimals: 0
             suffix: Theme.tempUnitSuffix()
             valueColor: Theme.temperatureColor
             enabled: write.connected
