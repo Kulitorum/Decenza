@@ -517,6 +517,9 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/components/ProfileInfoButton.qml` | 18 / 26 | native + Wasm | presentation; `IdlePage.qml` (14/17) |
 | `qml/components/ProfileKnowledgeDialog.qml` | 18 / 26 | native + Wasm | presentation; `PostShotReviewPage.qml` (26.3) |
 | `qml/components/PreferenceWrite.qml` | 26 | native + Wasm | state/style/interaction producer; `AutoFavoriteInfoPage.qml` (18) |
+| `qml/components/MachineFeatureWrite.qml` | 21 | native + Wasm | requests to a feature of the connected machine; `CupWarmerCard.qml`, `LightsCard.qml` (21) |
+| `qml/components/CupWarmerCard.qml` | 21 | native + Wasm | presentation; `SettingsMachineTab.qml` (21) |
+| `qml/components/LightsCard.qml` | 21 | native + Wasm | presentation; `SettingsMachineTab.qml` (21) |
 | `qml/components/ProfilePicker.qml` | 18 / 26 | native + Wasm | presentation; `ProfileSelectorPage.qml` (18) |
 | `qml/components/ProfilePreviewPopup.qml` | 18 / 26 | native + Wasm | presentation; `IdlePage.qml` (14/17) |
 | `qml/components/ProfileRefusedDialog.qml` | 16 | native + Wasm | presentation; `qml/main.qml` (16) |

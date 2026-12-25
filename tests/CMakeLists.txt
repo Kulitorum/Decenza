@@ -112,6 +112,11 @@ set(MACHINE_SOURCES
     ${CMAKE_SOURCE_DIR}/src/machine/models/profilewire.cpp
     ${CMAKE_SOURCE_DIR}/src/machine/models/de1/de1model.cpp
     ${CMAKE_SOURCE_DIR}/src/machine/models/bengle/benglemodel.cpp
+    ${CMAKE_SOURCE_DIR}/src/machine/models/bengle/benglecupwarmer.cpp
+    ${CMAKE_SOURCE_DIR}/src/machine/models/bengle/benglelights.cpp
+    ${CMAKE_SOURCE_DIR}/src/machine/features/machinefeature.cpp
+    ${CMAKE_SOURCE_DIR}/src/machine/features/cupwarmer.cpp
+    ${CMAKE_SOURCE_DIR}/src/machine/features/lights.cpp
 )
 
 set(BLE_SOURCES

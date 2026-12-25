@@ -779,6 +779,11 @@ set(SOURCES
     src/machine/models/profilewire.cpp
     src/machine/models/de1/de1model.cpp
     src/machine/models/bengle/benglemodel.cpp
+    src/machine/models/bengle/benglecupwarmer.cpp
+    src/machine/models/bengle/benglelights.cpp
+    src/machine/features/machinefeature.cpp
+    src/machine/features/cupwarmer.cpp
+    src/machine/features/lights.cpp
     src/machine/stepexitarbiter.cpp
     src/profile/profile.cpp
     src/profile/de1apptclfields.cpp
@@ -958,6 +963,8 @@ set(SOURCES
     src/remote/aisettingsservicesource.cpp
     src/remote/updateservicesource.h
     src/remote/updateservicesource.cpp
+    src/remote/machinefeaturesservicesource.h
+    src/remote/machinefeaturesservicesource.cpp
     src/remote/shotuploadservicesource.h
     src/remote/shotuploadservicesource.cpp
     src/remote/shotuploadcommandpolicy.h
@@ -1206,8 +1213,13 @@ set(HEADERS
     src/machine/models/machinemodels.h
     src/machine/models/profilewire.h
     src/machine/models/de1/de1model.h
+    src/machine/models/featureinterfaces.h
     src/machine/models/bengle/benglemodel.h
+    src/machine/models/bengle/benglefeatures.h
     src/machine/models/bengle/bengleregisters.h
+    src/machine/features/machinefeature.h
+    src/machine/features/cupwarmer.h
+    src/machine/features/lights.h
     src/usb/usbids.h
     src/machine/frameexitreason.h
     src/machine/weightprocessor.h
@@ -1419,6 +1431,7 @@ qt6_add_repc_sources(Decenza src/remote/profileimportservice.rep)
 qt6_add_repc_sources(Decenza src/remote/visualizerprofileimportservice.rep)
 qt6_add_repc_sources(Decenza src/remote/aisettingsservice.rep)
 qt6_add_repc_sources(Decenza src/remote/updateservice.rep)
+qt6_add_repc_sources(Decenza src/remote/machinefeaturesservice.rep)
 qt6_add_repc_sources(Decenza src/remote/shotuploadservice.rep)
 qt6_add_repc_sources(Decenza src/remote/languageservice.rep)
 qt6_add_repc_sources(Decenza src/remote/preparationservice.rep)
@@ -1914,6 +1927,9 @@ set(QML_FILES
     qml/components/GraphChipRow.qml
     qml/components/ShotResultsCard.qml
     qml/components/PreferenceWrite.qml
+    qml/components/MachineFeatureWrite.qml
+    qml/components/CupWarmerCard.qml
+    qml/components/LightsCard.qml
     qml/components/GraphLegend.qml
     qml/components/GraphFlowScaleCard.qml
     qml/components/GraphOptionsButton.qml

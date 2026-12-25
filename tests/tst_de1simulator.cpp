@@ -21,6 +21,8 @@
 
 #include "../src/simulator/de1simulator.h"
 #include "../src/ble/de1device.h"
+#include "../src/machine/features/cupwarmer.h"
+#include "../src/simulator/simulatedbengle.h"
 #include "../src/machine/models/machinemodel.h"
 #include "../src/profile/profile.h"
 #include "../src/profile/profileframe.h"
@@ -185,6 +187,37 @@ private slots:
         m.sim.stop();
         m.device.tareIntegratedScale();
         QCOMPARE(*m.last.weight, 0.0);
+    }
+
+    // The registers answer over the simulated connection, as a real machine's do over Bluetooth.
+    void aBengleHoldsItsCupWarmerUntilItLosesPower() {
+        SimulatedMachine m;
+        CupWarmer warmer(&m.device);
+        m.device.setSimulatedModel(SimulatedMachine::kBengle);
+        QTRY_VERIFY(warmer.state().on.has_value());
+        QCOMPARE(*warmer.state().on, false);
+
+        QSignalSpy settled(&warmer, &MachineFeature::settled);
+        warmer.execute(QStringLiteral("switch"), {{QStringLiteral("on"), true}});
+        QTRY_COMPARE(settled.count(), 1);
+        QVERIFY(settled.at(0).at(0).toBool());
+        QCOMPARE(*warmer.state().on, true);
+
+        m.device.setSimulatedModel(SimulatedMachine::kBengle);
+        QTRY_VERIFY(warmer.state().on.has_value());
+        QCOMPARE(*warmer.state().on, false);
+    }
+
+    void aBengleWarmsCupsOnlyWhileAwakeAndIdle() {
+        SimulatedBengle bengle;
+        const auto plate = [&bengle] { return *bengle.read(Bengle::MMR::CUP_WARMER_TEMPERATURE); };
+        bengle.write(Bengle::MMR::CUP_WARMER_TARGET, 70, 0);
+        bengle.write(Bengle::MMR::CUP_WARMER_ON, 1, 0);
+        const uint32_t cold = plate();
+        bengle.passTime(600, false);
+        QCOMPARE(plate(), cold);
+        bengle.passTime(600, true);
+        QCOMPARE(plate(), 700u);
     }
 
     void aBengleEndsTheSteamAtTheMilkTemperatureItWasSent() {

@@ -11,6 +11,7 @@ A Bengle has features a DE1 lacks: a cup warmer, coloured lights, a clock and wa
 - **Schedule on the machine:** Decenza's existing Auto-Wake and Auto-Sleep settings are also stored on the Bengle, so they work with the tablet off. No new settings.
 - **Scale calibration:** a guided page for calibrating the built-in scale with a known weight.
 - **Piston purge:** a guided page, offered only when the machine reports that it supports it, and a notice when the machine requires it. Decenza never starts one by itself.
+- **Logging:** a submitted log shows, for each of these features, what the machine reported, what the app sent and what the machine answered.
 - Settings that need a feature are hidden, on their tab and in search, when the connected machine lacks it.
 
 Each feature is one more entry in the Bengle's part of the machine-model layer from `add-bengle-machine`. That change must land first. A DE1 user sees no difference.
@@ -27,6 +28,7 @@ Each feature is one more entry in the Bengle's part of the machine-model layer f
 
 ### Modified Capabilities
 
+- `bengle-machine`: the log explains what each feature did.
 - `settings-ui`: a setting may depend on what the connected machine can do.
 
 ## Impact

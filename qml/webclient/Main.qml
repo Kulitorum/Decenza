@@ -433,7 +433,7 @@ ApplicationWindow {
         backend: session
         services: [PreparationService, HostStatusService, MachineControlService, LiveShotGraph, SteamService, EquipmentService, RecipeService, BagService,
                    ProfileService, CalibrationService, FlowCalibrationService, SensorCalibrationService,
-                   MaintenanceService, ShotUploadService, LanguageService, MqttService, UpdateService, AISettingsService, ShotServerSettingsService, ProfileImportService, VisualizerProfileImportService, BackupService, DataMigrationService, ImportService, DebugConversionService,
+                   MaintenanceService, ShotUploadService, LanguageService, MqttService, UpdateService, MachineFeaturesService, AISettingsService, ShotServerSettingsService, ProfileImportService, VisualizerProfileImportService, BackupService, DataMigrationService, ImportService, DebugConversionService,
                    RecipeContext, BeanUiService, BeanSearchService,
                    HistoryService, SettingsPreferencesService, SettingsConnectionsService, SystemLogService, LayoutService, LibraryService, ScreensaverService, ThemeManagementService, GlobalSupportService, GHCSimulatorService, ShotReviewActions, ComparisonService, ConversationSession]
     }

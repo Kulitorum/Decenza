@@ -5,10 +5,13 @@
 #include "ble/de1device.h"
 #include "ble/protocol/de1characteristics.h"
 #include "core/settings_hardware.h"
+#include "machine/features/cupwarmer.h"
+#include "machine/features/lights.h"
 #include "machine/models/bengle/bengleregisters.h"
 #include "machine/models/machinemodel.h"
 #include "profile/profile.h"
 #include "profile/profileframe.h"
+#include "messagecapture.h"
 #include "mocks/MockTransport.h"
 
 // Covers the one-shot MMR read reliability work in the harden-de1-ble-reliability
@@ -51,6 +54,44 @@ private:
         for (const auto& w : t.writes)
             if (w.first == DE1::Characteristic::READ_FROM_MMR) ++n;
         return n;
+    }
+
+    using Writes = QList<std::pair<uint32_t, uint32_t>>;
+
+    // A connected Bengle that has answered every read of what it holds.
+    template <class Feature>
+    struct BengleWith : TestFixture {
+        Feature feature{&device};
+        QMap<uint32_t, uint32_t> holds;
+        Writes connectionWrites;
+
+        explicit BengleWith(const QMap<uint32_t, uint32_t>& registers) : holds(registers) {
+            transport.emitConnectedSim();
+            transport.answerRegister(DE1::MMR::MACHINE_MODEL, 128);
+            connectionWrites = transport.registerWrites();
+            answer();
+        }
+        // The machine takes what was sent, except the refused, then answers the waiting reads.
+        void answer(const QSet<uint32_t>& refused = {}) {
+            for (const auto& [address, value] : transport.registerWrites())
+                if (holds.contains(address) && !refused.contains(address)) holds[address] = value;
+            transport.clearWrites();
+            for (auto it = holds.cbegin(); it != holds.cend(); ++it)
+                while (device.m_pendingMMRReads.contains(it.key()))
+                    transport.answerRegister(it.key(), it.value());
+        }
+    };
+
+    static QMap<uint32_t, uint32_t> coldCupWarmer() {
+        using namespace Bengle::MMR;
+        return {{CUP_WARMER_ON, 0}, {CUP_WARMER_TARGET, 0}, {CUP_WARMER_TEMPERATURE, 0},
+                {CUP_WARMER_FAULT, 0}, {WARM_AHEAD_ON, 0}, {WARM_AHEAD_MINUTES, 0},
+                {WARM_AHEAD_HEATING, 0}};
+    }
+    static QMap<uint32_t, uint32_t> fourLights() {
+        using namespace Bengle::MMR;
+        return {{FRONT_LIGHT_AWAKE, 0xFFFFFF}, {REAR_LIGHT_AWAKE, 0xFFC880},
+                {FRONT_LIGHT_ASLEEP, 0x101010}, {REAR_LIGHT_ASLEEP, 0x000000}};
     }
 
 private slots:
@@ -133,6 +174,253 @@ private slots:
         QCOMPARE(f.device.isHeadless(), true);
     }
 
+
+    // ===== What an owner's log must show =====
+
+    // A register with no handler of its own; polled values print only when they change.
+    void everyAnswerIsLoggedOncePerValue() {
+        TestFixture f;
+        f.device.selectModel(128);
+        QSignalSpy answers(&f.device, &DE1Device::registerRead);
+        MessageCapture log;
+        const auto poll = [&f](uint32_t value) {
+            f.device.readRegister(Bengle::MMR::CUP_WARMER_TEMPERATURE, QStringLiteral("cup warmer"));
+            f.transport.answerRegister(Bengle::MMR::CUP_WARMER_TEMPERATURE, value);
+        };
+        poll(615);
+        poll(615);
+        QCOMPARE(log.count(QStringLiteral("CupWarmerTemperature")), 1);
+        QCOMPARE(log.count(QStringLiteral(
+                     "[DE1][MMR] read: CupWarmerTemperature 0x8038cc = 615 (61.5 \u00B0C) [cup warmer]")), 1);
+        poll(620);
+        QCOMPARE(log.count(QStringLiteral("= 620 (62.0")), 1);
+        QCOMPARE(answers.count(), 3);
+    }
+
+    void aKeptValueTheMachineDidNotTakeWarns() {
+        TestFixture f;
+        f.device.selectModel(128);
+        const auto set = [&f](int celsius) {
+            f.device.writeRegister(f.device.model().cupWarmer()->target(celsius),
+                                   QStringLiteral("cup warmer"));
+        };
+        MessageCapture log(MessageCapture::SwallowAll);
+        set(60);
+        f.transport.answerRegister(Bengle::MMR::CUP_WARMER_TARGET, 60);
+        QCOMPARE(log.count(QStringLiteral("NOT TAKEN")), 0);
+
+        set(70);
+        f.transport.answerRegister(Bengle::MMR::CUP_WARMER_TARGET, 60);
+        MessageCapture::Entry warning;
+        QVERIFY(log.single(QStringLiteral("NOT TAKEN"), &warning));
+        QCOMPARE(warning.type, QtWarningMsg);
+        QVERIFY2(warning.text.contains(QStringLiteral("sent CupWarmerTarget 0x803874 = 70 (70 \u00B0C), "
+                                                      "the machine holds CupWarmerTarget 0x803874 = 60")),
+                 qPrintable(warning.text));
+
+        // The same value again must reach the machine, not be skipped as already sent.
+        f.transport.clearWrites();
+        set(70);
+        QCOMPARE(f.transport.takeRegisterValues(Bengle::MMR::CUP_WARMER_TARGET), QList<uint32_t>{70});
+    }
+
+    // Two quick changes: the answer to the first must not be judged against, or shown as, the second.
+    void anAnswerFromBeforeTheLastWriteIsNotItsAnswer() {
+        TestFixture f;
+        f.device.selectModel(128);
+        QSignalSpy answers(&f.device, &DE1Device::registerRead);
+        for (int celsius : {60, 65})
+            f.device.writeRegister(f.device.model().cupWarmer()->target(celsius),
+                                   QStringLiteral("cup warmer"));
+        f.transport.answerRegister(Bengle::MMR::CUP_WARMER_TARGET, 60);  // failOnWarning() is on
+        QCOMPARE(answers.count(), 0);
+        f.transport.answerRegister(Bengle::MMR::CUP_WARMER_TARGET, 65);
+        QCOMPARE(answers.count(), 1);
+        QVERIFY(f.device.m_pendingMMRReads.isEmpty());
+    }
+
+    void aRegisterTheFirmwareLacksIsReportedAsUnanswered() {
+        TestFixture f;
+        f.device.selectModel(128);
+        QSignalSpy failures(&f.device, &DE1Device::registerReadFailed);
+        MessageCapture log(MessageCapture::SwallowAll);
+        f.device.readRegister(Bengle::MMR::MACHINE_FEATURES, QStringLiteral("piston purge"));
+        for (int i = 0; i <= DE1Device::MMR_READ_MAX_RETRIES; ++i) expireAndSweep(f.device);
+        QCOMPARE(failures.count(), 1);
+        QCOMPARE(failures.at(0).at(0).toUInt(), Bengle::MMR::MACHINE_FEATURES);
+        QCOMPARE(log.count(QStringLiteral(
+                     "read FAILED after retries: MachineFeatures 0x803970 [piston purge]")), 1);
+    }
+
+    // ===== Features of the machine =====
+
+    void aDe1HasNoFeatures() {
+        TestFixture f;
+        CupWarmer warmer(&f.device);
+        Lights lights(&f.device);
+        f.transport.emitConnectedSim();
+        f.transport.answerRegister(DE1::MMR::MACHINE_MODEL, 3);
+        const qsizetype reads = countReadRequests(f.transport);
+        for (MachineFeature* feature : {static_cast<MachineFeature*>(&warmer),
+                                        static_cast<MachineFeature*>(&lights)}) {
+            QVERIFY(!feature->available());
+            feature->refresh();
+            QCOMPARE(feature->execute(QStringLiteral("read"), {}), QStringLiteral("unavailable"));
+        }
+        QCOMPARE(countReadRequests(f.transport), reads);
+    }
+
+    // A connection only reads: after a power cycle the cup warmer stays off until the user wants it.
+    void aConnectionReadsTheCupWarmerAndChangesNothing() {
+        auto holds = coldCupWarmer();
+        holds[Bengle::MMR::CUP_WARMER_TARGET] = 65;
+        MessageCapture log;
+        BengleWith<CupWarmer> f(holds);
+        for (const auto& write : f.connectionWrites) QVERIFY(!holds.contains(write.first));
+        const QVariantMap shown = f.feature.snapshot();
+        QCOMPARE(shown.value(QStringLiteral("on")), QVariant(false));
+        QCOMPARE(shown.value(QStringLiteral("targetC")).toInt(), 65);
+        QVERIFY(!shown.contains(QStringLiteral("plateC")));  // 0 is no reading, not 0 degrees
+        QCOMPARE(shown.value(QStringLiteral("fault")).toString(), QStringLiteral("none"));
+        QCOMPARE(log.count(QStringLiteral(
+                     "[DE1][cupWarmer] The machine holds: off, target 65 C, plate unknown, fault none, "
+                     "warm ahead off, lead 0 min")), 1);
+
+        f.transport.setConnectedSim(false);
+        QVERIFY(!f.feature.available());
+        QVERIFY(!f.feature.state().on);
+    }
+
+    void theCupWarmerIsNeverOnWithoutATarget() {
+        using namespace Bengle::MMR;
+        BengleWith<CupWarmer> f(coldCupWarmer());
+        QStringList outcomes;
+        f.feature.run(QStringLiteral("switch"), {{QStringLiteral("on"), true}},
+                      [&outcomes](const QString& reason) { outcomes << reason; });
+        QCOMPARE(f.transport.registerWrites(), (Writes{{CUP_WARMER_TARGET, 70}, {CUP_WARMER_ON, 1}}));
+        QVERIFY(f.feature.saving());
+        QVERIFY(outcomes.isEmpty());
+        f.answer();
+        QVERIFY(!f.feature.saving());
+        QCOMPARE(outcomes, QStringList{QString()});
+        QCOMPARE(f.feature.snapshot().value(QStringLiteral("on")), QVariant(true));
+    }
+
+    void warmingAheadIsNeverOnWithAnOldLeadTime() {
+        using namespace Bengle::MMR;
+        BengleWith<CupWarmer> f(coldCupWarmer());
+        const auto warmAhead = [&f](bool on, int minutes) {
+            f.feature.execute(QStringLiteral("warmAhead"),
+                              {{QStringLiteral("on"), on}, {QStringLiteral("minutes"), minutes}});
+        };
+        warmAhead(true, 30);
+        QCOMPARE(f.transport.registerWrites(), (Writes{{WARM_AHEAD_MINUTES, 30}, {WARM_AHEAD_ON, 1}}));
+        f.answer();
+        warmAhead(false, 500);  // held to the longest lead
+        QCOMPARE(f.transport.registerWrites(), (Writes{{WARM_AHEAD_ON, 0}, {WARM_AHEAD_MINUTES, 120}}));
+    }
+
+    void aRefusedCupWarmerTargetShowsWhatTheMachineHolds() {
+        BengleWith<CupWarmer> f(coldCupWarmer());
+        QStringList outcomes;
+        MessageCapture log(MessageCapture::SwallowAll);
+        const auto setTarget = [&](int celsius, const QSet<uint32_t>& refused) {
+            f.feature.run(QStringLiteral("target"), {{QStringLiteral("celsius"), celsius}},
+                          [&outcomes](const QString& reason) { outcomes << reason; });
+            f.answer(refused);
+        };
+        setTarget(60, {});
+        setTarget(75, {Bengle::MMR::CUP_WARMER_TARGET});
+        QCOMPARE(outcomes, (QStringList{QString(), QStringLiteral("notTaken")}));
+        QCOMPARE(f.feature.targetC(), 60);
+        QCOMPARE(log.count(QStringLiteral("NOT TAKEN")), 1);
+    }
+
+    void pollingTheCupWarmerLogsOnlyWhatChanged() {
+        BengleWith<CupWarmer> f(coldCupWarmer());
+        const auto poll = [&f] { f.feature.refresh(); f.answer(); };
+        f.holds[Bengle::MMR::CUP_WARMER_TEMPERATURE] = 615;
+        poll();
+        QCOMPARE(f.feature.snapshot().value(QStringLiteral("plateC")).toDouble(), 61.5);
+
+        MessageCapture log(MessageCapture::SwallowAll);
+        poll();
+        QCOMPARE(log.count(QStringLiteral("[DE1]")), 0);
+        f.holds[Bengle::MMR::CUP_WARMER_FAULT] = 1;
+        poll();
+        poll();
+        QCOMPARE(f.feature.snapshot().value(QStringLiteral("fault")).toString(), QStringLiteral("sensor"));
+        MessageCapture::Entry warning;
+        QVERIFY(log.single(QStringLiteral("The machine reports a fault: sensor"), &warning));
+        QCOMPARE(warning.type, QtWarningMsg);
+    }
+
+    void savingALightWritesAllFour() {
+        using namespace Bengle::MMR;
+        MessageCapture log;
+        BengleWith<Lights> f(fourLights());
+        QCOMPARE(log.count(QStringLiteral("[DE1][lights] The machine holds: frontAwake #ffffff, "
+                                          "rearAwake #ffc880, frontAsleep #101010, rearAsleep #000000")), 1);
+        QCOMPARE(f.feature.execute(QStringLiteral("save"),
+                                   {{QStringLiteral("light"), QStringLiteral("rearAsleep")},
+                                    {QStringLiteral("color"), QStringLiteral("#0000ff")}}), QString());
+        QCOMPARE(f.transport.registerWrites(),
+                 (Writes{{FRONT_LIGHT_AWAKE, 0xFFFFFF}, {REAR_LIGHT_AWAKE, 0xFFC880},
+                         {FRONT_LIGHT_ASLEEP, 0x101010}, {REAR_LIGHT_ASLEEP, 0x0000FF}}));
+        f.answer();
+        QCOMPARE(f.feature.snapshot().value(QStringLiteral("rearAsleep")).toString(), QStringLiteral("#0000ff"));
+    }
+
+    // Saving writes all four, so one that is unknown would be overwritten with a guess.
+    void anUnreadLightBlocksSaving() {
+        BengleWith<Lights> f({});
+        MessageCapture log(MessageCapture::SwallowAll);
+        for (const auto& [address, colour] : fourLights().asKeyValueRange())
+            if (address != Bengle::MMR::REAR_LIGHT_AWAKE) f.transport.answerRegister(address, colour);
+        for (int i = 0; i <= DE1Device::MMR_READ_MAX_RETRIES; ++i) expireAndSweep(f.device);
+        QCOMPARE(log.count(QStringLiteral("read FAILED after retries: RearLightAwake")), 1);
+        f.transport.clearWrites();
+
+        const QVariantMap red{{QStringLiteral("light"), QStringLiteral("frontAwake")},
+                              {QStringLiteral("color"), QStringLiteral("#ff0000")}};
+        QCOMPARE(f.feature.execute(QStringLiteral("save"), red), QStringLiteral("unknownColours"));
+        QVERIFY(f.transport.registerWrites().isEmpty());
+
+        f.holds = fourLights();
+        f.feature.execute(QStringLiteral("read"), {});
+        f.answer();
+        QCOMPARE(f.feature.execute(QStringLiteral("save"), red), QString());
+    }
+
+    void aPreviewEndsWithTheSavedColours() {
+        using namespace Bengle::MMR;
+        BengleWith<Lights> f(fourLights());
+        const QVariantMap red{{QStringLiteral("light"), QStringLiteral("frontAwake")},
+                              {QStringLiteral("color"), QStringLiteral("#ff0000")}};
+        const Writes awake{{FRONT_LIGHT_SHOWN, 0xFFFFFF}, {REAR_LIGHT_SHOWN, 0xFFC880}};
+        const Writes asleep{{FRONT_LIGHT_SHOWN, 0x101010}, {REAR_LIGHT_SHOWN, 0x000000}};
+        for (const auto& [state, saved] : {std::pair("0200", awake), std::pair("0000", asleep)}) {
+            emit f.transport.dataReceived(DE1::Characteristic::STATE_INFO, QByteArray::fromHex(state));
+            f.transport.clearWrites();
+            f.feature.execute(QStringLiteral("preview"), red);
+            f.feature.execute(QStringLiteral("preview"), red);
+            QCOMPARE(f.transport.registerWrites(),
+                     (Writes{{FRONT_LIGHT_SHOWN, 0xFF0000}, {REAR_LIGHT_SHOWN, 0xFFC880}}));
+
+            f.feature.execute(QStringLiteral("endPreview"), {});
+            f.answer();
+            QCOMPARE(f.transport.registerWrites(), saved);
+        }
+    }
+
+    void aStateWithoutANameIsLoggedByNumber() {
+        TestFixture f;
+        MessageCapture log;
+        emit f.transport.dataReceived(DE1::Characteristic::STATE_INFO, QByteArray::fromHex("7f7e"));
+        QCOMPARE(log.count(QStringLiteral("Unknown (0x7f)")), 2);
+        QCOMPARE(log.count(QStringLiteral("sub-state Unknown (0x7e)")), 1);
+        QCOMPARE(f.device.stateString(), QStringLiteral("Unknown"));  // what screens and MQTT get
+    }
 
     // ===== Multiple concurrent pending reads (the real sendInitialSettings path) =====
 
@@ -698,7 +986,6 @@ private slots:
     // ===== Connect-time register writes =====
 
     void connectWritesTheHeaterSettings() {
-        using Writes = QList<std::pair<uint32_t, uint32_t>>;
         namespace MMR = DE1::MMR;
 
         // Without a Settings object: de1app's documented defaults.

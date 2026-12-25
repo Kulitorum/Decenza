@@ -449,7 +449,7 @@ TYPE_CLASSES = {
     STRUCTURAL: {
         "Text", "Tr", "Rectangle", "Item", "Image", "ThemedIcon", "RowLayout", "ColumnLayout", "GridLayout",
         "Row", "Column", "Flow", "Flickable", "ScrollView", "ScrollBar", "KeyboardAwareContainer",
-        "Connections", "Timer", "QtObject", "SharedMarkdownSource", "PreferenceWrite", "LayoutWrite", "ExternalUrlOpener", "LocalFileTransfer", "LocalFileDownload", "HostFileDownload", "LocalTextFileReader", "SystemLogDownload", "LanguageFileActions", "ProgressBar", "BusyIndicator", "Gradient",
+        "Connections", "Timer", "QtObject", "SharedMarkdownSource", "PreferenceWrite", "MachineFeatureWrite", "LayoutWrite", "ExternalUrlOpener", "LocalFileTransfer", "LocalFileDownload", "HostFileDownload", "LocalTextFileReader", "SystemLogDownload", "LanguageFileActions", "ProgressBar", "BusyIndicator", "Gradient",
         "GradientStop", "Behavior", "NumberAnimation", "SequentialAnimation", "PauseAnimation",
         "Component", "ListModel", "ListElement", "LayoutPreview", "DecentUploadStatus", "QrCode",
         "ShotMapScreensaver", "ScrollDownIndicator", "BatteryLevelIndicator", "MachineSerialNumber",

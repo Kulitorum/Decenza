@@ -28,7 +28,7 @@
 // Tool registration functions (implemented in mcptools_*.cpp)
 void registerMachineTools(McpToolRegistry* registry, DE1Device* device,
                           MachineState* machineState, MainController* mainController,
-                          ProfileManager* profileManager);
+                          ProfileManager* profileManager, CupWarmer* cupWarmer);
 void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistory);
 class ProfileManager;
 void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileManager);
@@ -191,7 +191,8 @@ bool McpServer::isOriginAllowed(const QString& origin) const
 
 void McpServer::registerAllTools()
 {
-    registerMachineTools(m_toolRegistry, m_device, m_machineState, m_mainController, m_profileManager);
+    registerMachineTools(m_toolRegistry, m_device, m_machineState, m_mainController, m_profileManager,
+                         m_cupWarmer);
     registerShotTools(m_toolRegistry, m_shotHistory);
     registerProfileTools(m_toolRegistry, m_profileManager);
     registerPresetsTools(m_toolRegistry, m_settings, m_mainController);

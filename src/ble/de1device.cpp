@@ -242,17 +242,21 @@ void DE1Device::onTransportDisconnected() {
 // onTransportDisconnected() never follows it. The firmware build, version and heater voltage
 // stay until the next machine reports its own.
 void DE1Device::forgetMachine() {
-    // The keepalive run ends here, or the first keepalive after a reconnect
-    // would print the PREVIOUS session's count.
-    for (const auto& [addressKey, collapsed] :
-         m_keepaliveLog.flushAll(QDateTime::currentMSecsSinceEpoch())) {
-        // The collapse key is the address in hex (see writeMMR).
-        bool keyIsAddress = false;
-        const uint32_t address = addressKey.toUInt(&keyIsAddress, 16);
-        MMR_LOG(QStringLiteral("keepalive %1%2")
-                    .arg(keyIsAddress ? m_model->describeAddress(address) : addressKey,
-                         LogCollapse::suffix(collapsed)));
-    }
+    // These runs end here, or their first line after a reconnect would print the
+    // PREVIOUS session's count.
+    const auto flushByAddress = [this](LogCollapse& log, const QString& tag) {
+        for (const auto& [addressKey, collapsed] :
+             log.flushAll(QDateTime::currentMSecsSinceEpoch())) {
+            // The collapse key is the address in hex (see writeMMR).
+            bool keyIsAddress = false;
+            const uint32_t address = addressKey.toUInt(&keyIsAddress, 16);
+            MMR_LOG(QStringLiteral("%1 %2%3")
+                        .arg(tag, keyIsAddress ? m_model->describeAddress(address) : addressKey,
+                             LogCollapse::suffix(collapsed)));
+        }
+    };
+    flushByAddress(m_keepaliveLog, QStringLiteral("keepalive"));
+    flushByAddress(m_registerReadLog, QStringLiteral("read"));
 
     // Re-seed the water-level filter and clear the log endpoints, so the next
     // session neither ramps from the old average nor logs a delta against it.
@@ -496,6 +500,7 @@ void DE1Device::setSimulatedModel(int number) {
 #endif
     // As a reconnect does: nothing is known of the machine, then its model is.
     m_lastMMRValues.clear();
+    m_pendingMMRReads.clear();
     selectModel(0);
     selectModel(number);
     m_firmwareVersion = simulatedVersionText();
@@ -503,6 +508,7 @@ void DE1Device::setSimulatedModel(int number) {
 #ifdef DECENZA_SIMULATOR
     if (m_simulator) m_simulator->publishSample();
 #endif
+    emit machineReady();
 }
 
 void DE1Device::setSettings(SettingsHardware* settings) {
@@ -622,6 +628,12 @@ void DE1Device::parseStateInfo(const QByteArray& data) {
             : QStringLiteral("water not yet read");
         PHASE_LOG(QStringLiteral("%1 → %2 (%3)")
                       .arg(DE1::stateToString(m_state), DE1::stateToString(newState), water));
+    }
+
+    // Named ones are routine; one this app has no name for is what a newer firmware adds.
+    if (subStateChanged && !DE1::subStateName(newSubState)) {
+        PHASE_LOG(QStringLiteral("%1: sub-state %2")
+                      .arg(DE1::stateToString(newState), DE1::subStateToString(newSubState)));
     }
 
     m_state = newState;
@@ -933,17 +945,31 @@ void DE1Device::rebuildVersionLine3() {
     emit firmwareVersionChanged();
 }
 
-void DE1Device::sendMMRReadRequest(uint32_t address) const {
+void DE1Device::sendMMRReadRequest(uint32_t address) {
+#ifdef DECENZA_SIMULATOR
+    if (toSimulator()) {
+        if (const std::optional<uint32_t> value = m_simulator->readRegister(address))
+            QMetaObject::invokeMethod(this, [this, answer = registerPacket(4, address, *value)] {
+                parseMMRResponse(answer);
+            }, Qt::QueuedConnection);
+        return;
+    }
+#endif
     if (!m_transport) return;
     // Length 0 means "read 4 bytes".
     m_transport->write(DE1::Characteristic::READ_FROM_MMR, registerPacket(0, address, 0));
 }
 
-void DE1Device::issueMMRReadWithRetry(uint32_t address, const QString& reason) {
-    if (!m_transport) return;
+void DE1Device::issueMMRReadWithRetry(uint32_t address, const QString& reason,
+                                      std::optional<uint32_t> written) {
+    if (!m_transport && !toSimulator()) return;
     sendMMRReadRequest(address);
-    m_pendingMMRReads.insert(address, PendingMMRRead{
-        MMR_READ_MAX_RETRIES, monotonicMsNow() + MMR_READ_TIMEOUT_MS, reason});
+    PendingMMRRead read{MMR_READ_MAX_RETRIES, monotonicMsNow() + MMR_READ_TIMEOUT_MS, reason,
+                        written};
+    if (const auto earlier = m_pendingMMRReads.constFind(address);
+        written && earlier != m_pendingMMRReads.constEnd())
+        read.outdatedAnswers = earlier->outdatedAnswers + 1;
+    m_pendingMMRReads.insert(address, read);
     if (!m_mmrReadRetryTimer.isActive()) {
         m_mmrReadRetryTimer.start();
     }
@@ -972,6 +998,7 @@ void DE1Device::checkMMRReadTimeouts() {
                           it.value().reason));
         sendMMRReadRequest(address);
         it.value().deadlineMs = now + MMR_READ_TIMEOUT_MS;
+        it.value().outdatedAnswers = 0;  // lost, or they would have come before the timeout
     }
 
     for (uint32_t address : toExpire) {
@@ -995,6 +1022,9 @@ void DE1Device::checkMMRReadTimeouts() {
     if (m_pendingMMRReads.isEmpty()) {
         m_mmrReadRetryTimer.stop();
     }
+
+    // After the bookkeeping: a listener may read again.
+    for (uint32_t address : toExpire) emit registerReadFailed(address);
 
     if (toExpire.contains(DE1::MMR::MACHINE_MODEL))
         finishIdentification();
@@ -1120,16 +1150,45 @@ void DE1Device::parseMMRResponse(const QByteArray& data) {
 
     // Below every handler so they see the response first. Handlers above must not
     // return early, or the read stays pending and is retried after it was answered.
-    auto pendingReadIt = m_pendingMMRReads.find(address);
-    if (pendingReadIt != m_pendingMMRReads.end()) {
-        m_pendingMMRReads.erase(pendingReadIt);
-        if (m_pendingMMRReads.isEmpty()) {
-            m_mmrReadRetryTimer.stop();
-        }
+    if (hasValue) {
+        finishRegisterRead(address, value);
+    } else {
+        MMR_LOG(QStringLiteral("read: %1 answered without a value: %2")
+                    .arg(m_model->describeAddress(address), QString::fromLatin1(data.toHex(' '))));
+        m_pendingMMRReads.remove(address);
     }
+    if (m_pendingMMRReads.isEmpty()) m_mmrReadRetryTimer.stop();
 
     if (address == DE1::MMR::MACHINE_MODEL)
         finishIdentification();
+}
+
+void DE1Device::finishRegisterRead(uint32_t address, uint32_t value) {
+    const auto pending = m_pendingMMRReads.find(address);
+    const bool asked = pending != m_pendingMMRReads.end();
+
+    // The one line for every answer, so a register nobody handles still leaves its value.
+    const QString text = QStringLiteral("read: %1 [%2]")
+                             .arg(m_model->describeRegister(address, value),
+                                  asked ? pending->reason : QStringLiteral("late or not asked for"));
+    LogCollapse::Collapsed collapsed;
+    if (m_registerReadLog.shouldLog(QString::number(address, 16), text,
+                                    QDateTime::currentMSecsSinceEpoch(), &collapsed))
+        MMR_LOG(text + LogCollapse::suffix(collapsed));
+
+    if (asked) {
+        if (pending->outdatedAnswers > 0) {
+            --pending->outdatedAnswers;
+            return;
+        }
+        if (pending->written && *pending->written != value) {
+            MMR_WARN(QStringLiteral("NOT TAKEN: sent %1, the machine holds %2 [%3]")
+                         .arg(m_model->describeRegister(address, *pending->written),
+                              m_model->describeRegister(address, value), pending->reason));
+        }
+        m_pendingMMRReads.erase(pending);
+    }
+    emit registerRead(address, value);
 }
 
 // -- Machine control methods (delegate through transport) --
@@ -1816,8 +1875,7 @@ bool DE1Device::dropIfFirmwareFlashInProgress(uint32_t address, uint32_t value,
 
 void DE1Device::writeMMR(uint32_t address, uint32_t value,
                          const QString& reason, bool force) {
-    const bool toSimulator = m_simulationMode && m_simulator;
-    if (!m_transport && !toSimulator) return;
+    if (!m_transport && !toSimulator()) return;
 
     // Dropped noisily during a flash (see setFirmwareFlashInProgress) so a
     // regression shows in the logs. Dual-bank flash makes a corrupted upload
@@ -1884,7 +1942,7 @@ void DE1Device::writeMMR(uint32_t address, uint32_t value,
 
     m_lastMMRValues.insert(address, value);
 #ifdef DECENZA_SIMULATOR
-    if (toSimulator) {
+    if (toSimulator()) {
         m_simulator->writeRegister(address, value);
         return;
     }
@@ -1892,20 +1950,22 @@ void DE1Device::writeMMR(uint32_t address, uint32_t value,
     m_transport->write(DE1::Characteristic::WRITE_TO_MMR, buildMMRPayload(address, value));
 }
 
+void DE1Device::writeRegister(const RegisterWrite& write, const QString& reason) {
+    // Not writeMMR's force: that logs a repeat as a keepalive, and only once.
+    if (write.kind != RegisterWrite::Setting) m_lastMMRValues.remove(write.address);
+    writeMMR(write.address, write.value, reason);
+    if (write.kind == RegisterWrite::Kept)
+        issueMMRReadWithRetry(write.address, reason, write.value);
+}
+
 void DE1Device::tareIntegratedScale() {
-    const IntegratedScaleFeature* scale = m_model->integratedScale();
-    if (!scale) return;
-    const RegisterWrite tare = scale->tare();
-    // A command, not a setting: a repeat must not be skipped as unchanged.
-    m_lastMMRValues.remove(tare.address);
-    writeMMR(tare.address, tare.value, QStringLiteral("tare"));
+    if (const IntegratedScaleFeature* scale = m_model->integratedScale())
+        writeRegister(scale->tare(), QStringLiteral("tare"));
 }
 
 void DE1Device::setIntegratedScaleStopWeight(double grams) {
-    const IntegratedScaleFeature* scale = m_model->integratedScale();
-    if (!scale) return;
-    const RegisterWrite stop = scale->stopWeight(grams);
-    writeMMR(stop.address, stop.value, QStringLiteral("stop-weight"));
+    if (const IntegratedScaleFeature* scale = m_model->integratedScale())
+        writeRegister(scale->stopWeight(grams), QStringLiteral("stop-weight"));
 }
 
 bool DE1Device::canStopAtMilkTemperature() const {
@@ -1913,10 +1973,8 @@ bool DE1Device::canStopAtMilkTemperature() const {
 }
 
 void DE1Device::setMilkTemperatureTarget(double celsius) {
-    const MilkTemperatureStopFeature* stop = m_model->milkTemperatureStop();
-    if (!stop) return;
-    const RegisterWrite target = stop->milkTarget(celsius);
-    writeMMR(target.address, target.value, QStringLiteral("milk-target"));
+    if (const MilkTemperatureStopFeature* stop = m_model->milkTemperatureStop())
+        writeRegister(stop->milkTarget(celsius), QStringLiteral("milk-target"));
 }
 
 void DE1Device::writeMMRUrgent(uint32_t address, uint32_t value, const QString& reason) {
@@ -2310,6 +2368,7 @@ void DE1Device::sendInitialSettings() {
     // MainController applies user settings (profile upload, steam/hotwater/
     // flush settings, water refill level, flow calibration) on this.
     emit initialSettingsComplete();
+    emit machineReady();
 }
 
 // de1app's set_heater_tweaks(), with its documented defaults when there is no Settings object.

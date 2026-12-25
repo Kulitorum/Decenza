@@ -27,6 +27,9 @@ DE1Simulator::DE1Simulator(QObject* parent)
 {
     m_tickTimer.setInterval(TICK_INTERVAL_MS);
     connect(&m_tickTimer, &QTimer::timeout, this, &DE1Simulator::onSimulationTimerTick);
+    m_bengleTimer.setInterval(1000);
+    connect(&m_bengleTimer, &QTimer::timeout, this,
+            [this] { m_bengle->passTime(1.0, m_state == DE1::State::Idle); });
     initNoisePermutation();
 }
 
@@ -150,10 +153,13 @@ void DE1Simulator::setGrindSetting(const QString& setting)
 void DE1Simulator::setModel(const MachineModel& model)
 {
     // The Bengle is the only one with a scale of its own.
-    if (model.integratedScale())
+    if (model.integratedScale()) {
         m_bengle.emplace();
-    else
+        m_bengleTimer.start();
+    } else {
+        m_bengleTimer.stop();
         m_bengle.reset();
+    }
     SIM_INFO(QStringLiteral("Simulating a %1").arg(model.name()));
 }
 
@@ -169,6 +175,11 @@ void DE1Simulator::writeRegister(uint32_t address, uint32_t value)
         publishSample();
 }
 
+std::optional<uint32_t> DE1Simulator::readRegister(uint32_t address) const
+{
+    return m_bengle ? m_bengle->read(address) : std::nullopt;
+}
+
 void DE1Simulator::setState(DE1::State state, DE1::SubState subState)
 {
     bool stateChanged = (m_state != state);
@@ -179,6 +190,8 @@ void DE1Simulator::setState(DE1::State state, DE1::SubState subState)
             m_sinceEspressoEnded.start();
         else
             m_sinceEspressoEnded.invalidate();
+        const bool asleep = state == DE1::State::Sleep;
+        if (m_bengle && asleep != (m_state == DE1::State::Sleep)) m_bengle->showSavedLights(asleep);
     }
     m_state = state;
     m_subState = subState;

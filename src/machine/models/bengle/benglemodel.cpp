@@ -73,7 +73,7 @@ const QList<DescaleStep>& BengleModel::descaleSteps() const
 
 RegisterWrite BengleModel::tare() const
 {
-    return {Bengle::MMR::SCALE_TARE, 1};
+    return {Bengle::MMR::SCALE_TARE, 1, RegisterWrite::Command};
 }
 
 RegisterWrite BengleModel::stopWeight(double grams) const

@@ -253,6 +253,10 @@ namespace MMR {
 // evidenced by the code that WRITES the register (the UI slider's displayText,
 // or the caller's own ×10), not by the value's magnitude — STEAM_FLOW reads
 // like tenths and is hundredths (SteamPage.qml flowToDisplay divides by 100).
+// In place of a divisor, for a number that only reads in hex.
+constexpr int kColor = -1;   // #RRGGBB
+constexpr int kPacked = -2;  // several fields in one register
+
 struct RegisterInfo {
     uint32_t address;
     const char* name;
@@ -320,6 +324,10 @@ inline QString describeRegister(uint32_t address, uint32_t value, const Register
         derived = value ? QStringLiteral("two taps to stop") : QStringLiteral("off");
     } else if (address == REFILL_KIT) {
         derived = value ? QStringLiteral("present") : QStringLiteral("absent");
+    } else if (info->divisor == kColor) {
+        derived = QStringLiteral("#%1").arg(value, 6, 16, QLatin1Char('0'));
+    } else if (info->divisor == kPacked) {
+        derived = QStringLiteral("0x%1").arg(value, 8, 16, QLatin1Char('0'));
     } else if (info->divisor == 1) {
         derived = QStringLiteral("%1 %2").arg(value).arg(QString::fromUtf8(info->unit));
     } else if (info->divisor > 1) {
@@ -340,7 +348,8 @@ inline QString describeRegister(uint32_t address, uint32_t value, const Register
 }
 
 // Utility functions
-inline QString stateToString(State state) {
+// Null for a number this app has no name for.
+inline const char* stateName(State state) {
     switch (state) {
         case State::Sleep:          return "Sleep";
         case State::GoingToSleep:   return "GoingToSleep";
@@ -364,11 +373,11 @@ inline QString stateToString(State state) {
         case State::InBootLoader:   return "InBootLoader";
         case State::AirPurge:       return "AirPurge";
         case State::SchedIdle:      return "SchedIdle";
-        default:                    return "Unknown";
+        default:                    return nullptr;
     }
 }
 
-inline QString subStateToString(SubState subState) {
+inline const char* subStateName(SubState subState) {
     switch (subState) {
         case SubState::Ready:           return "Ready";
         case SubState::Heating:         return "Heating";
@@ -392,8 +401,20 @@ inline QString subStateToString(SubState subState) {
         case SubState::UserNotPresent:  return "UserNotPresent";
         case SubState::Puffing:         return "Puffing";
         case SubState::Error_NoAC:      return "Error_NoAC";
-        default:                        return "Unknown";
+        default:                        return nullptr;
     }
+}
+
+// For the log, where an owner's report must carry the number of a state added after this build.
+inline QString nameOrNumber(const char* name, uint8_t number) {
+    return name ? QString::fromLatin1(name)
+                : QStringLiteral("Unknown (0x%1)").arg(number, 2, 16, QLatin1Char('0'));
+}
+inline QString stateToString(State state) {
+    return nameOrNumber(stateName(state), static_cast<uint8_t>(state));
+}
+inline QString subStateToString(SubState subState) {
+    return nameOrNumber(subStateName(subState), static_cast<uint8_t>(subState));
 }
 
 } // namespace DE1

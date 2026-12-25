@@ -704,6 +704,25 @@ KeyboardAwareContainer {
                     }
                 }
 
+                CupWarmerCard {
+                    searchId: "cupWarmer"
+                    availability: "cupWarmer"
+                    title: TranslationManager.translate("cupWarmer.title", "Cup Warmer")
+                    description: TranslationManager.translate("cupWarmer.desc", "Keep cups warm on top of the machine")
+                    keywords: ["cup", "cups", "warmer", "warm", "heat", "plate", "mat", "temperature", "ahead", "wake"]
+                    wakeScheduled: Array.from(machineTab.scalarPreference("screensaver.autoWakeSchedule", [])).some(day => day.enabled)
+                    onFailed: message => preferenceError.show(message)
+                }
+
+                LightsCard {
+                    searchId: "lights"
+                    availability: "lights"
+                    title: TranslationManager.translate("lights.title", "Lights")
+                    description: TranslationManager.translate("lights.desc", "Colours of the machine's front and rear lights")
+                    keywords: ["light", "lights", "led", "colour", "color", "front", "rear", "awake", "asleep"]
+                    onFailed: message => preferenceError.show(message)
+                }
+
                 // Maintenance card
                 SettingsCard {
                     searchId: "maintenance"

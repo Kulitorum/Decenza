@@ -12,9 +12,9 @@
 |---|---|---|
 | Cup warmer | 0x803874 | target, C, 0 to 80, kept |
 | | 0x8038AC | on/off, off after each power cycle |
-| | 0x8038CC | plate temperature x 10; 0 or less is no reading |
+| | 0x8038CC | plate temperature x 10; 0 or less is no reading (Decaid only) |
 | | 0x8038B8 | sensor fault (de1app only) |
-| | 0x8038D0 / D4 / D8 | warm before wake: on, lead minutes (0 to 120), heating now |
+| | 0x8038D0 / D4 / D8 | warm before wake: on, lead minutes (0 to 120), heating now (the last is Decaid only) |
 | Lights | 0x803890 / 94 | front, rear: shown now |
 | | 0x803898 / 9C / A0 / A4 | front awake, rear awake, front asleep, rear asleep: kept |
 | Schedule | 0x8038BC | sleep after idle minutes without an app, 0 to 240, 0 = never |
@@ -94,10 +94,25 @@ The state is one packed register: step, sensor, sub-step, seconds left and probl
 - State 0x17 becomes a machine phase of its own, treated as an operation. That pauses auto-sleep, as for Transport.
 - The notice uses the app's existing pop-up queue, and the same text stays on the Maintenance card.
 
+### 8. Logging: the wire once, the meaning per feature
+
+An owner's log is the only way to see a real Bengle. It needs two layers, both under `[DE1]`, so one filter returns the whole story.
+
+- **The wire, in `DE1Device`, for every register.** Writes, failed reads and abandoned writes are logged there already. Answers are not: a register without its own branch in `parseMMRResponse()` leaves no trace. Each answer to a read the app sent is now logged with name, raw number and unit, at DEBUG. Unchanged repeats are dropped with `LogCollapse`, so polling stays quiet.
+- **The meaning, in each controller,** tagged with the feature. INFO: what the machine reported on connection, and the outcome of each thing the user or the app asked for. WARN: refused, unanswered, unknown, or a value that differs from the one sent. Packed registers keep their raw number beside the decoded words.
+
+A value the machine keeps is read back after it is written, which is what makes "sent 60, machine holds 0" possible. That includes the idle minutes, the clock and the schedule's on/off: Decaid's register table (`doc/plans/archive/bengle-feature-completion/`) lists them as readable, though neither app reads them. The wake periods are logged as days and times when sent; what reading that register returns is not documented.
+
+The same document says an older Bengle build never answers a read of a register it lacks and ignores a write to it. So a feature whose first read goes unanswered is logged as not answered, and is not polled.
+
+Machine states and sub-states without a name are logged with their number; today both print "Unknown".
+
+*Alternative:* log lines written in each controller only. Five places would word the same register traffic, and the next feature would forget it.
+
 ## Risks / Trade-offs
 
-- **[Untested on hardware]** → Bytes are tested against the references, and the simulated Bengle models each feature. Every feature reads the machine's state back and shows it, so a command that did nothing is visible.
-- **[Scale calibration and piston purge rest on one reference]** → Unknown values are shown as unknown with their number, and logged raw.
-- **[Only bit 0x04 is untested]** (Decaid always sends both) → The support check and status read are logged. If a machine does not honour it, Piston Purge reports that it could not start and nothing else is affected.
+- **[Untested on hardware]** → Bytes are tested against the references, and the simulated Bengle models each feature. Every feature reads the machine's state back, shows it and logs it, so a command that did nothing is visible on the screen and in a submitted log.
+- **[Scale calibration and piston purge rest on one reference]** → Unknown values are shown as unknown with their number, and logged raw (decision 8).
+- **[Only bit 0x04 is untested]** (Decaid always sends both) → The support check, the bit written and the status are logged. If a machine does not honour it, Piston Purge reports that it could not start and nothing else is affected.
 - **[A wrong schedule wakes a machine nobody is watching]** → Clearing always comes first, so a partial write leaves fewer wake times, never old ones.
 - **[Two apps on one machine]** → The last one connected sets the schedule. The other features show what the machine holds.

@@ -49,6 +49,8 @@ public:
     // Read only by a model that can have one.
     void setMilkProbe(bool attached);
     void writeRegister(uint32_t address, uint32_t value);
+    // Empty for one the machine does not answer.
+    std::optional<uint32_t> readRegister(uint32_t address) const;
     // The tick loop does this during an operation. A real machine also does it when idle.
     void publishSample();
 
@@ -164,6 +166,7 @@ private:
     double m_weightFlow = 0.0;      // g/s
 
     std::optional<SimulatedBengle> m_bengle;
+    QTimer m_bengleTimer;  // what it does without being asked, also when idle
     bool m_milkProbe = false;
 
     // Plumbing state
