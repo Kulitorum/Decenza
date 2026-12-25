@@ -64,10 +64,11 @@ Write to `RequestedState` (A002) to change machine state:
 | InBootLoader | 0x13 | Firmware update mode |
 | AirPurge | 0x14 | Air purge (travel mode) |
 | SchedIdle | 0x15 | Scheduled wake to idle |
+| PistonPurge | 0x17 | Piston purge (Bengle) |
 
 ## Substates
 
-Received in `StateInfo` notifications:
+Received in `StateInfo` notifications. In PistonPurge the same numbers are its stages:
 
 | Value | Name | Description |
 |-------|------|-------------|
@@ -80,6 +81,7 @@ Received in `StateInfo` notifications:
 | 6 | ending | Ending, flush valve active |
 | 7 | steaming | Steam flowing |
 | 17 | refill | Water refill needed |
+| 26 | purge needed | Idle, but makes no drinks before a piston purge (Bengle) |
 | 200+ | Error_* | Various error states |
 
 ## Number Formats

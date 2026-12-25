@@ -257,6 +257,9 @@ private slots:
         m.sim.wakeUp();
         QVERIFY(status().required);
         QCOMPARE(m.sim.subState(), DE1::SubState::Ready);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Cannot start a piston purge"));
+        m.device.requestState(DE1::State::PistonPurge);
+        QCOMPARE(m.sim.state(), DE1::State::Idle);
 
         m.device.writeRegister(feature.announce(), QStringLiteral("test"));
         QTRY_COMPARE(m.sim.subState(), DE1::SubState::PurgeNeeded);
