@@ -47,10 +47,6 @@ T.Page {
         _notSent = ""
         write.submit(operation, args)
     }
-    function stop(operation: string): void {
-        _notSent = ""
-        write.submitNow(operation, {})
-    }
 
     signal startRequested()
     signal stopRequested()

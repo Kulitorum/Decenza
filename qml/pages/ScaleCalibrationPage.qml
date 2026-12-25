@@ -91,7 +91,7 @@ MachineProcedurePage {
         startedHere = true
         submit("start", measures ? { grams: weightInput.effectiveValue } : {})
     }
-    onStopRequested: stop("cancel")
+    onStopRequested: submit("cancel", {})
     StackView.onRemoved: if (startedHere) MachineFeaturesService.execute(feature, "cancel", {})
 
     ColumnLayout {

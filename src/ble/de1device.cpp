@@ -1004,6 +1004,7 @@ void DE1Device::checkMMRReadTimeouts() {
                           it.value().reason));
         sendMMRReadRequest(address);
         it.value().deadlineMs = now + MMR_READ_TIMEOUT_MS;
+        it.value().outdatedAnswers = 0;  // lost, or they would have come before the timeout
     }
 
     for (uint32_t address : toExpire) {

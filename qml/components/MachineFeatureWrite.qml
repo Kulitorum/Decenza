@@ -26,15 +26,7 @@ QtObject {
     }
 
     function submit(operation: string, args: var): void {
-        if (ready) _send(operation, args)
-    }
-
-    // Takes the place of a request still on its way: a stop must not wait for a start.
-    function submitNow(operation: string, args: var): void {
-        if (connected) _send(operation, args)
-    }
-
-    function _send(operation: string, args: var): void {
+        if (!ready) return
         _operation = operation
         _arguments = args
         _requestId = MachineFeaturesService.execute(feature, operation, args)

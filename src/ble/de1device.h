@@ -675,8 +675,7 @@ private:
         qint64 deadlineMs;
         QString reason;
         std::optional<uint32_t> written = std::nullopt;  // what a Kept write expects to read
-        // Answers still due to earlier reads of this register. Kept on a timeout: the read can
-        // still be in the Bluetooth queue. One that was lost costs a retry.
+        // Answers still due to earlier reads of this register.
         int outdatedAnswers = 0;
     };
     QHash<uint32_t, PendingMMRRead> m_pendingMMRReads;
