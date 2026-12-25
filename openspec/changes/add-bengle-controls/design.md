@@ -96,7 +96,7 @@ The state is one packed register: step, sensor, sub-step, seconds left and probl
 - **The second answer after a start or an end decides,** as the first can still describe the moment before. The open page asks every second while an answer is awaited, so the controller has no timer. The same polling follows the requirement while it outlasts the run and the machine parks.
 - A refused start can leave the last result as it was. So the status from before the start is kept, and "did not start" is reported unless a different result has appeared.
 - State 0x17 becomes a machine phase of its own, treated as an operation. That pauses auto-sleep, as for Transport. Its sub-states are numbered like those of the other states but mean something else, so a sub-state is named together with its state.
-- **Reconnecting sends no wake if the purge was running.** The app otherwise requests Idle on connection, which would stop it. The USB transport sends an Idle of its own on connection, so over USB a purge still ends there.
+- **Reconnecting sends no wake if the purge was running.** The app otherwise requests Idle on connection, which would stop it. USB is the usual connection for a Bengle, and the USB transport sends an Idle of its own on connection, so there a purge still ends. Kept on purpose: Jeff is fine with a USB connection waking the machine.
 - The notice uses the app's existing pop-up queue, and the same text stays on the Maintenance card.
 
 ### 8. Logging: the wire once, the meaning per feature
