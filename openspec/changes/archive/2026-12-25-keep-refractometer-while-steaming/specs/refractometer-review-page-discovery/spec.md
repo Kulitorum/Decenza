@@ -2,7 +2,7 @@
 
 ### Requirement: The hunt is scoped to the review page lifecycle
 
-Continuous scanning SHALL end when the post-shot review page deactivates (another page is pushed on top, or the page is popped) or is destroyed. On deactivation a connected refractometer SHALL be disconnected, except while the Steam, Hot Water or Flush page covers the review, when it SHALL stay connected. Off the review page the refractometer SHALL NOT be scanned for or connected.
+Continuous scanning SHALL end when the post-shot review page deactivates (another page is pushed on top, or the page is popped) or is destroyed. On deactivation a connected refractometer SHALL be disconnected, except while the Steam, Hot Water or Flush page covers the review, when it SHALL stay connected. Off the review page no scan or connect SHALL be started for the refractometer.
 
 #### Scenario: Leaving the review page ends the hunt and disconnects the refractometer
 

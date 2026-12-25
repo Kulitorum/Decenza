@@ -9,4 +9,4 @@
 
 - [x] 2.1 Tests for the covered state, what each covering page sends, and a reading under Steam
 - [x] 2.2 Build and full suite in Qt Creator
-- [ ] 2.3 On the tablet, in the next beta: start a reading of a hot sample, steam, and find it on the shot
+- [ ] 2.3 Held for the next beta, on the tablet: start a reading of a hot sample, steam, and find it on the shot
