@@ -3,7 +3,8 @@
 // StackView policy used by SharedAppNavigation. Application roots retain startup,
 // native device/window lifecycle and browser history wiring.
 var operationPageNames = ["espressoPage", "steamPage", "hotWaterPage",
-                          "flushPage", "descalingPage", "transportPage"]
+                          "flushPage", "descalingPage", "transportPage",
+                          "pistonPurgePage"]
 
 function isOperationPage(name) {
     return operationPageNames.indexOf(name) >= 0
@@ -20,6 +21,7 @@ function machineOperationPage(phase, phases, drinkInCupView) {
     if (phase === phases.Flushing) return "flushPage"
     if (phase === phases.Descaling) return "descalingPage"
     if (phase === phases.Transport) return "transportPage"
+    if (phase === phases.PistonPurge) return "pistonPurgePage"
     return ""
 }
 

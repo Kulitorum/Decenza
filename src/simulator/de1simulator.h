@@ -44,7 +44,8 @@ public:
     void setDose(double grams);
     void setGrindSetting(const QString& setting);
 
-    // Starts over as this model, with nothing written to it yet.
+    // Starts over as this model, with nothing written to it yet. With the environment variable
+    // DECENZA_SIM_PISTON_PURGE=1 a Bengle requires a piston purge.
     void setModel(const MachineModel& model);
     // Read only by a model that can have one.
     void setMilkProbe(bool attached);
@@ -64,6 +65,7 @@ public:
 #ifdef DECENZA_TESTING
     void setSteamPurgeSecondsForTesting(double seconds) { m_steamPurgeSeconds = seconds; }
     void setPreheatSecondsForTesting(double seconds) { m_preheatSeconds = seconds; }
+    void setPurgeStageSecondsForTesting(double seconds) { m_purgeStageSeconds = seconds; }
 #endif
 
 public slots:
@@ -76,6 +78,7 @@ public slots:
     void startClean();
     void startAirPurge();
     void startSteamPurge();
+    void startPistonPurge();
     void stop();
     void goToSleep();
     void wakeUp();
@@ -98,6 +101,8 @@ private slots:
 
 private:
     void setState(DE1::State state, DE1::SubState subState);
+    // Idle, with what a Bengle then asks for.
+    void setIdle();
     void startOperation(DE1::State state);
     void stopOperation();
     // Also publishes the zero to the scale.
@@ -267,6 +272,7 @@ private:
     int m_tickCount = 0;  // For 5Hz sample output
     double m_steamPurgeSeconds = STEAM_PURGE_SECONDS;
     double m_preheatSeconds = PREHEAT_DURATION;
+    double m_purgeStageSeconds = 2.0;  // a guess
 };
 
 #endif  // DECENZA_SIMULATOR

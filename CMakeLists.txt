@@ -783,11 +783,13 @@ set(SOURCES
     src/machine/models/bengle/benglelights.cpp
     src/machine/models/bengle/benglewakeschedule.cpp
     src/machine/models/bengle/benglescalecalibration.cpp
+    src/machine/models/bengle/benglepistonpurge.cpp
     src/machine/features/machinefeature.cpp
     src/machine/features/cupwarmer.cpp
     src/machine/features/lights.cpp
     src/machine/features/wakeschedule.cpp
     src/machine/features/scalecalibration.cpp
+    src/machine/features/pistonpurge.cpp
     src/machine/stepexitarbiter.cpp
     src/profile/profile.cpp
     src/profile/de1apptclfields.cpp
@@ -1226,6 +1228,7 @@ set(HEADERS
     src/machine/features/lights.h
     src/machine/features/wakeschedule.h
     src/machine/features/scalecalibration.h
+    src/machine/features/pistonpurge.h
     src/usb/usbids.h
     src/machine/frameexitreason.h
     src/machine/weightprocessor.h
@@ -1665,6 +1668,7 @@ set_source_files_properties(qml/components/BagLifecycleLabels.qml PROPERTIES QT_
 set_source_files_properties(qml/components/LastShotChartSource.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(qml/components/GraphSeries.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(qml/components/ComparisonText.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/components/PistonPurgeStatus.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(qml/components/PuckPrepLabels.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 # Define QML files list for dependency tracking
@@ -1707,6 +1711,7 @@ set(QML_FILES
     qml/pages/ShotComparisonPage.qml
     qml/pages/FlowCalibrationPage.qml
     qml/pages/ScaleCalibrationPage.qml
+    qml/pages/PistonPurgePage.qml
     qml/pages/SensorCalibrationPage.qml
     qml/pages/ProfileInfoPage.qml
     qml/pages/settings/SettingsConnectionsTab.qml
@@ -1936,6 +1941,7 @@ set(QML_FILES
     qml/components/PreferenceWrite.qml
     qml/components/MachineFeatureWrite.qml
     qml/components/MachineProcedurePage.qml
+    qml/components/PistonPurgeStatus.qml
     qml/components/CupWarmerCard.qml
     qml/components/LightsCard.qml
     qml/components/GraphLegend.qml

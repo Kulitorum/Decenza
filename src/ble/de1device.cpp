@@ -175,6 +175,11 @@ void DE1Device::onTransportConnected() {
     m_wakeOwed = false;
     switch (pendingSleep) {
     case ConnectSleep::None:
+        if (m_state == DE1::State::PistonPurge) {
+            DEVICE_INFO(QStringLiteral("Connected; not waking, which would stop the piston purge "
+                                       "that was running"));
+            break;
+        }
         if (m_appAsleep && !wakeOwed) {
             DEVICE_INFO(QStringLiteral("Connected while the app is asleep; leaving the machine asleep"));
             break;
@@ -631,9 +636,9 @@ void DE1Device::parseStateInfo(const QByteArray& data) {
     }
 
     // Named ones are routine; one this app has no name for is what a newer firmware adds.
-    if (subStateChanged && !DE1::subStateName(newSubState)) {
+    if (subStateChanged && !DE1::subStateName(newState, newSubState)) {
         PHASE_LOG(QStringLiteral("%1: sub-state %2")
-                      .arg(DE1::stateToString(newState), DE1::subStateToString(newSubState)));
+                      .arg(DE1::stateToString(newState), DE1::subStateToString(newState, newSubState)));
     }
 
     m_state = newState;
@@ -696,7 +701,7 @@ void DE1Device::updateDescaleProgressState(DE1::State previousState,
             }
             m_descaleTicker->start();
             DESCALE_LOG(QStringLiteral("start: cycle 1 %1 (water %2 ml)")
-                            .arg(DE1::subStateToString(m_subState))
+                            .arg(DE1::subStateToString(m_state, m_subState))
                             .arg(m_waterLevelMl));
         } else if (subStateChanged && m_descaleTimer.isValid()) {
             const qint64 nowMs = m_descaleTimer.elapsed();
@@ -713,8 +718,8 @@ void DE1Device::updateDescaleProgressState(DE1::State previousState,
             if (wrapped) ++m_descaleCycle;
             DESCALE_LOG(QStringLiteral("cycle %1 %2 → %3 after %4 s (t=%5 s, water %6 ml)%7")
                             .arg(m_descaleCycle)
-                            .arg(DE1::subStateToString(previousSubState))
-                            .arg(DE1::subStateToString(m_subState))
+                            .arg(DE1::subStateToString(DE1::State::Descale, previousSubState))
+                            .arg(DE1::subStateToString(m_state, m_subState))
                             .arg((nowMs - m_descaleStepStartMs) / 1000.0, 0, 'f', 1)
                             .arg(nowMs / 1000.0, 0, 'f', 1)
                             .arg(m_waterLevelMl)
@@ -725,7 +730,7 @@ void DE1Device::updateDescaleProgressState(DE1::State previousState,
         if (m_descaleTicker) m_descaleTicker->stop();
         DESCALE_LOG(QStringLiteral("end: %1 cycles, last step %2 after %3 s, total %4 s (water %5 ml)")
                         .arg(m_descaleCycle)
-                        .arg(DE1::subStateToString(previousSubState))
+                        .arg(DE1::subStateToString(DE1::State::Descale, previousSubState))
                         .arg((m_descaleTimer.elapsed() - m_descaleStepStartMs) / 1000.0, 0, 'f', 1)
                         .arg(m_descaleTimer.elapsed() / 1000.0, 0, 'f', 1)
                         .arg(m_waterLevelMl));
@@ -1239,6 +1244,9 @@ void DE1Device::requestState(DE1::State state) {
             break;
         case DE1::State::AirPurge:
             m_simulator->startAirPurge();
+            break;
+        case DE1::State::PistonPurge:
+            m_simulator->startPistonPurge();
             break;
         case DE1::State::SkipToNext:
             m_simulator->skipFrame();

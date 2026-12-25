@@ -25,6 +25,7 @@ public:
     const LightsFeature* lights() const override { return &Bengle::lights(); }
     const WakeScheduleFeature* wakeSchedule() const override { return &Bengle::wakeSchedule(); }
     const ScaleCalibrationFeature* scaleCalibration() const override { return &Bengle::scaleCalibration(); }
+    const PistonPurgeFeature* pistonPurge() const override { return &Bengle::pistonPurge(); }
 
 private:
     RegisterWrite tare() const override;

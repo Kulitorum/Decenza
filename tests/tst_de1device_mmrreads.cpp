@@ -8,6 +8,7 @@
 #include "core/settings_hardware.h"
 #include "machine/features/cupwarmer.h"
 #include "machine/features/lights.h"
+#include "machine/features/pistonpurge.h"
 #include "machine/features/scalecalibration.h"
 #include "machine/features/wakeschedule.h"
 #include "machine/models/bengle/bengleregisters.h"
@@ -152,6 +153,27 @@ private:
             report(after);
         }
         QString shown(const char* key) const { return feature.snapshot().value(QLatin1String(key)).toString(); }
+    };
+
+    // An idle Bengle that requires a piston purge after transport.
+    struct Purging : BengleWith<PistonPurge> {
+        explicit Purging(uint32_t status = 0x00000101, uint32_t supports = 0x02)
+            : BengleWith({{Bengle::MMR::MACHINE_FEATURES, supports}, {Bengle::MMR::APP_FEATURES, 0},
+                          {Bengle::MMR::PURGE_STATUS, status}}) {
+            machine("0200");
+        }
+        void machine(const char* stateAndSubState) {
+            emit transport.dataReceived(DE1::Characteristic::STATE_INFO, QByteArray::fromHex(stateAndSubState));
+        }
+        // The next answer the app is waiting for.
+        void report(uint32_t status) {
+            feature.refresh();
+            holds[Bengle::MMR::PURGE_STATUS] = status;
+            answer();
+        }
+        QString execute(const char* operation) { return feature.execute(QLatin1String(operation), {}); }
+        QList<QByteArray> requested() const { return transport.writesFor(DE1::Characteristic::REQUESTED_STATE); }
+        QVariant shown(const char* key) const { return feature.snapshot().value(QLatin1String(key)); }
     };
 
 private slots:
@@ -707,6 +729,208 @@ private slots:
         MessageCapture log(MessageCapture::SwallowAll);
         while (!f.device.m_pendingMMRReads.isEmpty()) expireAndSweep(f.device);
         QVERIFY(!calibration.offered());
+    }
+
+    void aPistonPurgeIsOfferedOnlyWhenTheMachineSupportsIt_data() {
+        QTest::addColumn<uint>("supports");
+        QTest::addColumn<bool>("answers");
+        QTest::addColumn<bool>("offered");
+        QTest::newRow("supported") << 0x02u << true << true;
+        QTest::newRow("with other features") << 0xFFu << true << true;
+        QTest::newRow("only other features") << 0xFDu << true << false;
+        QTest::newRow("no answer") << 0x02u << false << false;
+    }
+    void aPistonPurgeIsOfferedOnlyWhenTheMachineSupportsIt() {
+        using namespace Bengle::MMR;
+        QFETCH(uint, supports);
+        QFETCH(bool, answers);
+        QFETCH(bool, offered);
+        MessageCapture log(MessageCapture::SwallowAll);
+        TestFixture f;
+        PistonPurge purge(&f.device);
+        f.transport.emitConnectedSim();
+        f.transport.answerRegister(DE1::MMR::MACHINE_MODEL, 128);
+        f.transport.clearWrites();
+        if (answers) f.transport.answerRegister(MACHINE_FEATURES, supports);
+        else while (!f.device.m_pendingMMRReads.isEmpty()) expireAndSweep(f.device);
+
+        QCOMPARE(purge.offered(), offered);
+        QCOMPARE(purge.execute(QStringLiteral("start"), {}) == QLatin1String("unavailable"), !offered);
+        // The app announces that it can guide a purge, and nothing else.
+        QCOMPARE(f.transport.registerWrites(), offered ? (Writes{{APP_FEATURES, 0x04}}) : Writes{});
+        QCOMPARE(log.count(QStringLiteral("features 0x%1, piston purge %2supported")
+                               .arg(supports, 8, 16, QLatin1Char('0'))
+                               .arg(offered ? QString() : QStringLiteral("not "))), answers ? 1 : 0);
+    }
+
+    void aRequiredPistonPurgeIsFollowedToItsEnd() {
+        MessageCapture log;
+        Purging f;
+        f.answer();
+        QCOMPARE(f.shown("required"), QVariant(true));
+        QCOMPARE(f.shown("cause"), QVariant(QStringLiteral("transport")));
+        QCOMPARE(log.count(QStringLiteral("purge required, cause transport, last result none (0x00000101)")), 1);
+        QVERIFY(f.requested().isEmpty());
+
+        QCOMPARE(f.execute("start"), QString());
+        QCOMPARE(f.requested(), QList<QByteArray>{QByteArray::fromHex("17")});
+        QCOMPARE(f.execute("start"), QStringLiteral("busy"));
+        QCOMPARE(f.shown("step"), QVariant(QStringLiteral("starting")));
+        f.machine("1701");
+        QCOMPARE(f.shown("step"), QVariant(QStringLiteral("running")));
+        QCOMPARE(f.shown("stage"), QVariant(QStringLiteral("PurgeCheck")));
+        f.machine("1703");
+        f.machine("170e");
+        QCOMPARE(log.count(QStringLiteral("Stage 3: PurgeFill")), 1);
+        f.answer();  // still from before the end
+
+        f.machine("0200");
+        QCOMPARE(f.shown("step"), QVariant(QStringLiteral("checking")));
+        f.answer();
+        QCOMPARE(f.shown("step"), QVariant(QStringLiteral("checking")));
+        f.report(0x01000101);
+        QCOMPARE(f.shown("outcome"), QVariant(QStringLiteral("parking")));
+        f.report(0x01000101);
+        QCOMPARE(f.shown("awaiting"), QVariant(true));
+        f.report(0x01000000);
+        QCOMPARE(f.shown("outcome"), QVariant(QStringLiteral("done")));
+        QCOMPARE(f.shown("required"), QVariant(false));
+        QCOMPARE(f.shown("awaiting"), QVariant(false));
+        QCOMPARE(log.count(QStringLiteral("waiting for the machine")), 1);
+        QCOMPARE(log.count(QStringLiteral("Finished: purge not required, cause none, last result done (0x01000000)")), 1);
+        QVERIFY(f.requested().isEmpty());
+    }
+
+    void aPistonPurgeThatEndsSaysHow_data() {
+        QTest::addColumn<uint>("result");
+        QTest::addColumn<QString>("outcome");
+        const QStringList names{
+            QStringLiteral("noReport"), QStringLiteral("parking"), QStringLiteral("timeLimit"),
+            QStringLiteral("stopped"), QStringLiteral("interrupted"), QStringLiteral("setupNeeded"),
+            QStringLiteral("notReady"), QStringLiteral("oldFirmware"), QStringLiteral("stepFailed"),
+            QStringLiteral("overpressure"), QStringLiteral("outletBlocked"), QStringLiteral("sensorFault"),
+            QStringLiteral("lowWater"), QStringLiteral("pumpFault"), QStringLiteral("unknown")};
+        for (uint i = 0; i < uint(names.size()); ++i) QTest::newRow(qPrintable(names.at(i))) << i << names.at(i);
+        QTest::newRow("a number from later firmware") << 200u << QStringLiteral("unknown");
+    }
+    void aPistonPurgeThatEndsSaysHow() {
+        QFETCH(uint, result);
+        QFETCH(QString, outcome);
+        Purging f;
+        f.answer();
+        f.machine("1701");
+        MessageCapture log(MessageCapture::SwallowAll);
+        f.machine("0200");
+        f.answer();
+        f.report(result << 24 | 0x000101);
+        QCOMPARE(f.shown("outcome"), QVariant(outcome));
+        QCOMPARE(f.shown("resultNumber"), QVariant(int(result)));
+        QCOMPARE(f.shown("required"), QVariant(true));
+        MessageCapture::Entry warning;
+        if (outcome == QLatin1String("noReport")) {
+            QVERIFY(log.single(QStringLiteral("did not say how the purge ended"), &warning));
+            QCOMPARE(warning.type, QtWarningMsg);
+        } else if (outcome != QLatin1String("parking") && outcome != QLatin1String("stopped")) {
+            QVERIFY(log.single(QStringLiteral("Failed: "), &warning));
+            QCOMPARE(warning.type, QtWarningMsg);
+            QVERIFY(warning.text.contains(
+                QStringLiteral("(0x%1)").arg(result << 24 | 0x000101, 8, 16, QLatin1Char('0'))));
+        }
+        QVERIFY(f.requested().isEmpty());  // never started again
+    }
+
+    // A refused start leaves the last result as it was, or reports why.
+    void aPistonPurgeTheMachineDoesNotStartIsSaid() {
+        Purging f(0x0C000101);
+        f.answer();
+        MessageCapture log(MessageCapture::SwallowAll);
+        QCOMPARE(f.execute("start"), QString());
+        f.answer();
+        f.report(0x0C000101);
+        QCOMPARE(f.shown("outcome"), QVariant(QStringLiteral("notStarted")));
+        MessageCapture::Entry warning;
+        QVERIFY(log.single(QStringLiteral("did not start"), &warning));
+        QCOMPARE(warning.type, QtWarningMsg);
+        QCOMPARE(warning.text.count(QStringLiteral("(0x0c000101)")), 2);  // before and after
+
+        QCOMPARE(f.execute("start"), QString());
+        f.answer();
+        f.report(0x06000101);
+        QCOMPARE(f.shown("outcome"), QVariant(QStringLiteral("notReady")));
+        f.machine("1701");  // it did start, late
+        QCOMPARE(f.shown("outcome"), QVariant(QString()));
+    }
+
+    void aPistonPurgeStartsOnlyOnAnIdleMachine_data() {
+        QTest::addColumn<QByteArray>("state");
+        QTest::addColumn<QString>("blocked");
+        QTest::newRow("idle") << QByteArray("0200") << QString();
+        QTest::newRow("idle, asking for a purge") << QByteArray("021a") << QString();
+        QTest::newRow("heating") << QByteArray("0201") << QStringLiteral("heating");
+        QTest::newRow("asleep") << QByteArray("0000") << QStringLiteral("asleep");
+        QTest::newRow("steaming") << QByteArray("0507") << QStringLiteral("busy");
+    }
+    void aPistonPurgeStartsOnlyOnAnIdleMachine() {
+        QFETCH(QByteArray, state);
+        QFETCH(QString, blocked);
+        Purging f;
+        f.machine(state.constData());
+        QCOMPARE(f.shown("blocked"), QVariant(blocked));
+        QCOMPARE(f.execute("start"), blocked.isEmpty() ? QString() : QStringLiteral("notReady"));
+        QCOMPARE(f.requested().size(), qsizetype(blocked.isEmpty() ? 1 : 0));
+    }
+
+    void stoppingAPistonPurgeReturnsTheMachineToIdle() {
+        Purging f;
+        f.answer();
+        QCOMPARE(f.execute("stop"), QString());
+        QVERIFY(f.requested().isEmpty());
+        f.machine("1705");
+        QCOMPARE(f.execute("stop"), QString());
+        QCOMPARE(f.requested(), QList<QByteArray>{QByteArray::fromHex("02")});
+    }
+
+    void aFailedStatusReadKeepsThePistonPurgeRequired() {
+        Purging f;
+        f.answer();
+        MessageCapture log(MessageCapture::SwallowAll);
+        f.feature.refresh();
+        while (!f.device.m_pendingMMRReads.isEmpty()) expireAndSweep(f.device);
+        QCOMPARE(f.shown("required"), QVariant(true));
+        f.report(0x000000FF);  // not a yes or a no
+        QCOMPARE(f.shown("required"), QVariant(true));
+        f.report(0x00000000);
+        QCOMPARE(f.shown("required"), QVariant(false));
+    }
+
+    // The machine says so by itself, for example after transport.
+    void aMachineThatAsksForAPistonPurgeIsReadAgain() {
+        Purging f(0);
+        f.answer();
+        f.holds[Bengle::MMR::PURGE_STATUS] = 0x0101;
+        f.machine("021a");
+        f.answer();
+        QCOMPARE(f.shown("required"), QVariant(true));
+        QVERIFY(f.requested().isEmpty());
+    }
+
+    void reconnectingDuringAPistonPurgeLeavesItRunning() {
+        MessageCapture log(MessageCapture::SwallowAll);
+        Purging f;
+        f.answer();
+        f.machine("1705");
+        f.transport.setConnectedSim(false);
+        emit f.transport.disconnected();
+        QVERIFY(!f.feature.offered());
+        f.transport.clearWrites();
+        f.transport.emitConnectedSim();
+        f.transport.answerRegister(DE1::MMR::MACHINE_MODEL, 128);
+        QVERIFY(f.requested().isEmpty());
+        f.answer();
+        f.machine("1706");
+        QCOMPARE(f.shown("step"), QVariant(QStringLiteral("running")));
+        QCOMPARE(f.shown("stage"), QVariant(QStringLiteral("PurgeRetractM1")));
+        QVERIFY(f.requested().isEmpty());
     }
 
     void aStateWithoutANameIsLoggedByNumber() {

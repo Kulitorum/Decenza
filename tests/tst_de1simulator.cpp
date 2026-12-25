@@ -271,6 +271,39 @@ private slots:
         QCOMPARE(last.problem, Problem::None);
     }
 
+    void aBenglePurgesOnceTheAppSaysItCan() {
+        SimulatedMachine m;
+        const PistonPurgeFeature& feature = *MachineModels::forNumber(SimulatedMachine::kBengle).pistonPurge();
+        const auto status = [&] {
+            PistonPurgeState state;
+            const uint32_t address = feature.liveRegisters().constFirst();
+            feature.read(address, m.sim.readRegister(address), state);
+            return *state.status;
+        };
+        qputenv("DECENZA_SIM_PISTON_PURGE", "1");
+        m.device.setSimulatedModel(SimulatedMachine::kBengle);
+        qunsetenv("DECENZA_SIM_PISTON_PURGE");
+        m.sim.wakeUp();
+        QVERIFY(status().required);
+        QCOMPARE(m.sim.subState(), DE1::SubState::Ready);
+
+        m.device.writeRegister(feature.announce(), QStringLiteral("test"));
+        QTRY_COMPARE(m.sim.subState(), DE1::SubState::PurgeNeeded);
+        m.sim.setPurgeStageSecondsForTesting(0.1);
+        m.device.requestState(DE1::State::PistonPurge);
+        QCOMPARE(m.sim.state(), DE1::State::PistonPurge);
+        m.sim.stop();
+        QCOMPARE(status().result, PistonPurgeState::Result::Stopped);
+        QVERIFY(status().required);
+
+        m.device.requestState(DE1::State::PistonPurge);
+        QTRY_COMPARE_WITH_TIMEOUT(m.sim.state(), DE1::State::Idle, 10000);
+        QCOMPARE(status().result, PistonPurgeState::Result::Done);
+        QVERIFY(status().required);  // until it has parked
+        QTRY_VERIFY(!status().required);
+        QCOMPARE(m.sim.subState(), DE1::SubState::Ready);
+    }
+
     void aBengleEndsTheSteamAtTheMilkTemperatureItWasSent() {
         SimulatedMachine m;
         m.device.setSimulatedModel(SimulatedMachine::kBengle);

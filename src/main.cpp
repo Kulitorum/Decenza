@@ -250,6 +250,7 @@ extern "C" const char* __ubsan_default_options()
 #include "core/networklogging.h"
 #include "machine/features/cupwarmer.h"
 #include "machine/features/lights.h"
+#include "machine/features/pistonpurge.h"
 #include "machine/features/scalecalibration.h"
 #include "machine/features/wakeschedule.h"
 #include "machine/machinestate.h"
@@ -1053,6 +1054,7 @@ int main(int argc, char *argv[])
     CupWarmer cupWarmer(&de1Device);
     Lights lights(&de1Device);
     ScaleCalibration scaleCalibration(&de1Device);
+    PistonPurge pistonPurge(&de1Device);
     WakeSchedule wakeSchedule(&de1Device, *settings.autoWake());
     // Reached by QML through a static raw pointer that nothing nulls, so it has to outlive
     // the engine.
@@ -1968,7 +1970,7 @@ int main(int argc, char *argv[])
     NativeMqttServiceSource mqttServiceSource(settings, *mainController.mqttClient(), *server);
     NativeUpdateServiceSource updateServiceSource(mainController.updateChecker(), *mainController.firmwareUpdater(),
         settings.app(), de1Device, [&mainController] { mainController.checkForSoftwareUpdates(true); });
-    NativeMachineFeaturesServiceSource machineFeaturesSource({&cupWarmer, &lights, &scaleCalibration});
+    NativeMachineFeaturesServiceSource machineFeaturesSource({&cupWarmer, &lights, &scaleCalibration, &pistonPurge});
     NativeGlobalSupportServiceSource globalSupportSource(crashReporter, mainController, *mainController.profileManager(), mcpServer);
     NativeShotServerSettingsSource shotServerSettingsSource(settings, *mainController.shotServer(), mainController, remoteAccess);
     NativeVisualizerProfileImportServiceSource visualizerProfileImportSource(mainController.visualizerImporter());

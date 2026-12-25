@@ -565,6 +565,7 @@ T.ApplicationWindow {
             || firmwareFlashExitDialog.visible || firmwareRebootRequiredDialog.visible
             || noScaleAbortDialog.visible || globalSupportDialogs.crashReportDialog.visible
             || recipeActivationFailedDialog.visible || standbySwitchDialog.visible
+            || pistonPurgeDialog.visible
             || localNetworkDeniedDialog.visible || decentMachineDialog.visible
             || quitConfirmDialog.visible || bagGrindNoticeDialog.visible
     }
@@ -624,6 +625,12 @@ T.ApplicationWindow {
             case "standbySwitch":
                 if (MachineState.standbySwitchOpen)
                     standbySwitchDialog.open()
+                else
+                    showNextPendingPopup()
+                break
+            case "pistonPurge":
+                if (pistonPurgeDialog.wanted())
+                    pistonPurgeDialog.open()
                 else
                     showNextPendingPopup()
                 break
@@ -930,6 +937,7 @@ T.ApplicationWindow {
             "shotHistoryPage": TranslationManager.translate("main.pageShotHistory", "Shot history"),
             "descalingPage": TranslationManager.translate("main.pageDescalingScreen", "Descaling screen"),
             "transportPage": TranslationManager.translate("main.pageTransportScreen", "Transport mode screen"),
+            "pistonPurgePage": TranslationManager.translate("pistonPurge.title", "Piston Purge"),
             "scaleCalibrationPage": TranslationManager.translate("scaleCalibration.title", "Built-in Scale Calibration"),
             "sensorCalibrationPage": TranslationManager.translate("main.pageSensorCalibration", "Sensor calibration screen"),
             "visualizerBrowserPage": TranslationManager.translate("main.pageVisualizerBrowser", "Visualizer browser"),
@@ -1748,6 +1756,86 @@ T.ApplicationWindow {
             } else if (standbySwitchDialog.opened) {
                 standbySwitchDialog.close()
             }
+        }
+    }
+
+    // The machine refuses drinks until then. Dismissed, it stays on Settings -> Machine.
+    DecenzaDialog {
+        id: pistonPurgeDialog
+        logName: "Piston purge required"
+        modal: true
+        dim: true
+        anchors.centerIn: parent
+        width: Theme.dialogWidth + 2 * padding
+        closePolicy: Dialog.CloseOnEscape
+        padding: Theme.dialogPadding
+        onClosed: root.showNextPendingPopup()
+
+        // The page says it itself.
+        function wanted(): bool {
+            return PistonPurgeStatus.required
+                && (!pageStack.currentItem || pageStack.currentItem.objectName !== "pistonPurgePage")
+        }
+
+        background: Rectangle {
+            color: Theme.surfaceColor
+            radius: Theme.cardRadius
+            border.width: 2
+            border.color: Theme.primaryContrastColor
+        }
+
+        onOpened: AccessibilityManager.announce(PistonPurgeStatus.requiredText, true)
+
+        contentItem: Column {
+            spacing: Theme.spacingMedium
+
+            Tr {
+                key: "pistonPurge.required.title"
+                fallback: "A piston purge is needed"
+                font: Theme.subtitleFont
+                anchors.horizontalCenter: parent.horizontalCenter
+            }
+
+            Text {
+                text: PistonPurgeStatus.requiredText
+                color: Theme.textColor
+                font: Theme.bodyFont
+                wrapMode: Text.Wrap
+                width: parent.width
+            }
+
+            Row {
+                spacing: Theme.spacingMedium
+                anchors.horizontalCenter: parent.horizontalCenter
+
+                AccessibleButton {
+                    text: TranslationManager.translate("common.button.notnow", "Not now")
+                    accessibleName: text
+                    onClicked: pistonPurgeDialog.close()
+                }
+
+                AccessibleButton {
+                    primary: true
+                    text: TranslationManager.translate("pistonPurge.title", "Piston Purge")
+                    accessibleName: TranslationManager.translate("settings.maintenance.pistonPurge.accessible", "Open piston purge")
+                    onClicked: {
+                        pistonPurgeDialog.close()
+                        AppShell.pistonPurgeRequested()
+                    }
+                }
+            }
+        }
+    }
+
+    Connections {
+        target: PistonPurgeStatus
+        function onRequiredChanged() {
+            if (!pistonPurgeDialog.wanted())
+                pistonPurgeDialog.close()
+            else if (root.screensaverActive || root.anyModalDialogVisible())
+                root.queuePopup("pistonPurge")
+            else
+                pistonPurgeDialog.open()
         }
     }
 
@@ -2852,6 +2940,7 @@ T.ApplicationWindow {
             { dialog: scaleDisconnectedDialog, id: "scaleDisconnected" },
             { dialog: refillDialog,            id: "refill" },
             { dialog: standbySwitchDialog,     id: "standbySwitch" },
+            { dialog: pistonPurgeDialog,       id: "pistonPurge" },
             { dialog: bleErrorDialog,          id: "bleError" },
             { dialog: chargingMismatchDialog,  id: "chargingMismatch" },
             { dialog: localNetworkDeniedDialog, id: "localNetworkDenied" },
@@ -3274,6 +3363,7 @@ T.ApplicationWindow {
     Tr { id: trAnnounceDescaling; key: "main.accessibility.descaling"; fallback: "Descaling in progress"; visible: false }
     Tr { id: trAnnounceCleaning; key: "main.accessibility.cleaning"; fallback: "Cleaning in progress"; visible: false }
     Tr { id: trAnnounceTransport; key: "main.accessibility.transport"; fallback: "Draining water for transport"; visible: false }
+    Tr { id: trAnnouncePistonPurge; key: "pistonPurge.running.title"; fallback: "The purge is running"; visible: false }
 
     Connections {
         target: MachineState
@@ -3331,6 +3421,9 @@ T.ApplicationWindow {
                     break
                 case MachineState.Phase.SteamPurge:
                     announcement = trAnnounceSteamPurge.text
+                    break
+                case MachineState.Phase.PistonPurge:
+                    announcement = trAnnouncePistonPurge.text
                     break
             }
 

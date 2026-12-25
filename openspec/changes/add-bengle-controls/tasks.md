@@ -36,10 +36,10 @@ Starts after `add-bengle-machine` has landed. Builds and tests run through Qt Cr
 
 ## 6. Piston purge
 
-- [ ] 6.1 Add state 0x17 and its sub-states as a machine phase that counts as an operation. Verify: phase tests; auto-sleep pauses; every place that switches on phases handles it.
-- [ ] 6.2 Add the feature interface, Bengle translation and controller. Verify with `MockTransport`: no support, no answer, support; only bit 0x04 written; each status re-read; a failed read keeps "required"; no start is ever sent without the user. Verify the log: the raw support bits, each status in words and raw, each stage, and a start the machine ignored.
+- [x] 6.1 Add state 0x17 and its sub-states as a machine phase that counts as an operation. Verify: phase tests; auto-sleep pauses; every place that switches on phases handles it.
+- [x] 6.2 Add the feature interface, Bengle translation and controller. Verify with `MockTransport`: no support, no answer, support; only bit 0x04 written; each status re-read; a failed read keeps "required"; no start is ever sent without the user. Verify the log: the raw support bits, each status in words and raw, each stage, and a start the machine ignored.
 - [ ] 6.3 Add the guided page, the Maintenance row and the notice. Verify: each result has text; an unknown one is shown as unknown.
-- [ ] 6.4 Model it in the simulated Bengle, with an environment variable that starts it with a purge required, as Decaid's simulator has.
+- [x] 6.4 Model it in the simulated Bengle, with an environment variable that starts it with a purge required, as Decaid's simulator has.
 
 ## 7. Finish
 

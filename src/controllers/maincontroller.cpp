@@ -340,6 +340,7 @@ MainController::MainController(QNetworkAccessManager* networkManager,
             case Phase::Descaling: return 5;
             case Phase::Cleaning: return 6;
             case Phase::Transport: return 7;
+            case Phase::PistonPurge: return 8;
             default: return 0;
             }
         };

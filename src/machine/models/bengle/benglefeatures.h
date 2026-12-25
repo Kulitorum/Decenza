@@ -8,4 +8,5 @@ const CupWarmerFeature& cupWarmer();
 const LightsFeature& lights();
 const WakeScheduleFeature& wakeSchedule();
 const ScaleCalibrationFeature& scaleCalibration();
+const PistonPurgeFeature& pistonPurge();
 }

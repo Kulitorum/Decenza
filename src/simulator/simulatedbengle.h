@@ -11,9 +11,10 @@
 #include "machine/models/bengle/bengleregisters.h"
 
 // What a Bengle adds to the simulated machine: its own scale, a milk probe, the two stops it
-// makes by itself, a cup warmer, lights, a schedule and scale calibration. It undoes the register
-// scaling with numbers of its own, so a stop happens at the right value only if the app wrote the
-// right register the right way. Not modelled: sleeping when idle, which a real one does only while no app is connected.
+// makes by itself, a cup warmer, lights, a schedule, scale calibration and the piston purge. It
+// undoes the register scaling with numbers of its own, so a stop happens at the right value only if
+// the app wrote the right register the right way. Not modelled: sleeping when idle, which a real one
+// does only while no app is connected, and refusing drinks while it requires a purge.
 class SimulatedBengle {
 public:
     // True if the write changed what the machine reports.
@@ -53,6 +54,7 @@ public:
     bool passTime(double seconds, DE1::State state) {
         using namespace Bengle::MMR;
         runCalibration(seconds);
+        if (m_parkingLeftSec > 0 && (m_parkingLeftSec -= seconds) <= 0) requirePurge(false);
         const bool wasInPeriod = inPeriod(0);
         if (m_clockSec) m_clockSec = std::fmod(*m_clockSec + seconds, kWeekSec);
 
@@ -72,6 +74,20 @@ public:
         using namespace Bengle::MMR;
         m_held[FRONT_LIGHT_SHOWN] = m_held[asleep ? FRONT_LIGHT_ASLEEP : FRONT_LIGHT_AWAKE];
         m_held[REAR_LIGHT_SHOWN] = m_held[asleep ? REAR_LIGHT_ASLEEP : REAR_LIGHT_AWAKE];
+    }
+
+    // After transport. A real one also uses the purge state only once the app has said that it can.
+    void requirePurge(bool required = true) {
+        uint32_t& status = m_held[Bengle::MMR::PURGE_STATUS];
+        status = (status & 0xFF000000) | (required ? 0x0101 : 0x0000);
+    }
+    bool asksForPurge() const { return canPurge() && (m_held[Bengle::MMR::PURGE_STATUS] & 1) != 0; }
+    bool canPurge() const { return (m_held[Bengle::MMR::APP_FEATURES] & 0x04) != 0; }
+    // It stays required until the machine has parked, and after a stop.
+    void endPurge(bool done) {
+        uint32_t& status = m_held[Bengle::MMR::PURGE_STATUS];
+        status = (status & 0xFFFFFF) | (done ? 1u : 3u) << 24;
+        if (done) m_parkingLeftSec = 3;
     }
 
     double netWeightG(double grossWeightG) const { return grossWeightG - m_tareG; }
@@ -131,6 +147,7 @@ private:
         m_held[Bengle::MMR::SCALE_CAL_STATE] = step << 24 | sensor << 20 | subStep << 16
             | static_cast<uint32_t>(std::ceil(std::max(m_calibrationLeftSec, 0.0))) << 8 | problem;
     }
+    double m_parkingLeftSec = 0;
     double m_calibrationLeftSec = 0;
     int m_measurements = 0;  // since the last zero
 
@@ -155,6 +172,8 @@ private:
         {Bengle::MMR::FRONT_LIGHT_ASLEEP, 0x101010}, {Bengle::MMR::REAR_LIGHT_ASLEEP, 0x000000},
         {Bengle::MMR::SCHEDULE_ON, 0},         {Bengle::MMR::SLEEP_AFTER_IDLE, 60},
         {Bengle::MMR::SCALE_CAL_WEIGHT, 2000}, {Bengle::MMR::SCALE_CAL_STATE, 0xFF},
+        {Bengle::MMR::MACHINE_FEATURES, 0x02}, {Bengle::MMR::APP_FEATURES, 0},
+        {Bengle::MMR::PURGE_STATUS, 0},
     };
     double m_plateC = kRoomC;
 

@@ -107,7 +107,7 @@ public:
     int stateInt() const { return static_cast<int>(m_state); }
     int subStateInt() const { return static_cast<int>(m_subState); }
     QString stateString() const { return shownName(DE1::stateName(m_state)); }
-    QString subStateString() const { return shownName(DE1::subStateName(m_subState)); }
+    QString subStateString() const { return shownName(DE1::subStateName(m_state, m_subState)); }
 
     double pressure() const { return m_pressure; }
     double flow() const { return m_flow; }

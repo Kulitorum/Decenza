@@ -5,6 +5,7 @@
 #include <QString>
 
 #include <cstdint>
+#include <iterator>
 #include <optional>
 
 #include "binarycodec.h"
@@ -187,10 +188,11 @@ enum class State : uint8_t {
     Clean           = 0x12,
     InBootLoader    = 0x13,
     AirPurge        = 0x14,
-    SchedIdle       = 0x15
+    SchedIdle       = 0x15,
+    PistonPurge     = 0x17
 };
 
-// Received in STATE_INFO notifications.
+// Received in STATE_INFO notifications. In State::PistonPurge the same numbers are its stages.
 enum class SubState : uint8_t {
     Ready           = 0,
     Heating         = 1,
@@ -213,6 +215,7 @@ enum class SubState : uint8_t {
     PausedSteam     = 18,
     UserNotPresent  = 19,
     Puffing         = 20,
+    PurgeNeeded     = 26,  // Idle, but makes no drinks before a piston purge
     // Front standby switch is cutting AC power to the machine (no power, cannot make
     // coffee). Some firmware reports this unreliably: gate any use of it on
     // MachineModel::reportsStandbySwitch().
@@ -373,11 +376,22 @@ inline const char* stateName(State state) {
         case State::InBootLoader:   return "InBootLoader";
         case State::AirPurge:       return "AirPurge";
         case State::SchedIdle:      return "SchedIdle";
+        case State::PistonPurge:    return "PistonPurge";
         default:                    return nullptr;
     }
 }
 
-inline const char* subStateName(SubState subState) {
+// From Decaid c32f64fb (impl/de1/de1.models.dart). A stage may run more than once.
+inline const char* purgeStageName(uint8_t stage) {
+    static constexpr const char* names[] = {
+        "PurgeCheck", "PurgeOpen", "PurgeFill", "PurgeFast", "PurgeBottom",
+        "PurgeRetractM1", "PurgeWalkM1", "PurgeSeatM1", "PurgeRetractM2", "PurgeWalkM2",
+        "PurgeSeatM2", "PurgeRetractSlow", "PurgeFlush", "PurgeDone"};
+    return stage >= 1 && stage <= std::size(names) ? names[stage - 1] : nullptr;
+}
+
+inline const char* subStateName(State state, SubState subState) {
+    if (state == State::PistonPurge) return purgeStageName(static_cast<uint8_t>(subState));
     switch (subState) {
         case SubState::Ready:           return "Ready";
         case SubState::Heating:         return "Heating";
@@ -400,6 +414,7 @@ inline const char* subStateName(SubState subState) {
         case SubState::PausedSteam:     return "PausedSteam";
         case SubState::UserNotPresent:  return "UserNotPresent";
         case SubState::Puffing:         return "Puffing";
+        case SubState::PurgeNeeded:     return "PurgeNeeded";
         case SubState::Error_NoAC:      return "Error_NoAC";
         default:                        return nullptr;
     }
@@ -413,8 +428,8 @@ inline QString nameOrNumber(const char* name, uint8_t number) {
 inline QString stateToString(State state) {
     return nameOrNumber(stateName(state), static_cast<uint8_t>(state));
 }
-inline QString subStateToString(SubState subState) {
-    return nameOrNumber(subStateName(subState), static_cast<uint8_t>(subState));
+inline QString subStateToString(State state, SubState subState) {
+    return nameOrNumber(subStateName(state, subState), static_cast<uint8_t>(subState));
 }
 
 } // namespace DE1

@@ -92,8 +92,11 @@ The state is one packed register: step, sensor, sub-step, seconds left and probl
 
 - On connection: read the supported features; if the purge bit is set, write the app's bit; then read the status. The machine starts using state 0x17 only after the app's bit is written.
 - **Only bit 0x04 is written.** Decaid also sets 0x01, which promises regular "user present" messages. Decenza sends none, so claiming it would be wrong.
-- The status is read again when a purge ends, when the machine says one is needed, and once more after it returns to idle, because the requirement can outlast the run while the machine parks. "Required" is cleared only by a fresh answer.
-- State 0x17 becomes a machine phase of its own, treated as an operation. That pauses auto-sleep, as for Transport.
+- The machine's state says that a purge runs and at which stage. The status register says whether one is required and how the last one ended. It is read again when a purge ends and when the machine says that one is needed. "Required" is cleared only by a fresh answer.
+- **The second answer after a start or an end decides,** as the first can still describe the moment before. The open page asks every second while an answer is awaited, so the controller has no timer. The same polling follows the requirement while it outlasts the run and the machine parks.
+- A refused start can leave the last result as it was. So the status from before the start is kept, and "did not start" is reported unless a different result has appeared.
+- State 0x17 becomes a machine phase of its own, treated as an operation. That pauses auto-sleep, as for Transport. Its sub-states are numbered like those of the other states but mean something else, so a sub-state is named together with its state.
+- **Reconnecting sends no wake if the purge was running.** The app otherwise requests Idle on connection, which would stop it. The USB transport sends an Idle of its own on connection, so over USB a purge still ends there.
 - The notice uses the app's existing pop-up queue, and the same text stays on the Maintenance card.
 
 ### 8. Logging: the wire once, the meaning per feature

@@ -149,7 +149,7 @@ void registerMachineTools(McpToolRegistry* registry, DE1Device* device,
         "firmware version, and live shot scalars. `phase` is the canonical state field — one of "
         "Disconnected | Sleep | Idle | Heating | Ready | EspressoPreheating | Preinfusion | "
         "Pouring | Ending | Steaming | HotWater | Flushing | Refill | Descaling | Cleaning | "
-        "Transport | SteamPurge. "
+        "Transport | SteamPurge | PistonPurge. "
         "Platform/OS info has moved to app_get_info to keep poll responses small.",
         QJsonObject{{"type", "object"}, {"properties", QJsonObject{}}},
         [device, machineState, profileManager, mainController, cupWarmer](const QJsonObject&) -> QJsonObject {

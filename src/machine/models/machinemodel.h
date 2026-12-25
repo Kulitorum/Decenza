@@ -57,6 +57,7 @@ public:
     virtual const LightsFeature* lights() const { return nullptr; }
     virtual const WakeScheduleFeature* wakeSchedule() const { return nullptr; }
     virtual const ScaleCalibrationFeature* scaleCalibration() const { return nullptr; }
+    virtual const PistonPurgeFeature* pistonPurge() const { return nullptr; }
 
     // A register for a log line, by name and in its own unit.
     QString describeAddress(uint32_t address) const {

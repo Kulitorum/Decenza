@@ -17,6 +17,8 @@ T.Page {
     required property string heading
     required property string instructions
     required property bool running
+    // Whether to ask the machine again every second.
+    property bool polls: running
     // While running.
     required property string status
     property string problem: ""
@@ -65,11 +67,10 @@ T.Page {
         onFailed: message => page._notSent = message
     }
 
-    // The machine does not announce its progress.
     Timer {
         interval: 1000
         repeat: true
-        running: page.visible && page.running
+        running: page.visible && page.polls
         onTriggered: MachineFeaturesService.poll(page.feature)
     }
 
@@ -199,6 +200,6 @@ T.Page {
 
     BottomBar {
         title: page.pageTitle
-        onBackClicked: AppShell.backRequested()
+        onBackClicked: AppShell.dismissRequested()
     }
 }

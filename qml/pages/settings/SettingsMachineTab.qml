@@ -728,7 +728,7 @@ KeyboardAwareContainer {
                     searchId: "maintenance"
                     title: TranslationManager.translate("settings.maintenance.title", "Maintenance")
                     description: TranslationManager.translate("settings.maintenance.description", "Keep your machine clean and ready for storage.")
-                    keywords: ["maintenance", "descale", "descaling", "transport", "drain", "air purge", "clean", "storage", "travel", "vacation", "empty", "water"]
+                    keywords: ["maintenance", "descale", "descaling", "transport", "drain", "air purge", "clean", "storage", "travel", "vacation", "empty", "water", "piston", "purge", "pump"]
                     showHeader: false
                     spacing: Theme.scaled(10)
 
@@ -775,6 +775,24 @@ KeyboardAwareContainer {
                         description: TranslationManager.translate("settings.maintenance.transport.desc", "Drain all water before storage or transport")
                         accessibleName: TranslationManager.translate("settings.maintenance.transport.accessible", "Open transport mode")
                         onTriggered: machineTab.openTransport()
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        visible: PistonPurgeStatus.required
+                        text: PistonPurgeStatus.requiredText
+                        color: Theme.warningColor
+                        font: Theme.labelFont
+                        wrapMode: Text.WordWrap
+                    }
+
+                    SettingsActionRow {
+                        visible: SettingsSearchRegistry.isAvailable("pistonPurge")
+                        emoji: "🔩"
+                        title: TranslationManager.translate("pistonPurge.title", "Piston Purge")
+                        description: TranslationManager.translate("settings.maintenance.pistonPurge.desc", "Free the pistons of the machine's pumps")
+                        accessibleName: TranslationManager.translate("settings.maintenance.pistonPurge.accessible", "Open piston purge")
+                        onTriggered: AppShell.pistonPurgeRequested()
                     }
                 }
 

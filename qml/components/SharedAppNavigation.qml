@@ -98,6 +98,7 @@ T.StackView {
     readonly property Component profileSelectorPage: Component { ProfileSelectorPage {} }
     readonly property Component descalingPage: Component { DescalingPage {} }
     readonly property Component transportPage: Component { TransportPage {} }
+    readonly property Component pistonPurgePage: Component { PistonPurgePage {} }
     readonly property Component sensorCalibrationPage: Component { SensorCalibrationPage {} }
     readonly property Component visualizerBrowserPage: Component { VisualizerBrowserPage {} }
     readonly property Component profileImportPage: Component { ProfileImportPage {} }
@@ -277,6 +278,11 @@ T.StackView {
         showOperationPage(transportPage, "transportPage")
     }
 
+    function goToPistonPurge() {
+        if (!startNavigation()) return
+        showOperationPage(pistonPurgePage, "pistonPurgePage")
+    }
+
     function goToSensorCalibration(sensor) {
         if (!startNavigation()) return
         root.pushPage(sensorCalibrationPage, { sensor: sensor })
@@ -427,6 +433,7 @@ T.StackView {
         else if (component === screensaverPage) route = "screensaver"
         else if (component === descalingPage) route = "descaling"
         else if (component === transportPage) route = "transport"
+        else if (component === pistonPurgePage) route = "pistonPurge"
         else if (component === flowCalibrationPage) route = "flowCalibration"
         else if (component === scaleCalibrationPage) route = "scaleCalibration"
         else if (component === sensorCalibrationPage) { route = "sensorCalibration"; args = props }
@@ -480,6 +487,7 @@ T.StackView {
         case "screensaver": return screensaverPage
         case "descaling": return descalingPage
         case "transport": return transportPage
+        case "pistonPurge": return pistonPurgePage
         case "flowCalibration": return flowCalibrationPage
         case "scaleCalibration": return scaleCalibrationPage
         case "sensorCalibration": return sensorCalibrationPage
@@ -521,6 +529,7 @@ T.StackView {
         function onVisualizerBrowserRequested() { root.goToVisualizerBrowser() }
         function onDescalingRequested() { root.goToDescaling() }
         function onTransportRequested() { root.goToTransport() }
+        function onPistonPurgeRequested() { root.goToPistonPurge() }
         function onSensorCalibrationRequested(sensor) { root.goToSensorCalibration(sensor) }
 
         function onEspressoRequested() { root.goToEspresso() }

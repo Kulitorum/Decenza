@@ -29,7 +29,9 @@ DE1Simulator::DE1Simulator(QObject* parent)
     connect(&m_tickTimer, &QTimer::timeout, this, &DE1Simulator::onSimulationTimerTick);
     m_bengleTimer.setInterval(1000);
     connect(&m_bengleTimer, &QTimer::timeout, this, [this] {
-        if (!m_bengle->passTime(1.0, m_state)) return;
+        const bool wakes = m_bengle->passTime(1.0, m_state);
+        if (m_state == DE1::State::Idle) setIdle();
+        if (!wakes) return;
         SIM_INFO(QStringLiteral("A scheduled wake starts"));
         wakeUp();
     });
@@ -158,6 +160,7 @@ void DE1Simulator::setModel(const MachineModel& model)
     // The Bengle is the only one with a scale of its own.
     if (model.integratedScale()) {
         m_bengle.emplace();
+        if (qEnvironmentVariableIntValue("DECENZA_SIM_PISTON_PURGE") != 0) m_bengle->requirePurge();
         m_bengleTimer.start();
     } else {
         m_bengleTimer.stop();
@@ -204,9 +207,15 @@ void DE1Simulator::setState(DE1::State state, DE1::SubState subState)
         emit this->stateChanged();
     }
     if (subStateChanged) {
-        SIM_LOG(QStringLiteral("SubState -> %1").arg(DE1::subStateToString(subState)));
+        SIM_LOG(QStringLiteral("SubState -> %1").arg(DE1::subStateToString(state, subState)));
         emit this->subStateChanged();
     }
+}
+
+void DE1Simulator::setIdle()
+{
+    setState(DE1::State::Idle, m_bengle && m_bengle->asksForPurge() ? DE1::SubState::PurgeNeeded
+                                                                     : DE1::SubState::Ready);
 }
 
 bool DE1Simulator::acceptsUnattendedStart(DE1::State requested) const
@@ -363,9 +372,22 @@ void DE1Simulator::startSteamPurge()
     setState(DE1::State::SteamRinse, DE1::SubState::Ready);
 }
 
+void DE1Simulator::startPistonPurge()
+{
+    if (!m_bengle || !m_bengle->canPurge() || m_state != DE1::State::Idle) {
+        SIM_WARN(QStringLiteral("Cannot start a piston purge (state %1)")
+                     .arg(DE1::stateToString(m_state)));
+        return;
+    }
+    SIM_INFO(QStringLiteral("Starting piston purge"));
+    startOperation(DE1::State::PistonPurge);
+    setState(DE1::State::PistonPurge, static_cast<DE1::SubState>(1));
+}
+
 void DE1Simulator::stop()
 {
     SIM_INFO(QStringLiteral("Stop requested"));
+    if (m_state == DE1::State::PistonPurge) m_bengle->endPurge(false);
     // A stop mid-extraction ends like the profile running out: Ending, then Idle.
     if (m_state == DE1::State::Espresso
         && (m_subState == DE1::SubState::Preinfusion || m_subState == DE1::SubState::Pouring)) {
@@ -380,7 +402,7 @@ void DE1Simulator::skipFrame()
     if (m_state != DE1::State::Espresso ||
         (m_subState != DE1::SubState::Preinfusion && m_subState != DE1::SubState::Pouring)) {
         SIM_WARN(QStringLiteral("Skip frame ignored — not pouring (state %1, subState %2)")
-                     .arg(DE1::stateToString(m_state), DE1::subStateToString(m_subState)));
+                     .arg(DE1::stateToString(m_state), DE1::subStateToString(m_state, m_subState)));
         return;
     }
     SIM_INFO(QStringLiteral("Skip frame requested at frame %1").arg(m_currentFrameIndex));
@@ -402,7 +424,7 @@ void DE1Simulator::wakeUp()
         // A real machine would go through Heating; skipped for UX
         m_groupTemp = 93.0;
         m_mixTemp = 91.5;
-        setState(DE1::State::Idle, DE1::SubState::Ready);
+        setIdle();
     }
 }
 
@@ -426,7 +448,7 @@ void DE1Simulator::stopOperation()
     m_flowVelocity = 0.0;
     m_weightFlow = 0.0;
 
-    setState(DE1::State::Idle, DE1::SubState::Ready);
+    setIdle();
     emit runningChanged();
 }
 
@@ -500,6 +522,15 @@ void DE1Simulator::onSimulationTimerTick()
             stopOperation();
             return;
         }
+    } else if (m_state == DE1::State::PistonPurge) {
+        const int stage = 1 + static_cast<int>(elapsed / m_purgeStageSeconds);
+        if (!DE1::purgeStageName(static_cast<uint8_t>(stage))) {
+            SIM_INFO(QStringLiteral("Piston purge complete"));
+            m_bengle->endPurge(true);
+            stopOperation();
+            return;
+        }
+        setState(DE1::State::PistonPurge, static_cast<DE1::SubState>(stage));
     }
 
     // 5Hz, every other tick. The app integrates water volume from these when no scale serves.

@@ -161,3 +161,52 @@ public:
 protected:
     ~ScaleCalibrationFeature() = default;
 };
+
+struct PistonPurgeState {
+    enum class Cause { None, Transport, Service, ReadFailure, Unknown };
+    // In the machine's order.
+    enum class Result {
+        None,
+        Done,
+        TimeLimit,
+        Stopped,
+        Interrupted,
+        SetupNeeded,
+        NotReady,
+        OldFirmware,
+        StepFailed,
+        Overpressure,
+        OutletBlocked,
+        SensorFault,
+        LowWater,
+        PumpFault,
+        Unknown
+    };
+    struct Support {
+        uint32_t raw;
+        bool purge;
+    };
+    struct Status {
+        uint32_t raw;
+        bool required;
+        Cause cause;
+        Result result;     // of the last purge
+        int resultNumber;  // the machine's own, for one the app has no name for
+    };
+
+    std::optional<Support> support;
+    // As last reported: only a new answer says that a purge is no longer required.
+    std::optional<Status> status;
+    bool statusAnswered = false;  // the last read of it
+};
+
+// Freeing the pump pistons, which a machine may insist on before it makes drinks. It runs as
+// DE1::State::PistonPurge.
+class PistonPurgeFeature : public ReportedFeature<PistonPurgeState> {
+public:
+    // Until the app says that it can guide a purge, the machine does not use that state.
+    virtual RegisterWrite announce() const = 0;
+
+protected:
+    ~PistonPurgeFeature() = default;
+};

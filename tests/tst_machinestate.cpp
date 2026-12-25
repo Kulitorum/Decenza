@@ -971,6 +971,10 @@ private slots:
         QTest::newRow("SteamRinse")
             << int(DE1::State::SteamRinse) << int(DE1::SubState::Ready)
             << int(MachineState::Phase::SteamPurge);
+        // Its stages reuse the numbers of other sub-states: 1 is "heating" elsewhere.
+        QTest::newRow("PistonPurge")
+            << int(DE1::State::PistonPurge) << 1
+            << int(MachineState::Phase::PistonPurge);
     }
 
     void phaseMapping() {
@@ -985,9 +989,15 @@ private slots:
     }
 
     // A purge blocks other starts but is not a flow (no shot or scale timer).
-    void steamPurgeIsAnOperationButNotAFlow() {
+    void aPurgeIsAnOperationButNotAFlow_data() {
+        QTest::addColumn<int>("state");
+        QTest::newRow("steam wand") << int(DE1::State::SteamRinse);
+        QTest::newRow("pistons") << int(DE1::State::PistonPurge);
+    }
+    void aPurgeIsAnOperationButNotAFlow() {
+        QFETCH(int, state);
         TestFixture f;
-        f.setDE1State(DE1::State::SteamRinse, DE1::SubState::Ready);
+        f.setDE1State(static_cast<DE1::State>(state), DE1::SubState::Ready);
         QVERIFY(!f.state.isReady());
         QVERIFY(!f.state.isFlowing());
     }
