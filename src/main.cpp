@@ -1666,7 +1666,7 @@ int main(int argc, char *argv[])
                      &mainController, &MainController::autoWakeTriggered);
     QObject::connect(&autoWakeManager, &AutoWakeManager::wakeRequested,
                      [&physicalScale, &bleManager, &settings, &de1Device, &de1ReconnectTimer, &de1ReconnectAttempt]() {
-        QStringList did{QStringLiteral("DE1 wake sent")};  // DE1Device::wakeUp, connected above
+        QStringList did{QStringLiteral("DE1 wake requested")};  // DE1Device::wakeUp, connected above
         if (!de1Device.isConnected() && !de1Device.isConnecting()) {
             de1ReconnectAttempt = 0;
             if (!de1ReconnectTimer.isActive()) {

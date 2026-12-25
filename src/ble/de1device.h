@@ -424,7 +424,8 @@ signals:
     void initialSettingsComplete();
     // The machine, real or simulated, is identified and has its initial settings.
     void machineReady();
-    // The app is about to send the sleep, with the write queue empty: a write made here goes first.
+    // The app is about to send the sleep, and has emptied the write queue. On Bluetooth the sleep
+    // still overtakes a write made here.
     void aboutToSleep();
     // The app asked the machine to stop, for whatever reason.
     void idleRequested();
@@ -512,14 +513,15 @@ private:
     void parseCalibration(const QByteArray& data);
     void rebuildVersionLine3();
 
+    static QString shownName(const char* name) {
+        return QString::fromLatin1(name ? name : "Unknown");
+    }
+
     // One-shot MMR read with timeout + bounded retry for the post-connect
     // informational reads (GHC info, machine identity, heater voltage,
     // refill-kit status), so a dropped READ_FROM_MMR notification (e.g. the
     // post-connect subscription race) cannot leave a value silently missing.
     // See docs/CLAUDE_MD/BLE_PROTOCOL.md (harden-de1-ble-reliability).
-    static QString shownName(const char* name) {
-        return QString::fromLatin1(name ? name : "Unknown");
-    }
     void issueMMRReadWithRetry(uint32_t address, const QString& reason,
                                std::optional<uint32_t> written = std::nullopt);
     void finishRegisterRead(uint32_t address, uint32_t value);
@@ -566,6 +568,7 @@ private:
     void requestMaintenanceState(DE1::State state);
     bool applyColdMaintenanceWorkaround(DE1::State state);
     bool isMachineHeating() const;
+    bool isResting() const;
     void flushPendingMaintenanceState();
 
     // Owned when created internally via connectToDevice(); set externally via setTransport() for USB

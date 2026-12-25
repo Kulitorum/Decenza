@@ -589,6 +589,27 @@ private slots:
         QCOMPARE(requestedStates(awake.transport), QList<QByteArray>{idle});
     }
 
+    // Idle is also the stop, so an Auto-Wake at 7:00 would end the shot being pulled then.
+    void aWakeDoesNotStopWhatTheMachineIsDoing_data() {
+        QTest::addColumn<QByteArray>("state");
+        QTest::addColumn<bool>("sent");
+        QTest::newRow("asleep") << QByteArray("0000") << true;
+        QTest::newRow("idle") << QByteArray("0200") << true;
+        QTest::newRow("espresso") << QByteArray("0405") << false;
+        QTest::newRow("steam") << QByteArray("0507") << false;
+        QTest::newRow("descale") << QByteArray("0a00") << false;
+        QTest::newRow("piston purge") << QByteArray("1705") << false;
+    }
+    void aWakeDoesNotStopWhatTheMachineIsDoing() {
+        QFETCH(QByteArray, state);
+        QFETCH(bool, sent);
+        TestFixture f;
+        emit f.transport.dataReceived(DE1::Characteristic::STATE_INFO, QByteArray::fromHex(state));
+        f.transport.clearWrites();
+        f.device.wakeUp();
+        QCOMPARE(requestedStates(f.transport).size(), qsizetype(sent ? 1 : 0));
+    }
+
     void disconnectIsANoOpWhenSubStateAlreadyReady() {
         // onTransportDisconnected() guards the reset on a value check, so an
         // already-quiet disconnect (the overwhelmingly common case) does not spam

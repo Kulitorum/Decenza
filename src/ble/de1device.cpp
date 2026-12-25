@@ -216,19 +216,11 @@ void DE1Device::onTransportDisconnected() {
     // qlowenergycontroller_darwin.mm's _q_disconnected() emits disconnected()
     // without setError() (RemoteHostClosedError appears only in the bluez and
     // winrt backends).
-    // Listed as the QUIET states, so a firmware state added later defaults to
-    // being reported. Init and NoRequest are transient/unknown at startup.
-    const bool wasResting = (m_state == DE1::State::Sleep
-                             || m_state == DE1::State::GoingToSleep
-                             || m_state == DE1::State::Idle
-                             || m_state == DE1::State::SchedIdle
-                             || m_state == DE1::State::Init
-                             || m_state == DE1::State::NoRequest);
     // A failed attempt reaches here too (BleTransport synthesizes disconnected()),
     // with m_state left from the LAST session.
     if (!std::exchange(m_linkWasUp, false)) {
         DEVICE_INFO(QStringLiteral("Connect attempt failed before the DE1 was ready"));
-    } else if (!wasResting) {
+    } else if (!isResting()) {
         DEVICE_WARN(QStringLiteral("DE1 DISCONNECTED while %1 — unrequested drop")
                         .arg(DE1::stateToString(m_state)));
     } else {
@@ -1403,6 +1395,14 @@ void DE1Device::requestMaintenanceState(DE1::State state) {
     requestState(state);
 }
 
+// Listed as the QUIET states, so a firmware state added later defaults to
+// busy. Init and NoRequest are transient/unknown at startup.
+bool DE1Device::isResting() const {
+    return m_state == DE1::State::Sleep || m_state == DE1::State::GoingToSleep
+           || m_state == DE1::State::Idle || m_state == DE1::State::SchedIdle
+           || m_state == DE1::State::Init || m_state == DE1::State::NoRequest;
+}
+
 // The window in which old firmware discards a maintenance request. The
 // Espresso-preheat substate is included because the machine reports it from Idle too.
 bool DE1Device::isMachineHeating() const {
@@ -1600,6 +1600,12 @@ void DE1Device::wakeUp() {
         DEVICE_INFO(QStringLiteral("Wake requested while the DE1 is disconnected; it will be "
                                    "sent once connected"));
         oweWakeToConnect();
+        return;
+    }
+    // Idle is also the stop: an Auto-Wake time that comes during a shot would end it.
+    if (!isResting()) {
+        DEVICE_INFO(QStringLiteral("Wake requested during %1; the machine is awake, so nothing is sent")
+                        .arg(DE1::stateToString(m_state)));
         return;
     }
     requestState(DE1::State::Idle);
