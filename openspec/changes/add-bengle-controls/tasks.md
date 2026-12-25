@@ -45,7 +45,7 @@ Starts after `add-bengle-machine` has landed. Builds and tests run through Qt Cr
 
 - [ ] 7.1 Ask Jeff to start the desktop app with the simulated Bengle. Walk through each card and page, and the same cards in the web client. Repeat Settings with a simulated DE1: nothing new appears. Then read the session's log filtered by `[DE1]`: each feature's story can be told from it alone.
 - [ ] 7.2 Manual: a few sentences each for the cup warmer, lights, scale calibration and piston purge, and one on the schedule working with the tablet off.
-- [ ] 7.3 Add the features to `docs/CLAUDE_MD/MACHINE_MODELS.md`, what is known from one reference only, and how to read a feature's story in a submitted log.
+- [x] 7.3 Add the features to `docs/CLAUDE_MD/MACHINE_MODELS.md`, what is known from one reference only, and how to read a feature's story in a submitted log.
 - [ ] 7.4 Run the full suite in Qt Creator and all build-free checks.
 
 ## Workflow follow-up
