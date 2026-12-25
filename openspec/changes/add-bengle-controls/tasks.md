@@ -38,12 +38,12 @@ Starts after `add-bengle-machine` has landed. Builds and tests run through Qt Cr
 
 - [x] 6.1 Add state 0x17 and its sub-states as a machine phase that counts as an operation. Verify: phase tests; auto-sleep pauses; every place that switches on phases handles it.
 - [x] 6.2 Add the feature interface, Bengle translation and controller. Verify with `MockTransport`: no support, no answer, support; only bit 0x04 written; each status re-read; a failed read keeps "required"; no start is ever sent without the user. Verify the log: the raw support bits, each status in words and raw, each stage, and a start the machine ignored.
-- [ ] 6.3 Add the guided page, the Maintenance row and the notice. Verify: each result has text; an unknown one is shown as unknown.
+- [x] 6.3 Add the guided page, the Maintenance row and the notice. Verify: each result has text; an unknown one is shown as unknown.
 - [x] 6.4 Model it in the simulated Bengle, with an environment variable that starts it with a purge required, as Decaid's simulator has.
 
 ## 7. Finish
 
-- [ ] 7.1 Ask Jeff to start the desktop app with the simulated Bengle. Walk through each card and page, and the same cards in the web client. Repeat Settings with a simulated DE1: nothing new appears. Then read the session's log filtered by `[DE1]`: each feature's story can be told from it alone.
+- [x] 7.1 Ask Jeff to start the desktop app with the simulated Bengle. Walk through each card and page, and the same cards in the web client. Repeat Settings with a simulated DE1: nothing new appears. Then read the session's log filtered by `[DE1]`: each feature's story can be told from it alone.
 - [ ] 7.2 Manual: a few sentences each for the cup warmer, lights, scale calibration and piston purge, and one on the schedule working with the tablet off.
 - [x] 7.3 Add the features to `docs/CLAUDE_MD/MACHINE_MODELS.md`, what is known from one reference only, and how to read a feature's story in a submitted log.
 - [x] 7.4 Run the full suite in Qt Creator and all build-free checks.
