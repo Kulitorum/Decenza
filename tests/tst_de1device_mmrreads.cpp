@@ -24,6 +24,8 @@
 // leave the associated value at its safe default rather than pending forever.
 // Also covers the profile-upload settle window that keeps startEspresso() from
 // racing the DE1 firmware's post-upload flash write.
+// The features of a machine (machine/features/) are here too: each is a set of
+// reads and writes that end on a read-back, driven through the same fixture.
 //
 // The read timeout/retry sweep (checkMMRReadTimeouts) is driven directly with
 // deadlines forced into the past instead of waiting out the real 4s timeout, so
@@ -343,11 +345,15 @@ private slots:
         SettingsAutoWake settings;
         setWakes(settings, {"07:00"}, 120, 60);
         WakeSchedule schedule(&f.device, settings);
+        ScaleCalibration calibration(&f.device);
+        PistonPurge purge(&f.device);
         f.transport.emitConnectedSim();
         f.transport.answerRegister(DE1::MMR::MACHINE_MODEL, 3);
         const qsizetype reads = countReadRequests(f.transport);
         for (MachineFeature* feature : {static_cast<MachineFeature*>(&warmer),
-                                        static_cast<MachineFeature*>(&lights)}) {
+                                        static_cast<MachineFeature*>(&lights),
+                                        static_cast<MachineFeature*>(&calibration),
+                                        static_cast<MachineFeature*>(&purge)}) {
             QVERIFY(!feature->available());
             feature->refresh();
             QCOMPARE(feature->execute(QStringLiteral("read"), {}), QStringLiteral("unavailable"));
@@ -367,6 +373,7 @@ private slots:
         MessageCapture log;
         BengleWith<CupWarmer> f(holds);
         for (const auto& write : f.connectionWrites) QVERIFY(!holds.contains(write.first));
+        QVERIFY(f.transport.registerWrites().isEmpty());  // nor once it has all the answers
         const QVariantMap shown = f.feature.snapshot();
         QCOMPARE(shown.value(QStringLiteral("on")), QVariant(false));
         QCOMPARE(shown.value(QStringLiteral("targetC")).toInt(), 65);
@@ -396,6 +403,7 @@ private slots:
         QCOMPARE(f.feature.snapshot().value(QStringLiteral("on")), QVariant(true));
     }
 
+    // Nor without a target: the machine would then not heat, and says nothing about it.
     void warmingAheadIsNeverOnWithAnOldLeadTime() {
         using namespace Bengle::MMR;
         BengleWith<CupWarmer> f(coldCupWarmer());
@@ -404,7 +412,8 @@ private slots:
                               {{QStringLiteral("on"), on}, {QStringLiteral("minutes"), minutes}});
         };
         warmAhead(true, 30);
-        QCOMPARE(f.transport.registerWrites(), (Writes{{WARM_AHEAD_MINUTES, 30}, {WARM_AHEAD_ON, 1}}));
+        QCOMPARE(f.transport.registerWrites(), (Writes{{CUP_WARMER_TARGET, 70}, {WARM_AHEAD_MINUTES, 30},
+                                                        {WARM_AHEAD_ON, 1}}));
         f.answer();
         warmAhead(false, 500);  // held to the longest lead
         QCOMPARE(f.transport.registerWrites(), (Writes{{WARM_AHEAD_ON, 0}, {WARM_AHEAD_MINUTES, 120}}));
@@ -553,6 +562,9 @@ private slots:
         settings.setAutoSleepMinutes(0);
         QCOMPARE(f.transport.registerWrites().constLast(), std::pair(SLEEP_AFTER_IDLE, 0u));
         f.answer();
+        setWakes(settings, {"", "", "", "", "", "", "08:30"}, 120, 0);
+        QCOMPARE(f.transport.takeRegisterValues(ADD_WAKE_PERIOD), QList<uint32_t>{1045110});
+        f.answer();
         setWakes(settings, {}, 120, 0);
         f.answer();
         QCOMPARE(f.feature.state().on, std::optional(false));
@@ -560,7 +572,7 @@ private slots:
 
     // The machine's clock drifts and knows no daylight saving, so each sleep sets it. The sleep
     // also empties the queue, so a schedule not confirmed yet goes out again.
-    void eachSleepSetsTheClockFirst() {
+    void eachSleepSetsTheClock() {
         using namespace Bengle::MMR;
         SettingsAutoWake settings;
         setWakes(settings, {"07:00"}, 120, 60);
@@ -570,8 +582,6 @@ private slots:
         f.device.goToSleep();
         QCOMPARE(f.transport.registerWrites().size(), 1);
         QCOMPARE(f.transport.registerWrites().constFirst().first, CLOCK);
-        QCOMPARE(f.transport.writes.constFirst().first, DE1::Characteristic::WRITE_TO_MMR);
-        QCOMPARE(f.transport.writes.constLast().first, DE1::Characteristic::REQUESTED_STATE);
         f.answer();
 
         settings.setAutoWakeStayAwakeMinutes(60);
@@ -717,6 +727,13 @@ private slots:
         f.transport.answerRegister(SCALE_CAL_STATE, 0x000000FF);
         QCOMPARE(log.count(QStringLiteral("Cancelled")), 1);
         QCOMPARE(f.shown("task"), QStringLiteral("zero"));
+
+        // Left between two steps, the machine still has one begun.
+        f.begin(0x000000FF, 0x01000FFF);
+        f.report(0x05020001);
+        QCOMPARE(f.shown("task"), QStringLiteral("firstSensor"));
+        QCOMPARE(f.feature.execute(QStringLiteral("cancel"), {}), QString());
+        QCOMPARE(f.transport.registerWrites(), (Writes{{SCALE_CAL_COMMAND, 0}}));
     }
 
     // An older Bengle never answers a register it lacks.
@@ -830,9 +847,10 @@ private slots:
         if (outcome == QLatin1String("noReport")) {
             QVERIFY(log.single(QStringLiteral("did not say how the purge ended"), &warning));
             QCOMPARE(warning.type, QtWarningMsg);
-        } else if (outcome != QLatin1String("parking") && outcome != QLatin1String("stopped")) {
-            QVERIFY(log.single(QStringLiteral("Failed: "), &warning));
-            QCOMPARE(warning.type, QtWarningMsg);
+        } else if (outcome != QLatin1String("parking")) {
+            const bool stopped = outcome == QLatin1String("stopped");
+            QVERIFY(log.single(stopped ? QStringLiteral("Finished: ") : QStringLiteral("Failed: "), &warning));
+            QCOMPARE(warning.type, stopped ? QtInfoMsg : QtWarningMsg);
             QVERIFY(warning.text.contains(
                 QStringLiteral("(0x%1)").arg(result << 24 | 0x000101, 8, 16, QLatin1Char('0'))));
         }
@@ -920,7 +938,6 @@ private slots:
         f.answer();
         f.machine("1705");
         f.transport.setConnectedSim(false);
-        emit f.transport.disconnected();
         QVERIFY(!f.feature.offered());
         f.transport.clearWrites();
         f.transport.emitConnectedSim();

@@ -104,13 +104,14 @@ static void addMilkTemperature(QJsonObject& result, const DE1Device& device)
 
 static QJsonObject cupWarmerJson(const CupWarmer& warmer)
 {
-    const CupWarmerState& state = warmer.state();
-    // Null where the machine has not reported it.
-    QJsonObject json{{"on", QJsonValue::Null}, {"plateTemperatureC", QJsonValue::Null},
-                     {"targetTemperatureC", warmer.targetC()}};
-    if (state.on) json["on"] = *state.on;
-    if (state.plateC) json["plateTemperatureC"] = *state.plateC;
-    return json;
+    // Null where the machine has not reported it, or holds no target.
+    const QVariantMap shown = warmer.snapshot();
+    const auto value = [&shown](const char* key) {
+        return QJsonValue::fromVariant(shown.value(QLatin1String(key)));
+    };
+    return {{"on", value("on")}, {"plateTemperatureC", value("plateC")}, {"fault", value("fault")},
+            {"targetTemperatureC", warmer.state().targetC.value_or(0) > 0
+                                       ? QJsonValue(warmer.targetC()) : QJsonValue(QJsonValue::Null)}};
 }
 
 static McpToolAction cupWarmerAction(CupWarmer* warmer, const QString& action,

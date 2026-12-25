@@ -162,7 +162,7 @@ private:
     static constexpr double kPlateRiseCPerSec = 0.5;
     static constexpr double kPlateFallCPerSec = 0.1;
 
-    // What a power cycle leaves: the cup warmer is off and holds no target.
+    // One nobody has used yet. A real one keeps the cup warmer's target through a power cycle.
     QMap<uint32_t, uint32_t> m_held{
         {Bengle::MMR::CUP_WARMER_ON, 0},       {Bengle::MMR::CUP_WARMER_TARGET, 0},
         {Bengle::MMR::CUP_WARMER_FAULT, 0},    {Bengle::MMR::WARM_AHEAD_ON, 0},

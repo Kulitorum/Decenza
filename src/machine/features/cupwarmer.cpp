@@ -67,9 +67,13 @@ QString CupWarmer::execute(const QString& operation, const QVariantMap& argument
     if (operation == QLatin1String("warmAhead")) {
         const bool on = arguments.value(QStringLiteral("on")).toBool();
         const int minutes = qBound(0, arguments.value(QStringLiteral("minutes")).toInt(), kMaxLeadMinutes);
-        logInfo(on ? QStringLiteral("Warming cups %1 min before a scheduled wake").arg(minutes)
+        logInfo(on ? QStringLiteral("Warming cups to %1 C, %2 min before a scheduled wake")
+                         .arg(targetC()).arg(minutes)
                    : QStringLiteral("Not warming cups before a scheduled wake"));
-        send(feature()->warmAhead(on, minutes));
+        QList<RegisterWrite> writes = feature()->warmAhead(on, minutes);
+        // Without a target the machine does not heat, and the card shows the proposed one as held.
+        if (on) writes.prepend(feature()->target(targetC()));
+        send(writes);
         return {};
     }
     return QStringLiteral("unsupportedOperation");

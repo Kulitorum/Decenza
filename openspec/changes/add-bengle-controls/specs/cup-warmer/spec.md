@@ -53,6 +53,12 @@ The card SHALL offer to warm cups before a scheduled wake, with a lead time from
 - **WHEN** warming is on with a lead of 30 minutes and Auto-Wake is set for 7:00
 - **THEN** the machine starts heating the plate at 6:30, with or without the tablet
 
+#### Scenario: Warming ahead before a temperature was ever set
+
+- **GIVEN** the machine holds no temperature and the card proposes 70 C
+- **WHEN** the user turns warming on
+- **THEN** the machine receives 70 C before it is told to warm ahead
+
 #### Scenario: No schedule
 
 - **WHEN** warming is on and no Auto-Wake day is enabled
@@ -60,7 +66,7 @@ The card SHALL offer to warm cups before a scheduled wake, with a lead time from
 
 ### Requirement: Cup warmer over MCP
 
-The MCP machine state SHALL include the cup warmer's switch, target and current temperature when the machine has one, and a tool action SHALL change the switch and target.
+The MCP machine state SHALL include the cup warmer's switch, target, current temperature and reported fault when the machine has one, with nothing in place of a value the machine does not hold or has not reported, and a tool action SHALL change the switch and target.
 
 #### Scenario: Reading the state
 
