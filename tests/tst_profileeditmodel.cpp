@@ -109,6 +109,7 @@ private slots:
     void stepsSayWhetherTheirVolumeLimitCanEndThem()
     {
         ProfileFrame step;
+        step.name = QStringLiteral("Pour");
         step.pump = QStringLiteral("flow");
         step.flow = 4.0;
         step.seconds = 10.0;

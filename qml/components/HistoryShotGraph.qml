@@ -25,8 +25,9 @@ Item {
     // The letter for what ended a step, on the next step's label. Step Endings replaces it.
     property bool showEndingLetters: true
 
-    // These and series visibility bind straight to Settings.graph, so a toggle reaches every instance.
-    readonly property bool showEndingValues: Settings.graph.showStepEndings
+    // What ended each step: a value on its own label.
+    property bool showEndingValues: false
+    // Series visibility binds straight to Settings.graph, so a toggle reaches every instance.
 
     property bool advancedMode: Settings.graph.advancedMode
 
