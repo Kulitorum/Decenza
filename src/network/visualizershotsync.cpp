@@ -34,6 +34,8 @@ namespace {
 // the old cursor acknowledged without reading their bag assignment.
 const QString kCursorKey = QStringLiteral("visualizer/pullCursorWithBags");
 const QString kCursorAccountKey = QStringLiteral("visualizer/pullCursorWithBagsAccount");
+const QString kSeenBagsKey = QStringLiteral("visualizer/seenBags");
+const QString kSeenBagsAccountKey = QStringLiteral("visualizer/seenBagsAccount");
 }
 
 VisualizerShotSync::VisualizerShotSync(VisualizerUploader* uploader, ShotHistoryStorage* shots,
@@ -85,6 +87,24 @@ void VisualizerShotSync::saveCursor(qint64 cursor) const
     AppSettings s;
     s.setValue(kCursorAccountKey, m_passAccount);
     s.setValue(kCursorKey, cursor);
+}
+
+std::optional<QSet<QString>> VisualizerShotSync::loadSeenBags() const
+{
+    AppSettings s;
+    if (s.value(kSeenBagsAccountKey).toString() != m_passAccount)
+        return std::nullopt;
+    const QStringList ids = s.value(kSeenBagsKey).toStringList();
+    return QSet<QString>(ids.cbegin(), ids.cend());
+}
+
+void VisualizerShotSync::saveSeenBags() const
+{
+    if (loadSeenBags() == m_activeBags)
+        return;
+    AppSettings s;
+    s.setValue(kSeenBagsAccountKey, m_passAccount);
+    s.setValue(kSeenBagsKey, QStringList(m_activeBags.cbegin(), m_activeBags.cend()));
 }
 
 void VisualizerShotSync::paced(std::function<void()> send)
@@ -435,9 +455,16 @@ void VisualizerShotSync::startBags()
     QPointer<VisualizerShotSync> self(this);
     m_shots->runAfterQueuedWrites([self, dbPath]() {
         QList<BagToRead> bags;
+        QSet<QString> unlinkedNames;
         QString error;
         withTempDb(dbPath, "viz_pull_bags", [&](QSqlDatabase& db) {
             QSqlQuery q(db);
+            if (!q.exec("SELECT coffee_name FROM bags_current WHERE kind = 'coffee' AND IFNULL(visualizer_bag_id, '') = ''")) {
+                error = q.lastError().text();
+                return;
+            }
+            while (q.next())
+                unlinkedNames.insert(VisualizerSync::visualizerNameKey(q.value(0).toString()));
             if (!q.exec("SELECT id, visualizer_bag_id, IFNULL(beanbase_id, ''), in_inventory, "
                         "json_type(visualizer_seen, '$.archived_at'), "
                         "IFNULL(json_extract(visualizer_seen, '$.archived_at'), '') FROM bags_current "
@@ -450,7 +477,7 @@ void VisualizerShotSync::startBags()
                              q.value(3).toInt() != 0,
                              q.value(4).isNull() ? std::nullopt : std::optional<QString>(q.value(5).toString())});
         });
-        QMetaObject::invokeMethod(qApp, [self, bags, error]() {
+        QMetaObject::invokeMethod(qApp, [self, bags, unlinkedNames, error]() {
             if (!self) return;
             if (!error.isEmpty()) {
                 self->noteFailure(&self->m_bagFailure, QStringLiteral("synced bags unreadable: %1").arg(error));
@@ -458,6 +485,8 @@ void VisualizerShotSync::startBags()
                 return;
             }
             self->m_bagQueue = bags;
+            self->m_unlinkedNames = unlinkedNames;
+            self->m_maybeHere.clear();
             self->m_remoteArchivedAt.clear();
             self->m_bagGenerationAtList.clear();
             if (!self->m_uploader->bagPullAllowed())
@@ -506,6 +535,8 @@ void VisualizerShotSync::fetchBagListPage(int page)
                 const auto archived = VisualizerSync::archivedAt(bag);
                 if (!id.isEmpty() && archived)
                     m_remoteArchivedAt.insert(id, *archived);
+                if (m_unlinkedNames.contains(VisualizerSync::visualizerNameKey(bag.value("name").toString())))
+                    m_maybeHere.insert(id);
             }
             const int pages = root.value("paging").toObject().value("pages").toInt(page);
             if (page < pages && page < VisualizerUploader::kMaxListPages)
@@ -543,10 +574,20 @@ void VisualizerShotSync::applyBagArchiveState()
         if (bag.inInventory && archivedAt.isEmpty())
             inUse << bag;
     }
+    m_seenBags = loadSeenBags();
+    m_activeBags.clear();
     m_importQueue.clear();
-    for (auto it = m_remoteArchivedAt.cbegin(); it != m_remoteArchivedAt.cend(); ++it)
-        if (it.value().isEmpty() && !linked.contains(it.key()) && !m_resolvedThisPass.contains(it.key()))
+    for (auto it = m_remoteArchivedAt.cbegin(); it != m_remoteArchivedAt.cend(); ++it) {
+        if (!it.value().isEmpty())
+            continue;
+        m_activeBags.insert(it.key());
+        if (linked.contains(it.key()) || m_resolvedThisPass.contains(it.key()))
+            continue;
+        if (!isOldBag(it.key()) || m_maybeHere.contains(it.key()))
             m_importQueue << it.key();
+        else
+            ++m_leftThere;
+    }
     m_bagQueue = inUse;
     readNextBag();
 }
@@ -666,8 +707,8 @@ void VisualizerShotSync::ensureBag(const QString& id, Resolved done, bool forSho
             ++self->m_linked;
         if (result == Result::Linked || result == Result::Imported || result == Result::Adopted)
             finish(Resolution::Ready);
-        else
-            finish(result == Result::Failed ? Resolution::Retry : Resolution::Conflict);
+        else // Missing: left there by discovery, so not an answer for a shot that asks later
+            finish(result == Result::Failed ? Resolution::Retry : Resolution::Conflict, result != Result::Missing);
     };
     m_bags->requestResolveVisualizerBag(id, {}, [self, user, id, finish, resolved](Result result, qint64 localId) {
         if (!self) return;
@@ -709,7 +750,7 @@ void VisualizerShotSync::ensureBag(const QString& id, Resolved done, bool forSho
                     return;
                 }
                 self->fetchRoaster(roaster, user,
-                    [self, id, roaster, detail, finish, resolved, remember](const QJsonObject& brand, bool retryBrand) {
+                    [self, user, id, roaster, detail, finish, resolved, remember](const QJsonObject& brand, bool retryBrand) {
                         if (!self) return;
                         const QVariantMap fields = VisualizerSync::importedBag(detail, brand);
                         if (fields.isEmpty()) {
@@ -729,7 +770,7 @@ void VisualizerShotSync::ensureBag(const QString& id, Resolved done, bool forSho
                                 else if (r == Result::Adopted)
                                     VisualizerUploader::logBagAdopted(bagId, id);
                                 resolved(r, bagId);
-                            }, adopt);
+                            }, adopt, self->isOldBag(id) && !self->m_resolving.value({user, id}).forShot);
                     });
             });
     });
@@ -744,7 +785,10 @@ void VisualizerShotSync::importNextBag()
             endPass();
             return;
         }
-        if (result == Resolution::Conflict) {
+        if (result == Resolution::Conflict && isOldBag(id)) {
+            ++m_leftThere;
+        } else if (result == Resolution::Conflict) {
+            m_activeBags.remove(id); // tried again next pass
             ++m_skipped;
             if (m_example.isEmpty())
                 m_example = QStringLiteral("unresolved bag=%1").arg(id);
@@ -765,6 +809,10 @@ void VisualizerShotSync::readNextBag()
     }
     if (m_bagQueue.isEmpty()) {
         noteRecovered(&m_bagFailure);
+        saveSeenBags();
+        if (!m_seenBags && m_leftThere)
+            DIAG_INFO(VISUALIZER, "VisualizerShotSync") << "first bag sync of this account:" << m_leftThere
+                << "older bag(s) left on Visualizer - one is added here when a shot uses it";
         m_lastBagPass.start();
         endPass();
         return;
@@ -935,7 +983,7 @@ void VisualizerShotSync::endPass()
     if (m_imported || m_linked || m_moved || m_skipped || m_renamed)
         DIAG_DEBUG(VISUALIZER, "VisualizerShotSync") << "bag sync: imported" << m_imported << "linked" << m_linked
             << "renamed" << m_renamed << "reassigned" << m_moved << "skipped" << m_skipped << m_example;
-    m_renamed = m_imported = m_linked = m_moved = m_skipped = 0;
+    m_renamed = m_imported = m_linked = m_moved = m_skipped = m_leftThere = 0;
     m_example.clear();
     m_reportedRecipeMatch = false;
     m_resolvedThisPass.clear();

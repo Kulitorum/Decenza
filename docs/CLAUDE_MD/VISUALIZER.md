@@ -131,8 +131,12 @@ shots — come back to Decenza. `src/network/visualizershotsync.{h,cpp}`, rules 
   matching read can also confirm the assignment if the local revision still matches.
   A mismatch keeps the bag pending even if the server accepted other fields.
 - **Coffee bags**:
-  - **Discovery**: the account list supplies active personal bags even without a local shot.
-    For unknown IDs, read the bag and its account roaster through the shared pacer. Check both IDs,
+  - **Discovery**: the account list supplies active personal bags even without a local shot, but
+    only ones new there. Visualizer never archives a bag by itself, so its active bags include
+    every roast ever uploaded; and the API gives no creation date, so a bag is new when the last
+    completed pass did not list it (`visualizer/seenBags`, per account). In an account's first pass
+    every bag is old. An old bag is only ever linked, to an unlinked bag here of the same roast.
+    For new IDs, read the bag and its account roaster through the shared pacer. Check both IDs,
     archive state, and duplicate links before inserting. A same-roast bag here with no Visualizer
     bag is linked instead, then pushed, so its values and finished state win; one linked to another
     Visualizer bag means a duplicate there, which is not imported. An archived bag is imported only

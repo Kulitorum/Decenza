@@ -900,7 +900,8 @@ void CoffeeBagStorage::requestUpdateBeanBaseDataIfCurrent(
 }
 
 CoffeeBagStorage::LinkResult CoffeeBagStorage::resolveVisualizerBagStatic(
-    QSqlDatabase& db, const QString& id, const QVariantMap& fields, qint64* linkedId, const AdoptTwin& adopt)
+    QSqlDatabase& db, const QString& id, const QVariantMap& fields, qint64* linkedId, const AdoptTwin& adopt,
+    bool linkOnly)
 {
     if (VisualizerSync::remoteId(id).isEmpty())
         return LinkResult::Conflict;
@@ -949,6 +950,8 @@ CoffeeBagStorage::LinkResult CoffeeBagStorage::resolveVisualizerBagStatic(
         if (linkedId) *linkedId = match;
         return LinkResult::Adopted;
     }
+    if (linkOnly)
+        return LinkResult::Missing;
     const qint64 inserted = insertBagStatic(db, bag);
     if (inserted <= 0 || !txn->commit())
         return LinkResult::Failed;
@@ -957,15 +960,16 @@ CoffeeBagStorage::LinkResult CoffeeBagStorage::resolveVisualizerBagStatic(
 }
 
 void CoffeeBagStorage::requestResolveVisualizerBag(const QString& id, const QVariantMap& fields,
-                                                  std::function<void(LinkResult, qint64)> done, AdoptTwin adopt)
+                                                  std::function<void(LinkResult, qint64)> done, AdoptTwin adopt,
+                                                  bool linkOnly)
 {
     if (m_dbPath.isEmpty()) {
         done(LinkResult::Failed, 0);
         return;
     }
     auto result = std::make_shared<std::pair<LinkResult, qint64>>(LinkResult::Failed, 0);
-    runAsync("bags_visualizer_import", [id, fields, result, ownedAdopt = std::move(adopt)](QSqlDatabase& db) {
-        result->first = resolveVisualizerBagStatic(db, id, fields, &result->second, ownedAdopt);
+    runAsync("bags_visualizer_import", [id, fields, result, linkOnly, ownedAdopt = std::move(adopt)](QSqlDatabase& db) {
+        result->first = resolveVisualizerBagStatic(db, id, fields, &result->second, ownedAdopt, linkOnly);
     }, [this, result, ownedDone = std::move(done)](bool) {
         if (result->first == LinkResult::Imported || result->first == LinkResult::Adopted)
             emit bagsChanged(); // no local create signal, recipe relink or upload
