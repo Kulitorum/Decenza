@@ -208,6 +208,54 @@ private slots:
         }, 3, true);
     }
 
+    void limitReached_data()
+    {
+        QTest::addColumn<QString>("exitType");
+        QTest::addColumn<QString>("reason");
+        QTest::addColumn<double>("endSec");
+        QTest::addColumn<double>("pressureAfter");
+        QTest::addColumn<QVariantMap>("expected");
+
+        // A 25 s step pouring 8 mL/s at 1 bar with exits at 3 bar, 2 mL/s, 5 g and 60 mL.
+        const QVariantMap pressure{{QStringLiteral("pressureOverBar"), 3.0}};
+        const QVariantMap volume{{QStringLiteral("volumeMl"), 60.0}};
+        QTest::newRow("confirmed pressure") << "pressure_over" << "pressure" << 5.0 << 1.0 << pressure;
+        QTest::newRow("confirmed flow") << "flow_under" << "flow" << 5.0 << 1.0
+            << QVariantMap{{QStringLiteral("flowUnderMlPerSec"), 2.0}};
+        QTest::newRow("weight") << "pressure_over" << "weight" << 5.0 << 1.0
+            << QVariantMap{{QStringLiteral("weightG"), 5.0}};
+        QTest::newRow("full time") << "" << "time" << 24.6 << 1.0
+            << QVariantMap{{QStringLiteral("durationSec"), 25.0}};
+        QTest::newRow("volume recorded as time") << "" << "time" << 7.2 << 1.0 << volume;
+        QTest::newRow("volume recorded as pressure") << "pressure_over" << "pressure_unconfirmed" << 7.2 << 1.0 << volume;
+        QTest::newRow("pressure seen just after") << "pressure_over" << "pressure_unconfirmed" << 5.0 << 3.2 << pressure;
+        QTest::newRow("skipped by hand") << "pressure_over" << "pressure_unconfirmed" << 5.0 << 1.0 << QVariantMap{};
+        QTest::newRow("skipped by hand, no exit") << "" << "time" << 5.0 << 1.0 << QVariantMap{};
+        QTest::newRow("not recorded") << "pressure_over" << "" << 5.0 << 1.0 << QVariantMap{};
+    }
+
+    void limitReached()
+    {
+        QFETCH(QString, exitType);
+        QFETCH(QString, reason);
+        QFETCH(double, endSec);
+        QFETCH(double, pressureAfter);
+        QFETCH(QVariantMap, expected);
+
+        ProfileFrame step;
+        step.exitIf = !exitType.isEmpty();
+        step.exitType = exitType;
+        step.exitPressureOver = 3.0;
+        step.exitFlowUnder = 2.0;
+        step.exitWeight = 5.0;
+        step.volume = 60.0;
+        step.seconds = 25.0;
+        QVector<QPointF> pressure = flatSeries(0.0, endSec - 0.1, 1.0);
+        pressure += flatSeries(endSec, endSec + 1.0, pressureAfter);
+        QCOMPARE(FrameExit::limitReached(step, reason, 0.0, endSec, pressure, flatSeries(0.0, endSec + 1.0, 8.0)),
+                 expected);
+    }
+
     // FrameExit::inferReason ----------------------------------------------
     //
     // Lives here rather than in its own file because the reason string it

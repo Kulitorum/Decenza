@@ -6,6 +6,7 @@
 #include <QPointF>
 #include <QVector>
 #include <QList>
+#include <QVariantMap>
 #include <optional>
 
 #include "ai/portaltailanalyzer.h"
@@ -41,6 +42,8 @@ struct HistoryPhaseMarker {
     // "pressure_unconfirmed", "flow_unconfirmed". Time-based: "time".
     // "" = unknown/old data.
     QString transitionReason;
+    // What ended THIS step (FrameExit::markStepEndings). Derived on load, never stored.
+    QVariantMap endedBy;
 };
 
 struct ShotRecord {

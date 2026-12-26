@@ -42,6 +42,8 @@ struct AnalysisInputs {
     std::optional<ShotAnalysis::ExpertBand> expertBand;  // cited per-profile band (D14); nullopt → no-op
     // From the shot's own saved profile; empty when it did not parse.
     QVector<double> framePressureLimitsBar;
+    QList<ProfileFrame> steps;
+    double targetVolumeMl = 0.0;
 
     // Gates grind Arm 1 (openspec: skip-grind-arm1-when-kb-unresolved).
     // Read this, never derive it from the persisted profileKbId: a profile can

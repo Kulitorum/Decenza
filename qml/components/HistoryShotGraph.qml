@@ -6,6 +6,7 @@ import QtQuick
 import QtGraphs
 import Decenza
 import "GraphUtils.js" as GraphUtils
+import "ProfileStepText.js" as ProfileStepText
 
 // Overlays are siblings of the GraphsView, not children: its scene graph paints over any
 // direct QQuickItem children.
@@ -21,6 +22,9 @@ Item {
 
     property bool showLabels: true
     property bool showPhaseLabels: true
+    // What ended each step: a value on its own label, in place of a letter on the next step's.
+    property bool showEndingLetters: true
+    property bool showEndingValues: false
 
     // Series visibility binds straight to Settings.graph, so a toggle reaches every instance.
 
@@ -101,6 +105,7 @@ Item {
         }
         var axisEnd = Math.max(maxTime, markerMaxTime, portalOverlay.lastTime)
         timeAxis.max = Math.max(5, GraphUtils.paddedAxisEnd(axisEnd, graphsView.plotArea.width, Theme.scaled(5)))
+        timeAxis.tickInterval = GraphUtils.niceTimeAxisStep(timeAxis.max)
     }
 
     // Split goal data at pump-mode transitions. Recording skips goal=0 samples, so a mode
@@ -640,6 +645,8 @@ Item {
             property double markerTime: modelData.time
             property string markerLabel: modelData.label
             property bool isStart: modelData.label === "Start"
+            readonly property var ending: chart.showEndingValues && !isStart
+                ? ProfileStepText.reached(modelData.endedBy, TranslationManager.translate) : null
 
             x: graphsView.plotArea.x + (markerTime / timeAxis.max) * graphsView.plotArea.width
             y: graphsView.plotArea.y
@@ -647,23 +654,22 @@ Item {
             visible: markerTime <= timeAxis.max && markerTime >= 0 && chart.showPhaseLabels
                      && markerLabel !== "End" && !chart.hiddenPhaseLabels[markerLabel]
 
-            Text {
-                text: markerDelegate.markerLabel + (markerDelegate.modelData.transitionSuffix || "")
-                font.pixelSize: Theme.scaled(14)
-                font.bold: markerDelegate.isStart
-                color: markerDelegate.isStart ? Theme.accentColor : Qt.rgba(1, 1, 1, 0.8)
-                rotation: -90
-                transformOrigin: Item.TopLeft
+            StepMarkerLabel {
+                style: Theme
+                name: markerDelegate.markerLabel + (chart.showEndingLetters && !chart.showEndingValues
+                                                    && markerDelegate.modelData.transitionSuffix || "")
+                ending: markerDelegate.ending
+                pixelSize: Theme.scaled(14)
+                maxLength: markerDelegate.height - Theme.scaled(12)
+                nameBold: markerDelegate.isStart
+                nameColor: markerDelegate.isStart ? Theme.accentColor : Qt.rgba(1, 1, 1, 0.8)
                 x: Theme.scaled(3)
                 y: Theme.scaled(6) + width
-
-                Rectangle {
-                    z: -1
-                    anchors.fill: parent
-                    anchors.margins: Theme.scaled(-2)
-                    color: Qt.darker(Theme.surfaceColor, 1.5)
-                    radius: Theme.scaled(2)
-                }
+                Accessible.role: Accessible.StaticText
+                Accessible.name: markerDelegate.ending
+                    ? TranslationManager.translate("graph.stepEnding.accessible", "%1 ended: %2")
+                        .arg(name).arg(markerDelegate.ending.text)
+                    : name
             }
         }
     }

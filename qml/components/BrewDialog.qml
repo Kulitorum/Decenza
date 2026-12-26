@@ -864,6 +864,12 @@ DecenzaDialog {
         id: equipmentInfoDialog
     }
 
+    ProfileInfoDialog {
+        id: profileInfoDialog
+        brewTemperatureC: root.temperatureValue
+        brewWeightG: root.targetValue
+    }
+
     background: Rectangle {
         color: Theme.dialogBackgroundColor
         radius: Theme.cardRadius
@@ -1062,6 +1068,17 @@ DecenzaDialog {
                         root.loadProfileByTitle(t)
                 }
             }
+
+            ProfileInfoButton {
+                Layout.alignment: Qt.AlignVCenter
+                buttonSize: Theme.scaled(36)
+                Layout.preferredWidth: buttonSize
+                Layout.preferredHeight: buttonSize
+                enabled: root.canWriteBrew
+                opacity: enabled ? 1 : 0.5
+                profileName: root.currentProfile.title || ""
+                onClicked: profileInfoDialog.open()
+            }
         }
 
         // Recipe quick-switch, the Profile row's slot in recipe mode. The fields
@@ -1110,6 +1127,17 @@ DecenzaDialog {
                         }
                     }
                 }
+            }
+
+            ProfileInfoButton {
+                Layout.alignment: Qt.AlignVCenter
+                buttonSize: Theme.scaled(36)
+                Layout.preferredWidth: buttonSize
+                Layout.preferredHeight: buttonSize
+                enabled: root.canWriteBrew
+                opacity: enabled ? 1 : 0.5
+                profileName: root.currentProfile.title || ""
+                onClicked: profileInfoDialog.open()
             }
         }
 

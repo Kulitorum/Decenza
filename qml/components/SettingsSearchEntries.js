@@ -338,6 +338,7 @@ var entries = [
     {"externalRoute": "brew", "kind": "external", "key": "brewDialog.stopAtWeight", "fallback": "Stop at weight", "keywords": ["brew", "yield", "weight", "target"], "availability": []},
     {"externalRoute": "brew", "kind": "external", "key": "brewDialog.grinderSetting", "fallback": "Grinder setting", "keywords": ["brew", "grinder", "grind", "rpm"], "availability": []},
     {"externalRoute": "graphOptions", "kind": "external", "key": "espresso.viewSelector.advancedCurves", "fallback": "Advanced Curves", "keywords": ["graph", "chart", "curves", "resistance", "conductance"], "availability": []},
+    {"externalRoute": "graphOptions", "kind": "external", "key": "graph.options.stepEndings", "fallback": "Step Endings", "keywords": ["graph", "chart", "step", "phase", "frame", "exit", "pressure", "flow", "weight", "time"], "availability": []},
     {"externalRoute": "graphOptions", "kind": "external", "key": "graph.options.flowScale", "fallback": "Flow Scale", "keywords": ["graph", "chart", "flow", "scale", "magnify"], "availability": []},
     {"externalRoute": "extractionView", "kind": "external", "key": "espresso.viewSelector.showPhaseIndicator", "fallback": "Show Phase Indicator", "keywords": ["espresso", "extraction", "phase", "display"], "availability": []},
     {"externalRoute": "extractionView", "kind": "external", "key": "espresso.viewSelector.showStats", "fallback": "Show Stats", "keywords": ["espresso", "extraction", "statistics", "display"], "availability": []},

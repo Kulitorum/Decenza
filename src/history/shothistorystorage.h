@@ -256,7 +256,7 @@ public:
     // trust from storage. A no-op below 3 samples (leaves `record` as it was).
     static void computeDerivedCurves(ShotRecord& record);
 
-    // For legacy shots that lack phaseSummariesJson.
+    // At save, and again on every load: a stored summary has no endedBy.
     static void computePhaseSummaries(ShotRecord& record);
 
     // Paired or rated PORTAL measurements for this bag/bean; no logs or sample blobs.

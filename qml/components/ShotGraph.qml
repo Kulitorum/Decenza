@@ -58,6 +58,7 @@ Item {
     ShotGraphOptions {
         id: options
         advancedMode: Settings.graph.advancedMode
+        showStepEndings: Settings.graph.showStepEndings
         rightAxisMode: Settings.graph.rightAxisMode
         flowMultiplier: Settings.graph.flowMultiplier
         showPressure: Settings.graph.showPressure
@@ -75,7 +76,6 @@ Item {
     ShotGraphStyle {
         id: sharedGraphStyle
         scale: Theme.scale
-        darkMode: Settings.theme.isDarkMode
         fahrenheit: Theme.tempIsFahrenheit()
         captionFont: Theme.captionFont
         textSecondaryColor: Theme.textSecondaryColor
@@ -107,6 +107,7 @@ Item {
             "graph.rightAxisModeTemperature", "Right axis: Temperature. Tap for Flow")
         flowUnit: TranslationManager.translate("graph.unit.flow", "mL/s")
         temperatureUnit: Theme.tempUnitSuffix()
+        translate: TranslationManager.translate
     }
 
     // Same condition as PortalGraphOverlay, which stays host-owned and optional.

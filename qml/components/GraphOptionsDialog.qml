@@ -58,6 +58,16 @@ DecenzaDialog {
             onToggled: (enabled) => graphPreferenceWrite.submit("advancedMode", enabled)
         }
 
+        GraphStepEndingsCard {
+            SettingsSearch.route: "graphOptions"
+            SettingsSearch.title: TranslationManager.translate("graph.options.stepEndings", "Step Endings")
+            SettingsSearch.keywords: ["graph", "chart", "step", "phase", "frame", "exit", "pressure", "flow", "weight", "time"]
+            Layout.leftMargin: Theme.spacingMedium
+            Layout.rightMargin: Theme.spacingMedium
+            Layout.topMargin: Theme.spacingSmall
+            writer: graphPreferenceWrite
+        }
+
         GraphFlowScaleCard {
             SettingsSearch.route: "graphOptions"
             SettingsSearch.title: TranslationManager.translate("graph.options.flowScale", "Flow Scale")

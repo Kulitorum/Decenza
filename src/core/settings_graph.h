@@ -29,6 +29,9 @@ class SettingsGraph : public QObject {
     // silently discards every user's saved value.
     Q_PROPERTY(bool advancedMode READ advancedMode WRITE setAdvancedMode NOTIFY advancedModeChanged FINAL)
 
+    // Shows what ended each step beside its name, on every graph that names steps.
+    Q_PROPERTY(bool showStepEndings READ showStepEndings WRITE setShowStepEndings NOTIFY showStepEndingsChanged FINAL)
+
     // Factor applied to the flow-family traces before plotting: 1, 2 or 3.
     //
     // Called "multiplier" rather than "flow scale" because Settings::useFlowScale() already
@@ -86,6 +89,9 @@ public:
     bool advancedMode() const;
     void setAdvancedMode(bool enabled);
 
+    bool showStepEndings() const;
+    void setShowStepEndings(bool show);
+
     int flowMultiplier() const;
     void setFlowMultiplier(int multiplier);
 
@@ -123,6 +129,7 @@ signals:
     DECENZA_STEAM_GRAPH_TRACES(STEAM_GRAPH_SIGNAL)
 #undef STEAM_GRAPH_SIGNAL
     void advancedModeChanged();
+    void showStepEndingsChanged();
     void flowMultiplierChanged();
     void rightAxisModeChanged();
 

@@ -6,10 +6,14 @@
 #include <QPointer>
 #include <QTimer>
 #include <QVariantList>
+#include <QVariantMap>
 #include <QVector>
+#include <optional>
 #include "portalsample.h"
 
 class FastLineRenderer;
+struct ProfileFrame;
+namespace FrameExit { struct ShotStop; }
 
 struct PhaseMarker {
     double time;
@@ -17,6 +21,7 @@ struct PhaseMarker {
     int frameNumber;
     bool isFlowMode = false;
     QString transitionReason;  // "weight", "pressure", "flow", "time", or "" (unknown/old data)
+    QVariantMap endedBy;  // what ended THIS step (FrameExit::markStepEndings)
 };
 
 class ShotDataModel : public QObject {
@@ -53,6 +58,8 @@ public:
     QVariantList portalSamplesVariant() const { return PortalSamples::toVariant(m_portalSamples); }
     const QVector<PortalSample>& portalSamples() const { return m_portalSamples; }
     QVariantList phaseMarkersVariant() const;
+    // `steps` is the running profile's; no `stop` while the shot runs. Not a slot: moc would need both types complete.
+    void markStepEndings(const QList<ProfileFrame>& steps, const std::optional<FrameExit::ShotStop>& stop);
     QVariantList pressureGoalPointsVariant() const;
     QVariantList flowGoalPointsVariant() const;
     QVariantList temperatureGoalPointsVariant() const;

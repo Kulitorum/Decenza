@@ -1500,7 +1500,9 @@ void DE1Device::stopOperationUrgent(qint64 sawTriggerMs) {
     emit idleRequested();
 #ifdef DECENZA_SIMULATOR
     if (m_simulationMode && m_simulator) {
-        m_simulator->stop();
+        // Queued: a real DE1 ends the flow only once it answers, after the app has recorded
+        // the weight stop that asked for this (SawStopEvent overtakes sawTriggered).
+        QMetaObject::invokeMethod(m_simulator, &DE1Simulator::stop, Qt::QueuedConnection);
         return;
     }
 #endif

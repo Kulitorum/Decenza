@@ -3,7 +3,6 @@ import QtQuick
 // No app singleton dependencies, so the Wasm target builds the graph view unchanged.
 QtObject {
     property real scale: 1
-    property bool darkMode: true
     property bool fahrenheit: false
     property font captionFont
     property color textSecondaryColor: "#c0c5e3"
@@ -32,6 +31,7 @@ QtObject {
     property string temperatureAxisAnnouncement: "Right axis: Temperature. Tap for Flow"
     property string flowUnit: "mL/s"
     property string temperatureUnit: "°C"
+    property var translate: (key, fallback) => fallback
 
     function scaled(value: real): int { return Math.round(value * scale) }
     function cToDisplay(value: real): real { return fahrenheit ? value * 9 / 5 + 32 : value }

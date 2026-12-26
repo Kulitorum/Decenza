@@ -36,6 +36,7 @@ inline QVariantMap defaults()
     DECENZA_STEAM_GRAPH_TRACES(ADD_DEFAULT)
 #undef ADD_DEFAULT
     values.insert(QStringLiteral("advancedMode"), false);
+    values.insert(QStringLiteral("showStepEndings"), false);
     values.insert(QStringLiteral("flowMultiplier"), 2);
     values.insert(QStringLiteral("rightAxisMode"), QStringLiteral("weight"));
     return values;

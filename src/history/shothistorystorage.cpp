@@ -19,6 +19,7 @@
 #include "core/grinderaliases.h"
 #include "core/yieldspec.h"
 #include "models/shotdatamodel.h"
+#include "machine/frameexitreason.h"
 #include "profile/profile.h"
 #include "network/visualizeruploader.h"
 #include "network/beanbase_blob.h"
@@ -2409,7 +2410,7 @@ void ShotHistoryStorage::computePhaseSummaries(ShotRecord& record)
         return data.last().y();
     };
 
-    struct PhaseBound { QString name; double start; double end; bool isFlowMode; };
+    struct PhaseBound { QString name; double start; double end; bool isFlowMode; int stepNumber; QVariantMap endedBy; };
     QVector<PhaseBound> bounds;
 
     for (qsizetype i = 0; i < record.phases.size(); ++i) {
@@ -2423,12 +2424,12 @@ void ShotHistoryStorage::computePhaseSummaries(ShotRecord& record)
         QString phaseName = marker.label;
         if (phaseName == "Start") phaseName = QStringLiteral("Preinfusion");
 
-        bounds.append({phaseName, marker.time, end, marker.isFlowMode});
+        bounds.append({phaseName, marker.time, end, marker.isFlowMode, marker.frameNumber + 1, marker.endedBy});
     }
 
     if (bounds.isEmpty() && !record.pressure.isEmpty()) {
         bounds.append({QStringLiteral("Extraction"), record.pressure.first().x(),
-                       record.pressure.last().x(), false});
+                       record.pressure.last().x(), false, 0, {}});
     }
 
     QJsonArray phasesArray;
@@ -2446,6 +2447,8 @@ void ShotHistoryStorage::computePhaseSummaries(ShotRecord& record)
         double w1 = valueAtTime(record.weight, b.end);
         phaseObj["weightGained"] = qRound((w1 - w0) * 10.0) / 10.0;
         phaseObj["isFlowMode"] = b.isFlowMode;
+        if (b.stepNumber > 0) phaseObj["stepNumber"] = b.stepNumber;
+        if (!b.endedBy.isEmpty()) phaseObj["endedBy"] = QJsonObject::fromVariantMap(b.endedBy);
         phasesArray.append(phaseObj);
     }
 
@@ -2880,11 +2883,6 @@ ShotRecord ShotHistoryStorage::loadShotRecordStatic(QSqlDatabase& db, qint64 sho
             record.portalCalibrationPoints = std::move(*points);
     }
 
-    // Legacy shots stored no summaries.
-    if (record.phaseSummariesJson.isEmpty() && !record.pressure.isEmpty() && !record.phases.isEmpty()) {
-        computePhaseSummaries(record);
-    }
-
     fillLegacyProfileKbId(record);
 
     // Always recompute every quality badge from the loaded curves, so detector
@@ -2896,6 +2894,11 @@ ShotRecord ShotHistoryStorage::loadShotRecordStatic(QSqlDatabase& db, qint64 sho
     // need no guard.
     {
         const AnalysisInputs inputs = prepareAnalysisInputs(record.profileKbId, record.profileJson);
+        FrameExit::markStepEndings(record.phases, inputs.steps,
+            FrameExit::ShotStop{record.stoppedBy, record.targetWeight, inputs.targetVolumeMl, record.summary.duration},
+            record.pressure, record.flow);
+        if (!record.pressure.isEmpty() && !record.phases.isEmpty())
+            computePhaseSummaries(record);
         auto analysis = analyzeLoadedRecord(record, inputs);
         decenza::applyBadgesToTarget(record, analysis.detectors);
         // Cached so convertShotRecord need not re-run analyzeShot; see

@@ -2710,6 +2710,43 @@ private slots:
         return id;
     }
 
+    void loadedShotNamesTheLimitThatEndedEachStep()
+    {
+        const QString path = freshDbPath();
+        initAndClose(path);
+        withRawDb(path, QStringLiteral("step_ends"), [&](QSqlDatabase& db) {
+            const qint64 id = ggSeedQ(db, QStringLiteral("ends"), 1000, QStringLiteral("5"), 8.0);
+            QVERIFY(id > 0);
+            QSqlQuery q(db);
+            QVERIFY(q.exec(QStringLiteral("DELETE FROM shot_phases")));
+            QVERIFY(q.exec(QStringLiteral(
+                "INSERT INTO shot_phases (shot_id, time_offset, label, frame_number, transition_reason) VALUES "
+                "(%1, 0, 'Filling', 0, ''), (%1, 6, 'Infusing', 1, 'pressure'), (%1, 7, 'Pouring', 2, 'time')").arg(id)));
+            const QVariantList phases = projectionForShot(db, id).phases;
+            QCOMPARE(phases.size(), 3);
+            QCOMPARE(phases[0].toMap().value("endedBy").toMap(), (QVariantMap{{"pressureOverBar", 3.0}}));
+            QCOMPARE(phases[1].toMap().value("endedBy").toMap(), (QVariantMap{{"durationSec", 1.0}}));
+            QVERIFY(!phases[2].toMap().contains("endedBy"));
+            const QVariantList summaries = projectionForShot(db, id).phaseSummaries.toList();
+            QCOMPARE(summaries.size(), 3);
+            QCOMPARE(summaries[1].toMap().value("stepNumber").toInt(), 2);
+            QCOMPARE(summaries[1].toMap().value("endedBy"), phases[1].toMap().value("endedBy"));
+
+            // The last step ends with whatever stopped the shot.
+            const QVariantMap stopped{{"stopped", true}};
+            const QList<std::pair<QString, QVariantMap>> stops{
+                {"weight", {{"weightG", 36.0}}}, {"manual", stopped}, {"profileEnd", stopped}};
+            for (const auto& [stoppedBy, endedBy] : stops) {
+                QVERIFY(q.exec(QStringLiteral("UPDATE shots SET stopped_by = '%1'").arg(stoppedBy)));
+                QCOMPARE(projectionForShot(db, id).phases[2].toMap().value("endedBy").toMap(), endedBy);
+            }
+            // Pouring's own limit is 127 s.
+            QVERIFY(q.exec(QStringLiteral("UPDATE shots SET duration_seconds = 134")));
+            QCOMPARE(projectionForShot(db, id).phases[2].toMap().value("endedBy").toMap(),
+                     (QVariantMap{{"durationSec", 127.0}}));
+        });
+    }
+
     // grinder-ugs-calibration: "Good shots SHALL be ordered by their Shot Summary
     // criticisms" (genius-grind-least-criticised-start). Each case is its own bag.
     void geniusGrind_leastCriticisedStart_data()

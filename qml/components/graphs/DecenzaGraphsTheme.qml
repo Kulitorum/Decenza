@@ -9,9 +9,9 @@ import QtGraphs2D.impl // qmllint disable unused-imports
 import Decenza
 
 GraphsTheme {
-    // Picks Qt Graphs' fallback for any colour not overridden below.
-    colorScheme: Settings.theme.isDarkMode ? GraphsTheme.ColorScheme.Dark
-                                           : GraphsTheme.ColorScheme.Light
+    // Fixed, in light mode too: a later change of scheme drops every colour below
+    // (Qt 6.12.1 qgraphstheme.cpp:1518-1531), and they cover all that a graph here draws.
+    colorScheme: GraphsTheme.ColorScheme.Dark
 
     backgroundColor: "transparent"
 

@@ -2,6 +2,7 @@ import QtQml
 
 QtObject {
     property bool advancedMode: false
+    property bool showStepEndings: false
     property string rightAxisMode: "temperature"
     property int flowMultiplier: 1
     property bool showPressure: true

@@ -300,6 +300,8 @@ public:
     bool publishShotReviewPatch(const QVariantMap& patch, const QVariantMap& committedBag,
                                 const QVariantMap& committedRecipe);
     QString shotStopReasonForPresentation() const;
+    // The running or just-ended shot's ShotRecord::stoppedBy.
+    QString shotStoppedBy() const;
 
     // Bean Search: save a community suggestion as a new recipe and activate it.
     Q_INVOKABLE void applyCommunitySuggestion(const QVariantMap& s);
@@ -676,6 +678,7 @@ private:
     int m_lastFrameNumber = -1;
     double m_filteredGoalPressure = 0.0;
     double m_filteredGoalFlow = 0.0;
+    void markLiveShotStop();  // names what ended the last step on the live graph
     double m_frameStartTime = 0;     // Shot-relative time when current frame started
 
     // ShotSettings drift auto-heal tracking. The written values live on

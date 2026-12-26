@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtGraphs
 import "GraphUtils.js" as GraphUtils
+import "ProfileStepText.js" as ProfileStepText
 
 // GraphsView's scene graph paints over its direct QQuickItem children, so the overlays
 // (FastLineRenderer traces, marker labels, right-axis labels) are its siblings. Goal
@@ -115,8 +116,8 @@ Item {
         anchors.rightMargin: chart.graphStyle.scaled(55) + chart.portalLabelWidth
         anchors.topMargin: chart.graphStyle.scaled(10)
         theme: GraphsTheme {
-            colorScheme: chart.graphStyle.darkMode ? GraphsTheme.ColorScheme.Dark
-                                                   : GraphsTheme.ColorScheme.Light
+            // Fixed, as in DecenzaGraphsTheme.
+            colorScheme: GraphsTheme.ColorScheme.Dark
             backgroundColor: "transparent"
             plotAreaBackgroundColor: Qt.darker(chart.graphStyle.surfaceColor, 1.6)
             grid.mainColor: Qt.rgba(1, 1, 1, 0.35)
@@ -337,28 +338,21 @@ Item {
             height: chart.plotArea.height
             visible: markerTime <= timeAxis.max && markerTime >= 0
 
-            Text {
+            StepMarkerLabel {
                 id: markerText
-                textFormat: Text.PlainText
-                text: (markerDelegate.isStart || markerDelegate.isEnd)
-                      ? markerDelegate.markerLabel
-                      : markerDelegate.markerLabel + (markerDelegate.modelData.transitionSuffix || "")
-                font.pixelSize: chart.graphStyle.scaled(18)
-                font.bold: markerDelegate.isStart || markerDelegate.isEnd
-                color: markerDelegate.isStart ? chart.graphStyle.accentColor : (markerDelegate.isEnd ? chart.graphStyle.stopMarkerColor : Qt.rgba(1, 1, 1, 0.8))
-                rotation: -90
-                transformOrigin: Item.TopLeft
+                readonly property bool isStep: !markerDelegate.isStart && !markerDelegate.isEnd
+                style: chart.graphStyle
+                name: markerDelegate.markerLabel + (isStep && !chart.graphOptions.showStepEndings
+                                                    && markerDelegate.modelData.transitionSuffix || "")
+                ending: isStep && chart.graphOptions.showStepEndings
+                    ? ProfileStepText.reached(markerDelegate.modelData.endedBy, chart.graphStyle.translate) : null
+                pixelSize: chart.graphStyle.scaled(18)
+                maxLength: markerDelegate.height - chart.graphStyle.scaled(16)
+                nameBold: !isStep
+                nameColor: markerDelegate.isStart ? chart.graphStyle.accentColor : (markerDelegate.isEnd ? chart.graphStyle.stopMarkerColor : Qt.rgba(1, 1, 1, 0.8))
                 x: chart.graphStyle.scaled(4)
                 y: chart.graphStyle.scaled(8) + width
                 Accessible.ignored: true
-
-                Rectangle {
-                    z: -1
-                    anchors.fill: parent
-                    anchors.margins: chart.graphStyle.scaled(-2)
-                    color: Qt.darker(chart.graphStyle.surfaceColor, 1.5)
-                    radius: chart.graphStyle.scaled(2)
-                }
             }
 
             GraphEndMarkerArea {

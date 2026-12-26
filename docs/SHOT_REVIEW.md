@@ -44,13 +44,19 @@ same bag leaves the shot's original bean values intact.
   (`ShotHistoryStorage::requestShotOutcome`).
 - **Added water**, beside Shot results for Americano/long-black records: net scale-measured grams or estimated flow volume, plus **Water temp (set)** captured at water start. Interrupted amounts are partial; skipped/refused water says Not dispensed; old snapshots say Amount not recorded. A late result updates this read-only block without replacing an editing draft. The recipe card retains vessel identity; espresso yield, ratio and extraction analysis remain espresso-only. Comparison uses the same result/source fields, with amount differences only between complete results on the same scale of units.
 - Rating, taste, notes, measurements, bean / recipe / equipment cards.
+- **Steps** (`StepsCard`) — one line per step with this shot's averages, weight gained, time and what
+  ended it, from `phaseSummaries`, which every load recomputes so `endedBy` is present. Profile Info
+  shows the same card with the profile's plan.
 
 ### Advanced mode adds
 
 - Resistance (P/F), Darcy resistance (P/F²), conductance (F²/P), dC/dt, mix
   temperature curves (toggleable in the legend).
-- Phase marker label text (frame boundaries with transition reasons —
-  `[W]` weight, `[P]` pressure, `[F]` flow, `[T]` time).
+- Phase marker label text at frame boundaries. The separate **Step Endings** graph option also
+  shows these, plus what ended each step beside its name: its limit
+  (`FrameExit::limitReached`; blank when the readings do not show which one it was), or for the last
+  step whatever stopped the shot (`stoppedBy`). The same option covers every graph that names steps:
+  live, Compare Shots, favorites and the last-shot widget.
 - Phase summary panel — collapsible per-phase metrics table.
 - TDS / EY fields, barista, and the debug log button.
 

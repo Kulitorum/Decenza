@@ -486,6 +486,12 @@ void ShotDataModel::addPhaseMarker(double time, const QString& label, int frameN
     emit phaseMarkersChanged();
 }
 
+void ShotDataModel::markStepEndings(const QList<ProfileFrame>& steps, const std::optional<FrameExit::ShotStop>& stop)
+{
+    FrameExit::markStepEndings(m_phaseMarkers, steps, stop, m_pressurePoints, m_flowPoints);
+    emit phaseMarkersChanged();
+}
+
 void ShotDataModel::addPortalSample(double time, double ecRaw, double temperatureC,
                                    std::optional<double> auxiliaryTemperatureRaw) {
     if (!PortalSamples::valid(time, ecRaw, temperatureC,
@@ -589,6 +595,7 @@ QVariantList ShotDataModel::phaseMarkersVariant() const {
         map["isFlowMode"] = marker.isFlowMode;
         map["transitionReason"] = marker.transitionReason;
         map["transitionSuffix"] = FrameExit::markerSuffix(marker.transitionReason);
+        if (!marker.endedBy.isEmpty()) map["endedBy"] = marker.endedBy;
         result.append(map);
     }
     return result;

@@ -252,12 +252,14 @@ private slots:
         changedValues.insert(QStringLiteral("flowMultiplier"), 3);
         changedValues.insert(QStringLiteral("rightAxisMode"), QStringLiteral("temperature"));
         changedValues.insert(QStringLiteral("advancedMode"), true);
+        changedValues.insert(QStringLiteral("showStepEndings"), true);
         graph.setSnapshot(changedValues);
         QCOMPARE(graph.showWeight(), false);
         QCOMPARE(graph.showTemperatureMix(), true);
         QCOMPARE(graph.flowMultiplier(), 3);
         QCOMPARE(graph.rightAxisMode(), QStringLiteral("temperature"));
         QCOMPARE(graph.advancedMode(), true);
+        QCOMPARE(graph.showStepEndings(), true);
         QCOMPARE(changed.count(), 2);
 
         graph.setSnapshot({});

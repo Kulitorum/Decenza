@@ -29,16 +29,18 @@ Item {
     readonly property real _swatchHeight: Theme.scaled(swatchStyle === "line" ? 3 : 10)
 
     // Single-line width from the model, not from the bounded Flow.implicitWidth (a
-    // width -> implicitWidth -> width binding loop). Must mirror the delegate's width.
+    // width -> implicitWidth -> width binding loop). At least the delegates' width, or Flow
+    // wraps entries that fit: hence the ceil, and the height read, because advanceWidth() alone
+    // does not re-measure when the font changes.
     readonly property real _unwrappedContentWidth: {
         var n = legendRoot.entries.length
-        if (n === 0)
+        if (n === 0 || legendMetrics.height <= 0)
             return 0
         var total = 0
         for (let i = 0; i < n; i++) {
             let e = legendRoot.entries[i]
             let label = (e && e.label !== undefined) ? e.label : ""
-            let entryRowW = legendRoot._swatchWidth + Theme.scaled(6) + legendMetrics.advanceWidth(label)
+            let entryRowW = legendRoot._swatchWidth + Theme.scaled(6) + Math.ceil(legendMetrics.advanceWidth(label))
             total += entryRowW + Theme.spacingMedium
         }
         total += Theme.spacingSmall * (n - 1)

@@ -8,6 +8,7 @@
 
 #include "remote/liveshotgraphservice_qml.h"
 #include "remote/liveshotgraphservicesource.h"
+#include "machine/frameexitreason.h"
 #include "models/shotdatamodel.h"
 #include "rendering/fastlinerenderer.h"
 
@@ -498,6 +499,37 @@ private slots:
         QCOMPARE(deltas.last().at(0).toMap().value(QStringLiteral("snapshot")).toMap()
                      .value(QStringLiteral("series")).toMap()
                      .value(QStringLiteral("pressure")).toList().size(), qsizetype(0));
+    }
+
+    // The live graph names what ended each step as it ends, and the last one when the shot stops.
+    void markersNameWhatEndedEachStep()
+    {
+        ProfileFrame filling;
+        filling.exitIf = true;
+        filling.exitType = QStringLiteral("pressure_over");
+        filling.exitPressureOver = 3.0;
+        ProfileFrame pouring;
+        pouring.seconds = 60.0;
+        const QList<ProfileFrame> steps{filling, pouring};
+
+        ShotDataModel model;
+        const auto endedBy = [&model](int marker) {
+            return model.phaseMarkersVariant().at(marker).toMap().value(QStringLiteral("endedBy")).toMap();
+        };
+        model.addPhaseMarker(0.0, QStringLiteral("Filling"), 0);
+        model.markStepEndings(steps, std::nullopt);
+        QVERIFY(endedBy(0).isEmpty());
+
+        model.addPhaseMarker(5.0, QStringLiteral("Pouring"), 1, true, QStringLiteral("pressure"));
+        model.markStepEndings(steps, std::nullopt);
+        QCOMPARE(endedBy(0), (QVariantMap{{"pressureOverBar", 3.0}}));
+        QVERIFY(endedBy(1).isEmpty());
+
+        model.markStopAt(25.0);
+        model.markStepEndings(steps, FrameExit::ShotStop{QStringLiteral("weight"), 36.0, 0.0, 25.0});
+        QCOMPARE(endedBy(0), (QVariantMap{{"pressureOverBar", 3.0}}));
+        QCOMPARE(endedBy(1), (QVariantMap{{"weightG", 36.0}}));
+        QVERIFY(endedBy(2).isEmpty());
     }
 
     void unchangedFlushDoesNotEmitDuplicateDelta()

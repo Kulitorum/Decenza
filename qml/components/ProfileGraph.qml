@@ -94,6 +94,10 @@ Item {
         anchors.bottomMargin: legendRow.height + Theme.scaled(6)
         // Room for the hand-drawn temperature labels.
         anchors.rightMargin: Theme.scaled(28)
+        // Qt's margins are a fixed 20 px (qgraphsview_p.h:334-335), which flattens the plot in a
+        // small window. The top one clears half of the highest axis label.
+        marginTop: Theme.scaled(8)
+        marginBottom: 0
         theme: DecenzaGraphsTheme {}
 
         axisX: timeAxis

@@ -272,6 +272,28 @@ private slots:
         QCOMPARE(SettingsGraph::nextRightAxisMode(QStringLiteral("sideways")), weight);
     }
 
+    void stepEndingsStartFromAdvancedCurvesThenStandAlone()
+    {
+        QSettings raw(Settings::testQSettingsPath(), QSettings::IniFormat);
+        const QString endings = QStringLiteral("graph/showStepEndings");
+        const QString advanced = QStringLiteral("shotReview/advancedMode");
+        const QVariant originalEndings = raw.value(endings);
+        const QVariant originalAdvanced = raw.value(advanced);
+        const auto restore = qScopeGuard([&] {
+            originalEndings.isValid() ? raw.setValue(endings, originalEndings) : raw.remove(endings);
+            originalAdvanced.isValid() ? raw.setValue(advanced, originalAdvanced) : raw.remove(advanced);
+        });
+
+        for (const bool wasAdvanced : {true, false}) {
+            raw.remove(endings);
+            raw.setValue(advanced, wasAdvanced);
+            QCOMPARE(SettingsGraph().showStepEndings(), wasAdvanced);
+
+            SettingsGraph().setAdvancedMode(!wasAdvanced);
+            QCOMPARE(SettingsGraph().showStepEndings(), wasAdvanced);
+        }
+    }
+
     void steamGraphVisibilityKeepsItsPersistedKeys()
     {
         QSettings raw(Settings::testQSettingsPath(), QSettings::IniFormat);

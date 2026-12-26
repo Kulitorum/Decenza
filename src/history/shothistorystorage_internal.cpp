@@ -48,8 +48,11 @@ AnalysisInputs prepareAnalysisInputs(const QString& profileKbId,
     const ProfileFrameInfo frameInfo = profileFrameInfoFromJson(profileJson);
     inputs.firstFrameSeconds = frameInfo.firstFrameSeconds;
     inputs.frameCount = frameInfo.frameCount;
-    if (frameInfo.profile)
+    if (frameInfo.profile) {
         inputs.framePressureLimitsBar = frameInfo.profile->flowStepPressureLimitsBar();
+        inputs.steps = frameInfo.profile->steps();
+        inputs.targetVolumeMl = frameInfo.profile->targetVolume();
+    }
 
     // Resolve the KB from the shot's OWN stored profile, not the persisted id:
     // a shot saved before a KB reorganization carries a stale profileKbId

@@ -374,7 +374,7 @@ The profile author's own description is the most reliable source of truth. The `
 The profile steps are already in every prompt. A shot using D-Flow / Q includes:
 
 ```
-1. Filling (25s) PRESSURE 6.0bar 84°C exit:p>3.0
+1. Filling (25s) PRESSURE 6.0bar 84°C exit:p>3.0 exit:v60ml lim:8.0ml/s
 2. Infusing (1s) PRESSURE 6.0bar 94°C
 3. Pouring (127s) FLOW 1.8ml/s 94°C lim:10.0bar
 ```

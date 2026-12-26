@@ -1810,6 +1810,22 @@ QStringList Profile::validationErrors() const {
     return errors;
 }
 
+bool Profile::stepVolumeCanEnd(qsizetype index) const
+{
+    const ProfileFrame& step = m_steps.at(index);
+    if (step.volume <= 0) return false;
+    // A flow setpoint is a U8P4 byte, so 16 mL/s is more than the machine can be asked for.
+    double maxFlow = 16.0;
+    if (step.isFlowControl()) {
+        maxFlow = step.flow;
+        if (index > 0 && step.transition == QLatin1String("smooth") && m_steps.at(index - 1).isFlowControl())
+            maxFlow = qMax(maxFlow, m_steps.at(index - 1).flow);
+    } else if (step.maxFlowOrPressure > 0) {
+        maxFlow = step.maxFlowOrPressure;
+    }
+    return maxFlow * step.seconds >= step.volume;
+}
+
 QString Profile::describeFrames() const
 {
     if (m_steps.isEmpty()) return QString();
@@ -1863,6 +1879,8 @@ QString Profile::describeFrames() const
         }
         if (f.exitWeight > 0)
             out << " exit:w" << QString::number(f.exitWeight, 'f', 1) << "g";
+        if (stepVolumeCanEnd(i))
+            out << " exit:v" << QString::number(f.volume, 'f', 0) << "ml";
 
         if (f.maxFlowOrPressure > 0)
             out << " lim:" << QString::number(f.maxFlowOrPressure, 'f', 1)
