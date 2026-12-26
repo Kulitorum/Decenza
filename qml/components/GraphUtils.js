@@ -21,6 +21,9 @@ function plotLine(style, darkOpacity, lightOpacity) {
     return isDark(style) ? Qt.rgba(1, 1, 1, darkOpacity) : Qt.rgba(0, 0, 0, lightOpacity)
 }
 
+// "Start" sits on the first step's own line, and "End" is only there after a weight stop.
+function isStep(markerLabel) { return markerLabel !== "Start" && markerLabel !== "End" }
+
 // Covers a 5 s flush to a several-minute filter brew.
 function niceTimeAxisStep(span) {
     if (span <= 5)  return 1

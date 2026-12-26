@@ -94,7 +94,6 @@ Item {
         darcyResistanceColor: Theme.darcyResistanceColor
         temperatureMixColor: Theme.temperatureMixColor
         temperatureMixGoalColor: Theme.temperatureMixGoalColor
-        accentColor: Theme.accentColor
         stopMarkerColor: Theme.stopMarkerColor
         frameMarkerColor: Theme.frameMarkerColor
         portalEcColor: Theme.portalEcColor

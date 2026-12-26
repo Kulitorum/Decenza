@@ -1737,6 +1737,7 @@ set(QML_FILES
     qml/components/graphs/CustomLegend.qml
     qml/components/graphs/GraphSeriesInstantiator.qml
     qml/components/graphs/DecenzaGraphsTheme.qml
+    qml/components/graphs/HiddenValueAxis.qml
     qml/components/ActionButton.qml
 	qml/components/BrewDialog.qml
     qml/components/LiveCoachingBanner.qml

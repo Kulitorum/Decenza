@@ -641,6 +641,7 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/components/graphs/CustomLegend.qml` | 26 | native + Wasm | presentation; `FlowCalibrationPage.qml` (16/24) |
 | `qml/components/graphs/DecenzaGraphsTheme.qml` | 26 | native + Wasm | graph descriptor/series producer; `FlowCalibrationPage.qml` (16/24) |
 | `qml/components/graphs/GraphSeriesInstantiator.qml` | 26 | native + Wasm | graph descriptor/series producer; `AutoFavoriteInfoPage.qml` (18) |
+| `qml/components/graphs/HiddenValueAxis.qml` | 26 | native + Wasm | graph descriptor/series producer; `EspressoPage.qml` (14/17) |
 | `qml/components/layout/CustomEditorPopup.qml` | 22 | native + Wasm | presentation; `SettingsLayoutTab.qml` (22) |
 | `qml/components/layout/EmojiData.js` | 22 | native + Wasm | shared emoji-picker data; Custom editor and resource closure (22.2/26.4) |
 | `qml/components/layout/EmojiPicker.qml` | 22 | native + Wasm | presentation; `SettingsLayoutTab.qml` (22) |

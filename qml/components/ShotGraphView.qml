@@ -86,13 +86,12 @@ Item {
     signal accessibilityExplorationRequested(string announcement, var item)
     signal accessibilityExplorationCleared(var item)
 
-    // Vertical lines for the markers labelled `label` ("" = every frame transition), as one
-    // series' points with a NaN between lines.
-    function _markerLines(label: string): var {
+    // Vertical lines for the End marker, or for every step, as one series' points with a NaN
+    // between lines.
+    function _markerLines(end: bool): var {
         var pts = []
         for (const m of chart._phaseMarkers) {
-            const edge = m.label === "Start" || m.label === "End"
-            if (label ? m.label !== label : edge) continue
+            if (end ? m.label !== "End" : !GraphUtils.isStep(m.label)) continue
             if (pts.length) pts.push(Qt.point(NaN, NaN))
             pts.push(Qt.point(m.time, 0), Qt.point(m.time, 12))
         }
@@ -203,17 +202,9 @@ Item {
             visible: chart.graphOptions.showTemperatureMixGoal && chart.advancedMode
         }
 
-        // Phase markers: Start and End dash-dot, frame transitions dotted.
+        // Phase markers: End dash-dot, steps dotted.
         LineSeries {
-            values: chart._markerLines("Start")
-            color: chart.graphStyle.accentColor
-            width: chart.graphStyle.scaled(2)
-            strokeStyle: LineSeries.StrokeStyle.DashLine
-            dashPattern: [4, 2, 1, 2]
-        }
-
-        LineSeries {
-            values: chart._markerLines("End")
+            values: chart._markerLines(true)
             color: chart.graphStyle.stopMarkerColor
             width: chart.graphStyle.scaled(2)
             strokeStyle: LineSeries.StrokeStyle.DashLine
@@ -221,7 +212,7 @@ Item {
         }
 
         LineSeries {
-            values: chart._markerLines("")
+            values: chart._markerLines(false)
             color: chart.graphStyle.frameMarkerColor
             width: chart.graphStyle.scaled(1)
             strokeStyle: LineSeries.StrokeStyle.DashLine
@@ -237,27 +228,23 @@ Item {
 
     // === HIDDEN RIGHT-AXIS RANGES ===
     // Native series map through these (a per-series axisY exists since Qt 6.10),
-    // FastLineRenderer reads their min/max, GraphRightAxisLabels draws the labels. A hidden
-    // axis reserves no plot space (axisrenderer.cpp:1117/1144, 6.12.1).
-    ValueAxis {
+    // FastLineRenderer reads their min/max, GraphRightAxisLabels draws the labels.
+    HiddenValueAxis {
         id: tempRange
-        visible: false
         min: 40
         max: 100
     }
 
     // Flow-family mapping: at 3x the traces map 0-4 mL/s across the plot while the left
     // axis reads 0-12 bar. The right-axis labels read this object too, so they cannot drift.
-    ValueAxis {
+    HiddenValueAxis {
         id: flowRange
-        visible: false
         min: pressureAxis.min
         max: pressureAxis.max / chart.flowMultiplier
     }
 
-    ValueAxis {
+    HiddenValueAxis {
         id: weightRange
-        visible: false
         min: 0
         // Live shots may bump SAW past the profile target (#792 +10g button). A target of 0
         // means SAW disabled, hence > 0 rather than `||`.
@@ -313,17 +300,16 @@ Item {
             required property var modelData
             property double markerTime: modelData.time
             property string markerLabel: modelData.label
-            property bool isStart: modelData.label === "Start"
             property bool isEnd: modelData.label === "End"
 
             x: chart.plotArea.x + (markerTime / timeAxis.max) * chart.plotArea.width
             y: chart.plotArea.y
             height: chart.plotArea.height
-            visible: markerTime <= timeAxis.max && markerTime >= 0
+            visible: markerTime <= timeAxis.max && markerTime >= 0 && markerLabel !== "Start"
 
             StepMarkerLabel {
                 id: markerText
-                readonly property bool isStep: !markerDelegate.isStart && !markerDelegate.isEnd
+                readonly property bool isStep: !markerDelegate.isEnd
                 style: chart.graphStyle
                 name: markerDelegate.markerLabel + (isStep && !chart.graphOptions.showStepEndings
                                                     && markerDelegate.modelData.transitionSuffix || "")
@@ -332,7 +318,7 @@ Item {
                 pixelSize: chart.graphStyle.scaled(18)
                 maxLength: markerDelegate.height - chart.graphStyle.scaled(16)
                 nameBold: !isStep
-                nameColor: markerDelegate.isStart ? chart.graphStyle.accentColor : (markerDelegate.isEnd ? chart.graphStyle.stopMarkerColor : Qt.alpha(chart.graphStyle.textColor, 0.8))
+                nameColor: isStep ? Qt.alpha(chart.graphStyle.textColor, 0.8) : chart.graphStyle.stopMarkerColor
                 x: chart.graphStyle.scaled(4)
                 y: chart.graphStyle.scaled(8) + width
                 Accessible.ignored: true

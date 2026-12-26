@@ -14,6 +14,8 @@ next step's label.
   `36 g`) on every graph that names steps. It starts out matching Advanced Curves.
 - In a light theme every graph's plot is the card's own color, not a mid grey, so the endings and curves
   can be read on it.
+- The graphs lose two stray lines: one left of the "bar" title, from the hidden axes, and the red Start
+  line over the pressure axis, which always sat on the first step's own line.
 - Shot Review no longer shows the letters. The other graphs show them while Step Endings is off.
 
 ## Capabilities

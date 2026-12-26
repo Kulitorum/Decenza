@@ -198,8 +198,7 @@ Item {
             let markers = comparisonModel.getPhaseMarkers(pi)
             for (let mi = 0; mi < markers.length; mi++) {
                 let lbl = markers[mi].label
-                if (lbl === "Start") continue  // redundant — always 0.0s
-                if (lbl === "End") continue    // only added on SAW stops; inconsistent
+                if (!GraphUtils.isStep(lbl)) continue
                 if (phaseIndexMap[lbl] === undefined) phaseIndexMap[lbl] = nextPhaseIndex++
                 phases.push({ shotIdx: pi, time: markers[mi].time + _offsetFor(pi), label: lbl, phaseIndex: phaseIndexMap[lbl],
                               endedBy: markers[mi].endedBy })
@@ -356,37 +355,32 @@ Item {
     }
 
     // === HIDDEN RIGHT-AXIS RANGES ===
-    // A series may carry its own axisY since Qt 6.10; a hidden axis reserves no plot
-    // space (axisrenderer.cpp:1117/1144, 6.12.1).
+    // A series may carry its own axisY since Qt 6.10.
 
     // Tracks the pressure axis so one multiplier drives both. It also inherits the
     // expansion to 20 under advanced curves, which shrinks the flow trace by 40%.
-    ValueAxis {
+    HiddenValueAxis {
         id: flowAxis
-        visible: false
         min: pressureAxis.min
         max: pressureAxis.max / chart.flowMultiplier
     }
 
-    ValueAxis {
+    HiddenValueAxis {
         id: tempAxis
-        visible: false
         min: 40
         max: 100
     }
 
-    ValueAxis {
+    HiddenValueAxis {
         id: weightAxis
-        visible: false
         min: 0
         // _curvePoints() divides weight by 5, so 60 g lands level with 12 bar.
         max: 12
     }
 
     // Initial values only; _updateDCdtAxis() fits min/max to the data.
-    ValueAxis {
+    HiddenValueAxis {
         id: dCdtAxis
-        visible: false
         min: 0
         max: 20
     }

@@ -21,7 +21,6 @@ QtObject {
     property color darcyResistanceColor: "#f0a500"
     property color temperatureMixColor: "#ce93d8"
     property color temperatureMixGoalColor: "#a678b8"
-    property color accentColor: "#e94560"
     property color stopMarkerColor: "#ff8c42"
     property color frameMarkerColor: "#ffffff"
     property color portalEcColor: "#26d7bb"

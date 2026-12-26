@@ -561,7 +561,7 @@ T.Page {
         Text {
             id: frameTransitionLabel
             anchors.centerIn: parent
-            color: Theme.textColor
+            color: Theme.textOnFill(frameTransitionPill.color)
             font.family: Theme.bodyFont.family
             font.pixelSize: Theme.bodyFont.pixelSize
             Accessible.ignored: true

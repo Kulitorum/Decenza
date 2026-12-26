@@ -62,7 +62,7 @@ qt_add_shaders(decenza-web "crt_shaders"
 set(shared_qml_files
     StatusToast.qml BackgroundSurface.qml ThemedPageBackground.qml CurrentPageBackground.qml LastShotChartSource.qml LastShotChartRenderer.qml
     HistoryShotGraph.qml GraphSeries.qml GraphRightAxisLabels.qml PortalGraphOverlay.qml PortalGraphLiveSource.qml
-    graphs/DecenzaGraphsTheme.qml graphs/GraphSeriesInstantiator.qml graphs/CustomLegend.qml SteamGraph.qml HoverTip.qml
+    graphs/DecenzaGraphsTheme.qml graphs/HiddenValueAxis.qml graphs/GraphSeriesInstantiator.qml graphs/CustomLegend.qml SteamGraph.qml HoverTip.qml
     FastLineTraceLayer.qml EquipmentSummaryRenderer.qml EquipmentSummaryView.qml EquipmentSummaryFormat.js
     EquipmentInventoryView.qml EquipmentInventoryStyle.qml EquipmentCardView.qml EquipmentCardStyle.qml
     SharedAccessibleButton.qml SharedAccessibleTapArea.qml SharedButtonInteraction.qml SharedButtonStyle.qml
