@@ -39,3 +39,8 @@ What ended a step SHALL be derived when a shot is loaded or running, never store
 
 - **WHEN** a shot stops at its 36 g target
 - **THEN** its last step SHALL be named as ended by 36 g
+
+#### Scenario: Target changed during the shot
+
+- **WHEN** a shot that started with a 36 g target is given 5 g more while it runs and stops at weight
+- **THEN** its last step SHALL be named as ended by 41 g, on the live graph and when loaded later

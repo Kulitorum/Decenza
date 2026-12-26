@@ -491,8 +491,11 @@ void TestRecipeSearch::profileStepText_data()
         << "{exit_if: true, exit_type: 'pressure_over', exit_pressure_over: 4, exit_flow_over: 6}"
         << "flow 2 mL/s · coffee 90 °C" << "until pressure > 4 bar or 10 s";
     QTest::newRow("every kind of exit")
-        << "{exit_if: true, exit_type: 'flow_under', exit_flow_under: 1.5, exit_weight: 5, volume: 60}"
-        << "flow 2 mL/s · coffee 90 °C" << "until flow < 1.5 mL/s, weight 5 g, volume 60 mL or 10 s";
+        << "{exit_if: true, exit_type: 'flow_under', exit_flow_under: 1.5, exit_weight: 5, volume: 20, volume_can_end: true}"
+        << "flow 2 mL/s · coffee 90 °C" << "until flow < 1.5 mL/s, weight 5 g, volume 20 mL or 10 s";
+    QTest::newRow("volume it cannot pour")
+        << "{volume: 500, volume_can_end: false}"
+        << "flow 2 mL/s · coffee 90 °C" << "for 10 s";
     QTest::newRow("exit that cannot happen")
         << "{exit_if: true, exit_type: 'pressure_under', exit_pressure_under: 0}"
         << "flow 2 mL/s · coffee 90 °C" << "for 10 s";

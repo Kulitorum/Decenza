@@ -78,6 +78,7 @@ Item {
         scale: Theme.scale
         fahrenheit: Theme.tempIsFahrenheit()
         captionFont: Theme.captionFont
+        textColor: Theme.textColor
         textSecondaryColor: Theme.textSecondaryColor
         surfaceColor: Theme.surfaceColor
         pressureColor: Theme.pressureColor
@@ -105,9 +106,13 @@ Item {
             "graph.rightAxisModeFlow", "Right axis: Flow. Tap for Weight")
         temperatureAxisAnnouncement: TranslationManager.translate(
             "graph.rightAxisModeTemperature", "Right axis: Temperature. Tap for Flow")
+        endMarkerAnnouncement: TranslationManager.translate("graph.endMarker.accessible",
+            "End marker. Weight at stop: %1 grams. Final settled weight: %2 grams. Drip amount: %3 grams.")
         flowUnit: TranslationManager.translate("graph.unit.flow", "mL/s")
         temperatureUnit: Theme.tempUnitSuffix()
-        translate: TranslationManager.translate
+        // A function of its own: `translate` is the same value in every language, so passing it on
+        // would never update the labels.
+        translate: (key, fallback) => TranslationManager.translate(key, fallback)
     }
 
     // Same condition as PortalGraphOverlay, which stays host-owned and optional.

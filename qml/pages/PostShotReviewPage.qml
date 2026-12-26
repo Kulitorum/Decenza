@@ -2141,7 +2141,6 @@ T.Page {
                     anchors.margins: Theme.spacingSmall
                     showPhaseLabels: Settings.graph.advancedMode || Settings.graph.showStepEndings
                     showEndingLetters: false
-                    showEndingValues: Settings.graph.showStepEndings
                     pressureData: postShotReviewPage.editShotData.pressure || []
                     flowData: postShotReviewPage.editShotData.flow || []
                     temperatureData: postShotReviewPage.editShotData.temperature || []

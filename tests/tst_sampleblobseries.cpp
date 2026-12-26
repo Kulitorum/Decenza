@@ -116,7 +116,8 @@ private slots:
         giveIdentity(record);
         record.summary.timestamp = 1755000000;
         record.summary.uuid = "portal-roundtrip-uuid";
-        ShotHistoryStorage::decompressSampleData(storage.compressSampleData(&model), &record);
+        ShotHistoryStorage::decompressSampleData(storage.compressSampleData(&model, {}, 41.0), &record);
+        QCOMPARE(record.targetWeightAtStop, 41.0);
         QCOMPARE(PortalSamples::toVariant(record.portalSamples), model.portalSamplesVariant());
         const auto projection = ShotHistoryStorage::convertShotRecord(record);
         QCOMPARE(projection.portalSamples, model.portalSamplesVariant());

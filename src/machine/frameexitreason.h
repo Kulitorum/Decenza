@@ -137,7 +137,7 @@ inline Result inferReason(const Inputs& in)
     return r;
 }
 
-// Printed after a phase label by every shot graph (live, history, web).
+// Printed after a step label by the graphs that do not show step endings.
 inline QString markerSuffix(const QString& reason)
 {
     if (reason == QLatin1String("weight")) return QStringLiteral(" [W]");
@@ -158,28 +158,18 @@ inline QVariantMap limitReached(const ProfileFrame& step, const QString& reason,
         return step.exitWeight > 0 ? QVariantMap{{QStringLiteral("weightG"), step.exitWeight}}
                                    : QVariantMap{};
 
-    QString key;
-    double threshold = 0.0;
     const bool over = step.exitType.endsWith(QLatin1String("_over"));
     const bool onPressure = step.exitType.startsWith(QLatin1String("pressure"));
-    if (step.exitType == QLatin1String("pressure_over")) {
-        key = QStringLiteral("pressureOverBar");
-        threshold = step.exitPressureOver;
-    } else if (step.exitType == QLatin1String("pressure_under")) {
-        key = QStringLiteral("pressureUnderBar");
-        threshold = step.exitPressureUnder;
-    } else if (step.exitType == QLatin1String("flow_over")) {
-        key = QStringLiteral("flowOverMlPerSec");
-        threshold = step.exitFlowOver;
-    } else if (step.exitType == QLatin1String("flow_under")) {
-        key = QStringLiteral("flowUnderMlPerSec");
-        threshold = step.exitFlowUnder;
-    }
-    const QVariantMap sensorLimit = key.isEmpty() ? QVariantMap{} : QVariantMap{{key, threshold}};
+    const double threshold = step.getTriggerVal();
+    QVariantMap sensorLimit;
+    if (step.exitIf && onPressure)
+        sensorLimit.insert(over ? QStringLiteral("pressureOverBar") : QStringLiteral("pressureUnderBar"), threshold);
+    else if (step.exitIf && step.exitType.startsWith(QLatin1String("flow")))
+        sensorLimit.insert(over ? QStringLiteral("flowOverMlPerSec") : QStringLiteral("flowUnderMlPerSec"), threshold);
 
     if (reason == QLatin1String("pressure") || reason == QLatin1String("flow")) return sensorLimit;
 
-    // Step times are read off ~0.25 s samples, so a step can look that much short of its time.
+    // Step times are read off samples up to ~0.25 s apart, so a step can look that much short of its time.
     if (reason == QLatin1String("time") && endSec - startSec >= step.seconds * 0.95 - 0.25)
         return {{QStringLiteral("durationSec"), step.seconds}};
 
@@ -207,7 +197,7 @@ inline QVariantMap limitReached(const ProfileFrame& step, const QString& reason,
 // How a shot ended, for its last step.
 struct ShotStop {
     QString stoppedBy;  // as ShotRecord::stoppedBy
-    double targetWeightG = 0.0;
+    double targetWeightG = 0.0;  // when it stopped: a tap during the shot can move the target
     double targetVolumeMl = 0.0;
     double endSec = 0.0;
 };
@@ -225,9 +215,10 @@ inline QVariantMap lastStepEnd(const ProfileFrame& step, bool finalStep, double 
     if (stop.stoppedBy == QLatin1String("manual")) return stopped;
 
     const QVariantMap limit = limitReached(step, QStringLiteral("time"), startSec, stop.endSec, pressure, flow);
-    // "profileEnd" also covers a stop at the machine. Unknown when the profile's final step has a
-    // sensor exit, which may have ended it.
-    if (limit.isEmpty() && !(finalStep && step.exitIf) && stop.stoppedBy == QLatin1String("profileEnd"))
+    // "profileEnd" also covers a stop at the machine. Unknown when the profile's final step has an
+    // exit of its own, which may have ended it.
+    const bool ownExit = finalStep && (step.exitIf || step.exitWeight > 0);
+    if (limit.isEmpty() && !ownExit && stop.stoppedBy == QLatin1String("profileEnd"))
         return stopped;
     return limit;
 }

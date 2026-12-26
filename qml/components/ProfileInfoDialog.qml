@@ -11,6 +11,8 @@ DecenzaDialog {
     property alias brewTemperatureC: info.brewTemperatureC
     property alias brewWeightG: info.brewWeightG
 
+    title: TranslationManager.translate("profileinfo.title", "Profile Info")
+    header: null
     parent: Overlay.overlay
     anchors.centerIn: parent
     width: Math.min(Theme.scaled(700), (parent ? parent.width : Theme.scaled(700)) * 0.95)
@@ -21,6 +23,9 @@ DecenzaDialog {
     topPadding: padding
 
     onAboutToShow: info.load()
+    onOpened: closeButton.forceActiveFocus()
+    // Or each change in Brew Settings would redraw the hidden graph.
+    onClosed: info.loadedProfile = null
 
     background: Rectangle {
         color: Theme.backgroundColor
@@ -55,6 +60,7 @@ DecenzaDialog {
             }
 
             AccessibleButton {
+                id: closeButton
                 text: TranslationManager.translate("common.button.close", "Close")
                 accessibleName: text
                 onClicked: root.close()

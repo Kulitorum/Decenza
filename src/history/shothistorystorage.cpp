@@ -1221,7 +1221,8 @@ QJsonObject ShotHistoryStorage::pointsToJsonObject(const QVector<QPointF>& point
     return obj;
 }
 
-QByteArray ShotHistoryStorage::compressSampleData(ShotDataModel* shotData, const QString& phaseSummariesJson)
+QByteArray ShotHistoryStorage::compressSampleData(ShotDataModel* shotData, const QString& phaseSummariesJson,
+                                                  double targetWeightAtStop)
 {
     QJsonObject root;
 
@@ -1253,6 +1254,8 @@ QByteArray ShotHistoryStorage::compressSampleData(ShotDataModel* shotData, const
     if (!phaseSummariesJson.isEmpty()) {
         root["phaseSummaries"] = QJsonDocument::fromJson(phaseSummariesJson.toUtf8()).array();
     }
+    if (targetWeightAtStop > 0)
+        root["targetWeightAtStop"] = targetWeightAtStop;
 
     QByteArray json = QJsonDocument(root).toJson(QJsonDocument::Compact);
     return qCompress(json, 9);
@@ -1324,6 +1327,7 @@ void ShotHistoryStorage::decompressSampleData(const QByteArray& blob, ShotRecord
         record->phaseSummariesJson = QString::fromUtf8(
             QJsonDocument(root["phaseSummaries"].toArray()).toJson(QJsonDocument::Compact));
     }
+    record->targetWeightAtStop = root["targetWeightAtStop"].toDouble();
 
     // These curves are pure functions of pressure/flow, so recompute them rather
     // than trust the formula that stored them (recompute-shot-curves-on-load).
@@ -1492,7 +1496,7 @@ qint64 ShotHistoryStorage::saveShot(ShotDataModel* shotData,
     }
 
     // Main thread: reads the QObject's data vectors.
-    data.compressedSamples = compressSampleData(shotData, data.phaseSummariesJson);
+    data.compressedSamples = compressSampleData(shotData, data.phaseSummariesJson, metadata.targetWeightAtStop);
     data.sampleCount = static_cast<int>(shotData->pressureData().size());
 
     QVariantList markers = shotData->phaseMarkersVariant();
@@ -2895,7 +2899,9 @@ ShotRecord ShotHistoryStorage::loadShotRecordStatic(QSqlDatabase& db, qint64 sho
     {
         const AnalysisInputs inputs = prepareAnalysisInputs(record.profileKbId, record.profileJson);
         FrameExit::markStepEndings(record.phases, inputs.steps,
-            FrameExit::ShotStop{record.stoppedBy, record.targetWeight, inputs.targetVolumeMl, record.summary.duration},
+            FrameExit::ShotStop{record.stoppedBy,
+                                record.targetWeightAtStop > 0 ? record.targetWeightAtStop : record.targetWeight,
+                                inputs.targetVolumeMl, record.summary.duration},
             record.pressure, record.flow);
         if (!record.pressure.isEmpty() && !record.phases.isEmpty())
             computePhaseSummaries(record);

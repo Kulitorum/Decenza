@@ -102,11 +102,13 @@ ScrollView {
                 font: Theme.titleFont
                 color: Theme.textColor
                 wrapMode: Text.Wrap
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
             }
 
             Text {
                 visible: (profileInfo.profileData?.author?.length ?? 0) > 0
+                textFormat: Text.PlainText
                 text: TranslationManager.translate("profileinfo.by", "by") + " " + (profileInfo.profileData?.author ?? "")
                 font: Theme.labelFont
                 color: Theme.textSecondaryColor
@@ -136,13 +138,16 @@ ScrollView {
                 visible: !profileInfo.profileData || !profileInfo.profileData.steps || profileInfo.profileData.steps.length === 0
                 text: profileInfo.detailError
                     ? TranslationManager.translate("profileinfo.loadError", "Profile details could not be loaded")
-                    : TranslationManager.translate("profileinfo.noData", "No profile data")
+                    : profileInfo.detailRequestId
+                        ? TranslationManager.translate("common.loading", "Loading…")
+                        : TranslationManager.translate("profileinfo.noData", "No profile data")
                 font: Theme.bodyFont
                 color: Theme.textSecondaryColor
             }
         }
 
         StepsCard {
+            id: stepsCard
             Layout.fillWidth: true
             profileSteps: profileInfo.steps
         }
@@ -199,7 +204,7 @@ ScrollView {
 
                 SettingRow {
                     label: TranslationManager.translate("profileinfo.temperature", "Temperature:")
-                    value: profileInfo.profileData ? Theme.cToDisplay(profileInfo.profileData.espresso_temperature || 0).toFixed(1) + " " + Theme.tempUnitSuffix() : "-"
+                    value: profileInfo.profileData ? stepsCard.temperature(profileInfo.profileData.espresso_temperature || 0) : "-"
                 }
 
                 SettingRow {

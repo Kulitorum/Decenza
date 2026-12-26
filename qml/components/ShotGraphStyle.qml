@@ -5,6 +5,7 @@ QtObject {
     property real scale: 1
     property bool fahrenheit: false
     property font captionFont
+    property color textColor: "#ffffff"
     property color textSecondaryColor: "#c0c5e3"
     property color surfaceColor: "#20262c"
     property color pressureColor: "#18c37e"
@@ -29,6 +30,7 @@ QtObject {
     property string weightAxisAnnouncement: "Right axis: Weight. Tap for Temperature"
     property string flowAxisAnnouncement: "Right axis: Flow. Tap for Weight"
     property string temperatureAxisAnnouncement: "Right axis: Temperature. Tap for Flow"
+    property string endMarkerAnnouncement: "End marker. Weight at stop: %1 grams. Final settled weight: %2 grams. Drip amount: %3 grams."
     property string flowUnit: "mL/s"
     property string temperatureUnit: "°C"
     property var translate: (key, fallback) => fallback

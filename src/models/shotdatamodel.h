@@ -58,7 +58,7 @@ public:
     QVariantList portalSamplesVariant() const { return PortalSamples::toVariant(m_portalSamples); }
     const QVector<PortalSample>& portalSamples() const { return m_portalSamples; }
     QVariantList phaseMarkersVariant() const;
-    // `steps` is the running profile's; no `stop` while the shot runs. Not a slot: moc would need both types complete.
+    // `steps` is the running profile's; no `stop` while the shot runs.
     void markStepEndings(const QList<ProfileFrame>& steps, const std::optional<FrameExit::ShotStop>& stop);
     QVariantList pressureGoalPointsVariant() const;
     QVariantList flowGoalPointsVariant() const;

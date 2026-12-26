@@ -3740,9 +3740,11 @@ void MainController::markLiveShotStop()
     const Profile& profile = m_profileManager->currentProfile();
     const double endSec = m_timingController && m_timingController->extractionDuration() > 0
         ? m_timingController->extractionDuration() : m_shotDataModel->rawTime();
+    const double targetAtStop = m_timingController ? m_timingController->targetWeightAtStop() : 0.0;
     m_shotDataModel->markStepEndings(profile.steps(), FrameExit::ShotStop{
         shotStoppedBy(),
-        m_profileManager->hasShotSnapshot() ? m_profileManager->latchedTargetG() : profile.targetWeight(),
+        targetAtStop > 0 ? targetAtStop
+            : m_profileManager->hasShotSnapshot() ? m_profileManager->latchedTargetG() : profile.targetWeight(),
         profile.targetVolume(), endSec});
 }
 
@@ -3941,7 +3943,7 @@ void MainController::softStopSteam() {
 
 void MainController::reportShotStopReason(const QString& reason) {
     // #1161: only stored — the stop command itself is issued by the QML/device
-    // path. onShotEnded() maps this to the persisted stoppedBy, with SAW/SAV
+    // path. shotStoppedBy() maps this to the persisted stoppedBy, with SAW/SAV
     // C++ state taking precedence.
     m_pendingStopReason = reason;
 }
@@ -4317,6 +4319,8 @@ void MainController::onShotEnded() {
     // computeAutoFlowCalibration() above may have just changed. 0 means the
     // shot never latched, and saves as NULL.
     metadata.flowCalibration = shotFlowCalibration;
+    if (m_timingController)
+        metadata.targetWeightAtStop = m_timingController->targetWeightAtStop();
 
     const QString stoppedBy = shotStoppedBy();
     markLiveShotStop();

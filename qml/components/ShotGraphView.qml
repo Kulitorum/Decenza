@@ -349,7 +349,7 @@ Item {
                 pixelSize: chart.graphStyle.scaled(18)
                 maxLength: markerDelegate.height - chart.graphStyle.scaled(16)
                 nameBold: !isStep
-                nameColor: markerDelegate.isStart ? chart.graphStyle.accentColor : (markerDelegate.isEnd ? chart.graphStyle.stopMarkerColor : Qt.rgba(1, 1, 1, 0.8))
+                nameColor: markerDelegate.isStart ? chart.graphStyle.accentColor : (markerDelegate.isEnd ? chart.graphStyle.stopMarkerColor : Qt.alpha(chart.graphStyle.textColor, 0.8))
                 x: chart.graphStyle.scaled(4)
                 y: chart.graphStyle.scaled(8) + width
                 Accessible.ignored: true
@@ -366,9 +366,7 @@ Item {
                     var stopWeight = chart.graphData.weightAtStop.toFixed(1)
                     var finalWeight = chart.graphData.finalWeight.toFixed(1)
                     var diff = (chart.graphData.finalWeight - chart.graphData.weightAtStop).toFixed(1)
-                    return "End marker. Weight at stop: " + stopWeight + " grams. " +
-                           "Final settled weight: " + finalWeight + " grams. " +
-                           "Drip amount: " + diff + " grams."
+                    return chart.graphStyle.endMarkerAnnouncement.arg(stopWeight).arg(finalWeight).arg(diff)
                 }
                 accessibilityItem: markerDelegate
                 accessibilityEnabled: chart.accessibilityEnabled

@@ -163,6 +163,9 @@ struct ShotRecord {
     // rename); the JSON projection emits `targetWeightG`.
     double temperatureOverride = 0.0;
     double targetWeight = 0.0;
+    // The target a weight stop used, which a tap during the shot can move off targetWeight.
+    // 0 = no weight stop, or a shot saved before this was kept. Stored in the sample blob.
+    double targetWeightAtStop = 0.0;
 
     // Yield anchor provenance (add-yield-ratio-anchor): the anchor that
     // PRODUCED targetWeight — intent alongside the outcome above. mode is

@@ -156,7 +156,6 @@ LayoutWidgetItem {
                     maxTime: root.shotData.durationSec || 60
                     showLabels: root.shotShowLabels
                     showPhaseLabels: root.shotShowPhaseLabels
-                    showEndingValues: Settings.graph.showStepEndings
                 }
             }
         }

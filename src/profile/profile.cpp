@@ -1814,7 +1814,7 @@ bool Profile::stepVolumeCanEnd(qsizetype index) const
 {
     const ProfileFrame& step = m_steps.at(index);
     if (step.volume <= 0) return false;
-    // A flow setpoint is a U8P4 byte, so 16 mL/s is more than the machine can be asked for.
+    // With no flow limit, 16 mL/s: faster than a shot runs, so a volume it cannot reach is a placeholder.
     double maxFlow = 16.0;
     if (step.isFlowControl()) {
         maxFlow = step.flow;

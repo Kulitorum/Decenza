@@ -113,8 +113,12 @@ QVariantMap ProfileEditModel::toVariantMap(const Profile& profile)
 
     QVariantList steps;
     steps.reserve(profile.steps().size());
-    for (const ProfileFrame& frame : profile.steps())
-        steps.append(frameToMap(frame));
+    for (qsizetype i = 0; i < profile.steps().size(); ++i) {
+        QVariantMap step = frameToMap(profile.steps().at(i));
+        // Derived, for display. fromVariantMap ignores it.
+        step.insert(QStringLiteral("volume_can_end"), profile.stepVolumeCanEnd(i));
+        steps.append(step);
+    }
     result.insert(QStringLiteral("steps"), steps);
     // This source document carries ecosystem fields that the editor does not
     // expose. The draft reuses it as its lossless base when applying UI edits.

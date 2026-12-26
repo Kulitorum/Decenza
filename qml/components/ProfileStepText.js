@@ -93,7 +93,7 @@ function ending(step, translate) {
     if (step.exit_weight > 0)
         ends.push(translate("profileStep.weight", "weight %1").arg(
             number(step.exit_weight) + " " + translate("common.unit.grams", "g")))
-    if (step.volume > 0)
+    if (step.volume_can_end)
         ends.push(translate("profileStep.volume", "volume %1").arg(
             number(step.volume) + " " + translate("common.unit.milliliters", "mL")))
     var time = number(step.seconds) + " " + translate("common.unit.seconds", "s")
@@ -162,4 +162,10 @@ function quantityColor(quantity, style) {
     case "weight": return style.weightColor
     default: return style.textSecondaryColor
     }
+}
+
+// What a step's label sits on. A light theme's surface stays as it is: darkened, it is a mid grey
+// that the curve colours barely show on.
+function labelPlate(style) {
+    return style.textColor.hslLightness > 0.5 ? Qt.darker(style.surfaceColor, 1.5) : style.surfaceColor
 }

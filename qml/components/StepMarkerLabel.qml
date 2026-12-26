@@ -12,7 +12,7 @@ Item {
     required property int pixelSize
     // A long name gives way to the ending when the plot is too short for both.
     required property real maxLength
-    property color nameColor: Qt.rgba(1, 1, 1, 0.8)
+    property color nameColor: Qt.alpha(label.style.textColor, 0.8)
     property bool nameBold: false
 
     readonly property real endingRoom: label.ending ? endingText.implicitWidth + label.style.scaled(6) : 0
@@ -25,7 +25,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         anchors.margins: label.style.scaled(-2)
-        color: Qt.darker(label.style.surfaceColor, 1.5)
+        color: ProfileStepText.labelPlate(label.style)
         radius: label.style.scaled(2)
     }
 
@@ -41,7 +41,7 @@ Item {
         Accessible.ignored: true
     }
 
-    // Bold: the weight curve's brown is only 3.3:1 on a card.
+    // Bold: the pressure and weight curves are only 3 to 4:1 on the plate, by theme.
     Text {
         id: endingText
         visible: !!label.ending

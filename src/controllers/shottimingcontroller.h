@@ -58,6 +58,9 @@ public:
     // which every settle-end path clears *before* emitting shotProcessingReady, so
     // the synchronous save would read false.
     bool wasSawTriggered() const { return m_stopAtWeightTriggered; }
+    // The target the last weight stop used, 0 without one. Not the start-of-shot target when it
+    // was changed during the shot.
+    double targetWeightAtStop() const { return m_targetWeightAtStop; }
 
     // Data ingestion
     void onShotSample(const ShotSample& sample, double pressureGoal, double flowGoal,

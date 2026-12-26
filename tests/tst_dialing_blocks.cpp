@@ -2690,7 +2690,9 @@ private slots:
         };
         const QJsonObject root{{QStringLiteral("pressure"), series(pr)}, {QStringLiteral("flow"), series(fl)},
                                {QStringLiteral("weight"), series(wt)}, {QStringLiteral("pressureGoal"), series(pg)},
-                               {QStringLiteral("flowGoal"), series(fg)}};
+                               {QStringLiteral("flowGoal"), series(fg)},
+                               // Saved shots carry their save-time summaries; a load recomputes them.
+                               {QStringLiteral("phaseSummaries"), QJsonArray{QJsonObject{{"name", "stored"}}}}};
         QSqlQuery q(db);
         q.prepare(QStringLiteral("INSERT INTO shot_samples (shot_id, sample_count, data_blob) VALUES (?, ?, ?)"));
         q.addBindValue(id);
@@ -2733,13 +2735,27 @@ private slots:
             QCOMPARE(summaries[1].toMap().value("endedBy"), phases[1].toMap().value("endedBy"));
 
             // The last step ends with whatever stopped the shot.
+            QVERIFY(q.exec(QStringLiteral("UPDATE shots SET final_weight = 37.4, "
+                                          "profile_json = json_set(profile_json, '$.target_volume', '50.0')")));
             const QVariantMap stopped{{"stopped", true}};
             const QList<std::pair<QString, QVariantMap>> stops{
-                {"weight", {{"weightG", 36.0}}}, {"manual", stopped}, {"profileEnd", stopped}};
+                {"weight", {{"weightG", 36.0}}}, {"volume", {{"volumeMl", 50.0}}},
+                {"manual", stopped}, {"profileEnd", stopped}};
             for (const auto& [stoppedBy, endedBy] : stops) {
                 QVERIFY(q.exec(QStringLiteral("UPDATE shots SET stopped_by = '%1'").arg(stoppedBy)));
                 QCOMPARE(projectionForShot(db, id).phases[2].toMap().value("endedBy").toMap(), endedBy);
             }
+            // +5 g during the shot: it stopped at the moved target, not the one it started with.
+            QVERIFY(q.exec(QStringLiteral("SELECT data_blob FROM shot_samples")) && q.next());
+            QJsonObject blob = QJsonDocument::fromJson(qUncompress(q.value(0).toByteArray())).object();
+            blob["targetWeightAtStop"] = 41.0;
+            q.prepare(QStringLiteral("UPDATE shot_samples SET data_blob = ?"));
+            q.addBindValue(qCompress(QJsonDocument(blob).toJson(QJsonDocument::Compact)));
+            QVERIFY(q.exec());
+            QVERIFY(q.exec(QStringLiteral("UPDATE shots SET stopped_by = 'weight'")));
+            QCOMPARE(projectionForShot(db, id).phases[2].toMap().value("endedBy").toMap(),
+                     (QVariantMap{{"weightG", 41.0}}));
+            QVERIFY(q.exec(QStringLiteral("UPDATE shots SET stopped_by = 'profileEnd'")));
             // Pouring's own limit is 127 s.
             QVERIFY(q.exec(QStringLiteral("UPDATE shots SET duration_seconds = 134")));
             QCOMPARE(projectionForShot(db, id).phases[2].toMap().value("endedBy").toMap(),

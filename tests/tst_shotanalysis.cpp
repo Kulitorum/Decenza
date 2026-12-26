@@ -216,12 +216,17 @@ private slots:
         QTest::addColumn<double>("pressureAfter");
         QTest::addColumn<QVariantMap>("expected");
 
-        // A 25 s step pouring 8 mL/s at 1 bar with exits at 3 bar, 2 mL/s, 5 g and 60 mL.
+        // A 25 s step pouring 8 mL/s at 1 bar with exits over 3 bar and 6 mL/s, under 0.5 bar and 2 mL/s,
+        // and at 5 g and 60 mL.
         const QVariantMap pressure{{QStringLiteral("pressureOverBar"), 3.0}};
         const QVariantMap volume{{QStringLiteral("volumeMl"), 60.0}};
         QTest::newRow("confirmed pressure") << "pressure_over" << "pressure" << 5.0 << 1.0 << pressure;
         QTest::newRow("confirmed flow") << "flow_under" << "flow" << 5.0 << 1.0
             << QVariantMap{{QStringLiteral("flowUnderMlPerSec"), 2.0}};
+        QTest::newRow("confirmed pressure under") << "pressure_under" << "pressure" << 5.0 << 1.0
+            << QVariantMap{{QStringLiteral("pressureUnderBar"), 0.5}};
+        QTest::newRow("flow seen just after") << "flow_over" << "flow_unconfirmed" << 5.0 << 1.0
+            << QVariantMap{{QStringLiteral("flowOverMlPerSec"), 6.0}};
         QTest::newRow("weight") << "pressure_over" << "weight" << 5.0 << 1.0
             << QVariantMap{{QStringLiteral("weightG"), 5.0}};
         QTest::newRow("full time") << "" << "time" << 24.6 << 1.0
@@ -246,6 +251,8 @@ private slots:
         step.exitIf = !exitType.isEmpty();
         step.exitType = exitType;
         step.exitPressureOver = 3.0;
+        step.exitPressureUnder = 0.5;
+        step.exitFlowOver = 6.0;
         step.exitFlowUnder = 2.0;
         step.exitWeight = 5.0;
         step.volume = 60.0;
@@ -254,6 +261,19 @@ private slots:
         pressure += flatSeries(endSec, endSec + 1.0, pressureAfter);
         QCOMPARE(FrameExit::limitReached(step, reason, 0.0, endSec, pressure, flatSeries(0.0, endSec + 1.0, 8.0)),
                  expected);
+    }
+
+    // The profile ran out, so a final step with an exit of its own may have ended on it.
+    void finalStepWithItsOwnExitIsNotCalledStopped()
+    {
+        const FrameExit::ShotStop stop{QStringLiteral("profileEnd"), 39.0, 0.0, 20.0};
+        ProfileFrame step;
+        step.seconds = 25.0;
+        const QVariantMap stopped{{QStringLiteral("stopped"), true}};
+        QCOMPARE(FrameExit::lastStepEnd(step, true, 0.0, stop, {}, {}), stopped);
+        step.exitWeight = 45.0;
+        QCOMPARE(FrameExit::lastStepEnd(step, true, 0.0, stop, {}, {}), QVariantMap{});
+        QCOMPARE(FrameExit::lastStepEnd(step, false, 0.0, stop, {}, {}), stopped);
     }
 
     // FrameExit::inferReason ----------------------------------------------

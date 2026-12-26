@@ -642,7 +642,8 @@ private:
 
     bool createTables();
     bool runMigrations();
-    QByteArray compressSampleData(ShotDataModel* shotData, const QString& phaseSummariesJson = QString());
+    QByteArray compressSampleData(ShotDataModel* shotData, const QString& phaseSummariesJson = QString(),
+                                  double targetWeightAtStop = 0.0);
     // outCorrectedBlob (when non-null): set to a recompressed blob when the
     // recomputed derived curves differ from what was stored, left empty
     // (cleared) otherwise. Callers on a DB connection use this to self-heal

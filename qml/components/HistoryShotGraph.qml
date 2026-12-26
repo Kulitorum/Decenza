@@ -22,11 +22,11 @@ Item {
 
     property bool showLabels: true
     property bool showPhaseLabels: true
-    // What ended each step: a value on its own label, in place of a letter on the next step's.
+    // The letter for what ended a step, on the next step's label. Step Endings replaces it.
     property bool showEndingLetters: true
-    property bool showEndingValues: false
 
-    // Series visibility binds straight to Settings.graph, so a toggle reaches every instance.
+    // These and series visibility bind straight to Settings.graph, so a toggle reaches every instance.
+    readonly property bool showEndingValues: Settings.graph.showStepEndings
 
     property bool advancedMode: Settings.graph.advancedMode
 
@@ -662,7 +662,7 @@ Item {
                 pixelSize: Theme.scaled(14)
                 maxLength: markerDelegate.height - Theme.scaled(12)
                 nameBold: markerDelegate.isStart
-                nameColor: markerDelegate.isStart ? Theme.accentColor : Qt.rgba(1, 1, 1, 0.8)
+                nameColor: markerDelegate.isStart ? Theme.accentColor : Qt.alpha(Theme.textColor, 0.8)
                 x: Theme.scaled(3)
                 y: Theme.scaled(6) + width
                 Accessible.role: Accessible.StaticText

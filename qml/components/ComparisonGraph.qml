@@ -333,7 +333,7 @@ Item {
             tickInterval: 10
             subTickCount: 0
             labelFormat: "%.0f"
-            titleText: "Time (s)"
+            titleText: TranslationManager.translate("graph.axis.time", "Time (s)")
         }
 
         // Expanded so resistance/conductance/Darcy do not clip.
@@ -517,6 +517,14 @@ Item {
                 text: phaseLabel.ending?.text ?? ""
                 font: phaseEndingMetrics.font
                 color: ProfileStepText.quantityColor(phaseLabel.ending?.quantity ?? "", Theme)
+
+                Rectangle {
+                    z: -1
+                    anchors.fill: parent
+                    anchors.margins: Theme.scaled(-1)
+                    radius: Theme.scaled(2)
+                    color: ProfileStepText.labelPlate(Theme)
+                }
             }
         }
     }

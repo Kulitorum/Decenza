@@ -360,6 +360,10 @@ public:
     bool isReadOnly() const { return m_readOnly == 1; }
 
 
+    // Whether step `index`'s volume limit can end it before its time does. Many steps carry a
+    // placeholder limit, often 500 mL, that they cannot pour in their time.
+    bool stepVolumeCanEnd(qsizetype index) const;
+
     // === AI Description ===
     // For AI analysis
     QString describeFrames() const;
@@ -516,10 +520,6 @@ private:
     // Frames for serialization, materializing simple (settings_2a/2b) profiles
     // that carry their frames implicitly. const-safe (no mutation of m_steps).
     QVector<ProfileFrame> materializedSteps() const;
-
-    // Whether step `index`'s volume limit can end it before its time does. Many steps carry a
-    // placeholder limit, often 500 mL, that they cannot pour in their time.
-    bool stepVolumeCanEnd(qsizetype index) const;
 
     // Log a portability failure without blocking the write. Called by BOTH write
     // paths — saveToFile() and toJsonString(), the latter being every write on

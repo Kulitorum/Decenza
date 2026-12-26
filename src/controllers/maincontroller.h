@@ -574,6 +574,7 @@ private:
     bool steamPageOperationAllowed(const QString& action);
     void failSteamPageAction(const QString& action, const QString& message);
     void refreshSteamStopState();
+    void markLiveShotStop();  // names what ended the last step on the live graph
 
     void applyAllSettings();
     void applyLoadedShotMetadata(qint64 shotId, const ShotRecord& shotRecord, qint64 matchedBagId,
@@ -678,7 +679,6 @@ private:
     int m_lastFrameNumber = -1;
     double m_filteredGoalPressure = 0.0;
     double m_filteredGoalFlow = 0.0;
-    void markLiveShotStop();  // names what ended the last step on the live graph
     double m_frameStartTime = 0;     // Shot-relative time when current frame started
 
     // ShotSettings drift auto-heal tracking. The written values live on

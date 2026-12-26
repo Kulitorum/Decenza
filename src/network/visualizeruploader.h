@@ -76,6 +76,9 @@ struct ShotMetadata {
     // Latched at shot start (ProfileManager::takeFlowCalibrationLatch()). Local
     // history only. 0 = not recorded; 1.0 is a real multiplier, not unknown.
     double flowCalibration = 0;
+
+    // The target a weight stop used. Local history only. 0 = no weight stop.
+    double targetWeightAtStop = 0;
 };
 
 class VisualizerUploader : public QObject, public ShotUploadDestination {
