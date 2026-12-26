@@ -4,6 +4,7 @@
 Adds a Graph Options menu to the shot graph, with a flow-scale option that also appears on the live espresso screen, sharing one setting between the two surfaces. The menu control is accessible: it announces that it opens a menu, exposes its options' role and state, and is keyboard reachable.
 
 ## Requirements
+
 ### Requirement: Graph Options Menu
 
 The shot detail and post-shot review graphs SHALL present their graph display options in a
@@ -73,3 +74,16 @@ The menu and its options SHALL be operable by screen reader and keyboard.
 - **THEN** the graph options control SHALL be reachable in the page's focus order
 - **AND** every option inside the open menu SHALL be reachable and activatable
 
+### Requirement: Step Endings Option
+
+The graph options menu and, in the chart view, the live screen's extraction view selector SHALL offer Step Endings, one setting separate from advanced curves. While it is on, every graph that names steps SHALL show what ended each step beside that step's name, as a value with its unit.
+
+#### Scenario: First start with the option
+
+- **WHEN** the app starts and the setting has never been stored
+- **THEN** it SHALL start out matching the advanced curves setting
+
+#### Scenario: On without advanced curves
+
+- **WHEN** Step Endings is on and advanced curves is off
+- **THEN** the shot review graph SHALL still name its steps

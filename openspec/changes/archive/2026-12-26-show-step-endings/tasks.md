@@ -11,4 +11,4 @@
 - [x] 2.1 Tests for the step text, the limit that ended a step, the setting and the shot's own stop
 - [x] 2.2 Checked in the web client: a simulated shot live and in review, Profile Info, Brew Settings
 - [x] 2.3 Build and full suite in Qt Creator
-- [ ] 2.4 Manual: written, published when this merges
+- [ ] 2.4 Manual: written. Open when this change was archived: the manual describes what is on `main`, so it is published right after the merge.
