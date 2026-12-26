@@ -116,6 +116,7 @@ private:
     QPointer<BeanUiStateReplica> m_state;
     QMetaObject::Connection m_nodeDestroyed;
     QHash<QString, Pending> m_pending;
+    QList<std::pair<QString, QVariantMap>> m_waiting;
     QHash<QString, QString> m_images, m_links;
     QSet<QString> m_imageLookups;
     int m_imageRevision = 0;

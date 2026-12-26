@@ -7,6 +7,7 @@
 #include <QRemoteObjectNode>
 #include <QUrl>
 #include <utility>
+namespace { constexpr qsizetype kMaximumPending = 128; }
 BeanUiService::BeanUiService(QRemoteObjectNode* node, QObject* parent) : RemoteService(parent) { setNode(node); }
 BeanUiService::~BeanUiService() { if (m_state) disconnect(m_state, nullptr, this, nullptr); }
 bool BeanUiService::ready() const {
@@ -52,7 +53,13 @@ void BeanUiService::setNode(QRemoteObjectNode* node) {
 }
 QString BeanUiService::send(const QString& operation, QVariantMap args, const QString& token) {
     const auto id = ServiceOperation::newId();
-    if (m_pending.size() >= 128) {
+    if (m_pending.size() >= kMaximumPending) {
+        // A bag list builds all its cards at once and each asks for both of these,
+        // so past 64 bags they wait for a free slot. No caller uses their id.
+        if (operation == "ensureImage" || operation == "inspectBagLinks") {
+            m_waiting.append({operation, args});
+            return id;
+        }
         const Pending rejected{operation, token, {}};
         QMetaObject::invokeMethod(this, [this, id, rejected] {
             deliverFailure(id, rejected, tr("Too many bean requests are pending."));
@@ -68,6 +75,10 @@ void BeanUiService::finish(const QString& id, const QString& operation, const QV
     const auto it = m_pending.find(id);
     if (it == m_pending.end() || it->operation != operation) return;
     const auto pending = it.value(); m_pending.erase(it);
+    while (!m_waiting.isEmpty() && m_pending.size() < kMaximumPending) {
+        const auto next = m_waiting.takeFirst();
+        send(next.first, next.second);
+    }
     if (id == m_searchId) m_searchId.clear();
     if (!reason.isEmpty()) {
         deliverFailure(id, pending, reason);
@@ -114,6 +125,7 @@ void BeanUiService::deliverFailure(const QString& id, const Pending& pending, co
 }
 void BeanUiService::failPending() {
     const auto pending = std::exchange(m_pending, QHash<QString, Pending>{});
+    m_waiting.clear(); // The cards ask again once reconnected.
     m_searchId.clear();
     for (auto it=pending.cbegin(); it!=pending.cend(); ++it) {
         const auto id = it.key();
