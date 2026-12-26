@@ -56,7 +56,7 @@ public:
     // WITH EVERY NEW MIGRATION. runMigrations()' blocks keep their own literals —
     // each stamps the version IT introduces — and freshDbCreatesSchema() checks
     // that they reach this total.
-    static constexpr int kCurrentSchemaVersion = 56;
+    static constexpr int kCurrentSchemaVersion = 57;
 
     enum class UpgradeFloorProbe { NoDatabase, Supported, BelowFloor, Unknown };
     // Reads the schema version at `path` through its own connection and writes

@@ -96,12 +96,17 @@ private:
     QHash<qint64, ReadDetail> m_readDetails;
     QHash<QString, QJsonObject> m_roasters;
     QStringList m_importQueue;
+    std::optional<QSet<QString>> m_seenBags; // loadSeenBags() at this pass
+    QSet<QString> m_activeBags;              // what this pass will record
+    QSet<QString> m_unlinkedNames;           // bags here with no Visualizer bag, by visualizerNameKey
+    QSet<QString> m_maybeHere;               // Visualizer bags named like one of those
     void noteIdentity(const QString& example);
     int m_renamed = 0;
     int m_moved = 0;
     int m_skipped = 0;
     int m_imported = 0;
     int m_linked = 0;
+    int m_leftThere = 0;
     QElapsedTimer m_lastAssignmentLog;
     QString m_example;
     QString m_lastRecipeMatch;
@@ -124,6 +129,13 @@ private:
     bool enabled() const;
     qint64 loadCursor() const;
     void saveCursor(qint64 cursor) const;
+    // The bags active on Visualizer at the last completed pass; nullopt before
+    // the account's first. The API gives a bag no creation date, so a bag is
+    // new only by its absence here.
+    std::optional<QSet<QString>> loadSeenBags() const;
+    void saveSeenBags() const;
+    // On Visualizer before this pass: linked to a matching bag here, never imported.
+    bool isOldBag(const QString& id) const { return !m_seenBags || m_seenBags->contains(id); }
     void paced(std::function<void()> send);
 
     void fetchListPage(int page);
