@@ -147,6 +147,10 @@ inline QString markerSuffix(const QString& reason)
     return QString();
 }
 
+// How far past a step's end limitReached looks for the crossing: the machine evaluates its exits
+// faster than it reports, so it can first show in the samples just after.
+inline constexpr int kSamplesAfterStep = 3;
+
 // The limit that ended a recorded step, keyed with its unit ({"pressureOverBar": 3}), or empty
 // when the readings do not show which one it was. inferReason has no volume verdict: a step that
 // poured its volume limit is recorded as "time" or as an unconfirmed sensor exit.
@@ -181,14 +185,12 @@ inline QVariantMap limitReached(const ProfileFrame& step, const QString& reason,
         if (pouredMl >= step.volume * 0.9) return {{QStringLiteral("volumeMl"), step.volume}};
     }
 
-    // The machine evaluates its exits faster than it reports, so the crossing can first show in
-    // the samples just after the step.
     if (reason.endsWith(QLatin1String("_unconfirmed"))) {
         int after = 0;
         for (const QPointF& sample : onPressure ? pressure : flow) {
             if (sample.x() < endSec) continue;
             if (over ? sample.y() >= threshold : sample.y() <= threshold) return sensorLimit;
-            if (++after == 3) break;
+            if (++after == kSamplesAfterStep) break;
         }
     }
     return {};
@@ -224,25 +226,28 @@ inline QVariantMap lastStepEnd(const ProfileFrame& step, bool finalStep, double 
 }
 
 // Sets every marker's endedBy, for a saved shot's markers and the live graph's alike. Without a
-// `stop` the shot is still running, so its last step has not ended.
+// `stop` the shot is still running, so its last step has not ended. Returns whether any changed.
 template <typename Marker>
-void markStepEndings(QList<Marker>& markers, const QList<ProfileFrame>& steps, const std::optional<ShotStop>& stop,
+bool markStepEndings(QList<Marker>& markers, const QList<ProfileFrame>& steps, const std::optional<ShotStop>& stop,
                      const QVector<QPointF>& pressure, const QVector<QPointF>& flow)
 {
+    bool changed = false;
     for (qsizetype i = 0; i < markers.size(); ++i) {
         Marker& marker = markers[i];
         if (marker.frameNumber < 0 || marker.frameNumber >= steps.size()) continue;
         const ProfileFrame& step = steps[marker.frameNumber];
         // The "End" marker some shots carry has no frame.
         const bool last = i + 1 == markers.size() || markers[i + 1].frameNumber < 0;
+        QVariantMap endedBy;
         if (!last)
-            marker.endedBy = limitReached(step, markers[i + 1].transitionReason, marker.time, markers[i + 1].time,
-                                          pressure, flow);
-        else
-            marker.endedBy = stop ? lastStepEnd(step, marker.frameNumber + 1 == steps.size(), marker.time, *stop,
-                                                pressure, flow)
-                                  : QVariantMap{};
+            endedBy = limitReached(step, markers[i + 1].transitionReason, marker.time, markers[i + 1].time,
+                                   pressure, flow);
+        else if (stop)
+            endedBy = lastStepEnd(step, marker.frameNumber + 1 == steps.size(), marker.time, *stop, pressure, flow);
+        changed |= endedBy != marker.endedBy;
+        marker.endedBy = endedBy;
     }
+    return changed;
 }
 
 }  // namespace FrameExit

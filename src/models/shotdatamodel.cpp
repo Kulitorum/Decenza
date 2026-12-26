@@ -172,6 +172,7 @@ void ShotDataModel::clear() {
     m_weightAtStop = 0.0;
 
     m_phaseMarkers.clear();
+    m_samplesToMark = 0;
     m_maxTime = 5.0;
     m_rawTime = 0.0;
     m_lastPumpModeIsFlow = false;
@@ -277,6 +278,12 @@ void ShotDataModel::addSample(double time, double pressure, double flow, double 
     }
 
     m_dirty = true;
+
+    if (m_samplesToMark > 0) {
+        --m_samplesToMark;
+        if (FrameExit::markStepEndings(m_phaseMarkers, m_markedSteps, std::nullopt, m_pressurePoints, m_flowPoints))
+            emit phaseMarkersChanged();
+    }
 }
 
 void ShotDataModel::addWeightSample(double time, double weight, double flowRate) {
@@ -488,8 +495,10 @@ void ShotDataModel::addPhaseMarker(double time, const QString& label, int frameN
 
 void ShotDataModel::markStepEndings(const QList<ProfileFrame>& steps, const std::optional<FrameExit::ShotStop>& stop)
 {
-    FrameExit::markStepEndings(m_phaseMarkers, steps, stop, m_pressurePoints, m_flowPoints);
-    emit phaseMarkersChanged();
+    m_markedSteps = steps;
+    m_samplesToMark = stop ? 0 : FrameExit::kSamplesAfterStep;
+    if (FrameExit::markStepEndings(m_phaseMarkers, steps, stop, m_pressurePoints, m_flowPoints))
+        emit phaseMarkersChanged();
 }
 
 void ShotDataModel::addPortalSample(double time, double ecRaw, double temperatureC,
