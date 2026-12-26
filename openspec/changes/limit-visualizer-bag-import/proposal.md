@@ -10,7 +10,7 @@ The first bag sync imports every active Visualizer bag into the inventory. Visua
 - Later passes import a bag only when it is newly active on Visualizer. A shot here assigned to a bag still imports it at any time.
 - **Narrowed:** a bag already open on Visualizer before the first sync does not appear in Beans until a shot here uses it.
 - A bag deleted here stays deleted.
-- A one-time migration removes the bags the old rule imported and nobody used. Nothing changes on Visualizer.
+- A one-time migration removes the bags the old rule imported and nobody used, if there are at least ten. Nothing changes on Visualizer.
 
 ## Capabilities
 

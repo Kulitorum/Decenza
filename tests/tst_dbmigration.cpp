@@ -1245,8 +1245,8 @@ private slots:
         }
     }
 
-    // Bags already on Visualizer at an account's first bag sync stay there: only
-    // the one matching a bag here is linked. A later one is imported once, and
+    // Bags already on Visualizer at an account's first bag sync stay there,
+    // another roast of a bag here included. A later one is imported once, and
     // does not return after being deleted here.
     void visualizerOldBagsStayThere()
     {
@@ -1255,18 +1255,16 @@ private slots:
         f.bags.initialize(f.path);
         const QString roaster = f.a.visualizerRoasterId;
         f.a.visualizerBagId.clear();
-        f.a.inInventory = false;
         withRawDb(f.path, "viz_old_seed", [&](QSqlDatabase& db) {
             QVERIFY(CoffeeBagStorage::insertBagStatic(db, f.a) > 0);
         });
         auto bag = [&](const char* id, const char* name) {
             return QJsonObject{{"id", id}, {"name", name}, {"roaster_id", roaster}, {"archived_at", QJsonValue::Null}};
         };
-        const auto twin = bag("d1000000-0000-4000-8000-000000000001", "A");
+        auto otherRoast = bag("d1000000-0000-4000-8000-000000000001", "A");
+        otherRoast["roast_date"] = "2026-01-01";
         const auto old = bag("d2000000-0000-4000-8000-000000000002", "Years ago");
         const auto fresh = bag("d3000000-0000-4000-8000-000000000003", "New");
-        auto archived = twin;
-        archived["archived_at"] = "2026-12-15T00:00:00Z";
         const QByteArray brand = json({{"id", roaster}, {"name", "Original"}});
         // Runs one pass over `listed`, answering its reads, and returns the names here.
         auto pass = [&](const QJsonArray& listed, const QList<ScriptedNam::Response>& reads) {
@@ -1287,18 +1285,16 @@ private slots:
             return names;
         };
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(".*Visualizer sync failed.*bag import failed.*"));
-        QCOMPARE(pass({twin, old}, {{{}, QNetworkReply::ConnectionRefusedError}}), QStringList({"A"}));
-        // The last reply answers the push that archives the linked bag, finished here.
-        QCOMPARE(pass({twin, old}, {{json(twin)}, {brand}, {json(archived)}}), QStringList({"A"}));
-        QCOMPARE(pass({archived, old, fresh}, {{json(fresh)}, {brand}}), QStringList({"A", "New"}));
+        QCOMPARE(pass({otherRoast, old}, {{{}, QNetworkReply::ConnectionRefusedError}}), QStringList({"A"}));
+        QCOMPARE(pass({otherRoast, old}, {{json(otherRoast)}, {brand}}), QStringList({"A"}));
+        // Without otherRoast, which would be read again in no fixed order.
+        QCOMPARE(pass({old, fresh}, {{json(fresh)}, {brand}}), QStringList({"A", "New"}));
         withRawDb(f.path, "viz_old_delete", [&](QSqlDatabase& db) {
             QSqlQuery q(db);
-            QVERIFY(q.exec("SELECT visualizer_bag_id FROM bags_current WHERE coffee_name = 'A'") && q.next());
-            QCOMPARE(q.value(0).toString(), twin.value("id").toString());
             QVERIFY(q.exec("PRAGMA foreign_keys = ON") && q.exec("DELETE FROM coffee_bags WHERE id IN "
                            "(SELECT id FROM bags_current WHERE coffee_name = 'New')"));
         });
-        QCOMPARE(pass({archived, old, fresh}, {}), QStringList({"A"}));
+        QCOMPARE(pass({old, fresh}, {}), QStringList({"A"}));
     }
 
     void visualizerRoasterFailure_data() { scenarios({"list", "create"}); }
@@ -2307,7 +2303,9 @@ private slots:
         };
         withRawDb(path, "v57_seed", [&](QSqlDatabase& db) {
             QSqlQuery q(db);
-            for (const QString& name : changes.keys() + QStringList{"unused", "unused too"}) {
+            QStringList names = changes.keys();
+            for (int i = 0; i < 10; ++i) names << QString("unused %1").arg(i);
+            for (const QString& name : std::as_const(names)) {
                 CoffeeBag bag;
                 bag.roasterName = "Roaster";
                 bag.coffeeName = name;
@@ -2318,20 +2316,26 @@ private slots:
                 if (changes.contains(name))
                     QVERIFY2(q.exec(changes.value(name).arg(id)), qPrintable(q.lastError().text()));
             }
-            QVERIFY(q.exec("UPDATE schema_version SET version = 56"));
         });
-        { ShotHistoryStorage s; initAndClose(path, s); }
-        withRawDb(path, "v57_verify", [&](QSqlDatabase& db) {
-            QCOMPARE(getSchemaVersion(db), ShotHistoryStorage::kCurrentSchemaVersion);
-            QSqlQuery q(db);
-            QVERIFY(q.exec("SELECT coffee_name FROM bean_values"));
-            QStringList kept;
-            while (q.next()) kept << q.value(0).toString();
-            QStringList expected = changes.keys();
-            kept.sort();
-            expected.sort();
-            QCOMPARE(kept, expected);
-        });
+        // The second run finds only "later" unused: with the import all gone or
+        // in use, a lone bag must not be taken for it.
+        for (int run = 0; run < 2; ++run) {
+            withRawDb(path, "v57_rewind", [&](QSqlDatabase& db) {
+                QVERIFY(QSqlQuery(db).exec("UPDATE schema_version SET version = 56"));
+            });
+            { ShotHistoryStorage s; initAndClose(path, s); }
+            withRawDb(path, "v57_verify", [&](QSqlDatabase& db) {
+                QCOMPARE(getSchemaVersion(db), ShotHistoryStorage::kCurrentSchemaVersion);
+                QSqlQuery q(db);
+                QVERIFY(q.exec("SELECT coffee_name FROM bean_values"));
+                QStringList kept;
+                while (q.next()) kept << q.value(0).toString();
+                QStringList expected = changes.keys();
+                kept.sort();
+                expected.sort();
+                QCOMPARE(kept, expected);
+            });
+        }
     }
 
     // Migration 56 (version-coffee-bags): each shot links a row holding what
