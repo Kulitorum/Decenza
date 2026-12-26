@@ -51,7 +51,7 @@ T.Page {
                 Layout.preferredHeight: Theme.scaled(300)
                 Layout.minimumHeight: Theme.scaled(180)
 
-                theme: DecenzaGraphsTheme {}
+                theme: DecenzaGraphsTheme { graphStyle: Theme }
 
                 axisX: timeAxis
                 axisY: valueAxis

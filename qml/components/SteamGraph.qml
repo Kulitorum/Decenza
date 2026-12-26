@@ -74,7 +74,7 @@ Item {
         // Room for the manual temperature labels; Qt Graphs reserves no right margin.
         anchors.rightMargin: Theme.scaled(55)
         anchors.topMargin: Theme.scaled(10)
-        theme: DecenzaGraphsTheme {}
+        theme: DecenzaGraphsTheme { graphStyle: Theme }
 
         axisX: timeAxis
         axisY: pressureAxis

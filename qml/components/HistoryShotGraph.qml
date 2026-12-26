@@ -439,7 +439,7 @@ Item {
         id: graphsView
         anchors.fill: parent
         anchors.rightMargin: portalOverlay.labelWidth + (chart.showLabels ? Theme.scaled(portalOverlay.hasVisibleData ? 55 : 35) : 0)
-        theme: DecenzaGraphsTheme {}
+        theme: DecenzaGraphsTheme { graphStyle: Theme }
 
         axisX: timeAxis
         axisY: pressureAxis

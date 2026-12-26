@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtGraphs
+import Decenza
 import "GraphUtils.js" as GraphUtils
 import "ProfileStepText.js" as ProfileStepText
 
@@ -115,25 +116,7 @@ Item {
         // right margin.
         anchors.rightMargin: chart.graphStyle.scaled(55) + chart.portalLabelWidth
         anchors.topMargin: chart.graphStyle.scaled(10)
-        theme: GraphsTheme {
-            // Fixed, as in DecenzaGraphsTheme.
-            colorScheme: GraphsTheme.ColorScheme.Dark
-            backgroundColor: "transparent"
-            plotAreaBackgroundColor: Qt.darker(chart.graphStyle.surfaceColor, 1.6)
-            grid.mainColor: Qt.rgba(1, 1, 1, 0.35)
-            grid.subColor: Qt.rgba(1, 1, 1, 0.18)
-            grid.mainWidth: 1
-            grid.subWidth: 1
-            axisX.mainColor: Qt.rgba(1, 1, 1, 0.85)
-            axisY.mainColor: Qt.rgba(1, 1, 1, 0.85)
-            axisX.mainWidth: 1
-            axisY.mainWidth: 1
-            axisX.subWidth: 0
-            axisY.subWidth: 0
-            labelTextColor: chart.graphStyle.textSecondaryColor
-            axisXLabelFont: chart.graphStyle.captionFont
-            axisYLabelFont: chart.graphStyle.captionFont
-        }
+        theme: DecenzaGraphsTheme { graphStyle: chart.graphStyle }
 
         axisX: timeAxis
         axisY: pressureAxis

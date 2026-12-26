@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtGraphs
 import Decenza
+import "GraphUtils.js" as GraphUtils
 
 // Profile editor preview. The outer Item holds the frame overlays and legend as
 // siblings of the GraphsView: children of it would be swallowed by its paint.
@@ -98,7 +99,7 @@ Item {
         // small window. The top one clears half of the highest axis label.
         marginTop: Theme.scaled(8)
         marginBottom: 0
-        theme: DecenzaGraphsTheme {}
+        theme: DecenzaGraphsTheme { graphStyle: Theme }
 
         axisX: timeAxis
         axisY: pressureAxis
@@ -214,13 +215,12 @@ Item {
                         if (frameDelegate.index === chart.selectedFrameIndex) {
                             return Qt.rgba(Theme.accentColor.r, Theme.accentColor.g, Theme.accentColor.b, 0.3)
                         }
-                        return frameDelegate.index % 2 === 0 ?
-                            Qt.rgba(1, 1, 1, 0.05) :
-                            Qt.rgba(1, 1, 1, 0.02)
+                        const opacity = frameDelegate.index % 2 === 0 ? 0.05 : 0.02
+                        return GraphUtils.plotLine(Theme, opacity, opacity)
                     }
                     border.width: frameDelegate.index === chart.selectedFrameIndex ? Theme.scaled(2) : Theme.scaled(1)
                     border.color: frameDelegate.index === chart.selectedFrameIndex ?
-                        Theme.accentColor : Qt.rgba(1, 1, 1, 0.2)
+                        Theme.accentColor : GraphUtils.plotLine(Theme, 0.2, 0.2)
                 }
 
                 Item {

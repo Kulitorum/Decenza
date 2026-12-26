@@ -12,6 +12,8 @@ next step's label.
   there.
 - A **Step Endings** graph option writes what ended each step beside its name (`> 3 bar`, `after 5 s`,
   `36 g`) on every graph that names steps. It starts out matching Advanced Curves.
+- In a light theme every graph's plot is the card's own color, not a mid grey, so the endings and curves
+  can be read on it.
 - Shot Review no longer shows the letters. The other graphs show them while Step Endings is off.
 
 ## Capabilities

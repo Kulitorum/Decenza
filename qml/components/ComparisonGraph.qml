@@ -51,7 +51,10 @@ Item {
     // Phase marker data: [{shotIdx, time, label, phaseIndex}]
     property var phaseData: []
 
-    readonly property var phaseColors: ["#FFD600", "#E91E63", "#00E5FF", "#76FF03", "#FF6D00"]
+    // The same five hues, deep enough to read on a light plot.
+    readonly property var phaseColors: GraphUtils.isDark(Theme)
+        ? ["#FFD600", "#E91E63", "#00E5FF", "#76FF03", "#FF6D00"]
+        : ["#A07800", "#D81B60", "#00838F", "#4C8C00", "#E65100"]
 
     // {label: true} means hidden
     property var hiddenPhaseLabels: ({})
@@ -319,7 +322,7 @@ Item {
     GraphsView {
         id: graphsView
         anchors.fill: parent
-        theme: DecenzaGraphsTheme {}
+        theme: DecenzaGraphsTheme { graphStyle: Theme }
 
         axisX: timeAxis
         axisY: pressureAxis
@@ -440,6 +443,7 @@ Item {
         Connections {
             target: chart
             function onPhaseDataChanged()         { phaseCanvas.requestPaint() }
+            function onPhaseColorsChanged()       { phaseCanvas.requestPaint() }
             function onHiddenPhaseLabelsChanged() { phaseCanvas.requestPaint() }
             function onHiddenShotsChanged()       { phaseCanvas.requestPaint() }
         }
@@ -523,7 +527,7 @@ Item {
                     anchors.fill: parent
                     anchors.margins: Theme.scaled(-1)
                     radius: Theme.scaled(2)
-                    color: ProfileStepText.labelPlate(Theme)
+                    color: GraphUtils.labelPlate(Theme)
                 }
             }
         }

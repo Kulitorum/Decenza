@@ -1,4 +1,5 @@
 import QtQuick
+import "GraphUtils.js" as GraphUtils
 import "ProfileStepText.js" as ProfileStepText
 
 // A step's name reading up the plot, with what ended the step beside it. No app singletons, for
@@ -25,7 +26,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         anchors.margins: label.style.scaled(-2)
-        color: ProfileStepText.labelPlate(label.style)
+        color: GraphUtils.labelPlate(label.style)
         radius: label.style.scaled(2)
     }
 

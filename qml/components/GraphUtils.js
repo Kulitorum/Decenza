@@ -1,6 +1,25 @@
 .pragma library
 
-// Geometry helpers shared by the live, history and comparison shot graphs.
+// Geometry and colour helpers shared by the graphs.
+
+// `style` is Theme or a ShotGraphStyle, here and below.
+function isDark(style) { return style.textColor.hslLightness > 0.5 }
+
+// Darker than the page in a dark theme, so the plot reads as a contained card. A light surface stays
+// as it is: darkened, it is a mid grey that the curve colours barely show on.
+function plotColor(style) {
+    return isDark(style) ? Qt.darker(style.surfaceColor, 1.6) : style.surfaceColor
+}
+
+// What a step's label sits on.
+function labelPlate(style) {
+    return isDark(style) ? Qt.darker(style.surfaceColor, 1.5) : style.surfaceColor
+}
+
+// A line or band on the plot: white in a dark theme, black in a light one.
+function plotLine(style, darkOpacity, lightOpacity) {
+    return isDark(style) ? Qt.rgba(1, 1, 1, darkOpacity) : Qt.rgba(0, 0, 0, lightOpacity)
+}
 
 // Covers a 5 s flush to a several-minute filter brew.
 function niceTimeAxisStep(span) {
