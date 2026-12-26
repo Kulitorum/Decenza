@@ -127,6 +127,7 @@ private:
             double time = 0;
             QString label;
             QString transitionReason;
+            QVariantMap endedBy;
         };
         QList<PhaseMarker> phases;
     };

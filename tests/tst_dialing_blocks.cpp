@@ -2690,7 +2690,9 @@ private slots:
         };
         const QJsonObject root{{QStringLiteral("pressure"), series(pr)}, {QStringLiteral("flow"), series(fl)},
                                {QStringLiteral("weight"), series(wt)}, {QStringLiteral("pressureGoal"), series(pg)},
-                               {QStringLiteral("flowGoal"), series(fg)}};
+                               {QStringLiteral("flowGoal"), series(fg)},
+                               // Saved shots carry their save-time summaries; a load recomputes them.
+                               {QStringLiteral("phaseSummaries"), QJsonArray{QJsonObject{{"name", "stored"}}}}};
         QSqlQuery q(db);
         q.prepare(QStringLiteral("INSERT INTO shot_samples (shot_id, sample_count, data_blob) VALUES (?, ?, ?)"));
         q.addBindValue(id);
@@ -2708,6 +2710,57 @@ private slots:
             if (!q.exec()) return -1;
         }
         return id;
+    }
+
+    void loadedShotNamesTheLimitThatEndedEachStep()
+    {
+        const QString path = freshDbPath();
+        initAndClose(path);
+        withRawDb(path, QStringLiteral("step_ends"), [&](QSqlDatabase& db) {
+            const qint64 id = ggSeedQ(db, QStringLiteral("ends"), 1000, QStringLiteral("5"), 8.0);
+            QVERIFY(id > 0);
+            QSqlQuery q(db);
+            QVERIFY(q.exec(QStringLiteral("DELETE FROM shot_phases")));
+            QVERIFY(q.exec(QStringLiteral(
+                "INSERT INTO shot_phases (shot_id, time_offset, label, frame_number, transition_reason) VALUES "
+                "(%1, 0, 'Filling', 0, ''), (%1, 6, 'Infusing', 1, 'pressure'), (%1, 7, 'Pouring', 2, 'time')").arg(id)));
+            const QVariantList phases = projectionForShot(db, id).phases;
+            QCOMPARE(phases.size(), 3);
+            QCOMPARE(phases[0].toMap().value("endedBy").toMap(), (QVariantMap{{"pressureOverBar", 3.0}}));
+            QCOMPARE(phases[1].toMap().value("endedBy").toMap(), (QVariantMap{{"durationSec", 1.0}}));
+            QVERIFY(!phases[2].toMap().contains("endedBy"));
+            const QVariantList summaries = projectionForShot(db, id).phaseSummaries.toList();
+            QCOMPARE(summaries.size(), 3);
+            QCOMPARE(summaries[1].toMap().value("stepNumber").toInt(), 2);
+            QCOMPARE(summaries[1].toMap().value("endedBy"), phases[1].toMap().value("endedBy"));
+
+            // The last step ends with whatever stopped the shot.
+            QVERIFY(q.exec(QStringLiteral("UPDATE shots SET final_weight = 37.4, "
+                                          "profile_json = json_set(profile_json, '$.target_volume', '50.0')")));
+            const QVariantMap stopped{{"stopped", true}};
+            const QList<std::pair<QString, QVariantMap>> stops{
+                {"weight", {{"weightG", 36.0}}}, {"volume", {{"volumeMl", 50.0}}},
+                {"manual", stopped}, {"profileEnd", stopped}};
+            for (const auto& [stoppedBy, endedBy] : stops) {
+                QVERIFY(q.exec(QStringLiteral("UPDATE shots SET stopped_by = '%1'").arg(stoppedBy)));
+                QCOMPARE(projectionForShot(db, id).phases[2].toMap().value("endedBy").toMap(), endedBy);
+            }
+            // +5 g during the shot: it stopped at the moved target, not the one it started with.
+            QVERIFY(q.exec(QStringLiteral("SELECT data_blob FROM shot_samples")) && q.next());
+            QJsonObject blob = QJsonDocument::fromJson(qUncompress(q.value(0).toByteArray())).object();
+            blob["targetWeightAtStop"] = 41.0;
+            q.prepare(QStringLiteral("UPDATE shot_samples SET data_blob = ?"));
+            q.addBindValue(qCompress(QJsonDocument(blob).toJson(QJsonDocument::Compact)));
+            QVERIFY(q.exec());
+            QVERIFY(q.exec(QStringLiteral("UPDATE shots SET stopped_by = 'weight'")));
+            QCOMPARE(projectionForShot(db, id).phases[2].toMap().value("endedBy").toMap(),
+                     (QVariantMap{{"weightG", 41.0}}));
+            QVERIFY(q.exec(QStringLiteral("UPDATE shots SET stopped_by = 'profileEnd'")));
+            // Pouring's own limit is 127 s.
+            QVERIFY(q.exec(QStringLiteral("UPDATE shots SET duration_seconds = 134")));
+            QCOMPARE(projectionForShot(db, id).phases[2].toMap().value("endedBy").toMap(),
+                     (QVariantMap{{"durationSec", 127.0}}));
+        });
     }
 
     // grinder-ugs-calibration: "Good shots SHALL be ordered by their Shot Summary

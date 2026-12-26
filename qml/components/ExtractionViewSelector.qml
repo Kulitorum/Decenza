@@ -184,7 +184,6 @@ DecenzaDialog {
             SettingsSearch.route: "extractionView"
             SettingsSearch.title: TranslationManager.translate("espresso.viewSelector.showPhaseIndicator", "Show Phase Indicator")
             SettingsSearch.keywords: ["espresso", "extraction", "phase", "display"]
-            Layout.topMargin: Theme.spacingSmall
             label: TranslationManager.translate("espresso.viewSelector.showPhaseIndicator", "Show Phase Indicator")
             checked: selectorDialog.showPhaseIndicator
             onToggled: (enabled) => selectorDialog.phaseIndicatorToggled(enabled)
@@ -194,7 +193,6 @@ DecenzaDialog {
             SettingsSearch.route: "extractionView"
             SettingsSearch.title: TranslationManager.translate("espresso.viewSelector.showStats", "Show Stats")
             SettingsSearch.keywords: ["espresso", "extraction", "statistics", "display"]
-            Layout.topMargin: Theme.spacingSmall
             label: TranslationManager.translate("espresso.viewSelector.showStats", "Show Stats")
             checked: selectorDialog.showStats
             onToggled: (enabled) => selectorDialog.statsToggled(enabled)
@@ -202,7 +200,6 @@ DecenzaDialog {
 
         // Chart-only options; the live graph behind the dialog re-renders as they change.
         GraphOptionToggleCard {
-            Layout.topMargin: Theme.spacingSmall
             visible: selectorDialog.currentMode === "chart"
             label: TranslationManager.translate("espresso.viewSelector.advancedCurves", "Advanced Curves")
             description: TranslationManager.translate("espresso.viewSelector.advancedCurvesDesc",
@@ -213,8 +210,12 @@ DecenzaDialog {
             onToggled: (enabled) => graphPreferenceWrite.submit("advancedMode", enabled)
         }
 
+        GraphStepEndingsCard {
+            visible: selectorDialog.currentMode === "chart"
+            writer: graphPreferenceWrite
+        }
+
         GraphFlowScaleCard {
-            Layout.topMargin: Theme.spacingSmall
             Layout.bottomMargin: Theme.spacingMedium
             visible: selectorDialog.currentMode === "chart"
         }

@@ -300,6 +300,8 @@ public:
     bool publishShotReviewPatch(const QVariantMap& patch, const QVariantMap& committedBag,
                                 const QVariantMap& committedRecipe);
     QString shotStopReasonForPresentation() const;
+    // The running or just-ended shot's ShotRecord::stoppedBy.
+    QString shotStoppedBy() const;
 
     // Bean Search: save a community suggestion as a new recipe and activate it.
     Q_INVOKABLE void applyCommunitySuggestion(const QVariantMap& s);
@@ -572,6 +574,7 @@ private:
     bool steamPageOperationAllowed(const QString& action);
     void failSteamPageAction(const QString& action, const QString& message);
     void refreshSteamStopState();
+    void markLiveShotStop();  // names what ended the last step on the live graph
 
     void applyAllSettings();
     void applyLoadedShotMetadata(qint64 shotId, const ShotRecord& shotRecord, qint64 matchedBagId,

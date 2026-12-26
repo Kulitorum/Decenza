@@ -50,6 +50,12 @@ private slots:
     // Recent picks: ids unique across the index, resolved in order, dropped when not offered
     void settingsRecentIds();
 
+    // Profile Info's step list (ProfileStepText.js)
+    void profileStepText_data();
+    void profileStepText();
+    void profileStepReached();
+    void profileStepMeasured();
+
 private:
     QJSEngine m_engine;
     QJSValue m_lib;   // RecipeSearch.js
@@ -465,6 +471,92 @@ void TestRecipeSearch::settingsSearch()
         const QJSValue top = results.property(0);
         QCOMPARE(top.property("kind").toString() + ":" + top.property("title").toString(), firstItem);
     }
+}
+
+void TestRecipeSearch::profileStepText_data()
+{
+    QTest::addColumn<QString>("step");          // merged over a 2 mL/s, 90 °C, 10 s flow step
+    QTest::addColumn<QString>("goal");
+    QTest::addColumn<QString>("ending");
+
+    QTest::newRow("time only") << "{}" << "flow 2 mL/s · coffee 90 °C" << "for 10 s";
+    QTest::newRow("water sensor") << "{sensor: 'water'}" << "flow 2 mL/s · water 90 °C" << "for 10 s";
+    QTest::newRow("ramp with a pressure limit")
+        << "{transition: 'smooth', flow: 2.2, max_flow_or_pressure: 8.6, max_flow_or_pressure_range: 0.6}"
+        << "ramp to flow 2.2 mL/s · coffee 90 °C · max 8.6 bar (range 0.6)" << "for 10 s";
+    QTest::newRow("pressure step with a flow limit")
+        << "{pump: 'pressure', pressure: 6, max_flow_or_pressure: 4}"
+        << "pressure 6 bar · coffee 90 °C · max 4 mL/s" << "for 10 s";
+    QTest::newRow("sensor exit")
+        << "{exit_if: true, exit_type: 'pressure_over', exit_pressure_over: 4, exit_flow_over: 6}"
+        << "flow 2 mL/s · coffee 90 °C" << "until pressure > 4 bar or 10 s";
+    QTest::newRow("every kind of exit")
+        << "{exit_if: true, exit_type: 'flow_under', exit_flow_under: 1.5, exit_weight: 5, volume: 20, volume_can_end: true}"
+        << "flow 2 mL/s · coffee 90 °C" << "until flow < 1.5 mL/s, weight 5 g, volume 20 mL or 10 s";
+    QTest::newRow("volume it cannot pour")
+        << "{volume: 500, volume_can_end: false}"
+        << "flow 2 mL/s · coffee 90 °C" << "for 10 s";
+    QTest::newRow("exit that cannot happen")
+        << "{exit_if: true, exit_type: 'pressure_under', exit_pressure_under: 0}"
+        << "flow 2 mL/s · coffee 90 °C" << "for 10 s";
+    QTest::newRow("exit switched off")
+        << "{exit_if: false, exit_type: 'pressure_over', exit_pressure_over: 4}"
+        << "flow 2 mL/s · coffee 90 °C" << "for 10 s";
+}
+
+// Runs `body` with ProfileStepText.js's functions and a `translate` that returns the English text.
+static QJSValue evalStepText(QJSEngine& engine, const QString& body)
+{
+    QString js = readSource("/qml/components/ProfileStepText.js");
+    js.remove(QStringLiteral(".pragma library"));
+    engine.installExtensions(QJSEngine::TranslationExtension);  // String.arg
+    return engine.evaluate(QStringLiteral(
+        "(function(){ %1\n const translate = (key, fallback) => fallback; %2 })()").arg(js, body));
+}
+
+void TestRecipeSearch::profileStepReached()
+{
+    QJSEngine engine;
+    const QJSValue got = evalStepText(engine, QStringLiteral(
+        " return [{pressureOverBar: 3}, {pressureUnderBar: 1.5}, {flowOverMlPerSec: 2}, {flowUnderMlPerSec: 0.5},"
+        "         {weightG: 3.6}, {volumeMl: 60}, {durationSec: 1}, {stopped: true}, {}, undefined]"
+        "   .map(endedBy => reached(endedBy, translate))"
+        "   .map(r => r ? r.quantity + ' ' + r.text : '-').join('|');"));
+    QCOMPARE(got.toString(), QStringLiteral(
+        "pressure > 3 bar|pressure < 1.5 bar|flow > 2 mL/s|flow < 0.5 mL/s|weight 3.6 g|volume 60 mL|time after 1 s| stopped|-|-"));
+}
+
+void TestRecipeSearch::profileStepMeasured()
+{
+    QJSEngine engine;
+    const QJSValue got = evalStepText(engine, QStringLiteral(
+        " const step = {avgFlow: 3.9, avgPressure: 1.8, avgTemperature: 92, weightGained: 4.2, duration: 8.2, isFlowMode: true};"
+        " return [{endedBy: {pressureOverBar: 4}}, {isFlowMode: false, endedBy: {weightG: 36}},"
+        "         {weightGained: 0, endedBy: {durationSec: 8}}, {avgTemperature: 0, endedBy: {stopped: true}}, {}]"
+        "   .map(over => measured(Object.assign({}, step, over), translate, c => c + ' °C'))"
+        "   .join('|');"));
+    QCOMPARE(got.toString(), QStringLiteral(
+        "flow 3.9 mL/s · pressure 1.8 bar · coffee 92 °C · weight +4.2 g for 8.2 s, until pressure > 4 bar|"
+        "pressure 1.8 bar · flow 3.9 mL/s · coffee 92 °C · weight +4.2 g for 8.2 s, until weight 36 g|"
+        "flow 3.9 mL/s · pressure 1.8 bar · coffee 92 °C for 8.2 s, its full time|"
+        "flow 3.9 mL/s · pressure 1.8 bar · weight +4.2 g for 8.2 s, stopped|"
+        "flow 3.9 mL/s · pressure 1.8 bar · coffee 92 °C · weight +4.2 g for 8.2 s"));
+}
+
+void TestRecipeSearch::profileStepText()
+{
+    QFETCH(QString, step);
+    QFETCH(QString, goal);
+    QFETCH(QString, ending);
+
+    QJSEngine engine;
+    const QJSValue got = evalStepText(engine, QStringLiteral(
+        " const step = Object.assign({pump: 'flow', flow: 2, pressure: 1, temperature: 90, sensor: 'coffee',"
+        "                            seconds: 10, transition: 'fast'}, %1);"
+        " return [goal(step, translate, c => c + ' °C'), ending(step, translate)];").arg(step));
+    QVERIFY2(!got.isError(), qPrintable(got.toString()));
+    QCOMPARE(got.property(0).toString(), goal);
+    QCOMPARE(got.property(1).toString(), ending);
 }
 
 void TestRecipeSearch::settingsRecentIds()

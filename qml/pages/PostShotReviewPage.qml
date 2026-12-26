@@ -2139,7 +2139,9 @@ T.Page {
                     anchors.top: parent.top
                     anchors.bottom: graphReadout.top
                     anchors.margins: Theme.spacingSmall
-                    showPhaseLabels: Settings.graph.advancedMode
+                    showPhaseLabels: Settings.graph.advancedMode || Settings.graph.showStepEndings
+                    showEndingLetters: false
+                    showEndingValues: Settings.graph.showStepEndings
                     pressureData: postShotReviewPage.editShotData.pressure || []
                     flowData: postShotReviewPage.editShotData.flow || []
                     temperatureData: postShotReviewPage.editShotData.temperature || []
@@ -2994,7 +2996,10 @@ T.Page {
                 visible: Settings.graph.advancedMode && (postShotReviewPage.editShotData.phaseSummaries || []).length > 0
             }
 
-
+            StepsCard {
+                Layout.fillWidth: true
+                shotSteps: postShotReviewPage.editShotData.phaseSummaries || []
+            }
 
             // Standalone bean summary, ONLY when the shot used no recipe; with one, beans fold
             // into the recipe card.

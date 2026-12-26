@@ -228,6 +228,7 @@ void ShotComparisonModel::scheduleLoad()
                     marker.time = phase.time;
                     marker.label = phase.label;
                     marker.transitionReason = phase.transitionReason;
+                    marker.endedBy = phase.endedBy;
                     shot.phases.append(marker);
                 }
 
@@ -362,6 +363,7 @@ QVariantList ShotComparisonModel::getPhaseMarkers(int index) const
         p["time"] = phase.time;
         p["label"] = phase.label;
         p["transitionReason"] = phase.transitionReason;
+        if (!phase.endedBy.isEmpty()) p["endedBy"] = phase.endedBy;
         result.append(p);
     }
     return result;

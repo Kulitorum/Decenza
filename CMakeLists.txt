@@ -1737,6 +1737,7 @@ set(QML_FILES
     qml/components/graphs/CustomLegend.qml
     qml/components/graphs/GraphSeriesInstantiator.qml
     qml/components/graphs/DecenzaGraphsTheme.qml
+    qml/components/graphs/HiddenValueAxis.qml
     qml/components/ActionButton.qml
 	qml/components/BrewDialog.qml
     qml/components/LiveCoachingBanner.qml
@@ -1767,6 +1768,8 @@ set(QML_FILES
     qml/components/ShotGraphData.qml
     qml/components/ShotGraphOptions.qml
     qml/components/ShotGraphStyle.qml
+    qml/components/StepMarkerLabel.qml
+    qml/components/StepsCard.qml
     qml/components/GraphRightAxisLabelsView.qml
     qml/components/GraphEndMarkerArea.qml
     qml/components/SteamGraph.qml
@@ -1790,6 +1793,8 @@ set(QML_FILES
     qml/components/ProfilePreviewPopup.qml
     qml/components/ProfileDialInDiffBlock.qml
     qml/components/ProfileInfoButton.qml
+    qml/components/ProfileInfoDialog.qml
+    qml/components/ProfileInfoView.qml
     qml/components/ProfileCard.qml
     qml/components/ProfilePicker.qml
     qml/components/ProfileFavoritesOrderDialog.qml
@@ -1946,6 +1951,7 @@ set(QML_FILES
     qml/components/LightsCard.qml
     qml/components/GraphLegend.qml
     qml/components/GraphFlowScaleCard.qml
+    qml/components/GraphStepEndingsCard.qml
     qml/components/GraphOptionsButton.qml
     qml/components/GraphOptionsDialog.qml
     qml/components/GraphOptionToggleCard.qml
@@ -1990,6 +1996,7 @@ set(QML_FILES
     qml/components/BagName.js
     qml/components/DateUtils.js
     qml/components/GrindSuggestionText.js
+    qml/components/ProfileStepText.js
     qml/components/GraphUtils.js
     qml/components/qrcode.js
     qml/components/RecipeSearch.js

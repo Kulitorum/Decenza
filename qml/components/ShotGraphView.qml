@@ -4,7 +4,9 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtGraphs
+import Decenza
 import "GraphUtils.js" as GraphUtils
+import "ProfileStepText.js" as ProfileStepText
 
 // GraphsView's scene graph paints over its direct QQuickItem children, so the overlays
 // (FastLineRenderer traces, marker labels, right-axis labels) are its siblings. Goal
@@ -84,13 +86,12 @@ Item {
     signal accessibilityExplorationRequested(string announcement, var item)
     signal accessibilityExplorationCleared(var item)
 
-    // Vertical lines for the markers labelled `label` ("" = every frame transition), as one
-    // series' points with a NaN between lines.
-    function _markerLines(label: string): var {
+    // Vertical lines for the End marker, or for every step, as one series' points with a NaN
+    // between lines.
+    function _markerLines(end: bool): var {
         var pts = []
         for (const m of chart._phaseMarkers) {
-            const edge = m.label === "Start" || m.label === "End"
-            if (label ? m.label !== label : edge) continue
+            if (end ? m.label !== "End" : !GraphUtils.isStep(m.label)) continue
             if (pts.length) pts.push(Qt.point(NaN, NaN))
             pts.push(Qt.point(m.time, 0), Qt.point(m.time, 12))
         }
@@ -114,25 +115,7 @@ Item {
         // right margin.
         anchors.rightMargin: chart.graphStyle.scaled(55) + chart.portalLabelWidth
         anchors.topMargin: chart.graphStyle.scaled(10)
-        theme: GraphsTheme {
-            colorScheme: chart.graphStyle.darkMode ? GraphsTheme.ColorScheme.Dark
-                                                   : GraphsTheme.ColorScheme.Light
-            backgroundColor: "transparent"
-            plotAreaBackgroundColor: Qt.darker(chart.graphStyle.surfaceColor, 1.6)
-            grid.mainColor: Qt.rgba(1, 1, 1, 0.35)
-            grid.subColor: Qt.rgba(1, 1, 1, 0.18)
-            grid.mainWidth: 1
-            grid.subWidth: 1
-            axisX.mainColor: Qt.rgba(1, 1, 1, 0.85)
-            axisY.mainColor: Qt.rgba(1, 1, 1, 0.85)
-            axisX.mainWidth: 1
-            axisY.mainWidth: 1
-            axisX.subWidth: 0
-            axisY.subWidth: 0
-            labelTextColor: chart.graphStyle.textSecondaryColor
-            axisXLabelFont: chart.graphStyle.captionFont
-            axisYLabelFont: chart.graphStyle.captionFont
-        }
+        theme: DecenzaGraphsTheme { graphStyle: chart.graphStyle }
 
         axisX: timeAxis
         axisY: pressureAxis
@@ -219,17 +202,9 @@ Item {
             visible: chart.graphOptions.showTemperatureMixGoal && chart.advancedMode
         }
 
-        // Phase markers: Start and End dash-dot, frame transitions dotted.
+        // Phase markers: End dash-dot, steps dotted.
         LineSeries {
-            values: chart._markerLines("Start")
-            color: chart.graphStyle.accentColor
-            width: chart.graphStyle.scaled(2)
-            strokeStyle: LineSeries.StrokeStyle.DashLine
-            dashPattern: [4, 2, 1, 2]
-        }
-
-        LineSeries {
-            values: chart._markerLines("End")
+            values: chart._markerLines(true)
             color: chart.graphStyle.stopMarkerColor
             width: chart.graphStyle.scaled(2)
             strokeStyle: LineSeries.StrokeStyle.DashLine
@@ -237,7 +212,7 @@ Item {
         }
 
         LineSeries {
-            values: chart._markerLines("")
+            values: chart._markerLines(false)
             color: chart.graphStyle.frameMarkerColor
             width: chart.graphStyle.scaled(1)
             strokeStyle: LineSeries.StrokeStyle.DashLine
@@ -253,27 +228,23 @@ Item {
 
     // === HIDDEN RIGHT-AXIS RANGES ===
     // Native series map through these (a per-series axisY exists since Qt 6.10),
-    // FastLineRenderer reads their min/max, GraphRightAxisLabels draws the labels. A hidden
-    // axis reserves no plot space (axisrenderer.cpp:1117/1144, 6.12.1).
-    ValueAxis {
+    // FastLineRenderer reads their min/max, GraphRightAxisLabels draws the labels.
+    HiddenValueAxis {
         id: tempRange
-        visible: false
         min: 40
         max: 100
     }
 
     // Flow-family mapping: at 3x the traces map 0-4 mL/s across the plot while the left
     // axis reads 0-12 bar. The right-axis labels read this object too, so they cannot drift.
-    ValueAxis {
+    HiddenValueAxis {
         id: flowRange
-        visible: false
         min: pressureAxis.min
         max: pressureAxis.max / chart.flowMultiplier
     }
 
-    ValueAxis {
+    HiddenValueAxis {
         id: weightRange
-        visible: false
         min: 0
         // Live shots may bump SAW past the profile target (#792 +10g button). A target of 0
         // means SAW disabled, hence > 0 rather than `||`.
@@ -329,36 +300,28 @@ Item {
             required property var modelData
             property double markerTime: modelData.time
             property string markerLabel: modelData.label
-            property bool isStart: modelData.label === "Start"
             property bool isEnd: modelData.label === "End"
 
             x: chart.plotArea.x + (markerTime / timeAxis.max) * chart.plotArea.width
             y: chart.plotArea.y
             height: chart.plotArea.height
-            visible: markerTime <= timeAxis.max && markerTime >= 0
+            visible: markerTime <= timeAxis.max && markerTime >= 0 && markerLabel !== "Start"
 
-            Text {
+            StepMarkerLabel {
                 id: markerText
-                textFormat: Text.PlainText
-                text: (markerDelegate.isStart || markerDelegate.isEnd)
-                      ? markerDelegate.markerLabel
-                      : markerDelegate.markerLabel + (markerDelegate.modelData.transitionSuffix || "")
-                font.pixelSize: chart.graphStyle.scaled(18)
-                font.bold: markerDelegate.isStart || markerDelegate.isEnd
-                color: markerDelegate.isStart ? chart.graphStyle.accentColor : (markerDelegate.isEnd ? chart.graphStyle.stopMarkerColor : Qt.rgba(1, 1, 1, 0.8))
-                rotation: -90
-                transformOrigin: Item.TopLeft
+                readonly property bool isStep: !markerDelegate.isEnd
+                style: chart.graphStyle
+                name: markerDelegate.markerLabel + (isStep && !chart.graphOptions.showStepEndings
+                                                    && markerDelegate.modelData.transitionSuffix || "")
+                ending: isStep && chart.graphOptions.showStepEndings
+                    ? ProfileStepText.reached(markerDelegate.modelData.endedBy, chart.graphStyle.translate) : null
+                pixelSize: chart.graphStyle.scaled(18)
+                maxLength: markerDelegate.height - chart.graphStyle.scaled(16)
+                nameBold: !isStep
+                nameColor: isStep ? Qt.alpha(chart.graphStyle.textColor, 0.8) : chart.graphStyle.stopMarkerColor
                 x: chart.graphStyle.scaled(4)
                 y: chart.graphStyle.scaled(8) + width
                 Accessible.ignored: true
-
-                Rectangle {
-                    z: -1
-                    anchors.fill: parent
-                    anchors.margins: chart.graphStyle.scaled(-2)
-                    color: Qt.darker(chart.graphStyle.surfaceColor, 1.5)
-                    radius: chart.graphStyle.scaled(2)
-                }
             }
 
             GraphEndMarkerArea {
@@ -372,9 +335,7 @@ Item {
                     var stopWeight = chart.graphData.weightAtStop.toFixed(1)
                     var finalWeight = chart.graphData.finalWeight.toFixed(1)
                     var diff = (chart.graphData.finalWeight - chart.graphData.weightAtStop).toFixed(1)
-                    return "End marker. Weight at stop: " + stopWeight + " grams. " +
-                           "Final settled weight: " + finalWeight + " grams. " +
-                           "Drip amount: " + diff + " grams."
+                    return chart.graphStyle.endMarkerAnnouncement.arg(stopWeight).arg(finalWeight).arg(diff)
                 }
                 accessibilityItem: markerDelegate
                 accessibilityEnabled: chart.accessibilityEnabled

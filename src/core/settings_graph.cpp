@@ -19,6 +19,7 @@ constexpr QLatin1String kKeyShowSteamPressure{"steamGraph/showPressure"};
 constexpr QLatin1String kKeyShowSteamFlow{"steamGraph/showFlow"};
 constexpr QLatin1String kKeyShowSteamTemperature{"steamGraph/showTemperature"};
 constexpr QLatin1String kKeyAdvancedMode{"shotReview/advancedMode"};
+constexpr QLatin1String kKeyShowStepEndings{"graph/showStepEndings"};
 constexpr QLatin1String kKeyFlowMultiplier{"graph/flowMultiplier"};
 constexpr QLatin1String kKeyRightAxisMode{"graph/rightAxisMode"};
 
@@ -28,6 +29,11 @@ constexpr QLatin1String kKeyLegacyShowWeightAxis{"graph/showWeightAxis"};
 
 SettingsGraph::SettingsGraph(QObject* parent) : QObject(parent)
 {
+    // Step endings were part of advanced curves before they had their own option, so start
+    // from what this user was seeing.
+    if (!m_settings.contains(kKeyShowStepEndings))
+        m_settings.setValue(kKeyShowStepEndings, advancedMode());
+
 #define WATCH_TRACE(Getter, Setter, Key, Default, Signal) connect(this, &SettingsGraph::Signal, this, &SettingsGraph::snapshotChanged);
     DECENZA_GRAPH_TRACES(WATCH_TRACE)
 #undef WATCH_TRACE
@@ -35,6 +41,7 @@ SettingsGraph::SettingsGraph(QObject* parent) : QObject(parent)
     DECENZA_STEAM_GRAPH_TRACES(WATCH_STEAM_TRACE)
 #undef WATCH_STEAM_TRACE
     connect(this, &SettingsGraph::advancedModeChanged, this, &SettingsGraph::snapshotChanged);
+    connect(this, &SettingsGraph::showStepEndingsChanged, this, &SettingsGraph::snapshotChanged);
     connect(this, &SettingsGraph::flowMultiplierChanged, this, &SettingsGraph::snapshotChanged);
     connect(this, &SettingsGraph::rightAxisModeChanged, this, &SettingsGraph::snapshotChanged);
 }
@@ -49,6 +56,7 @@ QVariantMap SettingsGraph::snapshot() const
     DECENZA_STEAM_GRAPH_TRACES(PROJECT_STEAM_TRACE)
 #undef PROJECT_STEAM_TRACE
     values.insert(QStringLiteral("advancedMode"), advancedMode());
+    values.insert(QStringLiteral("showStepEndings"), showStepEndings());
     values.insert(QStringLiteral("flowMultiplier"), flowMultiplier());
     values.insert(QStringLiteral("rightAxisMode"), rightAxisMode());
     return values;
@@ -94,6 +102,14 @@ bool SettingsGraph::advancedMode() const {
 
 void SettingsGraph::setAdvancedMode(bool enabled) {
     writeBool(kKeyAdvancedMode, false, enabled, &SettingsGraph::advancedModeChanged);
+}
+
+bool SettingsGraph::showStepEndings() const {
+    return readBool(kKeyShowStepEndings, false);
+}
+
+void SettingsGraph::setShowStepEndings(bool show) {
+    writeBool(kKeyShowStepEndings, false, show, &SettingsGraph::showStepEndingsChanged);
 }
 
 #undef DECENZA_GRAPH_BOOL

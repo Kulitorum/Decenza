@@ -36,6 +36,8 @@ Item {
             return TranslationManager.translate("main.stopReason.manual", "Stopped manually")
         case "weight":
             return TranslationManager.translate("main.stopReason.weight", "Target weight reached")
+        case "volume":
+            return TranslationManager.translate("main.stopReason.volume", "Target volume reached")
         case "machine":
             return TranslationManager.translate("main.stopReason.machine", "Profile complete - DE1 stopped the shot")
         default:
@@ -68,8 +70,7 @@ Item {
                 || !CompletionPolicy.isCurrentOperation(operationId, activeOperationId))
             return
 
-        AppShell.stopReason = reason === "manual" || reason === "weight"
-                ? reason : "machine"
+        AppShell.stopReason = ["manual", "weight", "volume"].includes(reason) ? reason : "machine"
 
         stopOverlayVisible = true
         popInAnim.start()

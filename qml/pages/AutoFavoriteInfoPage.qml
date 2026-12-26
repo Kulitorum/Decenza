@@ -256,6 +256,7 @@ T.Page {
                     temperatureMixGoalData: autoFavoriteInfoPage.shotData.temperatureMixGoal || []
                     phaseMarkers: autoFavoriteInfoPage.shotData.phases || []
                     maxTime: autoFavoriteInfoPage.shotData.durationSec || 60
+                    showEndingValues: Settings.graph.showStepEndings
                     Accessible.ignored: true
                 }
 

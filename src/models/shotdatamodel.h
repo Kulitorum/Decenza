@@ -6,10 +6,14 @@
 #include <QPointer>
 #include <QTimer>
 #include <QVariantList>
+#include <QVariantMap>
 #include <QVector>
+#include <optional>
 #include "portalsample.h"
+#include "profile/profileframe.h"
 
 class FastLineRenderer;
+namespace FrameExit { struct ShotStop; }
 
 struct PhaseMarker {
     double time;
@@ -17,6 +21,7 @@ struct PhaseMarker {
     int frameNumber;
     bool isFlowMode = false;
     QString transitionReason;  // "weight", "pressure", "flow", "time", or "" (unknown/old data)
+    QVariantMap endedBy;  // what ended THIS step (FrameExit::markStepEndings)
 };
 
 class ShotDataModel : public QObject {
@@ -53,6 +58,9 @@ public:
     QVariantList portalSamplesVariant() const { return PortalSamples::toVariant(m_portalSamples); }
     const QVector<PortalSample>& portalSamples() const { return m_portalSamples; }
     QVariantList phaseMarkersVariant() const;
+    // `steps` is the running profile's. With no `stop` the shot is running, and the next few
+    // samples mark the endings again: the reading that shows a limit can come just after the step.
+    void markStepEndings(const QList<ProfileFrame>& steps, const std::optional<FrameExit::ShotStop>& stop);
     QVariantList pressureGoalPointsVariant() const;
     QVariantList flowGoalPointsVariant() const;
     QVariantList temperatureGoalPointsVariant() const;
@@ -202,6 +210,8 @@ private:
     int m_currentFlowGoalSegment = 0;
 
     QList<PhaseMarker> m_phaseMarkers;
+    QList<ProfileFrame> m_markedSteps;  // markStepEndings()'s, for the samples still to come
+    int m_samplesToMark = 0;
     double m_stopTime = -1;
     double m_weightAtStop = 0.0;
 

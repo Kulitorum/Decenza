@@ -278,6 +278,7 @@ ShotProjection ShotHistoryStorage::convertShotRecord(const ShotRecord& record)
         phaseMap["isFlowMode"] = phase.isFlowMode;
         phaseMap["transitionReason"] = phase.transitionReason;
         phaseMap["transitionSuffix"] = FrameExit::markerSuffix(phase.transitionReason);
+        if (!phase.endedBy.isEmpty()) phaseMap["endedBy"] = phase.endedBy;
         phases.append(phaseMap);
     }
     p.phases = phases;

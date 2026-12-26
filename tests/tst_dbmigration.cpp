@@ -838,6 +838,9 @@ private:
             b.visualizerSeen = R"({"name":"B","archived_at":"","roasterName":"Original"})";
         }
 
+        // A pass can end before its last DB task is off the worker, whose destructor warns about it.
+        ~SyncFixture() { QTRY_VERIFY(shots.isDbWorkIdle() && bags.isDbWorkIdle()); }
+
         void seed(const QString& scenario = {})
         {
             QVERIFY(shots.initialize(path));

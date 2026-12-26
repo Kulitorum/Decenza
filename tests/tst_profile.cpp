@@ -2523,6 +2523,45 @@ private slots:
         return f;
     }
 
+    void describeFrames_listsOnlyAReachableStepVolume_data() {
+        QTest::addColumn<QString>("pump");
+        QTest::addColumn<QString>("transition");
+        QTest::addColumn<double>("volume");
+        QTest::addColumn<bool>("listed");
+        QTest::addColumn<double>("limiter");
+
+        // The step before runs at 4 mL/s; this one asks for 1 mL/s or 6 bar for 20 s.
+        QTest::newRow("flow step that pours enough") << "flow" << "fast" << 20.0 << true << 0.0;
+        QTest::newRow("flow step that cannot") << "flow" << "fast" << 60.0 << false << 0.0;
+        QTest::newRow("ramp down from a faster step") << "flow" << "smooth" << 60.0 << true << 0.0;
+        QTest::newRow("pressure step") << "pressure" << "fast" << 200.0 << true << 0.0;
+        QTest::newRow("pressure step with a placeholder") << "pressure" << "fast" << 500.0 << false << 0.0;
+        QTest::newRow("pressure step whose flow limit rules it out") << "pressure" << "fast" << 100.0 << false << 4.0;
+        QTest::newRow("no limit") << "pressure" << "fast" << 0.0 << false << 0.0;
+    }
+
+    void describeFrames_listsOnlyAReachableStepVolume() {
+        QFETCH(QString, pump);
+        QFETCH(QString, transition);
+        QFETCH(double, volume);
+        QFETCH(bool, listed);
+        QFETCH(double, limiter);
+
+        ProfileFrame before = makeFrame("flow", 0.0, 0.0, 93.0);
+        before.flow = 4.0;
+        ProfileFrame step = makeFrame(pump, 6.0, limiter, 93.0);
+        step.flow = 1.0;
+        step.seconds = 20.0;
+        step.transition = transition;
+        step.volume = volume;
+        Profile profile;
+        profile.setSteps({before, step});
+
+        const QString token = QStringLiteral(" exit:v%1ml").arg(volume);
+        QCOMPARE(profile.describeFrames().contains(token), listed);
+        QCOMPARE(profile.describeFrames().contains(QStringLiteral("exit:v")), listed);
+    }
+
     void inferBeverageType_titleKeywords_data() {
         QTest::addColumn<QString>("title");
         QTest::addColumn<QString>("expected");

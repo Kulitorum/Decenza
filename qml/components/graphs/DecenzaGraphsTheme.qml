@@ -1,30 +1,34 @@
 // Qt Graphs takes axis, plot-area and grid styling from GraphsTheme, not per-axis
-// properties, so every graph shares this one.
+// properties, so every graph shares this one. No app singletons, for ShotGraphView.
 
 import QtQuick
 import QtGraphs
 // Unused here: GraphsView loads this module from C++ and crashes without it, and QtGraphs' qmldir
 // does not declare it, so only this import makes windeployqt ship it (QTBUG-153582).
 import QtGraphs2D.impl // qmllint disable unused-imports
-import Decenza
+import "../GraphUtils.js" as GraphUtils
 
 GraphsTheme {
-    // Picks Qt Graphs' fallback for any colour not overridden below.
-    colorScheme: Settings.theme.isDarkMode ? GraphsTheme.ColorScheme.Dark
-                                           : GraphsTheme.ColorScheme.Light
+    id: graphsTheme
+
+    required property var graphStyle  // Theme or a ShotGraphStyle
+
+    // Fixed, in light mode too: a later change of scheme drops every colour below
+    // (Qt 6.12.1 qgraphstheme.cpp:1518-1531), and they cover all that a graph here draws.
+    colorScheme: GraphsTheme.ColorScheme.Dark
 
     backgroundColor: "transparent"
 
-    // Darker than the page so the chart reads as a contained card.
-    plotAreaBackgroundColor: Qt.darker(Theme.surfaceColor, 1.6)
+    plotAreaBackgroundColor: GraphUtils.plotColor(graphsTheme.graphStyle)
 
-    grid.mainColor: Qt.rgba(1, 1, 1, 0.35)
-    grid.subColor: Qt.rgba(1, 1, 1, 0.18)
+    // Fainter on a light plot, so the step markers still stand out from it.
+    grid.mainColor: GraphUtils.plotLine(graphsTheme.graphStyle, 0.35, 0.15)
+    grid.subColor: GraphUtils.plotLine(graphsTheme.graphStyle, 0.18, 0.08)
     grid.mainWidth: 1
     grid.subWidth: 1
 
-    axisX.mainColor: Qt.rgba(1, 1, 1, 0.85)
-    axisY.mainColor: Qt.rgba(1, 1, 1, 0.85)
+    axisX.mainColor: GraphUtils.plotLine(graphsTheme.graphStyle, 0.85, 0.6)
+    axisY.mainColor: GraphUtils.plotLine(graphsTheme.graphStyle, 0.85, 0.6)
 
     // GraphsTheme has no tickLength through 6.12.1 (QTBUG-151286); thin spines and a zero subWidth are
     // the closest lever against the long default tick protrusions.
@@ -33,7 +37,7 @@ GraphsTheme {
     axisX.subWidth: 0
     axisY.subWidth: 0
 
-    labelTextColor: Theme.textSecondaryColor
-    axisXLabelFont: Theme.captionFont
-    axisYLabelFont: Theme.captionFont
+    labelTextColor: graphsTheme.graphStyle.textSecondaryColor
+    axisXLabelFont: graphsTheme.graphStyle.captionFont
+    axisYLabelFont: graphsTheme.graphStyle.captionFont
 }

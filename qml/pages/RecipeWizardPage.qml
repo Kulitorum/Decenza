@@ -12,6 +12,7 @@ import "../components/BagName.js" as BagName
 import "../components/DateUtils.js" as DateUtils
 import "../components/EquipmentSummaryFormat.js" as EquipmentSummaryFormat
 import "../components/GrindSuggestionText.js" as GrindSuggestionText
+import "../components/ProfileStepText.js" as ProfileStepText
 
 // Recipe wizard (add-recipe-wizard-tea): one page for all recipe creation and
 // editing. Entry points: blank, from a shot (`promoteShotId`), clone (`prefill`).
@@ -1473,10 +1474,10 @@ T.Page {
         var info = ProfileService.profileCatalogInfoForTitle(fProfileTitle)
         var parts = [fProfileTitle]
         var meta = []
-        var et = profileEditorLabel(info ? (info.editorType || "") : "")
+        var et = ProfileStepText.typeName(info ? info.editorType : "", TranslationManager.translate)
         if (et !== "")
             meta.push(et)
-        var bev = profileBeverageLabel(info ? (info.beverageType || "") : "")
+        var bev = ProfileStepText.beverageName(info ? info.beverageType : "", TranslationManager.translate)
         if (bev !== "")
             meta.push(bev)
         if (meta.length > 0)
@@ -1485,29 +1486,6 @@ T.Page {
         if (shape !== "")
             parts.push(shape)
         return parts.join("\n")
-    }
-
-    // D-Flow/A-Flow are proper nouns; the rest are localized.
-    function profileEditorLabel(code) {
-        switch (code) {
-        case "dflow": return "D-Flow"
-        case "aflow": return "A-Flow"
-        case "pressure": return TranslationManager.translate("recipes.wizard.profileType.pressure", "Pressure profile")
-        case "flow": return TranslationManager.translate("recipes.wizard.profileType.flow", "Flow profile")
-        case "advanced": return TranslationManager.translate("recipes.wizard.profileType.advanced", "Advanced profile")
-        }
-        return ""
-    }
-
-    // Only NOTABLE beverage types earn a line — espresso is the default and is
-    // already conveyed by the drink card, so it (and empty) render nothing.
-    function profileBeverageLabel(bev) {
-        switch (String(bev).toLowerCase()) {
-        case "filter": return TranslationManager.translate("recipes.wizard.profileBeverage.filter", "Filter")
-        case "pourover": return TranslationManager.translate("recipes.wizard.profileBeverage.pourover", "Pour-over")
-        case "tea_portafilter": return TranslationManager.translate("recipes.wizard.profileBeverage.tea", "Tea")
-        }
-        return ""
     }
 
     // Installed by title, else the embedded JSON: the refreshProfileTemp ladder.

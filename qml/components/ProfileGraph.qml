@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtGraphs
 import Decenza
+import "GraphUtils.js" as GraphUtils
 
 // Profile editor preview. The outer Item holds the frame overlays and legend as
 // siblings of the GraphsView: children of it would be swallowed by its paint.
@@ -94,7 +95,11 @@ Item {
         anchors.bottomMargin: legendRow.height + Theme.scaled(6)
         // Room for the hand-drawn temperature labels.
         anchors.rightMargin: Theme.scaled(28)
-        theme: DecenzaGraphsTheme {}
+        // Qt's margins are a fixed 20 px (qgraphsview_p.h:334-335), which flattens the plot in a
+        // small window. The top one clears half of the highest axis label.
+        marginTop: Theme.scaled(8)
+        marginBottom: 0
+        theme: DecenzaGraphsTheme { graphStyle: Theme }
 
         axisX: timeAxis
         axisY: pressureAxis
@@ -138,10 +143,8 @@ Item {
         }
     }
 
-    // Hidden axes reserve no plot space (axisrenderer.cpp:1117/1144, 6.12.1).
-    ValueAxis {
+    HiddenValueAxis {
         id: tempAxis
-        visible: false
         min: 80
         max: 100
     }
@@ -210,13 +213,12 @@ Item {
                         if (frameDelegate.index === chart.selectedFrameIndex) {
                             return Qt.rgba(Theme.accentColor.r, Theme.accentColor.g, Theme.accentColor.b, 0.3)
                         }
-                        return frameDelegate.index % 2 === 0 ?
-                            Qt.rgba(1, 1, 1, 0.05) :
-                            Qt.rgba(1, 1, 1, 0.02)
+                        const opacity = frameDelegate.index % 2 === 0 ? 0.05 : 0.02
+                        return GraphUtils.plotLine(Theme, opacity, opacity)
                     }
                     border.width: frameDelegate.index === chart.selectedFrameIndex ? Theme.scaled(2) : Theme.scaled(1)
                     border.color: frameDelegate.index === chart.selectedFrameIndex ?
-                        Theme.accentColor : Qt.rgba(1, 1, 1, 0.2)
+                        Theme.accentColor : GraphUtils.plotLine(Theme, 0.2, 0.2)
                 }
 
                 Item {

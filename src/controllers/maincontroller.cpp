@@ -3729,6 +3729,23 @@ void MainController::setTimingController(ShotTimingController* controller)
         connect(m_timingController, &ShotTimingController::shotProcessingReady,
                 m_drinkSequence, &DrinkSequenceController::onShotSettled);
     }
+    // onShotEnded() waits for the scale to settle; a weight stop is known now.
+    if (m_timingController)
+        connect(m_timingController, &ShotTimingController::stoppedAtWeight, this, &MainController::markLiveShotStop);
+}
+
+void MainController::markLiveShotStop()
+{
+    if (!m_shotDataModel || !m_profileManager) return;
+    const Profile& profile = m_profileManager->currentProfile();
+    const double endSec = m_timingController && m_timingController->extractionDuration() > 0
+        ? m_timingController->extractionDuration() : m_shotDataModel->rawTime();
+    const double targetAtStop = m_timingController ? m_timingController->targetWeightAtStop() : 0.0;
+    m_shotDataModel->markStepEndings(profile.steps(), FrameExit::ShotStop{
+        shotStoppedBy(),
+        targetAtStop > 0 ? targetAtStop
+            : m_profileManager->hasShotSnapshot() ? m_profileManager->latchedTargetG() : profile.targetWeight(),
+        profile.targetVolume(), endSec});
 }
 
 int MainController::pendingDrinkStep() const
@@ -3926,18 +3943,31 @@ void MainController::softStopSteam() {
 
 void MainController::reportShotStopReason(const QString& reason) {
     // #1161: only stored — the stop command itself is issued by the QML/device
-    // path. onShotEnded() maps this to the persisted stoppedBy, with SAW/SAV
+    // path. shotStoppedBy() maps this to the persisted stoppedBy, with SAW/SAV
     // C++ state taking precedence.
     m_pendingStopReason = reason;
 }
 
-QString MainController::shotStopReasonForPresentation() const {
+// #1161: classify why the shot ended so the dial-in advisor can discount
+// manually-stopped shots. SAW and SAV are C++ ground truth and win, then QML
+// "manual"; QML "weight" is a fallback for a weight stop the SAW flag missed. Anything
+// else is "profileEnd": the profile ran its course OR the DE1's own button
+// (BLE cannot distinguish them), so the consumer treats a sub-target
+// "profileEnd" like "manual".
+QString MainController::shotStoppedBy() const {
     if (m_timingController && m_timingController->wasSawTriggered())
         return QStringLiteral("weight");
+    if (m_machineState && m_machineState->wasVolumeStopped())
+        return QStringLiteral("volume");
     if (m_pendingStopReason == QStringLiteral("manual")
         || m_pendingStopReason == QStringLiteral("weight"))
         return m_pendingStopReason;
-    return QStringLiteral("machine");
+    return QStringLiteral("profileEnd");
+}
+
+QString MainController::shotStopReasonForPresentation() const {
+    const QString stoppedBy = shotStoppedBy();
+    return stoppedBy == QLatin1String("profileEnd") ? QStringLiteral("machine") : stoppedBy;
 }
 
 std::optional<ShotReviewSetup> MainController::currentShotReviewSetup() const {
@@ -4289,24 +4319,11 @@ void MainController::onShotEnded() {
     // computeAutoFlowCalibration() above may have just changed. 0 means the
     // shot never latched, and saves as NULL.
     metadata.flowCalibration = shotFlowCalibration;
+    if (m_timingController)
+        metadata.targetWeightAtStop = m_timingController->targetWeightAtStop();
 
-    // #1161: classify why the shot ended so the dial-in advisor can discount
-    // manually-stopped shots. SAW and SAV are C++ ground truth and win, then QML
-    // "manual"; QML "weight" is a fallback for a weight stop the SAW flag missed. Anything
-    // else is "profileEnd": the profile ran its course OR the DE1's own button
-    // (BLE cannot distinguish them), so the consumer treats a sub-target
-    // "profileEnd" like "manual".
-    QString stoppedBy;
-    if (m_timingController && m_timingController->wasSawTriggered())
-        stoppedBy = QStringLiteral("weight");
-    else if (m_machineState && m_machineState->wasVolumeStopped())
-        stoppedBy = QStringLiteral("volume");
-    else if (m_pendingStopReason == QStringLiteral("manual"))
-        stoppedBy = QStringLiteral("manual");
-    else if (m_pendingStopReason == QStringLiteral("weight"))
-        stoppedBy = QStringLiteral("weight");
-    else
-        stoppedBy = QStringLiteral("profileEnd");
+    const QString stoppedBy = shotStoppedBy();
+    markLiveShotStop();
 
     // For volume/timer-based profiles (targetWeight=0), use the actual final weight
     // so favorites can restore a meaningful yield target
@@ -4909,6 +4926,7 @@ void MainController::onShotSampleReceived(const ShotSample& sample) {
         }
 
         m_shotDataModel->addPhaseMarker(time, frameName, frameIndex, isFlowMode, transitionReason);
+        m_shotDataModel->markStepEndings(steps, std::nullopt);
         m_frameStartTime = time;
         m_lastFrameNumber = sample.frameNumber;
         m_currentFrameName = frameName;  // Store for accessibility QML binding

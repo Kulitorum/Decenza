@@ -62,7 +62,7 @@ qt_add_shaders(decenza-web "crt_shaders"
 set(shared_qml_files
     StatusToast.qml BackgroundSurface.qml ThemedPageBackground.qml CurrentPageBackground.qml LastShotChartSource.qml LastShotChartRenderer.qml
     HistoryShotGraph.qml GraphSeries.qml GraphRightAxisLabels.qml PortalGraphOverlay.qml PortalGraphLiveSource.qml
-    graphs/DecenzaGraphsTheme.qml graphs/GraphSeriesInstantiator.qml graphs/CustomLegend.qml SteamGraph.qml HoverTip.qml
+    graphs/DecenzaGraphsTheme.qml graphs/HiddenValueAxis.qml graphs/GraphSeriesInstantiator.qml graphs/CustomLegend.qml SteamGraph.qml HoverTip.qml
     FastLineTraceLayer.qml EquipmentSummaryRenderer.qml EquipmentSummaryView.qml EquipmentSummaryFormat.js
     EquipmentInventoryView.qml EquipmentInventoryStyle.qml EquipmentCardView.qml EquipmentCardStyle.qml
     SharedAccessibleButton.qml SharedAccessibleTapArea.qml SharedButtonInteraction.qml SharedButtonStyle.qml
@@ -86,17 +86,17 @@ set(shared_qml_files
     EquipmentInfoDialogView.qml
     ShotGraph.qml CupFillView.qml ExtractionViewSelector.qml PortalReadout.qml GraphLegend.qml PreferenceWrite.qml
     MachineFeatureWrite.qml MachineProcedurePage.qml PistonPurgeStatus.qml CupWarmerCard.qml LightsCard.qml
-    ShotGraphView.qml ShotGraphData.qml ShotGraphOptions.qml ShotGraphStyle.qml
+    ShotGraphView.qml ShotGraphData.qml ShotGraphOptions.qml ShotGraphStyle.qml StepMarkerLabel.qml
     GraphRightAxisLabelsView.qml GraphEndMarkerArea.qml GraphUtils.js
     SharedTextField.qml FormControlStyle.qml SharedSuggestionField.qml RecipeNameEditor.qml
     RecipeDrinkCardView.qml RecipeDrinkCardStyle.qml RecipeCardText.js BagName.js DrinkTypeCatalog.js ColoredIcon.qml BatteryLevelIndicator.qml FirmwareReleaseNotes.qml
     SharedShotPlanView.qml SharedShotPlanStyle.qml SharedShotPlanFormat.js
-    SharedBeanThumbnail.qml RecipeSearch.js DateUtils.js GrindSuggestionText.js DrinkType.qml LiveAnnouncer.qml LiveOperation.qml SharedBackgroundSurface.qml
+    SharedBeanThumbnail.qml RecipeSearch.js DateUtils.js GrindSuggestionText.js ProfileStepText.js DrinkType.qml LiveAnnouncer.qml LiveOperation.qml SharedBackgroundSurface.qml
     KeyboardAwareContainer.qml SuggestionField.qml SelectionDialog.qml CardTapArea.qml BeanThumbnail.qml FavoritesRowAction.qml
     AddLabel.qml BeanBaseDetailsPopup.qml BeanBaseSearchBar.qml ChangeBeansDialog.qml DatePickerDialog.qml
     EquipmentInfoDialog.qml EquipmentSummary.qml FavoritesListView.qml GeniusGrindDialog.qml GrindField.qml GrindPickerDialog.qml GrindSuggestionRequest.qml
     GrindRowSource.qml GrindCalibrationSection.qml HideKeyboardButton.qml KbDerivedFromLabel.qml ProfileCard.qml ProfileDialInDiffBlock.qml
-    ProfileFavoritesOrderDialog.qml ProfileGraph.qml ProfileInfoButton.qml ProfileKnowledgeDialog.qml ProfilePicker.qml
+    ProfileFavoritesOrderDialog.qml ProfileGraph.qml ProfileInfoButton.qml ProfileInfoDialog.qml ProfileInfoView.qml ProfileKnowledgeDialog.qml ProfilePicker.qml
     ProfilePreviewPopup.qml RatioPresetDialog.qml RatioChoiceDialog.qml WaterRatioDialog.qml WaterVesselDialog.qml WaterAmountModeSelector.qml RecipeDrinkCard.qml SearchField.qml ShotPlanText.qml
     SortControls.qml StyledComboBox.qml StyledIconButton.qml StyledTextField.qml SwitchEquipmentDialog.qml
     UnsavedChangesDialog.qml ProfileEditorSession.qml ProfileEditorBottomBar.qml ParamsProfileEditorPage.qml BagLifecycleLabels.qml ComparisonText.qml
@@ -122,6 +122,8 @@ set(shared_qml_files
     GraphChip.qml
     GraphChipRow.qml
     GraphFlowScaleCard.qml
+    GraphStepEndingsCard.qml
+    StepsCard.qml
     GraphOptionToggleCard.qml
     GraphOptionsButton.qml
     GraphOptionsDialog.qml

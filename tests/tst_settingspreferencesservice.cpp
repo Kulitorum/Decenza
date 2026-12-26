@@ -531,8 +531,18 @@ private slots:
         QCOMPARE(f.settings.graph()->flowMultiplier(), multiplier);
         QTRY_COMPARE(f.service->preferences().value(QStringLiteral("graph.flowMultiplier")).toInt(), multiplier);
 
+        const QString endingsName = QStringLiteral("showStepEndings");
+        const bool endings = !f.settings.graph()->showStepEndings();
+        f.service->setPreference(requestId(), graphDomain, endingsName, endings,
+                                 f.service->revisions().value(graphDomain).toULongLong());
+        QTRY_COMPARE(completed.count(), 4);
+        QVERIFY(completed.last().at(3).toBool());
+        QCOMPARE(f.settings.graph()->showStepEndings(), endings);
+        QCOMPARE(f.settings.graph()->advancedMode(), advanced);
+        QTRY_COMPARE(f.service->preferences().value(QStringLiteral("graph.showStepEndings")).toBool(), endings);
+
         const QList<QPair<QString, QVariant>> invalidWrites{
-            {advancedName, 1}, {advancedName, QStringLiteral("true")},
+            {endingsName, 1}, {advancedName, 1}, {advancedName, QStringLiteral("true")},
             {multiplierName, true}, {multiplierName, QStringLiteral("2")},
             {multiplierName, 0}, {multiplierName, 4}, {multiplierName, 1.5},
             {multiplierName, std::numeric_limits<double>::quiet_NaN()},

@@ -105,6 +105,24 @@ private slots:
         QVERIFY(source.object().value(QStringLiteral("target_weight")).isString());
     }
 
+    // What the Steps card reads: a limit the step cannot pour in its time does not end it.
+    void stepsSayWhetherTheirVolumeLimitCanEndThem()
+    {
+        ProfileFrame step;
+        step.name = QStringLiteral("Pour");
+        step.pump = QStringLiteral("flow");
+        step.flow = 4.0;
+        step.seconds = 10.0;
+        step.volume = 30.0;
+        ProfileFrame placeholder = step;
+        placeholder.volume = 500.0;
+        Profile profile;
+        profile.setSteps({step, placeholder});
+        const QVariantList steps = ProfileEditModel::toVariantMap(profile).value(QStringLiteral("steps")).toList();
+        QCOMPARE(steps.at(0).toMap().value(QStringLiteral("volume_can_end")), QVariant(true));
+        QCOMPARE(steps.at(1).toMap().value(QStringLiteral("volume_can_end")), QVariant(false));
+    }
+
     void editorTypeIsDerivedFromTitleOrProfileContent_data()
     {
         QTest::addColumn<QString>("title");

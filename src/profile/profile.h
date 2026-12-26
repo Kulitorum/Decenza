@@ -360,6 +360,10 @@ public:
     bool isReadOnly() const { return m_readOnly == 1; }
 
 
+    // Whether step `index`'s volume limit can end it before its time does. Many steps carry a
+    // placeholder limit, often 500 mL, that they cannot pour in their time.
+    bool stepVolumeCanEnd(qsizetype index) const;
+
     // === AI Description ===
     // For AI analysis
     QString describeFrames() const;

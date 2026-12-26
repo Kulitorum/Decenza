@@ -256,7 +256,7 @@ public:
     // trust from storage. A no-op below 3 samples (leaves `record` as it was).
     static void computeDerivedCurves(ShotRecord& record);
 
-    // For legacy shots that lack phaseSummariesJson.
+    // At save, and again on every load: a stored summary has no endedBy.
     static void computePhaseSummaries(ShotRecord& record);
 
     // Paired or rated PORTAL measurements for this bag/bean; no logs or sample blobs.
@@ -642,7 +642,8 @@ private:
 
     bool createTables();
     bool runMigrations();
-    QByteArray compressSampleData(ShotDataModel* shotData, const QString& phaseSummariesJson = QString());
+    QByteArray compressSampleData(ShotDataModel* shotData, const QString& phaseSummariesJson = QString(),
+                                  double targetWeightAtStop = 0.0);
     // outCorrectedBlob (when non-null): set to a recompressed blob when the
     // recomputed derived curves differ from what was stored, left empty
     // (cleared) otherwise. Callers on a DB connection use this to self-heal

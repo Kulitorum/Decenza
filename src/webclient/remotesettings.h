@@ -85,6 +85,7 @@ class RemoteSettingsGraph final : public QObject
     DECENZA_GRAPH_TRACES(GRAPH_PROPERTY)
 #undef GRAPH_PROPERTY
     Q_PROPERTY(bool advancedMode READ advancedMode NOTIFY changed FINAL)
+    Q_PROPERTY(bool showStepEndings READ showStepEndings NOTIFY changed FINAL)
     Q_PROPERTY(int flowMultiplier READ flowMultiplier NOTIFY changed FINAL)
     Q_PROPERTY(QString rightAxisMode READ rightAxisMode NOTIFY changed FINAL)
 public:
@@ -93,6 +94,7 @@ public:
     DECENZA_GRAPH_TRACES(GRAPH_GETTER)
 #undef GRAPH_GETTER
     bool advancedMode() const { return m_values.value(QStringLiteral("advancedMode")).toBool(); }
+    bool showStepEndings() const { return m_values.value(QStringLiteral("showStepEndings")).toBool(); }
     int flowMultiplier() const { return m_values.value(QStringLiteral("flowMultiplier"), 2).toInt(); }
     QString rightAxisMode() const { return m_values.value(QStringLiteral("rightAxisMode"), QStringLiteral("weight")).toString(); }
     void setSnapshot(const QVariantMap& values);

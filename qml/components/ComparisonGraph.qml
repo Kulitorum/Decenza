@@ -6,6 +6,7 @@ import QtQuick
 import QtGraphs
 import Decenza
 import "GraphUtils.js" as GraphUtils
+import "ProfileStepText.js" as ProfileStepText
 
 // GraphsView's scene graph paints over its direct QQuickItem children, so every
 // overlay is a sibling of it, not a child.
@@ -50,7 +51,10 @@ Item {
     // Phase marker data: [{shotIdx, time, label, phaseIndex}]
     property var phaseData: []
 
-    readonly property var phaseColors: ["#FFD600", "#E91E63", "#00E5FF", "#76FF03", "#FF6D00"]
+    // The same five hues, deep enough to read on a light plot.
+    readonly property var phaseColors: GraphUtils.isDark(Theme)
+        ? ["#FFD600", "#E91E63", "#00E5FF", "#76FF03", "#FF6D00"]
+        : ["#A07800", "#D81B60", "#00838F", "#4C8C00", "#E65100"]
 
     // {label: true} means hidden
     property var hiddenPhaseLabels: ({})
@@ -194,10 +198,10 @@ Item {
             let markers = comparisonModel.getPhaseMarkers(pi)
             for (let mi = 0; mi < markers.length; mi++) {
                 let lbl = markers[mi].label
-                if (lbl === "Start") continue  // redundant — always 0.0s
-                if (lbl === "End") continue    // only added on SAW stops; inconsistent
+                if (!GraphUtils.isStep(lbl)) continue
                 if (phaseIndexMap[lbl] === undefined) phaseIndexMap[lbl] = nextPhaseIndex++
-                phases.push({ shotIdx: pi, time: markers[mi].time + _offsetFor(pi), label: lbl, phaseIndex: phaseIndexMap[lbl] })
+                phases.push({ shotIdx: pi, time: markers[mi].time + _offsetFor(pi), label: lbl, phaseIndex: phaseIndexMap[lbl],
+                              endedBy: markers[mi].endedBy })
             }
         }
         phaseData = phases
@@ -317,7 +321,7 @@ Item {
     GraphsView {
         id: graphsView
         anchors.fill: parent
-        theme: DecenzaGraphsTheme {}
+        theme: DecenzaGraphsTheme { graphStyle: Theme }
 
         axisX: timeAxis
         axisY: pressureAxis
@@ -331,7 +335,7 @@ Item {
             tickInterval: 10
             subTickCount: 0
             labelFormat: "%.0f"
-            titleText: "Time (s)"
+            titleText: TranslationManager.translate("graph.axis.time", "Time (s)")
         }
 
         // Expanded so resistance/conductance/Darcy do not clip.
@@ -351,37 +355,32 @@ Item {
     }
 
     // === HIDDEN RIGHT-AXIS RANGES ===
-    // A series may carry its own axisY since Qt 6.10; a hidden axis reserves no plot
-    // space (axisrenderer.cpp:1117/1144, 6.12.1).
+    // A series may carry its own axisY since Qt 6.10.
 
     // Tracks the pressure axis so one multiplier drives both. It also inherits the
     // expansion to 20 under advanced curves, which shrinks the flow trace by 40%.
-    ValueAxis {
+    HiddenValueAxis {
         id: flowAxis
-        visible: false
         min: pressureAxis.min
         max: pressureAxis.max / chart.flowMultiplier
     }
 
-    ValueAxis {
+    HiddenValueAxis {
         id: tempAxis
-        visible: false
         min: 40
         max: 100
     }
 
-    ValueAxis {
+    HiddenValueAxis {
         id: weightAxis
-        visible: false
         min: 0
         // _curvePoints() divides weight by 5, so 60 g lands level with 12 bar.
         max: 12
     }
 
     // Initial values only; _updateDCdtAxis() fits min/max to the data.
-    ValueAxis {
+    HiddenValueAxis {
         id: dCdtAxis
-        visible: false
         min: 0
         max: 20
     }
@@ -438,6 +437,7 @@ Item {
         Connections {
             target: chart
             function onPhaseDataChanged()         { phaseCanvas.requestPaint() }
+            function onPhaseColorsChanged()       { phaseCanvas.requestPaint() }
             function onHiddenPhaseLabelsChanged() { phaseCanvas.requestPaint() }
             function onHiddenShotsChanged()       { phaseCanvas.requestPaint() }
         }
@@ -459,19 +459,30 @@ Item {
         }
     }
 
+    // What ended a step, beside its name.
+    function _phaseEnding(pd) {
+        return Settings.graph.showStepEndings
+            ? ProfileStepText.reached(pd.endedBy, TranslationManager.translate) : null
+    }
+
     // A label that would run into the one before it drops a line.
     FontMetrics { id: phaseLabelMetrics; font: Theme.captionFont }
+    FontMetrics {
+        id: phaseEndingMetrics
+        font: Qt.font({ families: Theme.fontFamilies, pixelSize: Theme.captionFont.pixelSize, bold: true })
+    }
     readonly property var phaseLabelLines: {
         var shown = []
         for (let i = 0; i < phaseData.length; i++) {
             let pd = phaseData[i]
-            if (pd.shotIdx === 0 && !hiddenPhaseLabels[pd.label]) shown.push({ i: i, time: pd.time, label: pd.label })
+            if (pd.shotIdx === 0 && !hiddenPhaseLabels[pd.label]) shown.push({ i: i, time: pd.time, label: pd.label, ending: _phaseEnding(pd) })
         }
         shown.sort(function(a, b) { return a.time - b.time })
         var lines = {}, lineEnds = []
         for (let k = 0; k < shown.length; k++) {
             let x = (shown[k].time / timeAxis.max) * graphsView.plotArea.width
             let w = phaseLabelMetrics.advanceWidth(shown[k].label) + Theme.scaled(6)
+            if (shown[k].ending) w += phaseEndingMetrics.advanceWidth(shown[k].ending.text) + Theme.scaled(4)
             let line = 0
             while (line < lineEnds.length && lineEnds[line] > x) line++
             lineEnds[line] = x + w
@@ -483,17 +494,36 @@ Item {
     // Phase labels, shot 0 only to avoid duplicates
     Repeater {
         model: chart.phaseData
-        Text {
+        Row {
+            id: phaseLabel
             required property var modelData
             required property int index
+            readonly property var ending: chart._phaseEnding(modelData)
             visible: modelData.shotIdx === 0 && !chart.hiddenPhaseLabels[modelData.label]
+            spacing: Theme.scaled(4)
             x: graphsView.plotArea.x + (modelData.time / timeAxis.max) * graphsView.plotArea.width + Theme.scaled(2)
             y: graphsView.plotArea.y + (chart.phaseLabelLines.lines[index] || 0) * phaseLabelMetrics.height
-            text: modelData.label
-            font: Theme.captionFont
-            color: chart.phaseColors[modelData.phaseIndex % chart.phaseColors.length]
             opacity: 0.9
             z: 6
+            Text {
+                text: phaseLabel.modelData.label
+                font: Theme.captionFont
+                color: chart.phaseColors[phaseLabel.modelData.phaseIndex % chart.phaseColors.length]
+            }
+            Text {
+                visible: !!phaseLabel.ending
+                text: phaseLabel.ending?.text ?? ""
+                font: phaseEndingMetrics.font
+                color: ProfileStepText.quantityColor(phaseLabel.ending?.quantity ?? "", Theme)
+
+                Rectangle {
+                    z: -1
+                    anchors.fill: parent
+                    anchors.margins: Theme.scaled(-1)
+                    radius: Theme.scaled(2)
+                    color: GraphUtils.labelPlate(Theme)
+                }
+            }
         }
     }
 

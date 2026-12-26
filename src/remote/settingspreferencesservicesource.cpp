@@ -142,6 +142,8 @@ NativeSettingsPreferencesSource::NativeSettingsPreferencesSource(Settings& setti
     auto* graph = m_settings.graph();
     connect(graph, &SettingsGraph::advancedModeChanged, this,
             [changed] { changed(QStringLiteral("graph")); });
+    connect(graph, &SettingsGraph::showStepEndingsChanged, this,
+            [changed] { changed(QStringLiteral("graph")); });
     connect(graph, &SettingsGraph::flowMultiplierChanged, this,
             [changed] { changed(QStringLiteral("graph")); });
 
@@ -443,6 +445,7 @@ QVariantMap NativeSettingsPreferencesSource::capturePreferences() const
         {QStringLiteral("app.simulatedModels"), simulatedModels()},
         {QStringLiteral("app.simulatedMilkProbe"), app->simulatedMilkProbe()},
         {QStringLiteral("graph.advancedMode"), m_settings.graph()->advancedMode()},
+        {QStringLiteral("graph.showStepEndings"), m_settings.graph()->showStepEndings()},
         {QStringLiteral("graph.flowMultiplier"), m_settings.graph()->flowMultiplier()},
         {QStringLiteral("hardware.steamTwoTapStop"), hardware->steamTwoTapStop()},
         {QStringLiteral("brew.keepWarmWhenIdle"), brew->keepWarmWhenIdle()},
@@ -571,12 +574,13 @@ bool NativeSettingsPreferencesSource::validateAndApply(const QString& domain,
     int intValue = 0;
     QString stringValue;
     if (domain == QLatin1String("graph")) {
-        if (name == QLatin1String("advancedMode")) {
+        if (name == QLatin1String("advancedMode") || name == QLatin1String("showStepEndings")) {
             if (!exactBool(value, &boolValue)) {
                 *reason = QStringLiteral("invalidValue");
                 return false;
             }
-            m_settings.graph()->setAdvancedMode(boolValue);
+            if (name == QLatin1String("advancedMode")) m_settings.graph()->setAdvancedMode(boolValue);
+            else m_settings.graph()->setShowStepEndings(boolValue);
             return true;
         }
         if (name == QLatin1String("flowMultiplier")) {

@@ -6,6 +6,7 @@ import QtQuick
 import QtGraphs
 import Decenza
 import "GraphUtils.js" as GraphUtils
+import "ProfileStepText.js" as ProfileStepText
 
 // Overlays are siblings of the GraphsView, not children: its scene graph paints over any
 // direct QQuickItem children.
@@ -21,7 +22,11 @@ Item {
 
     property bool showLabels: true
     property bool showPhaseLabels: true
+    // The letter for what ended a step, on the next step's label. Step Endings replaces it.
+    property bool showEndingLetters: true
 
+    // What ended each step: a value on its own label.
+    property bool showEndingValues: false
     // Series visibility binds straight to Settings.graph, so a toggle reaches every instance.
 
     property bool advancedMode: Settings.graph.advancedMode
@@ -101,6 +106,7 @@ Item {
         }
         var axisEnd = Math.max(maxTime, markerMaxTime, portalOverlay.lastTime)
         timeAxis.max = Math.max(5, GraphUtils.paddedAxisEnd(axisEnd, graphsView.plotArea.width, Theme.scaled(5)))
+        timeAxis.tickInterval = GraphUtils.niceTimeAxisStep(timeAxis.max)
     }
 
     // Split goal data at pump-mode transitions. Recording skips goal=0 samples, so a mode
@@ -220,12 +226,11 @@ Item {
         return v ? v.value.toFixed(1) : ""
     }
 
-    // One entry per phase the shot entered, for GraphChipRow. Start and End are
-    // structural markers, not phases.
+    // One entry per phase the shot entered, for GraphChipRow.
     readonly property var phaseEntries: {
         let out = [], seen = {}
         for (const m of phaseMarkers) {
-            if (m.label === "Start" || m.label === "End" || seen[m.label]) continue
+            if (!GraphUtils.isStep(m.label) || seen[m.label]) continue
             seen[m.label] = true
             out.push({ label: m.label, color: "transparent" })
         }
@@ -247,13 +252,13 @@ Item {
         }
     }
 
-    // "" if none; skips the "Start"/"End" sentinels.
+    // "" if none.
     function getPhaseAtTime(time) {
         var label = ""
         for (let i = 0; i < phaseMarkers.length; i++) {
             let m = phaseMarkers[i]
             if (m.time <= time) {
-                if (m.label !== "Start" && m.label !== "End")
+                if (GraphUtils.isStep(m.label))
                     label = m.label
             } else {
                 break
@@ -360,28 +365,24 @@ Item {
 
     // === HIDDEN RIGHT-AXIS RANGES ===
     // Invisible axes the right-axis series map through (a series may carry its own axisY
-    // since Qt 6.10); GraphRightAxisLabels draws the visible labels. A hidden axis
-    // reserves no plot space (axisrenderer.cpp:1117/1144, 6.12.1).
+    // since Qt 6.10); GraphRightAxisLabels draws the visible labels.
 
     // The multiplier shrinks this range, so the flow traces and their goal grow without
     // touching the data, and the right-axis labels read the same numbers.
-    ValueAxis {
+    HiddenValueAxis {
         id: flowRange
-        visible: false
         min: 0
         max: chart.pressureAxisMax / chart.flowMultiplier
     }
 
-    ValueAxis {
+    HiddenValueAxis {
         id: tempRange
-        visible: false
         min: 40
         max: 100
     }
 
-    ValueAxis {
+    HiddenValueAxis {
         id: weightRange
-        visible: false
         min: 0
         max: {
             var maxW = 0
@@ -392,9 +393,8 @@ Item {
         }
     }
 
-    ValueAxis {
+    HiddenValueAxis {
         id: dCdtAxis
-        visible: false
         min: {
             var minV = 0
             for (let i = 0; i < chart.conductanceDerivativeData.length; i++) {
@@ -433,7 +433,7 @@ Item {
         id: graphsView
         anchors.fill: parent
         anchors.rightMargin: portalOverlay.labelWidth + (chart.showLabels ? Theme.scaled(portalOverlay.hasVisibleData ? 55 : 35) : 0)
-        theme: DecenzaGraphsTheme {}
+        theme: DecenzaGraphsTheme { graphStyle: Theme }
 
         axisX: timeAxis
         axisY: pressureAxis
@@ -614,17 +614,13 @@ Item {
         delegate: LineSeries {
             required property var modelData
             readonly property string markerLabel: modelData.label
-            readonly property bool isStart: markerLabel === "Start"
-            readonly property bool isEnd: markerLabel === "End"
 
             values: [Qt.point(modelData.time, 0), Qt.point(modelData.time, 100)]
-            color: isStart ? Theme.accentColor : Theme.frameMarkerColor
-            width: isStart ? Theme.scaled(2) : Theme.scaled(1)
+            color: Theme.frameMarkerColor
+            width: Theme.scaled(1)
             strokeStyle: LineSeries.StrokeStyle.DashLine
-            dashPattern: isStart ? [4, 2, 1, 2] : [1, 3]
-            // "End" was inconsistently emitted in older rows; the last frame marker already
-            // signals the end.
-            visible: !isEnd && !chart.hiddenPhaseLabels[markerLabel]
+            dashPattern: [1, 3]
+            visible: GraphUtils.isStep(markerLabel) && !chart.hiddenPhaseLabels[markerLabel]
         }
     }
 
@@ -639,31 +635,29 @@ Item {
             required property var modelData
             property double markerTime: modelData.time
             property string markerLabel: modelData.label
-            property bool isStart: modelData.label === "Start"
+            readonly property var ending: chart.showEndingValues
+                ? ProfileStepText.reached(modelData.endedBy, TranslationManager.translate) : null
 
             x: graphsView.plotArea.x + (markerTime / timeAxis.max) * graphsView.plotArea.width
             y: graphsView.plotArea.y
             height: graphsView.plotArea.height
             visible: markerTime <= timeAxis.max && markerTime >= 0 && chart.showPhaseLabels
-                     && markerLabel !== "End" && !chart.hiddenPhaseLabels[markerLabel]
+                     && GraphUtils.isStep(markerLabel) && !chart.hiddenPhaseLabels[markerLabel]
 
-            Text {
-                text: markerDelegate.markerLabel + (markerDelegate.modelData.transitionSuffix || "")
-                font.pixelSize: Theme.scaled(14)
-                font.bold: markerDelegate.isStart
-                color: markerDelegate.isStart ? Theme.accentColor : Qt.rgba(1, 1, 1, 0.8)
-                rotation: -90
-                transformOrigin: Item.TopLeft
+            StepMarkerLabel {
+                style: Theme
+                name: markerDelegate.markerLabel + (chart.showEndingLetters && !chart.showEndingValues
+                                                    && markerDelegate.modelData.transitionSuffix || "")
+                ending: markerDelegate.ending
+                pixelSize: Theme.scaled(14)
+                maxLength: markerDelegate.height - Theme.scaled(12)
                 x: Theme.scaled(3)
                 y: Theme.scaled(6) + width
-
-                Rectangle {
-                    z: -1
-                    anchors.fill: parent
-                    anchors.margins: Theme.scaled(-2)
-                    color: Qt.darker(Theme.surfaceColor, 1.5)
-                    radius: Theme.scaled(2)
-                }
+                Accessible.role: Accessible.StaticText
+                Accessible.name: markerDelegate.ending
+                    ? TranslationManager.translate("graph.stepEnding.accessible", "%1 ended: %2")
+                        .arg(name).arg(markerDelegate.ending.text)
+                    : name
             }
         }
     }
@@ -691,7 +685,7 @@ Item {
             height: Theme.scaled(4)
             color: isFlowMode ? Theme.flowColor : Theme.pressureColor
             opacity: 0.8
-            visible: markerTime <= timeAxis.max && modelData.label !== "Start" && modelData.label !== "End"
+            visible: markerTime <= timeAxis.max && GraphUtils.isStep(modelData.label)
             Accessible.ignored: true
         }
     }

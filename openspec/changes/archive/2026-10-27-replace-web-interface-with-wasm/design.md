@@ -458,6 +458,7 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/components/GraphRightAxisLabels.qml` | 26 | native + Wasm | presentation; `AutoFavoriteInfoPage.qml` (18) |
 | `qml/components/GraphRightAxisLabelsView.qml` | 26 | native + Wasm | presentation; `AutoFavoriteInfoPage.qml` (18) |
 | `qml/components/GraphSeries.qml` | 26 | native + Wasm | state/style/interaction producer; `AutoFavoriteInfoPage.qml` (18) |
+| `qml/components/GraphStepEndingsCard.qml` | 26 | native + Wasm | presentation; `EspressoPage.qml` (14/17) |
 | `qml/components/GraphUtils.js` | 26 | native + Wasm | policy/data producer; `AutoFavoriteInfoPage.qml` (18) |
 | `qml/components/GlobalSupportDialogs.qml` | 24 / 26 | native + Wasm | presentation; `qml/main.qml` (16/24) |
 | `qml/components/GrindCalibrationSection.qml` | 16 / 26 | native + Wasm | presentation; `PostShotReviewPage.qml` (26.3) |
@@ -515,6 +516,9 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/components/ProfileFavoritesOrderDialog.qml` | 18 / 26 | native + Wasm | presentation; `ProfileSelectorPage.qml` (18) |
 | `qml/components/ProfileGraph.qml` | 18 / 26 | native + Wasm | presentation; `DFlowEditorPage.qml` (18) |
 | `qml/components/ProfileInfoButton.qml` | 18 / 26 | native + Wasm | presentation; `IdlePage.qml` (14/17) |
+| `qml/components/ProfileInfoDialog.qml` | 17 | native + Wasm | presentation; `BrewDialog.qml` (17) |
+| `qml/components/ProfileInfoView.qml` | 18 | native + Wasm | presentation; `ProfileInfoPage.qml` (18) |
+| `qml/components/ProfileStepText.js` | 18 | native + Wasm | policy/data producer; `ProfileInfoPage.qml` (18); `RecipeWizardPage.qml` (26.2) |
 | `qml/components/ProfileKnowledgeDialog.qml` | 18 / 26 | native + Wasm | presentation; `PostShotReviewPage.qml` (26.3) |
 | `qml/components/PreferenceWrite.qml` | 26 | native + Wasm | state/style/interaction producer; `AutoFavoriteInfoPage.qml` (18) |
 | `qml/components/MachineFeatureWrite.qml` | 21 | native + Wasm | requests to a feature of the connected machine; `CupWarmerCard.qml`, `LightsCard.qml` (21) |
@@ -608,6 +612,8 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/components/StyledComboBox.qml` | 26 | native + Wasm | presentation; `AutoFavoritesPage.qml` (18) |
 | `qml/components/StyledIconButton.qml` | 26 | native + Wasm | presentation; `ProfileEditorPage.qml` (18) |
 | `qml/components/StyledSwitch.qml` | 26 | native + Wasm | presentation; `AutoFavoritesPage.qml` (18) |
+| `qml/components/StepMarkerLabel.qml` | 26 | native + Wasm | presentation; `EspressoPage.qml` (14/17) |
+| `qml/components/StepsCard.qml` | 18 / 26 | native + Wasm | presentation; `ProfileInfoPage.qml` (18); `PostShotReviewPage.qml` (26.3) |
 | `qml/components/StyledTabBar.qml` | 20 | native + Wasm | presentation; `SettingsPage.qml`, `ThemeAdvancedDialog.qml` (20) |
 | `qml/components/StyledTabButton.qml` | 20 | native + Wasm | presentation; `SettingsPage.qml` (20) |
 | `qml/components/StyledTextField.qml` | 26 | native + Wasm | presentation; `DFlowEditorPage.qml` (18) |
@@ -635,6 +641,7 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/components/graphs/CustomLegend.qml` | 26 | native + Wasm | presentation; `FlowCalibrationPage.qml` (16/24) |
 | `qml/components/graphs/DecenzaGraphsTheme.qml` | 26 | native + Wasm | graph descriptor/series producer; `FlowCalibrationPage.qml` (16/24) |
 | `qml/components/graphs/GraphSeriesInstantiator.qml` | 26 | native + Wasm | graph descriptor/series producer; `AutoFavoriteInfoPage.qml` (18) |
+| `qml/components/graphs/HiddenValueAxis.qml` | 26 | native + Wasm | graph descriptor/series producer; `EspressoPage.qml` (14/17) |
 | `qml/components/layout/CustomEditorPopup.qml` | 22 | native + Wasm | presentation; `SettingsLayoutTab.qml` (22) |
 | `qml/components/layout/EmojiData.js` | 22 | native + Wasm | shared emoji-picker data; Custom editor and resource closure (22.2/26.4) |
 | `qml/components/layout/EmojiPicker.qml` | 22 | native + Wasm | presentation; `SettingsLayoutTab.qml` (22) |
