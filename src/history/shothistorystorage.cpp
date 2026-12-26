@@ -1204,6 +1204,38 @@ bool ShotHistoryStorage::runMigrations()
         }
     }
 
+    // Migration 57 (limit-visualizer-bag-import): the first bag sync used to
+    // import every bag Visualizer had, putting years of old coffee in the
+    // inventory. Remove those nobody touched. A later arrival was new on
+    // Visualizer and stays, but nothing records when that import ran: ten or
+    // more untouched bags within three days are taken for it (one of 84 bags is
+    // known to have ended within 56 hours), and fewer are left alone. A pull
+    // that changes no field leaves updated_at alone, so it still equals
+    // created_at on these.
+    if (currentVersion == 56) {
+        const QString unused = QStringLiteral(
+            "WITH unused AS (SELECT b.id, b.created_at FROM coffee_bags b "
+            "WHERE IFNULL(b.visualizer_bag_id, '') != '' AND b.in_inventory = 1 "
+            "AND b.last_used IS NULL AND b.updated_at = b.created_at "
+            "AND NOT EXISTS (SELECT 1 FROM recipes r WHERE r.bag_id = b.id) "
+            "AND NOT EXISTS (SELECT 1 FROM bean_values v JOIN shots s ON s.bean_values_id = v.id "
+            "WHERE v.bag_id = b.id)), "
+            "import AS (SELECT id FROM unused WHERE created_at < (SELECT MIN(created_at) FROM unused) + 3 * 86400) "
+            "SELECT id FROM import WHERE (SELECT COUNT(*) FROM import) >= 10");
+        int removed = 0;
+        if (query.exec(QStringLiteral("SELECT COUNT(*) FROM (%1)").arg(unused)) && query.next())
+            removed = query.value(0).toInt();
+        addColumns(57, "migration 57 unused Visualizer bags", {},
+                   "Until it completes, old Visualizer bags stay in the inventory",
+                   {QStringLiteral("CREATE TEMP TABLE unused_bags AS %1").arg(unused),
+                    QStringLiteral("DELETE FROM bean_values WHERE bag_id IN (SELECT id FROM unused_bags)"),
+                    QStringLiteral("DELETE FROM coffee_bags WHERE id IN (SELECT id FROM unused_bags)"),
+                    QStringLiteral("DROP TABLE unused_bags")});
+        if (currentVersion == 57 && removed > 0)
+            DIAG_INFO(STORAGE, "ShotHistoryStorage") << "removed" << removed
+                << "unused bag(s) an earlier version imported from Visualizer; they are unchanged there";
+    }
+
     m_schemaVersion = currentVersion;
     return true;
 }

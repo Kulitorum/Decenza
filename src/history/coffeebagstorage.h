@@ -339,12 +339,15 @@ public:
     // here of the same roast that has no Visualizer bag is not imported again:
     // `adopt` links it in the same transaction (Adopted). Without `adopt`, or
     // when that bag already has another Visualizer bag, the result is Conflict.
+    // `linkOnly` inserts nothing: with no match here the result is Missing.
     enum class LinkResult { Missing, Linked, Imported, Adopted, Conflict, Failed };
     using AdoptTwin = std::function<bool(QSqlDatabase&, const CoffeeBag&)>;
     static LinkResult resolveVisualizerBagStatic(QSqlDatabase& db, const QString& id, const QVariantMap& fields,
-                                                 qint64* linkedId = nullptr, const AdoptTwin& adopt = {});
+                                                 qint64* linkedId = nullptr, const AdoptTwin& adopt = {},
+                                                 bool linkOnly = false);
     void requestResolveVisualizerBag(const QString& id, const QVariantMap& fields,
-                                     std::function<void(LinkResult, qint64)> done, AdoptTwin adopt = {});
+                                     std::function<void(LinkResult, qint64)> done, AdoptTwin adopt = {},
+                                     bool linkOnly = false);
 
     // Also inserts its current bean_values row, holding `beanNotes`.
     static qint64 insertBagStatic(QSqlDatabase& db, const CoffeeBag& bag, const QString& beanNotes = {});

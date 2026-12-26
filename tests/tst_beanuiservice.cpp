@@ -689,7 +689,7 @@ private slots:
         QCOMPARE(value(QStringLiteral("AppShell.wizards.length")).toInt(), 3);
     }
 
-    void requestLimitEmitsOperationSpecificFailure()
+    void requestLimitRefusesActionsButQueuesBagCards()
     {
         DelayedBeanUiSource source;
         QRemoteObjectHost host;
@@ -715,6 +715,17 @@ private slots:
         QCOMPARE(failed.first().at(0).toString(), QStringLiteral("limit-token"));
         QVERIFY(failed.first().at(1).toString().contains(QStringLiteral("Too many bean requests")));
         QCOMPARE(source.calls.size(), 128);
+
+        // Refusing these showed "Couldn't refresh bag details" on every long bag list.
+        QSignalSpy refused(service, &BeanUiService::operationFailed);
+        service->ensureBagImage(QStringLiteral("bag-1"), QStringLiteral("Coffee"), {});
+        service->inspectBagLinks(1);
+        for (int i = 0; i < 2; ++i)
+            source.reply(source.calls.at(i).id, QStringLiteral("canonical"));
+        QTRY_COMPARE_WITH_TIMEOUT(source.calls.size(), 130, 5000);
+        QCOMPARE(source.calls.at(128).operation, QStringLiteral("ensureImage"));
+        QCOMPARE(source.calls.at(129).operation, QStringLiteral("inspectBagLinks"));
+        QCOMPARE(refused.size(), 0);
     }
 };
 
