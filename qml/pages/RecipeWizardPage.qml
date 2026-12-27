@@ -13,6 +13,7 @@ import "../components/DateUtils.js" as DateUtils
 import "../components/EquipmentSummaryFormat.js" as EquipmentSummaryFormat
 import "../components/GrindSuggestionText.js" as GrindSuggestionText
 import "../components/ProfileStepText.js" as ProfileStepText
+import "../components/ValueText.js" as ValueText
 
 // Recipe wizard (add-recipe-wizard-tea): one page for all recipe creation and
 // editing. Entry points: blank, from a shot (`promoteShotId`), clone (`prefill`).
@@ -498,20 +499,17 @@ T.Page {
     function yieldQualifierText() {
         if (fYieldMode === "ratio") {
             let r = parseFloat(ratioField.text) || 0
-            return r > 0 ? "1:" + trimNumForName(r) : ""
+            return r > 0 ? "1:" + ValueText.oneDecimal(r) : ""
         }
         if (fYieldMode === "absolute") {
             let y = parseFloat(yieldField.text) || 0
-            return y > 0 ? trimNumForName(y) + "g" : ""
+            return y > 0 ? ValueText.oneDecimal(y) + "g" : ""
         }
         return ""
     }
     function doseQualifierText() {
         var d = parseFloat(doseField.text) || 0
-        return d > 0 ? trimNumForName(d) + "g" : ""
-    }
-    function trimNumForName(v) {
-        return Number(v).toFixed(1).replace(/\.0$/, "")
+        return d > 0 ? ValueText.oneDecimal(d) + "g" : ""
     }
 
 

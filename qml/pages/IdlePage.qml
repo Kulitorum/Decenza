@@ -1267,4 +1267,8 @@ T.Page {
     ProfilePreviewPopup {
         id: profilePreviewPopup
     }
+
+    NextShotReminderDialog {
+        onHomeScreen: idlePage.StackView.status === StackView.Active
+    }
 }

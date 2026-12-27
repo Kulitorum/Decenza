@@ -39,11 +39,13 @@
 #include "core/settings.h"
 #include "core/settings_dye.h"
 #include "core/settings_ai.h"  // settings.ai()->set*: full type for the extraction-routing tests
+#include "core/settings_brew.h"
 #include "history/shotprojection.h"
 #include "history/shothistorystorage.h"
 #include "history/shothistory_types.h"
 #include "ai/dialing_blocks.h"
 #include "mcp/mcptoolregistry.h"
+#include "mocks/McpTestFixture.h"
 #include "remote/conversationsessionsource.h"
 #include "remote/beanuiservicesource.h"
 #include "network/beanbaseclient.h"
@@ -127,6 +129,12 @@ struct AiSettingsGuard {
     Settings* m_settings;
     QString m_provider, m_openaiKey, m_anthropicKey, m_geminiKey, m_openrouterKey,
             m_ollamaEndpoint, m_ollamaModel;
+};
+
+// The setup a ConversationSessionSource puts advice on.
+struct NextShotFixture {
+    McpTestFixture setup;
+    AdvisorNextShot advisor{setup.profileManager, setup.settings, setup.machineState};
 };
 
 } // namespace
@@ -256,7 +264,8 @@ private slots:
         QNetworkAccessManager network;
         Settings settings;
         AIManager manager(&network, &settings);
-        ConversationSessionSource source(manager, nullptr);
+        NextShotFixture next;
+        ConversationSessionSource source(manager, next.advisor, nullptr);
         const QString clientId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         source.openClient(clientId);
         auto* session = source.ensureSession(clientId);
@@ -307,7 +316,8 @@ private slots:
         manager.loadConversationIndex();
         manager.conversation()->setContextLabel(QStringLiteral("Active chat"));
         const int activeCount = manager.conversation()->messageCount();
-        ConversationSessionSource source(manager, nullptr);
+        NextShotFixture next;
+        ConversationSessionSource source(manager, next.advisor, nullptr);
         const QString client = QUuid::createUuid().toString(QUuid::WithoutBraces);
         const QString otherClient = QUuid::createUuid().toString(QUuid::WithoutBraces);
         source.openClient(client);
@@ -368,7 +378,8 @@ private slots:
         QNetworkAccessManager network;
         Settings settings;
         AIManager manager(&network, &settings);
-        ConversationSessionSource source(manager, nullptr);
+        NextShotFixture next;
+        ConversationSessionSource source(manager, next.advisor, nullptr);
         const QString clientId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         const QString requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         const QString readId = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -415,7 +426,8 @@ private slots:
             manager.saveConversationIndex();
         });
         manager.m_conversationIndex.clear();
-        ConversationSessionSource source(manager, nullptr);
+        NextShotFixture next;
+        ConversationSessionSource source(manager, next.advisor, nullptr);
         const QString clientId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         source.openClient(clientId);
         auto* session = source.ensureSession(clientId);
@@ -495,7 +507,8 @@ private slots:
             manager.saveConversationIndex();
         });
         manager.m_conversationIndex.clear();
-        ConversationSessionSource source(manager, nullptr);
+        NextShotFixture next;
+        ConversationSessionSource source(manager, next.advisor, nullptr);
         const QString clientId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         const QString openId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         const QString readId = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -541,7 +554,8 @@ private slots:
         QNetworkAccessManager network;
         Settings settings;
         AIManager manager(&network, &settings);
-        ConversationSessionSource source(manager, nullptr);
+        NextShotFixture next;
+        ConversationSessionSource source(manager, next.advisor, nullptr);
         const QString nativeId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         source.bindNativeSession(nativeId);
         for (int i = 0; i < ConversationSessionSource::MaxRemoteSessions * 2; ++i) {
@@ -563,12 +577,85 @@ private slots:
         QVERIFY(source.m_sessions.contains(nativeId));
     }
 
+    // A saved thread reopened on a new shot holds advice about an earlier one, which the user has
+    // already pulled.
+    void onlyAdviceAboutTheOpenShotIsOffered()
+    {
+        QNetworkAccessManager network;
+        NextShotFixture next;
+        loadDFlowProfile(next.setup);
+        Settings& settings = next.setup.settings;
+        AiSettingsGuard noProvider(&settings);
+        AIManager manager(&network, &settings);
+        ShotProjection shot;
+        shot.id = 41;
+        shot.beanBrand = QStringLiteral("Next shot ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+        shot.beanType = QStringLiteral("Bean");
+        shot.profileName = next.setup.profileManager.currentProfileTitle();
+        shot.beverageType = QStringLiteral("espresso");
+        shot.equipmentId = qMax<qint64>(0, settings.dye()->activeEquipmentId());
+        shot.doseWeightG = 18;
+        shot.finalWeightG = 36;
+        shot.durationSec = 30;
+        settings.dye()->setDyeBeanBrand(shot.beanBrand);
+        settings.dye()->setDyeBeanType(shot.beanType);
+        settings.dye()->setDyeBeanWeight(18.0);
+        settings.dye()->setActiveRecipeId(-1);
+
+        ConversationSessionSource source(manager, next.advisor, nullptr);
+        QSignalSpy completed(&source, &ConversationSessionStateSource::operationCompleted);
+        const auto newId = [] { return QUuid::createUuid().toString(QUuid::WithoutBraces); };
+        const QString client = newId();
+        source.openClient(client);
+        auto* session = source.ensureSession(client);
+        QVERIFY(session);
+        const auto openShot = [&](qint64 id) {
+            ShotProjection opened = shot;
+            opened.id = id;
+            const QString request = newId();
+            if (source.beginRequest(client, request, QStringLiteral("openShot")))
+                source.prepareShotConversation(client, request, *session, opened.toVariantMap(), id, {}, true);
+        };
+        const auto offer = [&] { return source.stateFor(*session).value(QStringLiteral("nextShot")).toMap(); };
+
+        openShot(41);
+        session->conversation->addUserMessage(QStringLiteral("How was it?"));
+        session->conversation->setShotIdForCurrentTurn(41);
+        session->conversation->addAssistantMessage(QStringLiteral("Use more coffee."),
+                                                   QJsonObject{{QStringLiteral("doseG"), 19.0}});
+        // Continue Chat sends a follow-up without a shot.
+        session->conversation->addUserMessage(QStringLiteral("Are you sure?"));
+        session->conversation->addAssistantMessage(QStringLiteral("Yes."),
+                                                   QJsonObject{{QStringLiteral("doseG"), 19.0}});
+        session->conversation->saveToStorage();
+        QCOMPARE(offer().value(QStringLiteral("changes")).toList().size(), 1);
+
+        openShot(42);
+        QVERIFY(offer().isEmpty());
+        openShot(41);
+        const QString offerId = offer().value(QStringLiteral("offerId")).toString();
+        QVERIFY(!offerId.isEmpty());
+
+        completed.clear();
+        source.updateNextShot(client, newId(), QStringLiteral("an older offer"));
+        source.updateNextShot(client, newId(), offerId);
+        QCOMPARE(settings.dye()->dyeBeanWeight(), 19.0);
+        source.undoNextShot(client, newId());
+        QCOMPARE(settings.dye()->dyeBeanWeight(), 18.0);
+        QCOMPARE(completed.size(), 3);
+        for (qsizetype i = 0; i < completed.size(); ++i) {
+            QCOMPARE(completed.at(i).at(0).toString(), client);
+            QCOMPARE(completed.at(i).at(3).toBool(), i > 0);
+        }
+    }
+
     void closingBusyConversationWaitsForItsHostOperation()
     {
         QNetworkAccessManager network;
         Settings settings;
         AIManager manager(&network, &settings);
-        ConversationSessionSource source(manager, nullptr);
+        NextShotFixture next;
+        ConversationSessionSource source(manager, next.advisor, nullptr);
         const QString clientId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         source.openClient(clientId);
         auto* session = source.ensureSession(clientId);
@@ -589,7 +676,8 @@ private slots:
         QNetworkAccessManager network;
         Settings settings;
         AIManager manager(&network, &settings);
-        ConversationSessionSource source(manager, nullptr);
+        NextShotFixture next;
+        ConversationSessionSource source(manager, next.advisor, nullptr);
         const QString clientId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         source.openClient(clientId);
         QVERIFY(source.ensureSession(clientId));

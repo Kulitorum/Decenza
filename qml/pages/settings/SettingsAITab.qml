@@ -835,6 +835,41 @@ KeyboardAwareContainer {
                     }
                 }
 
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.scaled(12)
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.scaled(4)
+
+                        Tr {
+                            key: "settings.ai.remindNextShot"
+                            fallback: "Remind me to make the AI's changes"
+                            color: Theme.textColor
+                            font.pixelSize: Theme.bodyFont.pixelSize
+                            font.bold: true
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+
+                        Tr {
+                            key: "settings.ai.remindNextShotDesc"
+                            fallback: "After you tap Update next shot in AI Advice, the home screen lists the grinder and dose changes to make by hand, until you tap OK."
+                            color: Theme.textSecondaryColor
+                            font.pixelSize: Theme.labelFont.pixelSize
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                    }
+
+                    StyledSwitch {
+                        checked: aiTab.pref("remindNextShotChanges", true)
+                        accessibleName: TranslationManager.translate("settings.ai.remindNextShot", "Remind me to make the AI's changes")
+                        onToggled: aiTab.write("ai", "remindNextShotChanges", checked)
+                    }
+                }
+
             }
 
             SettingsCard {
@@ -2385,6 +2420,11 @@ KeyboardAwareContainer {
                     font.pixelSize: Theme.labelFont.pixelSize
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
+                }
+
+                NextShotStrip {
+                    Layout.fillWidth: true
+                    chat: conversationFlickable
                 }
 
                 RowLayout {

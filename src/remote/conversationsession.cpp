@@ -44,6 +44,11 @@ bool ConversationSession::connected() const
     return RemoteServiceReplica::isReady(m_node, m_replica, publishedNode());
 }
 
+QVariantList ConversationSession::nextShotReminder() const
+{
+    return connected() ? m_replica->nextShotReminder() : QVariantList();
+}
+
 void ConversationSession::setNode(QRemoteObjectNode* node)
 {
     if (m_node == node && m_replica && (node || !m_nodeDestroyed))
@@ -81,6 +86,7 @@ void ConversationSession::setNode(QRemoteObjectNode* node)
     connect(m_replica, &QRemoteObjectReplica::stateChanged, this, [this, origin] {
         if (!origin || origin != m_replica)
             return;
+        emit nextShotReminderChanged();
         if (connected()) refresh();
         else {
             m_ready = false;
@@ -94,6 +100,8 @@ void ConversationSession::setNode(QRemoteObjectNode* node)
             emit stateChanged();
         }
     });
+    connect(m_replica, &ConversationSessionStateReplica::nextShotReminderChanged,
+            this, &ConversationSession::nextShotReminderChanged);
     connect(m_replica, &ConversationSessionStateReplica::stateReady, this,
             [this, origin](const QString& clientId, const QString& requestId,
                            const QVariantMap& state) {
@@ -114,6 +122,7 @@ void ConversationSession::setNode(QRemoteObjectNode* node)
             }, Qt::QueuedConnection);
     if (connected()) refresh();
     emit stateChanged();
+    emit nextShotReminderChanged();
 
     // Completion handlers may issue another request, so replace the replica
     // and update public state before reporting requests retired by the change.
@@ -170,6 +179,12 @@ QString ConversationSession::send(const QString& operation, const QVariantMap& f
         m_replica->dismissShot(client, requestId);
     } else if (operation == QStringLiteral("save")) {
         m_replica->save(client, requestId);
+    } else if (operation == QStringLiteral("updateNextShot")) {
+        m_replica->updateNextShot(client, requestId, fields.value(QStringLiteral("offerId")).toString());
+    } else if (operation == QStringLiteral("undoNextShot")) {
+        m_replica->undoNextShot(client, requestId);
+    } else if (operation == QStringLiteral("acknowledgeNextShot")) {
+        m_replica->acknowledgeNextShot(client, requestId);
     } else if (operation == QStringLiteral("listArchive") || operation == QStringLiteral("readArchive")
                || operation == QStringLiteral("exportArchive") || operation == QStringLiteral("readBundleChunk")
                || operation == QStringLiteral("releaseBundle")) {

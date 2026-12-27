@@ -539,6 +539,37 @@ BrewSettingsSnapshot ProfileManager::brewSettingsSnapshot() const {
     return snapshot;
 }
 
+QString ProfileManager::brewSettingsError(const BrewSettingsValues& values) {
+    const auto finite = [](double value) { return std::isfinite(value); };
+    if (!finite(values.doseG) || values.doseG < 1.0 || values.doseG > 50.0) {
+        return QStringLiteral("Dose must be between 1 and 50 g");
+    }
+    if (values.grindSetting.toUtf8().size() > 128 || values.grindSetting.contains(QChar::Null)) {
+        return QStringLiteral("Grind setting is too long or invalid");
+    }
+    if (values.grindRpm < -1) {
+        return QStringLiteral("Grinder RPM is outside the supported range");
+    }
+    if (!finite(values.yieldValue)) {
+        return QStringLiteral("Yield value must be finite");
+    }
+    if (values.yieldMode == YieldSpec::modeAbsolute()) {
+        if (values.yieldValue < 1.0 || values.yieldValue > 500.0) {
+            return QStringLiteral("Absolute yield must be between 1 and 500 g");
+        }
+    } else if (values.yieldMode == YieldSpec::modeRatio()) {
+        if (values.yieldValue < YieldSpec::kMinRatio || values.yieldValue > YieldSpec::kMaxRatio) {
+            return QStringLiteral("Yield ratio is outside the supported range");
+        }
+    } else if (values.yieldMode != YieldSpec::modeNone()) {
+        return QStringLiteral("Yield mode is invalid");
+    }
+    if (!finite(values.temperatureC) || !isBrewTemperatureInRange(values.temperatureC)) {
+        return QStringLiteral("Brew temperature must be between 70 and 100 °C");
+    }
+    return {};
+}
+
 BrewSettingsApplyResult ProfileManager::applyBrewSettings(
     const QString& expectedRevision, const BrewSettingsValues& values) {
     BrewSettingsApplyResult result;
@@ -551,41 +582,9 @@ BrewSettingsApplyResult ProfileManager::applyBrewSettings(
         return result;
     }
 
-    const auto finite = [](double value) { return std::isfinite(value); };
-    if (!finite(values.doseG) || values.doseG < 1.0 || values.doseG > 50.0) {
-        result.error = QStringLiteral("Dose must be between 1 and 50 g");
+    result.error = brewSettingsError(values);
+    if (!result.error.isEmpty())
         return result;
-    }
-    if (values.grindSetting.toUtf8().size() > 128 || values.grindSetting.contains(QChar::Null)) {
-        result.error = QStringLiteral("Grind setting is too long or invalid");
-        return result;
-    }
-    if (values.grindRpm < -1) {
-        result.error = QStringLiteral("Grinder RPM is outside the supported range");
-        return result;
-    }
-    if (!finite(values.yieldValue)) {
-        result.error = QStringLiteral("Yield value must be finite");
-        return result;
-    }
-    if (values.yieldMode == YieldSpec::modeAbsolute()) {
-        if (values.yieldValue < 1.0 || values.yieldValue > 500.0) {
-            result.error = QStringLiteral("Absolute yield must be between 1 and 500 g");
-            return result;
-        }
-    } else if (values.yieldMode == YieldSpec::modeRatio()) {
-        if (values.yieldValue < YieldSpec::kMinRatio || values.yieldValue > YieldSpec::kMaxRatio) {
-            result.error = QStringLiteral("Yield ratio is outside the supported range");
-            return result;
-        }
-    } else if (values.yieldMode != YieldSpec::modeNone()) {
-        result.error = QStringLiteral("Yield mode is invalid");
-        return result;
-    }
-    if (!finite(values.temperatureC) || !isBrewTemperatureInRange(values.temperatureC)) {
-        result.error = QStringLiteral("Brew temperature must be between 70 and 100 °C");
-        return result;
-    }
 
     // Validation above is pure. Read one current snapshot afterwards, then
     // compare and commit without entering the event loop between the two.

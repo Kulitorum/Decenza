@@ -18,6 +18,8 @@ class ConversationSession final : public RemoteService
     Q_PROPERTY(bool busy READ busy NOTIFY stateChanged FINAL)
     Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY stateChanged FINAL)
     Q_PROPERTY(QVariantMap state READ state NOTIFY stateChanged FINAL)
+    // Empty while disconnected.
+    Q_PROPERTY(QVariantList nextShotReminder READ nextShotReminder NOTIFY nextShotReminderChanged FINAL)
 
 public:
     ~ConversationSession() override;
@@ -25,6 +27,7 @@ public:
     bool busy() const { return m_state.value(QStringLiteral("busy")).toBool(); }
     QString errorMessage() const { return m_errorMessage; }
     QVariantMap state() const { return m_state; }
+    QVariantList nextShotReminder() const;
     void setNode(QRemoteObjectNode* node) override;
     static void setNativeSessionId(const QString& clientId);
 
@@ -33,6 +36,7 @@ public:
 
 signals:
     void stateChanged();
+    void nextShotReminderChanged();
     void completed(const QString& requestId, const QString& operation,
                    bool success, const QVariantMap& result, const QString& reason);
 

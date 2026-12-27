@@ -2,6 +2,10 @@
 // payload because several UI sessions can share one authenticated host.
 class ConversationSessionState
 {
+    // What the home screen reminds the user to do by hand (AdvisorNextShot::reminder). The same
+    // for every client, so it is not part of the client-scoped state.
+    PROP(QVariantList nextShotReminder READONLY)
+
     SLOT(void requestState(QString clientId, QString requestId))
     SLOT(void loadMostRecent(QString clientId, QString requestId))
     SLOT(void openShot(QString clientId, QString requestId, QVariantMap shot,
@@ -11,6 +15,10 @@ class ConversationSessionState
     SLOT(void clear(QString clientId, QString requestId))
     SLOT(void dismissShot(QString clientId, QString requestId))
     SLOT(void save(QString clientId, QString requestId))
+    // The offer to act on is the state's `nextShot`.
+    SLOT(void updateNextShot(QString clientId, QString requestId, QString offerId))
+    SLOT(void undoNextShot(QString clientId, QString requestId))
+    SLOT(void acknowledgeNextShot(QString clientId, QString requestId))
     SLOT(void archive(QString clientId, QString requestId, QString operation, QVariantMap fields))
     SLOT(void closeClient(QString clientId))
 

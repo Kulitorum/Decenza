@@ -250,6 +250,24 @@ AIConversation::recentAssistantTurns(qsizetype max) const
     return out;
 }
 
+AIConversation::HistoricalAssistantTurn AIConversation::latestReply() const
+{
+    HistoricalAssistantTurn reply;
+    bool found = false;
+    for (qsizetype i = m_messages.size() - 1; i >= 0 && reply.shotId == 0; --i) {
+        const QJsonObject msg = m_messages.at(i).toObject();
+        if (!found) {
+            if (msg.value("role").toString() != QStringLiteral("assistant"))
+                continue;
+            reply.content = msg.value("content").toString();
+            reply.structuredNext = msg.value("structuredNext").toObject();
+            found = true;
+        }
+        reply.shotId = msg.value("shotId").toInteger();
+    }
+    return reply;
+}
+
 QList<AIConversation::HistoricalAssistantTurn>
 AIConversation::loadRecentAssistantTurnsForKey(const QString& storageKey, qsizetype max)
 {

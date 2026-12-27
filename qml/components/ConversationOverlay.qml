@@ -206,7 +206,8 @@ DecenzaDialog {
                         conversationInput.text = overlay._pendingSendText
                 }
                 overlay._pendingSendText = ""
-            } else if (!success && operation !== "state") {
+            // A refused next-shot update needs no error: the strip already shows the current offer.
+            } else if (!success && operation !== "state" && !operation.endsWith("NextShot")) {
                 overlay._operationError = reason
             }
         }
@@ -643,6 +644,11 @@ DecenzaDialog {
                             }
                         }
                     }
+                }
+
+                NextShotStrip {
+                    Layout.fillWidth: true
+                    chat: conversationFlickable
                 }
 
                 RowLayout {

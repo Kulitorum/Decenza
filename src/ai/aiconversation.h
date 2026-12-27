@@ -120,6 +120,10 @@ public:
     // structuredNext qualify; others do not consume a slot.
     QList<HistoricalAssistantTurn> recentAssistantTurns(qsizetype max) const;
 
+    // The newest assistant turn, even with an empty structuredNext. Continue Chat sends its
+    // follow-ups without a shotId: they are about the last shot named before them.
+    HistoricalAssistantTurn latestReply() const;
+
     /**
      * For `ai_advisor_invoke`. It does NOT go through repairStaleTurnShotIds, so on an install carrying
      * pre-remap conversations the ids can still name the source database.

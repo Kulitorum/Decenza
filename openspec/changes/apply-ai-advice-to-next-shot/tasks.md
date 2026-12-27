@@ -1,0 +1,30 @@
+# Tasks
+
+## 1. Work out, apply and undo the changes
+
+- [x] 1.1 Share the check that tells a usable grind, RPM, dose or target weight from prose or a bad number, with adherence scoring as its other caller; verify with the existing adherence tests in `tst_dialing_blocks`
+- [x] 1.2 Add `AdvisorNextShot`: the list of changes for a reply against the current setup, offered only when coffee, profile, equipment and recipe match; verify in `tst_ProfileManager` with grind and dose advised, nothing to change, grind in words, dose only under a ratio, and another recipe active
+- [x] 1.3 Apply the list through `applyBrewSettings`, keeping a ratio as a ratio, and refuse while the machine is running or after the setup changed; verify in `tst_ProfileManager` the values set, temperature left alone, and nothing changed on a refusal
+- [x] 1.4 Undo to the previous values while nothing else has changed; verify in `tst_ProfileManager` that every value comes back and that a later change withdraws Undo
+
+## 2. The strip in the AI windows
+
+- [x] 2.1 Publish the offer and the update and undo actions with the AI window's state, for the window's shot or the most recent shot in Continue Chat; verify in `tst_AIManager`, which already runs the real source, that a reply about an earlier shot is not offered and one about this shot is, and that both actions report their result to the client that asked
+- [x] 2.2 Add one strip component, with a screen reader name for each change and button, and use it in `ConversationOverlay.qml` and the Continue Chat window; verify with the build's QML lint and `tst_qmlinventory`, then on screen in the simulator in both windows at tablet and phone width
+
+## 3. The reminder
+
+- [x] 3.1 Record the by-hand changes at each update, keep the first old value across updates, restore the previous reminder on Undo, and publish only what still applies to the setup; verify in `tst_ProfileManager` with a weight-only update, two updates, Undo, a recipe switch and back, and a grind changed since
+- [x] 3.2 Add the "Before your next shot" dialog to `IdlePage.qml`, closed only by OK and hidden while another page is open; verify in the simulator that tapping outside and Escape do nothing, that a shot shows nothing over it, that the dialog is back afterwards and after a restart, and that OK in the web client closes it on both
+- [x] 3.3 Add the "Remind me to make the AI's changes" switch beside "Ask how the shot tasted before chatting", on by default, discarding a waiting reminder when turned off; verify with `tst_settingspreferencesservice`, and that settings search finds it
+
+## 4. Finish
+
+- [x] 4.1 Describe the offer and the reminder in `docs/CLAUDE_MD/AI_ADVISOR.md`, and add a sentence or two to "Using the Dialing Assistant" in the wiki manual; verify both read correctly against the finished screens
+- [x] 4.2 Build and run the full test suite in Qt Creator; verify it passes
+- [x] 4.3 Ask the advisor about a simulated shot, tap Update next shot, and follow it through to the next shot; verify the recipe and Shot Plan show the new values
+
+## Workflow follow-up
+
+- Archive this change as the last commit of its pull request.
+- The check on a real DE1 rides the next beta, including a shot started from the group head while the dialog is open, and TalkBack on the strip and the dialog.

@@ -3250,7 +3250,10 @@ void TestCustomWidgetHtml::layoutChipsMoveOnlyWhereTheyAreDropped()
     QCOMPARE(drag(a0, {a1, at("b", 1, 0.5), QPoint(a1.x(), 380)}), QString());
     QCOMPARE(order("a"), QStringLiteral("a0,a1"));
     QCOMPARE(order("b"), QStringLiteral("b0,b1,b2"));
-    // Dropped in its own bar's empty space, past its neighbour.
+    // Dropped in its own bar's empty space, past its neighbour. That neighbour is still sliding
+    // back from the last drag, and a press before it settles picks it up instead.
+    QTRY_COMPARE(at("a", 0, 0.5), a0);
+    QTRY_COMPARE(at("a", 1, 0.5), a1);
     QCOMPARE(drag(a0, {a1, QPoint(500, a1.y())}), QStringLiteral("topLeft 0>1"));
 }
 

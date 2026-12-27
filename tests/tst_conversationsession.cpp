@@ -20,6 +20,7 @@ class FakeConversationSource final : public ConversationSessionStateSimpleSource
     Q_OBJECT
 public:
     using ConversationSessionStateSimpleSource::ConversationSessionStateSimpleSource;
+    using ConversationSessionStateSimpleSource::setNextShotReminder;
 
     struct Pending {
         QString clientId;
@@ -27,6 +28,7 @@ public:
         QString operation;
     };
     QList<Pending> pending;
+    QString lastOfferId;
     QVariantMap stateReply{{QStringLiteral("marker"), QStringLiteral("ready")}};
 
 public slots:
@@ -62,6 +64,19 @@ public slots:
     void save(QString clientId, QString requestId) override
     {
         pending.append({std::move(clientId), std::move(requestId), QStringLiteral("save")});
+    }
+    void updateNextShot(QString clientId, QString requestId, QString offerId) override
+    {
+        lastOfferId = std::move(offerId);
+        pending.append({std::move(clientId), std::move(requestId), QStringLiteral("updateNextShot")});
+    }
+    void undoNextShot(QString clientId, QString requestId) override
+    {
+        pending.append({std::move(clientId), std::move(requestId), QStringLiteral("undoNextShot")});
+    }
+    void acknowledgeNextShot(QString clientId, QString requestId) override
+    {
+        pending.append({std::move(clientId), std::move(requestId), QStringLiteral("acknowledgeNextShot")});
     }
     void archive(QString clientId, QString requestId, QString operation, QVariantMap) override
     {
@@ -169,6 +184,12 @@ private slots:
         session->request(QStringLiteral("loadMostRecent"));
         QTRY_COMPARE(source.pending.size(), 1);
         QCOMPARE(source.pending.first().clientId, clientId);
+
+        const QVariantList reminder{QVariantMap{{QStringLiteral("field"), QStringLiteral("grind")}}};
+        source.setNextShotReminder(reminder);
+        QTRY_COMPARE(session->nextShotReminder(), reminder);
+        session->request(QStringLiteral("updateNextShot"), {{QStringLiteral("offerId"), QStringLiteral("offer")}});
+        QTRY_COMPARE(source.lastOfferId, QStringLiteral("offer"));
     }
 
     void storedShotRequestIdentityAndOverridesAreStrict()

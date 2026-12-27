@@ -237,6 +237,8 @@ public:
     // temperature baselines shown by BrewDialog are owned by MainController;
     // a transport guard must combine this revision with its recipe snapshot.
     BrewSettingsSnapshot brewSettingsSnapshot() const;
+    // Why applyBrewSettings() would refuse these values as Invalid; empty when it would not.
+    static QString brewSettingsError(const BrewSettingsValues& values);
     BrewSettingsApplyResult applyBrewSettings(const QString& expectedRevision,
                                               const BrewSettingsValues& values);
     // The Brew Settings temperature range; MCP writes are held to it too.

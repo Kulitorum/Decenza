@@ -8,6 +8,7 @@ import QtQuick.Effects
 import Decenza
 import "../components/BagName.js" as BagName
 import "../components/DateUtils.js" as DateUtils
+import "../components/ValueText.js" as ValueText
 import "../components/layout/ShotPlanConfig.js" as ShotPlanConfig
 
 T.Page {
@@ -321,7 +322,7 @@ T.Page {
 
     function carryForwardValue(field, value) {
         if (field === "doseWeight" || field === "doseWeightG" || field === "doseG" || field === "targetWeight")
-            return Number(value).toFixed(1).replace(/\.0$/, "") + " g"
+            return ValueText.oneDecimal(value) + " g"
         return String(value ?? "")
     }
     function carryForwardSummary() {

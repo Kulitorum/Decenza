@@ -1371,6 +1371,14 @@ private slots:
         QVERIFY(!completed.last().at(3).toBool());
         QCOMPARE(f.settings.ai()->aiProvider(), originalProvider);
 
+        f.settings.ai()->setRemindNextShotChanges(true);
+        write(QStringLiteral("ai"), QStringLiteral("remindNextShotChanges"), false);
+        QTRY_VERIFY(!f.service->preferences().value(QStringLiteral("ai.remindNextShotChanges"), true).toBool());
+        QTRY_COMPARE(completed.count(), 2);
+        completed.removeLast();
+        f.settings.ai()->setRemindNextShotChanges(true);
+        QTRY_VERIFY(f.service->preferences().value(QStringLiteral("ai.remindNextShotChanges")).toBool());
+
         write(QStringLiteral("ai"), QStringLiteral("openaiEndpoint"),
               QStringLiteral("javascript:alert(1)"));
         QTRY_COMPARE(completed.count(), 2);

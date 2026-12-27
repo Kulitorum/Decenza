@@ -26,10 +26,13 @@ constexpr qsizetype MaxTranscriptBytes = 1024 * 1024;
 constexpr qsizetype MaxStatePayloadBytes = 1536 * 1024;
 }
 
-ConversationSessionSource::ConversationSessionSource(AIManager& manager,
+ConversationSessionSource::ConversationSessionSource(AIManager& manager, AdvisorNextShot& nextShot,
                                                    ShotHistoryStorage* shotHistory, QObject* parent)
-    : ConversationSessionStateSimpleSource(parent), m_manager(manager), m_shotHistory(shotHistory)
+    : ConversationSessionStateSimpleSource(parent), m_manager(manager), m_nextShot(nextShot)
+    , m_shotHistory(shotHistory)
 {
+    connect(&m_nextShot, &AdvisorNextShot::changed, this, &ConversationSessionSource::nextShotChanged);
+    setNextShotReminder(m_nextShot.reminder());
     connect(&m_manager, &AIManager::conversationContextReady,
             this, &ConversationSessionSource::contextReady);
     connect(&m_manager, &AIManager::configurationChanged, this, [this] {
@@ -98,6 +101,12 @@ void ConversationSessionSource::attachConversation(const QString& clientId,
             [this, conversation] { conversationChanged(conversation); });
     connect(conversation, &AIConversation::historyChanged, this,
             [this, conversation] { conversationChanged(conversation); });
+    connect(conversation, &AIConversation::responseReceived, this, [this, conversation] {
+        const auto it = m_sessions.find(m_clientByConversation.value(conversation));
+        if (it != m_sessions.end())
+            it->repliedSinceOpened = true;
+        conversationChanged(conversation);
+    });
     connect(conversation, &AIConversation::savedConversationChanged, this,
             [this, conversation] { conversationChanged(conversation); });
     connect(conversation, &AIConversation::contextLabelChanged, this,
@@ -121,6 +130,16 @@ void ConversationSessionSource::attachConversation(const QString& clientId,
             }
         }
     });
+}
+
+AdvisorNextShot::Advice ConversationSessionSource::adviceFor(const Session& session) const
+{
+    if (!session.conversation || session.setupKey != session.conversation->storageKey())
+        return {};
+    const auto reply = session.conversation->latestReply();
+    const bool aboutThisShot = session.setupShotId > 0 && reply.shotId == session.setupShotId;
+    return {session.repliedSinceOpened || aboutThisShot ? reply.structuredNext : QJsonObject(),
+            session.setupKey, session.setupRecipeId};
 }
 
 QVariantMap ConversationSessionSource::stateFor(const Session& session) const
@@ -157,6 +176,7 @@ QVariantMap ConversationSessionSource::stateFor(const Session& session) const
     state.insert(QStringLiteral("isMistakeShot"), session.isMistakeShot);
     state.insert(QStringLiteral("tasteIntakeEnabled"), session.tasteIntakeEnabled);
     state.insert(QStringLiteral("aiConfigured"), m_manager.isConfigured());
+    state.insert(QStringLiteral("nextShot"), m_nextShot.offer(adviceFor(session)));
     if (!ServicePayload::fits(state, MaxStatePayloadBytes)) {
         state.insert(QStringLiteral("lastResponse"), QString());
         state.insert(QStringLiteral("transcript"), QString());
@@ -178,6 +198,17 @@ void ConversationSessionSource::publishState(const QString& clientId)
     it->publishedState = state;
     it->hasPublishedState = true;
     emit stateChanged(clientId, state);
+}
+
+// Republishes only where the offer differs: the state carries the whole transcript.
+void ConversationSessionSource::nextShotChanged()
+{
+    setNextShotReminder(m_nextShot.reminder());
+    for (auto it = m_sessions.cbegin(); it != m_sessions.cend(); ++it) {
+        if (it->publishedState.value(QStringLiteral("nextShot"))
+                != QVariant(m_nextShot.offer(adviceFor(it.value()))))
+            publishState(it.key());
+    }
 }
 
 void ConversationSessionSource::finish(const QString& clientId, const QString& requestId,
@@ -264,6 +295,8 @@ void ConversationSessionSource::loadMostRecent(QString clientId, QString request
     session->pendingShotSummary.clear();
     session->isMistakeShot = false;
     session->tasteIntakeEnabled = false;
+    setSetupShot(*session, {});
+    session->repliedSinceOpened = false;
     session->contextConversation = nullptr;
     session->contextRequestId.clear();
     session->contextRequestOperation.clear();
@@ -281,6 +314,13 @@ void ConversationSessionSource::loadMostRecent(QString clientId, QString request
         conversation->setStorageKey(recent.key);
         conversation->setContextLabel(recent.label());
         conversation->loadFromStorage();
+        if (m_shotHistory) {
+            const QString internalRequestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            const qint64 shotId = m_shotHistory->lastSavedShotId();
+            m_pendingShotLoads.insert(internalRequestId, PendingShotLoad{
+                clientId, {}, conversation, session->contextGeneration, shotId, {}, {}, false});
+            m_shotHistory->requestShotForRequest(internalRequestId, shotId);
+        }
     }
     finish(clientId, requestId, operation, true);
 }
@@ -379,6 +419,8 @@ void ConversationSessionSource::prepareShotConversation(const QString& clientId,
     session.contextRequestOperation = QStringLiteral("openShot");
 
     m_manager.switchConversationFor(session.conversation, shot);
+    setSetupShot(session, shot);
+    session.repliedSinceOpened = false;
     publishState(clientId);
     if (shotId > 0) {
         m_manager.requestRecentShotContext(session.conversation, shot, shotId);
@@ -510,6 +552,38 @@ void ConversationSessionSource::save(QString clientId, QString requestId)
     }
     session->conversation->saveToStorage();
     finish(clientId, requestId, QStringLiteral("save"), true);
+}
+
+void ConversationSessionSource::updateNextShot(QString clientId, QString requestId, QString offerId)
+{
+    const QString operation = QStringLiteral("updateNextShot");
+    if (!beginRequest(clientId, requestId, operation))
+        return;
+    const Session* session = ensureSession(clientId);
+    if (session && m_nextShot.update(adviceFor(*session), offerId))
+        finish(clientId, requestId, operation, true);
+    else
+        fail(clientId, requestId, operation, QStringLiteral("offerChanged"));
+}
+
+void ConversationSessionSource::undoNextShot(QString clientId, QString requestId)
+{
+    const QString operation = QStringLiteral("undoNextShot");
+    if (!beginRequest(clientId, requestId, operation))
+        return;
+    if (m_nextShot.undo())
+        finish(clientId, requestId, operation, true);
+    else
+        fail(clientId, requestId, operation, QStringLiteral("offerChanged"));
+}
+
+void ConversationSessionSource::acknowledgeNextShot(QString clientId, QString requestId)
+{
+    const QString operation = QStringLiteral("acknowledgeNextShot");
+    if (!beginRequest(clientId, requestId, operation))
+        return;
+    m_nextShot.acknowledge();
+    finish(clientId, requestId, operation, true);
 }
 
 void ConversationSessionSource::archive(QString clientId, QString requestId,
@@ -649,6 +723,15 @@ void ConversationSessionSource::contextReady(AIConversation* conversation)
         finish(clientId, requestId, operation, true);
 }
 
+// `shot` is empty until Continue Chat's most recent shot has been read.
+void ConversationSessionSource::setSetupShot(Session& session, const QVariantMap& shot)
+{
+    const ShotProjection projection = ShotProjection::fromVariantMap(shot);
+    session.setupShotId = projection.id;
+    session.setupKey = shot.isEmpty() ? QString() : AIManager::conversationKey(projection);
+    session.setupRecipeId = qMax<qint64>(0, projection.recipeId);
+}
+
 void ConversationSessionSource::storedShotReady(const QString& internalRequestId, qint64 shotId,
                                                 const QVariantMap& shot, const QString& reason)
 {
@@ -659,6 +742,13 @@ void ConversationSessionSource::storedShotReady(const QString& internalRequestId
     m_pendingShotLoads.erase(pendingIt);
 
     auto sessionIt = m_sessions.find(pending.clientId);
+    if (pending.requestId.isEmpty()) {
+        if (sessionIt != m_sessions.end() && sessionIt->contextGeneration == pending.generation) {
+            setSetupShot(*sessionIt, shot);
+            publishState(pending.clientId);
+        }
+        return;
+    }
     if (sessionIt == m_sessions.end() || !pending.conversation
         || sessionIt->conversation != pending.conversation
         || sessionIt->contextConversation != pending.conversation

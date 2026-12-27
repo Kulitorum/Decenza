@@ -1898,7 +1898,9 @@ int main(int argc, char *argv[])
         historyServiceSource.completeShotLoad(requestId, shotId, success);
     });
     NativeComparisonServiceSource comparisonServiceSource(*mainController.shotHistory());
-    ConversationSessionSource conversationSessionSource(aiManager, mainController.shotHistory());
+    AdvisorNextShot advisorNextShot(*mainController.profileManager(), settings, machineState);
+    ConversationSessionSource conversationSessionSource(aiManager, advisorNextShot,
+                                                        mainController.shotHistory());
     const QString nativeConversationId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     conversationSessionSource.bindNativeSession(nativeConversationId);
     ConversationSession::setNativeSessionId(nativeConversationId);

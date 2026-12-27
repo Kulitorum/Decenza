@@ -227,6 +227,10 @@ private slots:
         QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
         const QString source = QString::fromUtf8(file.readAll());
         QJSEngine engine;
+        QFile values(QStringLiteral(DECENZA_SOURCE_DIR "/qml/components/ValueText.js"));
+        QVERIFY(values.open(QIODevice::ReadOnly | QIODevice::Text));
+        engine.evaluate(sourceFunction(QString::fromUtf8(values.readAll()), QStringLiteral("oneDecimal"))
+                        + QStringLiteral("\nvar ValueText={oneDecimal:oneDecimal};"));
         engine.evaluate(sourceFunction(source, QStringLiteral("carryForwardValue")));
         engine.evaluate(sourceFunction(source, QStringLiteral("carryForwardSummary")));
         const auto result = engine.evaluate(QStringLiteral(R"JS(

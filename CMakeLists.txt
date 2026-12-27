@@ -850,6 +850,7 @@ set(SOURCES
     src/network/beanbaseclient.cpp
     src/network/communitysettingsclient.cpp
     src/network/baglinkcontroller.cpp
+    src/ai/advisornextshot.cpp
     src/ai/aimanager.cpp
     src/ai/aiprovider.cpp
     src/ai/aiconversation.cpp
@@ -1276,6 +1277,8 @@ set(HEADERS
     src/network/beanbaseclient.h
     src/network/baglinkcontroller.h
     src/network/beanbase_blob.h
+    src/ai/advisedvalue.h
+    src/ai/advisornextshot.h
     src/ai/aimanager.h
     src/ai/conversationkey.h
     src/ai/aiprovider.h
@@ -1903,6 +1906,9 @@ set(QML_FILES
     qml/components/SystemLogDownload.qml
     qml/components/ConversationOverlay.qml
     qml/components/ConversationArchiveDialog.qml
+    qml/components/NextShotStrip.qml
+    qml/components/NextShotReminderDialog.qml
+    qml/components/ValueText.js
     qml/components/Tr.qml
     qml/components/ProfileEditorSection.qml
     qml/components/ProfileEditorSession.qml
