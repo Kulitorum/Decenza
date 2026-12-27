@@ -932,17 +932,20 @@ private slots:
     {
         QFile picker(QStringLiteral(DECENZA_SOURCE_DIR "/qml/components/ChangeBeansDialog.qml"));
         QVERIFY(picker.open(QIODevice::ReadOnly | QIODevice::Text));
-        const QString handler = sourceFunction(QString::fromUtf8(picker.readAll()), QStringLiteral("onBagCreated"));
+        const QString source = QString::fromUtf8(picker.readAll());
+        const QString handler = sourceFunction(source, QStringLiteral("onBagCreated"));
+        const QString select = sourceFunction(source, QStringLiteral("selectCreatedBag"));
+        QVERIFY(!select.isEmpty());
         QVERIFY(!handler.isEmpty());
         QJSEngine engine;
-        auto result = engine.evaluate(handler + QStringLiteral(R"JS(
+        auto result = engine.evaluate(handler + select + QStringLiteral(R"JS(
             var selections = 0, closed = 0, recipeActions = 0;
-            var root = {_awaitingCreate:true, _extractedImageUrl:"", fBeanBaseId:"",
+            var root = {selectCreatedBag:selectCreatedBag, _awaitingCreate:true, _extractedImageUrl:"", fBeanBaseId:"",
                         fLink:"", fFreeze:false, _suggestionsShown:true, context:"postShot",
                         applySelection:function() {++selections;}, close:function(){++closed;}};
             var BagService = {activeBagId:1};
             var newBagSuggestions = {pendingAction:"apply", runPending:function(){++recipeActions;}};
-            onBagCreated(42, {coffeeName:"Coffee"});
+            onBagCreated(42, {coffeeName:"Coffee", openedBags:[{id:1}]});
             JSON.stringify([selections, closed, recipeActions]);
         )JS"));
         QVERIFY2(!result.isError(), qPrintable(result.toString()));
@@ -1148,6 +1151,7 @@ private slots:
         }
         QJSValue result = engine.evaluate(QStringLiteral(R"JS(
             var postShotReviewPage = this;
+            var autoClose = false, shotIds = [101, 102];
             var editShotId = 101, _heldShotId = 101, _reviewSessionId = "old-view";
             var _leasedClientId = "client", _leaseRequestId = "", _pendingStepShotId = 0;
             var _shotLoadRequestId = "", _deleteRequestId = "", _baristaRequestId = "";
