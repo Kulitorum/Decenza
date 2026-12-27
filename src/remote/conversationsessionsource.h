@@ -59,8 +59,8 @@ private:
         bool tasteIntakeEnabled = false;
         bool native = false;
         bool closeWhenIdle = false;
-        // The setup the next shot must share for advice to be offered: the open shot's, or in
-        // Continue Chat, where `shotId` stays 0, that of the last shot named in the conversation.
+        // The setup the next shot must share for advice to be offered: that of the shot the window
+        // was opened for, or in Continue Chat of the last shot named in the conversation.
         QString setupKey;
         qint64 setupRecipeId = 0;
         bool repliedSinceOpened = false;
@@ -91,6 +91,7 @@ private:
     void fail(const QString& clientId, const QString& requestId,
               const QString& operation, const QString& reason);
     void contextReady(AIConversation* conversation);
+    void includeShot(Session& session);
     void setSetupShot(Session& session, const QVariantMap& shot);
     void nextShotChanged();
     void storedShotReady(const QString& internalRequestId, qint64 shotId,

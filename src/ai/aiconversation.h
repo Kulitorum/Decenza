@@ -254,9 +254,9 @@ private:
     void sendRequest();
     // Falls back to the English source when no TranslationManager is set.
     QString tr_(const char* key, const char* fallback) const;
-    // The unanswered user turn onAnalysisFailed kept for retry; dropped so two
-    // consecutive user-role messages are never sent.
-    void dropTrailingFailedUserTurn();
+    // The user turn onAnalysisFailed kept for retry. Dropped before the next question, so two
+    // consecutive user-role messages are never sent, and never written to storage.
+    static bool dropUnansweredQuestion(QJsonArray& messages);
     void addUserMessage(const QString& message);
     // nullopt writes no `structuredNext` key (add-structured-next-shot).
     void addAssistantMessage(const QString& message,

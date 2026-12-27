@@ -395,7 +395,7 @@ public:
 private:
     void loadConversationIndex();
     void saveConversationIndex();
-    void touchConversationEntry(const QString& key);
+    bool touchConversationEntry(const QString& key);  // false if the key is not indexed
     void evictOldestConversation();
 
     // Main thread, after `requestRecentShotContext`'s DB work resolves.

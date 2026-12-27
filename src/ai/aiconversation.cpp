@@ -96,7 +96,8 @@ bool AIConversation::followUp(const QString& userMessage)
 
     m_errorMessage.clear();
 
-    dropTrailingFailedUserTurn();
+    dropUnansweredQuestion(m_messages);
+    dropUnansweredQuestion(m_unsyncedMessages);
 
     // Closed-loop rating capture (#1055 Layer 1): when the prior assistant
     // turn asked about taste AND the reply carries a score, persist it so
@@ -584,14 +585,13 @@ int AIConversation::dropUnresolvableShotIds(QJsonArray& messages,
     return dropped;
 }
 
-void AIConversation::dropTrailingFailedUserTurn()
+bool AIConversation::dropUnansweredQuestion(QJsonArray& messages)
 {
-    // A successful turn always ends on an assistant turn, so this only fires
-    // in the failed state.
-    if (!m_messages.isEmpty() &&
-        m_messages.last().toObject().value("role").toString() == QStringLiteral("user")) {
-        m_messages.removeLast();
-    }
+    if (messages.isEmpty()
+        || messages.last().toObject().value("role").toString() != QStringLiteral("user"))
+        return false;
+    messages.removeLast();
+    return true;
 }
 
 void AIConversation::sendRequest()
@@ -642,8 +642,8 @@ void AIConversation::onAnalysisFailed(const QString& error)
     m_busy = false;
     m_errorMessage = error;
 
-    // The failed user turn stays in history for retry (add-ai-advisor-retry).
-    // saveToStorage runs only on success, so it never survives a reload.
+    // The failed user turn stays in history for retry (add-ai-advisor-retry);
+    // saveToStorage leaves it out.
     emit busyChanged();
     emit historyChanged();
     emit canRetryChanged();
@@ -937,6 +937,11 @@ void AIConversation::saveToStorage()
         return;
     }
 
+    // Closing the window saves too, and a failed question may still be replaced by another one.
+    const QJsonValue lastMessage = m_messages.last();
+    const bool unanswered = dropUnansweredQuestion(m_messages);
+    dropUnansweredQuestion(m_unsyncedMessages);
+
     AppSettings settings;
     QString prefix = "ai/conversations/" + m_storageKey + "/";
 
@@ -952,7 +957,8 @@ void AIConversation::saveToStorage()
         QJsonParseError err{};
         const QJsonDocument onDiskDoc = QJsonDocument::fromJson(onDiskRaw, &err);
         if (err.error == QJsonParseError::NoError && onDiskDoc.isArray()) {
-            const QJsonArray onDisk = onDiskDoc.array();
+            QJsonArray onDisk = onDiskDoc.array();
+            dropUnansweredQuestion(onDisk);  // saved by versions up to 2.2.3
             if (onDisk.size() > expectedPriorSize) {
                 QJsonArray merged = onDisk;
                 for (const QJsonValue& v : std::as_const(m_unsyncedMessages))
@@ -987,6 +993,10 @@ void AIConversation::saveToStorage()
     // compaction survives the common path.
     if (toWrite.size() != m_messages.size())
         m_messages = toWrite;
+    if (unanswered) {
+        m_messages.append(lastMessage);
+        m_unsyncedMessages.append(lastMessage);
+    }
 
     emit savedConversationChanged();
     DIAG_DEBUG(AI, "AIConversation") << "Saved conversation with" << m_messages.size() << "messages to key:" << m_storageKey;
@@ -1125,6 +1135,11 @@ void AIConversation::trimHistory()
     }
     if (oldCount >= static_cast<int>(m_messages.size())) return;
 
+    // The summary turn built below, as a later trim finds it.
+    static const QRegularExpression earlierSummaryRe(
+        QStringLiteral("\\A(?:Previous shots summary:\\n(.*?))?\\n?"
+                       "(?:\\((\\d+) earlier follow-up message\\(s\\) omitted for brevity\\))?\\z"),
+        QRegularExpression::DotMatchesEverythingOption);
     QStringList summaries;
     int droppedFollowUps = 0;
     qint64 lastShotId = 0;
@@ -1135,6 +1150,13 @@ void AIConversation::trimHistory()
             lastShotId = msg.value(QStringLiteral("shotId")).toInteger();
         if (msg["role"].toString() == "user") {
             QString content = msg["content"].toString();
+            const QRegularExpressionMatch earlier = earlierSummaryRe.match(content);
+            if (earlier.hasMatch()) {
+                if (!earlier.captured(1).isEmpty())
+                    summaries.append(earlier.captured(1));
+                droppedFollowUps += earlier.captured(2).toInt();
+                continue;
+            }
             QString summary = summarizeShotMessage(content);
             if (!summary.isEmpty()) {
                 if (i + 1 < oldCount) {

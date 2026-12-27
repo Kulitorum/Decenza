@@ -1582,7 +1582,7 @@ void AIManager::saveConversationIndex()
     emit conversationIndexChanged();
 }
 
-void AIManager::touchConversationEntry(const QString& key)
+bool AIManager::touchConversationEntry(const QString& key)
 {
     qint64 now = QDateTime::currentSecsSinceEpoch();
     for (int i = 0; i < m_conversationIndex.size(); i++) {
@@ -1593,9 +1593,10 @@ void AIManager::touchConversationEntry(const QString& key)
                 m_conversationIndex.prepend(entry);
             }
             saveConversationIndex();
-            return;
+            return true;
         }
     }
+    return false;
 }
 
 void AIManager::evictOldestConversation()
@@ -1621,10 +1622,9 @@ QString AIManager::switchConversationFor(AIConversation* conversation, const QVa
     const ShotProjection shot = coerceShot(shotData);
     const QString key = conversationKey(shot);
 
-    if (conversation->storageKey() == key) {
-        touchConversationEntry(key);
+    // Clearing a conversation keeps its key but takes it off the index, so it is added again below.
+    if (conversation->storageKey() == key && touchConversationEntry(key))
         return key;
-    }
 
     if (conversation->isBusy()) {
         DIAG_WARN(AI, "AIManager") << "Cannot switch conversation while busy";
@@ -1638,15 +1638,7 @@ QString AIManager::switchConversationFor(AIConversation* conversation, const QVa
     // Not clearHistory(), which would delete stored data.
     conversation->resetInMemory();
 
-    bool exists = false;
-    for (const auto& entry : m_conversationIndex) {
-        if (entry.key == key) {
-            exists = true;
-            break;
-        }
-    }
-
-    // Load from disk regardless of `exists`: the index only tracks threads the
+    // Load from disk whether or not the thread is indexed: the index only tracks threads the
     // IN-APP flow touched, while ai_advisor_invoke's appendAssistantTurnForKey
     // writes turns straight to QSettings. Otherwise hasHistory() reads false,
     // QML calls ask() instead of followUp(), and the next saveToStorage()
@@ -1665,9 +1657,7 @@ QString AIManager::switchConversationFor(AIConversation* conversation, const QVa
     conversation->setContextLabel(entry.label());
     conversation->loadFromStorage();
 
-    if (exists) {
-        touchConversationEntry(key);
-    } else {
+    if (!touchConversationEntry(key)) {
         evictOldestConversation();
         m_conversationIndex.prepend(entry);
         saveConversationIndex();

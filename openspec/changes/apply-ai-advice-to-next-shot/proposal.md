@@ -13,6 +13,13 @@ This is recommendation 3 of [survey-decaid-skins](../survey-decaid-skins/survey.
 - The next time the user is on the home screen, a "Before your next shot" dialog lists what they have to do by hand: set the grinder, set its RPM, weigh out the new dose. **OK** is its only button and the only way to close it, and it changes nothing. It does not open when only the target weight changed.
 - A new AI setting, "Remind me to make the AI's changes", on by default, turns that dialog off. The strip has no setting.
 
+The review of this change also found faults in the AI chat itself, which are fixed here:
+
+- From about the fifth question in one sitting, the advisor no longer had the shot's dose, yield and time.
+- A question that failed came back after the user asked something else instead, or closed the window.
+- "Remove shot data" did nothing.
+- After Clear, the next question went out without the shot's data, and Continue Chat could not find the new conversation.
+
 Advice to change the profile stays in the conversation. Brew temperature is left out because the advisor's replies don't carry it as a value.
 
 ## Capabilities
@@ -21,7 +28,7 @@ Advice to change the profile stays in the conversation. Brew temperature is left
 - `advisor-next-shot`: offering the AI advisor's changes for the next shot, applying and undoing them, and reminding the user of the ones they make by hand.
 
 ### Modified Capabilities
-- `advisor-conversation-history`: asking about a shot no longer marks an earlier, answered question as being about it.
+- `advisor-conversation-history`: asking about a shot no longer marks an earlier, answered question as being about it. A shortened conversation keeps its shots, and the user decides whether a question carries the shot's data.
 
 Shot Review's own "Update next shot" offer keeps its rules.
 
@@ -31,4 +38,4 @@ Shot Review's own "Update next shot" offer keeps its rules.
 - **Home screen:** `IdlePage.qml` gains the reminder dialog. The web client shows the same pages, so it gets both.
 - **App side:** a small class that works out, applies and undoes the changes through the function Brew Settings already uses; the AI window's service carries the offer and the reminder; `SettingsAI` stores the setting and the pending reminder.
 - **Manual:** a sentence or two about Update next shot in the AI Advice section.
-- No database change, no new AI request and no change to what is sent to the AI provider.
+- No database change and no new AI request. A long conversation sends a line for each shot it shortened away, and the first question after Clear sends the shot's data.

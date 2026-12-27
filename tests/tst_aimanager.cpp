@@ -595,6 +595,7 @@ private slots:
         auto fake = std::make_unique<DiagnosticTestProvider>();
         auto* provider = fake.get();
         connect(provider, &AIProvider::analysisComplete, &manager, &AIManager::onAnalysisComplete);
+        connect(provider, &AIProvider::analysisFailed, &manager, &AIManager::onAnalysisFailed);
         manager.m_openaiProvider = std::move(fake);
 
         ShotRecord record;
@@ -715,6 +716,42 @@ private slots:
         QCOMPARE(offered(), 0);
         reply(17.5);
         QCOMPARE(offered(), 1);
+
+        // Saved advice about the most recent shot is offered in Continue Chat too.
+        source.loadMostRecent(client, newId());
+        QTRY_VERIFY(source.m_pendingShotLoads.isEmpty());
+        QCOMPARE(offered(), 1);
+
+        // A question that failed is still about its own shot when retried with another one open.
+        openShot(earlier);
+        source.sendMessage(client, newId(), QStringLiteral("And the first one?"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("outcome=failed reason=providerFailure"));
+        emit provider->analysisFailed(QStringLiteral("offline"));
+        openShot(latest);
+        source.retry(client, newId());
+        reply(17.0);
+        QCOMPARE(offered(), 0);
+
+        // Removing the shot data leaves the question on its own.
+        const auto asked = [&] { return conversation->m_messages.last().toObject(); };
+        QVERIFY(!session->pendingShotSummary.isEmpty());
+        source.dismissShot(client, newId());
+        QCOMPARE(source.stateFor(*session).value(QStringLiteral("shotId")).toLongLong(), qint64(0));
+        source.sendMessage(client, newId(), QStringLiteral("What is channeling?"));
+        QCOMPARE(asked().value(QStringLiteral("content")).toString(), QStringLiteral("What is channeling?"));
+        QVERIFY(!asked().contains(QStringLiteral("shotId")));
+        reply(17.0);
+
+        // Clearing the chat sends the shot's data again, and the new chat is the most recent one.
+        openShot(latest);
+        source.sendMessage(client, newId(), QStringLiteral("How was it?"));
+        reply(17.0);
+        source.clear(client, newId());
+        QTRY_VERIFY(!session->contextLoading);
+        source.sendMessage(client, newId(), QStringLiteral("How was it?"));
+        QVERIFY(asked().value(QStringLiteral("content")).toString().startsWith(QLatin1Char('{')));
+        reply(17.0);
+        QCOMPARE(manager.conversationIndex().value(0).key, conversation->storageKey());
         settings.dye()->setActiveRecipeId(-1);
         QTRY_VERIFY(history.isDbWorkIdle());
     }
@@ -2574,6 +2611,74 @@ private slots:
                  "conv's own new turn must also be present");
 
         settings.clear();
+    }
+
+    // Closing the AI window saves the thread while Retry is still offered, so the failed question
+    // must stay out of that save as well as out of the ones after it is replaced.
+    void aiConversation_failedQuestionIsNeverSaved()
+    {
+        AppSettings settings;
+        settings.clear();
+        QNetworkAccessManager nam;
+        Settings appSettings;
+        AiSettingsGuard noProvider(&appSettings);
+        AIManager mgr(&nam, &appSettings);
+        const QString key = QStringLiteral("test_failed_question");
+        // As 2.2.3 left it on disk.
+        settings.setValue("ai/conversations/" + key + "/systemPrompt", QStringLiteral("system"));
+        settings.setValue("ai/conversations/" + key + "/messages", QByteArray(
+            R"([{"role":"user","content":"u1"},{"role":"assistant","content":"a1"},)"
+            R"({"role":"user","content":"failed before"}])"));
+
+        AIConversation conv(&mgr);
+        conv.setStorageKey(key);
+        conv.loadFromStorage();
+        const auto saved = [&] {
+            AIConversation reloaded(&mgr);
+            reloaded.setStorageKey(key);
+            reloaded.loadFromStorage();
+            return reloaded.getConversationText();
+        };
+        const auto askAndFail = [&](const QString& question) {
+            QTest::ignoreMessage(QtWarningMsg,
+                                 QRegularExpression("outcome=rejected reason=notConfigured"));
+            QVERIFY(conv.followUp(question));
+        };
+
+        askAndFail(QStringLiteral("failed one"));
+        conv.saveToStorage();
+        QVERIFY(conv.canRetry());
+        QVERIFY2(!saved().contains("failed"), qPrintable(saved()));
+
+        askAndFail(QStringLiteral("failed two"));
+        askAndFail(QStringLiteral("u2"));
+        conv.addAssistantMessage(QStringLiteral("a2"));
+        conv.saveToStorage();
+        QCOMPARE(conv.messageCount(), 4);
+        QVERIFY2(!saved().contains("failed"), qPrintable(saved()));
+        QVERIFY(saved().contains("u2"));
+
+        settings.clear();
+    }
+
+    // The first trim leaves one line for the shot, so a second one that drops the line leaves the
+    // advisor with nothing about it.
+    void aiConversation_trimmingAgainKeepsTheShots()
+    {
+        AIConversation conv(nullptr);
+        conv.addUserMessage(QStringLiteral(
+            "{\"shotLabel\":\"Dec 26, 9:04 AM\",\"question\":\"How was it?\","
+            "\"profile\":{\"title\":\"D-Flow\"},"
+            "\"shot\":{\"doseG\":18,\"yieldG\":36,\"durationSec\":30}}"));
+        for (int i = 1; i <= 6; ++i) {
+            conv.addAssistantMessage(QStringLiteral("answer"));
+            conv.addUserMessage(QStringLiteral("follow-up %1").arg(i));
+            conv.trimHistory();
+        }
+        QCOMPARE(conv.m_messages.first().toObject().value(QStringLiteral("content")).toString(),
+                 QString::fromUtf8("Previous shots summary:\n"
+                                   "- Shot (Dec 26, 9:04 AM): \"D-Flow\" 18.0g→36.0g, 30s\n"
+                                   "(3 earlier follow-up message(s) omitted for brevity)"));
     }
 
     // Root-cause fix: AIManager::switchConversationFor must load real disk

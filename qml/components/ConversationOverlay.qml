@@ -197,15 +197,14 @@ DecenzaDialog {
                 }
             } else if (operation === "sendMessage" && requestId === overlay._pendingSendRequestId) {
                 overlay._pendingSendRequestId = ""
-                if (success) {
-                    if (overlay.pendingShotSummary.length > 0)
-                        overlay.pendingShotSummaryCleared()
-                } else {
+                if (!success) {
                     overlay._operationError = reason
                     if (conversationInput.text.length === 0)
                         conversationInput.text = overlay._pendingSendText
                 }
                 overlay._pendingSendText = ""
+            } else if (operation === "dismissShot" && success) {
+                overlay.shotId = 0  // The state that follows names no shot, and hides the banner.
             } else if (operation.endsWith("NextShot")) {
                 // An out-of-date offer needs no error: the strip already shows the current one.
                 overlay._operationError = success || reason === "offerChanged" ? "" : reason
@@ -638,11 +637,7 @@ DecenzaDialog {
                                 id: dismissShotArea
                                 anchors.fill: parent
                                 anchors.margins: -Theme.scaled(4)
-                                onClicked: {
-                                    // Declined: the next message is not about this shot.
-                                    overlay.shotId = 0
-                                    overlay.pendingShotSummaryCleared()
-                                }
+                                onClicked: ConversationSession.request("dismissShot")
                             }
                         }
                     }
@@ -982,8 +977,6 @@ DecenzaDialog {
     property bool _waitingForResponse: false
     property string _pendingScrollKind: ""  // "" | "bottom" | "preResponse"
 
-    // The parent must clear pendingShotSummary.
-    signal pendingShotSummaryCleared()
     // The overlay has already saved the axes, so the host (PostShotReviewPage)
     // advances its baseline rather than re-saving. "" / 0 means not tapped.
     signal tasteIntakeSubmitted(string tasteBalance, string tasteBody, int overall)

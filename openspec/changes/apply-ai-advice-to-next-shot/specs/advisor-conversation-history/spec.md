@@ -11,6 +11,32 @@ When older turns are replaced by a summary, the summary turn SHALL carry the `sh
 - **WHEN** enough follow-ups are sent for that question to be replaced by the summary
 - **THEN** the latest reply SHALL still be about that shot
 
+### Requirement: Trimming SHALL keep what an earlier summary says about its shots
+When the turns being replaced include an earlier summary, the new summary SHALL keep every shot named in it and add to its count of omitted follow-ups, so the advisor still has each shot's profile, dose, yield and time however long the conversation gets.
+
+#### Scenario: Many follow-ups about one shot
+
+- **GIVEN** a conversation asked one question about a shot, then six follow-ups without a shot
+- **WHEN** the last follow-up is sent
+- **THEN** the request SHALL still carry the shot's dose, yield and time in its summary
+
+### Requirement: The user SHALL see and control whether a question carries the shot's data
+While the window says the shot's data will be included, the next question SHALL carry it. "Remove shot data" SHALL take it off, and the questions that follow SHALL NOT be about that shot. Clearing a conversation opened for a shot SHALL include the shot's data again, unless the user removed it.
+
+#### Scenario: Remove shot data
+
+- **GIVEN** AI Advice is open for a shot and says its data will be included
+- **WHEN** the user taps "Remove shot data" and asks a question
+- **THEN** the message SHALL be hidden before the question is sent
+- **AND** the question SHALL be sent without the shot's data and without its `shotId`
+
+#### Scenario: Clear and ask again
+
+- **GIVEN** the user has asked about a shot in AI Advice
+- **WHEN** the user taps Clear and asks another question
+- **THEN** that question SHALL carry the shot's data
+- **AND** Continue Chat SHALL open the new conversation
+
 ## MODIFIED Requirements
 
 ### Requirement: `setShotIdForCurrentTurn` SHALL bind the shot id to the current user/assistant turn pair

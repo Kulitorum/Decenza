@@ -2059,7 +2059,6 @@ KeyboardAwareContainer {
                     onClicked: {
                         aiTab.pendingRotateRequestId = AISettingsService.request("rotateMcpToken")
                         rotateTokenDialog.close()
-                        AccessibilityManager.announce(TranslationManager.translate("settings.ai.remoteMcp.rotated", "Token rotated. New connector URL generated."))
                     }
                 }
             }

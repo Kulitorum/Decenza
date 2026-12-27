@@ -24,6 +24,13 @@
 - [x] 4.2 Build and run the full test suite in Qt Creator; verify it passes
 - [x] 4.3 Ask the advisor about a simulated shot, tap Update next shot, and follow it through to the next shot; verify the recipe and Shot Plan show the new values
 
+## 5. AI chat faults found in review
+
+- [x] 5.1 Keep the shots of an earlier summary when a conversation is trimmed again; verify in `tst_AIManager` with six follow-ups about one shot
+- [x] 5.2 Never save a question that failed, whether the window is closed or another question replaces it; verify in `tst_AIManager`, starting from a thread an earlier version saved with one
+- [x] 5.3 Make "Remove shot data" work, and after Clear include the shot's data again and list the new conversation; verify in `tst_AIManager` what the next question carries and which conversation is most recent
+- [x] 5.4 Build and run the full test suite in Qt Creator; verify it passes
+
 ## Workflow follow-up
 
 - Archive this change as the last commit of its pull request.

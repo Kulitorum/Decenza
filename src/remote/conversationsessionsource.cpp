@@ -406,8 +406,7 @@ void ConversationSessionSource::prepareShotConversation(const QString& clientId,
     session.shotLabel = std::move(shotLabel);
     session.beverageType = beverageType;
     session.isMistakeShot = m_manager.isMistakeShot(shot);
-    session.pendingShotSummary = session.isMistakeShot
-        ? QString() : m_manager.buildShotAnalysisProseForShot(shot);
+    includeShot(session);
     session.tasteIntakeEnabled = tasteIntakeEnabled && !session.isMistakeShot && shotId > 0
         && shot.value(QStringLiteral("tasteBalance")).toString().isEmpty()
         && shot.value(QStringLiteral("tasteBody")).toString().isEmpty()
@@ -460,8 +459,7 @@ void ConversationSessionSource::sendMessage(QString clientId, QString requestId,
         message = m_manager.buildConversationUserPromptFor(session->conversation,
             session->shot, text, session->shotLabel);
     }
-    if (session->shotId > 0)
-        session->conversation->setShotIdForCurrentTurn(session->shotId);
+    session->conversation->setShotIdForCurrentTurn(session->shotId);
 
     bool accepted = false;
     if (!session->conversation->hasHistory()) {
@@ -521,6 +519,7 @@ void ConversationSessionSource::clear(QString clientId, QString requestId)
         session->contextConversation = session->conversation;
         session->contextRequestId = requestId;
         session->contextRequestOperation = QStringLiteral("clear");
+        includeShot(*session);  // The emptied chat no longer holds it.
         publishState(clientId);
         m_manager.requestRecentShotContext(session->conversation, session->shot, session->shotId);
     } else {
@@ -539,6 +538,7 @@ void ConversationSessionSource::dismissShot(QString clientId, QString requestId)
         return;
     }
     session->pendingShotSummary.clear();
+    session->shotId = 0;  // Declined: what is asked from here on is not about this shot.
     finish(clientId, requestId, QStringLiteral("dismissShot"), true);
 }
 
@@ -722,6 +722,13 @@ void ConversationSessionSource::contextReady(AIConversation* conversation)
     publishState(clientId);
     if (!requestId.isEmpty())
         finish(clientId, requestId, operation, true);
+}
+
+// Sends the shot's data with the next question.
+void ConversationSessionSource::includeShot(Session& session)
+{
+    session.pendingShotSummary = session.isMistakeShot
+        ? QString() : m_manager.buildShotAnalysisProseForShot(session.shot);
 }
 
 // `shot` is empty until the shot Continue Chat is about has been read.
