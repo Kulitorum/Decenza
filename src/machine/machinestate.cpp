@@ -13,7 +13,6 @@
 #include "../core/settings_calibration.h"  // currentScaleType()/setServingScale() — settings.h
                                            // only forward-declares the domain sub-objects
 #include "../core/settings_brew.h"
-#include "../core/settings_autowake.h"
 #include "../controllers/shotsettings.h"
 #include "../controllers/shottimingcontroller.h"
 #include <algorithm>
@@ -36,6 +35,11 @@ MachineState::MachineState(DE1Device* device, QObject* parent)
 
     // hotWaterTargetWeight() reads m_phase.
     connect(this, &MachineState::phaseChanged, this, &MachineState::hotWaterTargetWeightChanged);
+
+    connect(this, &MachineState::phaseChanged, &m_warmupTimer,
+            [this] { m_warmupTimer.onPhaseChanged(static_cast<MachinePhase>(m_phase)); });
+    connect(&m_warmupTimer, &WarmupTimer::remainingSecChanged,
+            this, &MachineState::warmupRemainingSecChanged);
 
     // Trailing-edge timers: on fire, QML re-reads the getter and gets the latest cached value.
     m_weightTrailingTimer = new QTimer(this);
@@ -73,6 +77,8 @@ MachineState::MachineState(DE1Device* device, QObject* parent)
         connect(m_device, &DE1Device::stateChanged, this, &MachineState::onDE1StateChanged);
         connect(m_device, &DE1Device::subStateChanged, this, &MachineState::onDE1SubStateChanged);
         connect(m_device, &DE1Device::connectedChanged, this, &MachineState::updatePhase);
+        connect(m_device, &DE1Device::woke, &m_warmupTimer, &WarmupTimer::onWoke);
+        connect(m_device, &DE1Device::shotSampleReceived, &m_warmupTimer, &WarmupTimer::onShotSample);
         // standbySwitchOpen's firmware gate: firmwareBuildNumber() is 0 until an MMR read lands,
         // after a STATE_INFO that may already report Error_NoAC. Error_NoAC latches, so nothing
         // else would re-evaluate it. de1app covers this gap with an `after 6000` timer
@@ -400,7 +406,6 @@ void MachineState::updatePhase() {
             if (m_shotTimer->isActive() || wasInEspresso)
                 stopShotAndScaleTimers("DE1 disconnected");
             m_phase = Phase::Disconnected;
-            m_warmup.invalidate();
             m_lastEmittedPhase = m_phase;
             emit phaseChanged();
             if (wasInEspresso)
@@ -590,22 +595,6 @@ void MachineState::updatePhase() {
     }
 
     if (m_phase != oldPhase) {
-        if (m_phase == Phase::Sleep) {
-            m_warmup.invalidate();
-        } else if (oldPhase == Phase::Sleep) {
-            m_warmup.start();
-            m_warmupHeated = false;
-        }
-        if (m_phase == Phase::Heating)
-            m_warmupHeated = true;
-        // Only a wake that heated is a warm-up: a machine still hot, or the simulator, goes
-        // from Sleep to Ready directly and would pull the median towards zero.
-        if (m_phase == Phase::Ready && m_warmup.isValid()) {
-            if (m_settings && m_warmupHeated)
-                m_settings->autoWake()->recordWarmupSeconds(int(m_warmup.elapsed() / 1000));
-            m_warmup.invalidate();
-        }
-
         const bool wasInEspresso = isEspressoPhase(oldPhase);
         const bool isInEspresso = isEspressoPhase(m_phase);
 

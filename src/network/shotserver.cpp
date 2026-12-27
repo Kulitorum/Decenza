@@ -20,7 +20,6 @@
 #include "../machine/machinestate.h"
 #include "../screensaver/screensavervideomanager.h"
 #include "../core/settings.h"
-#include "../core/settings_autowake.h"
 #include "../core/settings_brew.h"
 #include "../core/settings_dye.h"
 #include "../core/settings_network.h"
@@ -1457,8 +1456,7 @@ btn.textContent='Copied!';setTimeout(function(){btn.textContent='Copy'},2000);
         }
         if (m_machineState)
             status.phase = m_machineState->phaseString();
-        if (m_settings)
-            status.averageWarmupSec = m_settings->autoWake()->averageWarmupSeconds();
+        status.averageWarmupSec = WarmupTimer::typicalSec();
         sendJson(socket, QJsonDocument(powerStatusJson(status)).toJson(QJsonDocument::Compact));
     }
     // Wake and sleep take POST only: over plain HTTP a GET from an <img> on another

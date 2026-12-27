@@ -17,6 +17,7 @@ LayoutWidgetItem {
     Accessible.role: Accessible.StaticText
     Accessible.name: TranslationManager.translate("machineStatus.accessible", "Machine status: %1").arg(root.statusText)
     Accessible.focusable: true
+    onActiveFocusChanged: LiveAnnouncer.readoutFocusChanged(root)
 
     readonly property color statusColor: {
         switch (MachineState.phase) {
@@ -42,12 +43,18 @@ LayoutWidgetItem {
         }
     }
 
+    // " 2:10" while this machine's past warm-ups say how long is left, else empty.
+    readonly property string warmupCountdown: {
+        const seconds = MachineState.warmupRemainingSec
+        return seconds > 0 ? " " + Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0") : ""
+    }
+
     readonly property string statusText: {
         switch (MachineState.phase) {
             case MachineState.Phase.Disconnected:       return TranslationManager.translate("machineStatus.disconnected", "Disconnected")
             case MachineState.Phase.Sleep:               return TranslationManager.translate("machineStatus.sleep", "Sleep")
             case MachineState.Phase.Idle:                return TranslationManager.translate("machineStatus.idle", "Idle")
-            case MachineState.Phase.Heating:             return TranslationManager.translate("machineStatus.heating", "Heating")
+            case MachineState.Phase.Heating:             return TranslationManager.translate("machineStatus.heating", "Heating") + root.warmupCountdown
             case MachineState.Phase.Ready:               return TranslationManager.translate("machineStatus.ready", "Ready")
             case MachineState.Phase.EspressoPreheating:  return TranslationManager.translate("machineStatus.preheating", "Preheating")
             case MachineState.Phase.Preinfusion:         return TranslationManager.translate("machineStatus.preinfusion", "Preinfusion")
@@ -107,6 +114,8 @@ LayoutWidgetItem {
         AccessibleMouseArea {
             anchors.fill: parent
             accessibleName: TranslationManager.translate("machineStatus.accessible", "Machine status: %1").arg(root.statusText)
+            accessibleItem: root
+            Accessible.ignored: true  // root carries the node
         }
     }
 
@@ -151,6 +160,8 @@ LayoutWidgetItem {
         AccessibleMouseArea {
             anchors.fill: parent
             accessibleName: TranslationManager.translate("machineStatus.accessible", "Machine status: %1").arg(root.statusText)
+            accessibleItem: root
+            Accessible.ignored: true  // root carries the node
         }
     }
 }

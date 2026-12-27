@@ -52,6 +52,7 @@ QJsonObject validObject()
         {QStringLiteral("filteredGoalPressure"), 9.0},
         {QStringLiteral("filteredGoalFlow"), 2.0},
         {QStringLiteral("standbySwitchOpen"), false},
+        {QStringLiteral("warmupRemainingSec"), 0},
         {QStringLiteral("steamHeaterOn"), true},
         {QStringLiteral("steamSoftStopped"), true},
         {QStringLiteral("hardwareSteamTwoTapStop"), true},
@@ -170,6 +171,7 @@ private slots:
         source.filteredGoalPressure = 8.5;
         source.filteredGoalFlow = 1.75;
         source.standbySwitchOpen = true;
+        source.warmupRemainingSec = 130;
         source.steamHeaterOn = false;
         source.steamSoftStopped = true;
         source.hardwareSteamTwoTapStop = true;
@@ -242,6 +244,7 @@ private slots:
         QCOMPARE(parsed.filteredGoalPressure, source.filteredGoalPressure);
         QCOMPARE(parsed.filteredGoalFlow, source.filteredGoalFlow);
         QCOMPARE(parsed.standbySwitchOpen, source.standbySwitchOpen);
+        QCOMPARE(parsed.warmupRemainingSec, source.warmupRemainingSec);
         QCOMPARE(parsed.steamHeaterOn, source.steamHeaterOn);
         QCOMPARE(parsed.steamSoftStopped, source.steamSoftStopped);
         QCOMPARE(parsed.hardwareSteamTwoTapStop, source.hardwareSteamTwoTapStop);
@@ -331,6 +334,7 @@ private slots:
             {"filteredGoalPressure", QStringLiteral("9")},
             {"filteredGoalFlow", false},
             {"standbySwitchOpen", 0},
+            {"warmupRemainingSec", QStringLiteral("130")},
             {"steamHeaterOn", QStringLiteral("false")},
             {"steamSoftStopped", QStringLiteral("false")},
             {"hardwareSteamTwoTapStop", QStringLiteral("false")},

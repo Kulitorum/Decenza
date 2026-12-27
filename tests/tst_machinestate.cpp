@@ -13,7 +13,6 @@
 #include "history/shotwaterjoin.h"
 #include "controllers/shottimingcontroller.h"
 #include "core/settings.h"
-#include "core/settings_autowake.h"
 #include "mocks/MockScaleDevice.h"
 #include "mocks/MockTransport.h"
 
@@ -1279,50 +1278,100 @@ private slots:
         QCOMPARE(f.state.phase(), MachineState::Phase::Sleep);
     }
 
-    // Only a warm-up that runs from Sleep through Heating to Ready, without sleeping or
-    // disconnecting, is recorded.
-    void warmupRecordedOnlyWhenSleepReachesReady()
+    void warmupIsTimedAndCountsDownTheNextSimilarOne()
     {
-        TestFixture f;
-        AppSettings store;
-        const QVariant original = store.value(SettingsAutoWake::kWarmupKey);
-        const auto restore = qScopeGuard([&] {
-            if (original.isValid())
-                store.setValue(SettingsAutoWake::kWarmupKey, original);
-            else
-                store.remove(SettingsAutoWake::kWarmupKey);
-        });
-        store.remove(SettingsAutoWake::kWarmupKey);
-        SettingsAutoWake* autoWake = f.settings.autoWake();
+        MockTransport transport;
+        transport.m_connected = false;
+        DE1Device device;
+        Settings settings;
+        MachineState machine(&device);
+        machine.setSettings(&settings);
+        device.setTransport(&transport);
 
-        f.setDE1State(DE1::State::Sleep, DE1::SubState::Ready);
-        f.setDE1State(DE1::State::Idle, DE1::SubState::Heating);
-        f.setDE1State(DE1::State::Sleep, DE1::SubState::Ready);
-        QVERIFY(autoWake->warmupHistorySeconds().isEmpty());
+        const auto report = [&](DE1::State state, DE1::SubState subState) {
+            QByteArray info;
+            info.append(char(state));
+            info.append(char(subState));
+            emit transport.dataReceived(DE1::Characteristic::STATE_INFO, info);
+            QCoreApplication::processEvents();  // phaseChanged is deferred
+        };
+        const auto reconnect = [&] {
+            transport.setConnectedSim(false);
+            transport.setConnectedSim(true);
+            QCoreApplication::processEvents();
+        };
+        const auto heating = [&] { report(DE1::State::Idle, DE1::SubState::Heating); };
+        const auto ready = [&] { report(DE1::State::Idle, DE1::SubState::Ready); };
+        const auto sleep = [&] { report(DE1::State::Sleep, DE1::SubState::Ready); };
+        const auto wake = [&] { sleep(); heating(); };
+        const auto remainingAt = [&](int sec, double groupC) {
+            ShotSample sample;
+            sample.timestamp = sec * 1000;
+            sample.headTemp = groupC;
+            emit device.shotSampleReceived(sample);
+            return machine.warmupRemainingSec();
+        };
 
-        // A wake that never heats (a machine still hot, the simulator) is not a warm-up.
-        f.setDE1State(DE1::State::Idle, DE1::SubState::Ready);
-        QVERIFY(autoWake->warmupHistorySeconds().isEmpty());
-        f.setDE1State(DE1::State::Sleep, DE1::SubState::Ready);
+        // Connected to a machine already heating: its start was missed. The app shows Sleep
+        // until the first report, so this looks like a wake.
+        reconnect();
+        heating();
+        remainingAt(0, 22.0);
+        remainingAt(60, 80.0);
+        ready();
+        QVERIFY(!WarmupTimer::typicalSec());
 
-        // Nor is one the DE1 dropped off partway through: its time includes the outage.
-        f.setDE1State(DE1::State::Idle, DE1::SubState::Heating);
-        f.device.m_simulationMode = false;
-        f.state.onDE1StateChanged();
-        QCOMPARE(f.state.phase(), MachineState::Phase::Disconnected);
-        f.device.m_simulationMode = true;
-        f.setDE1State(DE1::State::Idle, DE1::SubState::Ready);
-        QVERIFY(autoWake->warmupHistorySeconds().isEmpty());
-        f.setDE1State(DE1::State::Sleep, DE1::SubState::Ready);
+        // Connected to a sleeping machine and woke it, as opening the app does.
+        sleep();
+        reconnect();
+        wake();
+        QCOMPARE(remainingAt(0, 22.0), 0);  // the first warm-up has nothing to go by
+        remainingAt(130, 80.0);
+        ready();
+        QCOMPARE(WarmupTimer::typicalSec(), std::optional<int>(130));
 
-        f.setDE1State(DE1::State::Idle, DE1::SubState::Heating);
-        f.setDE1State(DE1::State::Idle, DE1::SubState::Ready);
-        QCOMPARE(autoWake->warmupHistorySeconds().size(), 1);
+        QSignalSpy changed(&machine, &MachineState::warmupRemainingSecChanged);
+        wake();
+        QCOMPARE(remainingAt(0, 20.0), 130);
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(remainingAt(65, 50.0), 65);
+        QCOMPARE(remainingAt(140, 78.0), 0);  // overdue
 
-        // Ready again later in the same session is not another warm-up.
-        f.setDE1State(DE1::State::Idle, DE1::SubState::Heating);
-        f.setDE1State(DE1::State::Idle, DE1::SubState::Ready);
-        QCOMPARE(autoWake->warmupHistorySeconds().size(), 1);
+        // Slept, waited for water, then dropped off, partway: none is recorded.
+        wake();
+        QCOMPARE(remainingAt(0, 20.0), 130);
+        report(DE1::State::Refill, DE1::SubState::Ready);
+        heating();
+        QCOMPARE(remainingAt(30, 40.0), 0);
+        remainingAt(600, 80.0);
+        ready();
+        wake();
+        QCOMPARE(remainingAt(0, 55.0), 0);  // half-warm, with only a cold start to go by
+        remainingAt(40, 70.0);
+        reconnect();
+        heating();
+        remainingAt(90, 80.0);
+        ready();
+        QCOMPARE(WarmupTimer::typicalSec(), std::optional<int>(130));
+
+        wake();
+        remainingAt(0, 55.0);
+        remainingAt(90, 80.0);
+        ready();
+        wake();
+        QCOMPARE(remainingAt(0, 50.0), 90);
+
+        // Woken while still hot, then ten cold starts, which push out everything older. One
+        // sat for an hour before Ready, and does not drag the median.
+        ready();
+        for (int i = 0; i < 10; ++i) {
+            wake();
+            remainingAt(0, 20.0);
+            remainingAt(i == 5 ? 3600 : 120, 80.0);
+            ready();
+        }
+        QCOMPARE(WarmupTimer::typicalSec(20.0), std::optional<int>(120));
+        QVERIFY(!WarmupTimer::typicalSec(50.0));
     }
 
     void controlContextChangesOnRawOperationAndConnectionBoundaries()

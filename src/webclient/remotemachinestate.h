@@ -29,6 +29,7 @@ class RemoteMachineState final : public RemoteMachineUiSource
     Q_PROPERTY(double hotWaterTargetWeight READ hotWaterTargetWeight NOTIFY hotWaterTargetWeightChanged FINAL)
     Q_PROPERTY(QString controlContextId READ controlContextId NOTIFY controlContextIdChanged FINAL)
     Q_PROPERTY(bool standbySwitchOpen READ standbySwitchOpen NOTIFY standbySwitchOpenChanged FINAL)
+    Q_PROPERTY(int warmupRemainingSec READ warmupRemainingSec NOTIFY warmupRemainingSecChanged FINAL)
 
 public:
     enum class Phase {
@@ -55,6 +56,7 @@ public:
     double hotWaterTargetWeight() const { return machineUi().hotWaterTargetWeight; }
     QString controlContextId() const { return machineUi().controlContextId; }
     bool standbySwitchOpen() const { return machineUi().standbySwitchOpen; }
+    int warmupRemainingSec() const { return machineUi().warmupRemainingSec; }
 
 signals:
     void phaseChanged();
@@ -73,6 +75,7 @@ signals:
     void hotWaterTargetWeightChanged();
     void controlContextIdChanged();
     void standbySwitchOpenChanged();
+    void warmupRemainingSecChanged();
     void scaleWeightChanged();
 
 private:

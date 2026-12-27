@@ -6,6 +6,7 @@
 #include <QElapsedTimer>
 #include "../ble/protocol/de1characteristics.h"
 #include "machinephase.h"
+#include "warmuptimer.h"
 #include "history/shotwaterresult.h"
 
 class DE1Device;
@@ -56,6 +57,7 @@ class MachineState : public QObject {
     // and for the first seconds of any Error_NoAC episode — the machine reports it briefly
     // while waking or heating — and on firmware that reports it unreliably.
     Q_PROPERTY(bool standbySwitchOpen READ standbySwitchOpen NOTIFY standbySwitchOpenChanged)
+    Q_PROPERTY(int warmupRemainingSec READ warmupRemainingSec NOTIFY warmupRemainingSecChanged)
 public:
     enum class Phase {
 #define DECENZA_DECLARE_MACHINE_STATE_PHASE(name) name,
@@ -104,6 +106,7 @@ public:
     double preinfusionVolume() const { return m_preinfusionVolume; }
     double pourVolume() const { return m_pourVolume; }
     bool standbySwitchOpen() const { return m_standbySwitchOpen; }
+    int warmupRemainingSec() const { return m_warmupTimer.remainingSec(); }
     ScaleDevice* scale() const;
     void setScale(ScaleDevice* scale);
     QString activeScaleType() const;
@@ -143,6 +146,7 @@ signals:
     void preinfusionVolumeChanged();
     void pourVolumeChanged();
     void standbySwitchOpenChanged();
+    void warmupRemainingSecChanged();
     void scaleWeightChanged();
     void activeScaleTypeChanged();
     void scaleFlowRateChanged();
@@ -231,9 +235,7 @@ private:
     // Logged on every exit: the settle interval is an estimate from one reported episode,
     // and only field logs can say whether it is right.
     QElapsedTimer m_noAcEpisode;
-    // Running from leaving Sleep until the first Ready; invalid otherwise.
-    QElapsedTimer m_warmup;
-    bool m_warmupHeated = false;  // the current warm-up has passed through Heating
+    WarmupTimer m_warmupTimer;
 
     QTimer* m_shotTimer = nullptr;
     qint64 m_shotStartTime = 0;

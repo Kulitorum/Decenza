@@ -11,7 +11,7 @@ A recommendation's task is done when its Status in [survey.md](survey.md) is eit
 ## 2. Decide each recommendation, in ranked order
 
 - [x] 2.1 Previous shot behind the live graph; verify its Status is recorded
-- [ ] 2.2 "Ready in 2:10" while heating; verify its Status is recorded
+- [x] 2.2 "Ready in 2:10" while heating; verify its Status is recorded
 - [ ] 2.3 "Use for next shot" on AI advice; verify its Status is recorded
 - [ ] 2.4 "Finish the old bag?" when a new one is opened: first reproduce the wrong-bag logging in the app (restock a bag that is still open, then activate its recipe) and write the result in survey.md; verify the result and its Status are recorded
 - [ ] 2.5 A bag's shots within reach, alone or together with 2.4; verify its Status is recorded

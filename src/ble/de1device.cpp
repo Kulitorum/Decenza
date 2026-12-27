@@ -281,6 +281,7 @@ void DE1Device::forgetMachine() {
     m_awaitingModel = false;
     selectModel(0);
     setMilkTemperature(std::nullopt);
+    m_stateReported = false;
 
     m_sawStopWritePending = false;
     m_lastSawTriggerMs = 0;
@@ -621,6 +622,7 @@ void DE1Device::parseStateInfo(const QByteArray& data) {
     DE1::SubState newSubState = static_cast<DE1::SubState>(static_cast<uint8_t>(data[1]));
     const DE1::State previousState = m_state;
     const DE1::SubState previousSubState = m_subState;
+    const bool previousStateReported = std::exchange(m_stateReported, true);
 
     bool stateChanged = (newState != m_state);
     bool subStateChanged = (newSubState != m_subState);
@@ -653,6 +655,8 @@ void DE1Device::parseStateInfo(const QByteArray& data) {
 
     if (stateChanged) {
         emit this->stateChanged();
+        if (previousStateReported && previousState == DE1::State::Sleep)
+            emit woke();
     }
     if (subStateChanged) {
         emit this->subStateChanged();
