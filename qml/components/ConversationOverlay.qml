@@ -206,8 +206,10 @@ DecenzaDialog {
                         conversationInput.text = overlay._pendingSendText
                 }
                 overlay._pendingSendText = ""
-            // An out-of-date next-shot offer needs no error: the strip already shows the current one.
-            } else if (!success && operation !== "state" && reason !== "offerChanged") {
+            } else if (operation.endsWith("NextShot")) {
+                // An out-of-date offer needs no error: the strip already shows the current one.
+                overlay._operationError = success || reason === "offerChanged" ? "" : reason
+            } else if (!success && operation !== "state") {
                 overlay._operationError = reason
             }
         }

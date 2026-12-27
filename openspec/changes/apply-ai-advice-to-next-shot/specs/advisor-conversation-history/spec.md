@@ -1,5 +1,16 @@
 # Spec Delta
 
+## ADDED Requirements
+
+### Requirement: Trimming SHALL keep the last shot the trimmed turns were about
+When older turns are replaced by a summary, the summary turn SHALL carry the `shotId` of the last trimmed turn that had one, so a follow-up without a shot of its own is still about the last shot named in the conversation.
+
+#### Scenario: The question that named the shot is trimmed
+
+- **GIVEN** a conversation asked one question about a shot, followed by follow-ups without a shot
+- **WHEN** enough follow-ups are sent for that question to be replaced by the summary
+- **THEN** the latest reply SHALL still be about that shot
+
 ## MODIFIED Requirements
 
 ### Requirement: `setShotIdForCurrentTurn` SHALL bind the shot id to the current user/assistant turn pair

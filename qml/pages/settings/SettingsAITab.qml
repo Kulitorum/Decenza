@@ -2472,8 +2472,11 @@ KeyboardAwareContainer {
                     })
                     return
                 }
-                if (!success && operation.endsWith("NextShot") && reason !== "offerChanged")
-                    aiTab.showConversationError()
+                if (operation.endsWith("NextShot")) {
+                    if (success || reason === "offerChanged") aiTab.conversationRequestError = ""
+                    else aiTab.showConversationError()
+                    return
+                }
                 if (!aiTab.completeConversationSend(requestId, operation, success)) return
                 if (!success) { conversationOverlay._waitingForResponse = false; return }
                 conversationOverlay._waitingForResponse = false

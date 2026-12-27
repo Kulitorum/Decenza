@@ -41,7 +41,7 @@ inline Kind grind(const QJsonObject& advice, QString& out)
     // not advise 2.
     static const QRegularExpression note(QStringLiteral(R"(\s*\(.*\)$)"));
     static const QRegularExpression words(
-        QStringLiteral(R"((?:^\S+\s+(?!clicks?$)|\+\s*\S+\s+)[^\d+\s])"),
+        QStringLiteral(R"(\s(?!(?:clicks?|rpm)$)[^\d+\s])"),
         QRegularExpression::CaseInsensitiveOption);
     out.remove(note);
     const bool setting = GrinderAliases::looksLikeSetting(out) && !words.match(out).hasMatch();

@@ -694,11 +694,24 @@ private slots:
         QCOMPARE(offered(), 0);
         settings.dye()->setActiveRecipeId(-1);
 
+        // Still so once the question that named it has been trimmed into the summary.
+        for (const double dose : {19.6, 19.7}) {
+            source.sendMessage(client, newId(), QStringLiteral("And now?"));
+            reply(dose);
+        }
+        QVERIFY(conversation->m_messages.first().toObject().value(QStringLiteral("content")).toString()
+                    .contains(QStringLiteral("omitted for brevity")));
+        source.loadMostRecent(client, newId());
+        QTRY_VERIFY(source.m_pendingShotLoads.isEmpty());
+        source.sendMessage(client, newId(), QStringLiteral("One more?"));
+        reply(19.8);
+        QCOMPARE(offered(), 1);
+
         // Asking about the latest shot must not claim that answered follow-up for it.
         openShot(latest);
         settings.dye()->setActiveRecipeId(7);
         source.sendMessage(client, newId(), QStringLiteral("And this one?"));
-        QCOMPARE(provider->calls, 2);
+        QCOMPARE(provider->calls, 5);
         QCOMPARE(offered(), 0);
         reply(17.5);
         QCOMPARE(offered(), 1);

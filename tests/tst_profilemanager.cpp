@@ -2921,6 +2921,9 @@ private slots:
         QTest::newRow("words after a two-part grind")
             << QJsonObject{{"grinderSetting", "1 + 4, one click finer"}, {"doseG", 18.5}} << false
             << QStringList{"dose 18>18.5"};
+        QTest::newRow("words after an RPM")
+            << QJsonObject{{"grinderSetting", "8.5 1400rpm, one step finer"}, {"doseG", 18.5}} << false
+            << QStringList{"dose 18>18.5"};
         QTest::newRow("a number of clicks")
             << QJsonObject{{"grinderSetting", "2 clicks finer"}, {"doseG", 18.5}} << false
             << QStringList{"dose 18>18.5"};

@@ -1127,9 +1127,12 @@ void AIConversation::trimHistory()
 
     QStringList summaries;
     int droppedFollowUps = 0;
+    qint64 lastShotId = 0;
 
     for (int i = 0; i < oldCount; i++) {
         QJsonObject msg = m_messages[i].toObject();
+        if (msg.contains(QStringLiteral("shotId")))
+            lastShotId = msg.value(QStringLiteral("shotId")).toInteger();
         if (msg["role"].toString() == "user") {
             QString content = msg["content"].toString();
             QString summary = summarizeShotMessage(content);
@@ -1171,6 +1174,9 @@ void AIConversation::trimHistory()
         QJsonObject summaryMsg;
         summaryMsg["role"] = QString("user");
         summaryMsg["content"] = summaryContent;
+        // Continue Chat's follow-ups are about the last shot named before them; see latestReply().
+        if (lastShotId != 0)
+            summaryMsg["shotId"] = static_cast<double>(lastShotId);
         trimmed.append(summaryMsg);
 
         QJsonObject ackMsg;

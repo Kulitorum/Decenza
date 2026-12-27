@@ -137,11 +137,10 @@ AdvisorNextShot::Advice ConversationSessionSource::adviceFor(const Session& sess
     if (!session.conversation || session.setupKey != session.conversation->storageKey())
         return {};
     const auto reply = session.conversation->latestReply();
-    const qint64 shotId = session.shotId > 0 || !m_shotHistory ? session.shotId
-                                                               : m_shotHistory->lastSavedShotId();
-    const bool aboutThisShot = shotId > 0 && reply.shotId == shotId;
-    return {session.repliedSinceOpened || aboutThisShot ? reply.structuredNext : QJsonObject(),
-            session.setupKey, session.setupRecipeId};
+    const bool current = session.shotId > 0 ? reply.shotId == session.shotId
+        : session.repliedSinceOpened
+            || (m_shotHistory && reply.shotId > 0 && reply.shotId == m_shotHistory->lastSavedShotId());
+    return {current ? reply.structuredNext : QJsonObject(), session.setupKey, session.setupRecipeId};
 }
 
 QVariantMap ConversationSessionSource::stateFor(const Session& session) const
@@ -725,7 +724,7 @@ void ConversationSessionSource::contextReady(AIConversation* conversation)
         finish(clientId, requestId, operation, true);
 }
 
-// `shot` is empty until Continue Chat's most recent shot has been read.
+// `shot` is empty until the shot Continue Chat is about has been read.
 void ConversationSessionSource::setSetupShot(Session& session, const QVariantMap& shot)
 {
     const ShotProjection projection = ShotProjection::fromVariantMap(shot);
