@@ -31,8 +31,14 @@ public:
     AdvisorNextShot(ProfileManager& profiles, Settings& settings, const MachineState& machine,
                     QObject* parent = nullptr);
 
-    // What an AI window shows: {changes, offerId, canUndo, available}. Empty when the advice is
-    // about another setup than the one loaded, or there is nothing to update or undo.
+    // What the app is set to for the next shot, under the names a reply's block uses. Empty when
+    // `about` names another setup than the one loaded.
+    static QJsonObject setupFor(const ProfileManager& profiles, const Settings& settings,
+                                const Advice& about);
+
+    // What an AI window shows: {changes, alreadySet, offerId, canUndo, available}. `alreadySet`
+    // lists the advised values the next shot has, when it has them all. Empty when the advice is
+    // about another setup than the one loaded, or there is nothing to show.
     QVariantMap offer(const Advice& advice) const;
 
     // Applies the offer `offerId` names, all of it. False, changing nothing, when the machine is
@@ -55,6 +61,7 @@ private:
         BrewSettingsSnapshot setup;
         BrewSettingsValues values;
         QVariantList changes;
+        QVariantList alreadySet;
         QString id;
     };
     struct Undo {
@@ -65,9 +72,6 @@ private:
     };
 
     Plan plan(const QJsonObject& advice) const;
-    bool isAboutLoadedSetup(const Advice& advice) const;
-    QString conversationKey(const QString& profileTitle) const;
-    qint64 recipeId() const;
     void remember(const QVariantList& waiting, const QVariantList& changes);
     void scheduleChanged();
 

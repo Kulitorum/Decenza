@@ -453,9 +453,13 @@ void ConversationSessionSource::sendMessage(QString clientId, QString requestId,
     }
 
     QString message = text;
+    QJsonObject nextShotSetup;
     if (!session->pendingShotSummary.isEmpty()) {
         message = m_manager.buildConversationUserPromptFor(session->conversation,
             session->shot, text, session->shotLabel);
+    } else {
+        const auto about = adviceFor(*session);
+        nextShotSetup = m_manager.nextShotSetup(about.conversationKey, about.recipeId);
     }
     session->conversation->setShotIdForCurrentTurn(session->shotId);
 
@@ -472,7 +476,7 @@ void ConversationSessionSource::sendMessage(QString clientId, QString requestId,
         accepted = session->conversation->isBusy();
     } else {
         session->conversation->ensureSystemPrompt(beverageType, profileName);
-        accepted = session->conversation->followUp(message);
+        accepted = session->conversation->followUp(message, nextShotSetup);
     }
     if (!accepted) {
         fail(clientId, requestId, QStringLiteral("sendMessage"), QStringLiteral("notAccepted"));

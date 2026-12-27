@@ -57,7 +57,9 @@ public:
     // Clears any existing history.
     Q_INVOKABLE void ask(const QString& systemPrompt, const QString& userMessage);
 
-    Q_INVOKABLE bool followUp(const QString& userMessage);
+    // `nextShotSetup` is stored beside the message and joined to it only as it is sent, so what
+    // reads stored messages sees what the user typed.
+    Q_INVOKABLE bool followUp(const QString& userMessage, const QJsonObject& nextShotSetup = {});
 
     // Valid only when canRetry(). Re-sends the stored turn verbatim and does
     // not re-run the per-follow-up rating/metadata-capture hooks.
@@ -254,7 +256,7 @@ private:
     // The user turn onAnalysisFailed kept for retry. Dropped before the next question, so two
     // consecutive user-role messages are never sent.
     static void dropUnansweredQuestion(QJsonArray& messages);
-    void addUserMessage(const QString& message);
+    void addUserMessage(const QString& message, const QJsonObject& nextShotSetup = {});
     // nullopt writes no `structuredNext` key (add-structured-next-shot).
     void addAssistantMessage(const QString& message,
                              const std::optional<QJsonObject>& structuredNext = std::nullopt);

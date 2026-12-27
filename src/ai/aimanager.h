@@ -138,6 +138,10 @@ public:
     // dialing-context blocks before serializing. Empty when summarization fails.
     QJsonObject buildUserPromptObjectForShot(const ShotProjection& shotData);
 
+    // The `nextShotSetup` field, for a shot's payload and for a follow-up without one. Main thread
+    // only; empty when another setup than the one loaded is asked about.
+    QJsonObject nextShotSetup(const QString& conversationKey, qint64 recipeId) const;
+
     // Identical to the `shotAnalysis` field of buildUserPromptObjectForShot().
     // QVariant as for isMistakeShot.
     Q_INVOKABLE QString buildShotAnalysisProseForShot(const QVariant& shotData);

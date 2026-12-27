@@ -1750,9 +1750,13 @@ private slots:
         QCOMPARE(adherenceForStructured("adh_yield_ignored", sn, "9.0", "9.0",
                                         18, 18, 0, 0, 36, 36),
                  QStringLiteral("ignored"));
-        // A recommendation equal to where the user already was moves nothing.
-        QCOMPARE(adherenceForStructured("adh_yield_nomove", sn, "9.0", "9.0",
+        // Advice to go back to the last shot's target, which the next shot had moved from.
+        QCOMPARE(adherenceForStructured("adh_yield_kept", sn, "9.0", "9.0",
                                         18, 18, 0, 0, 32, 32),
+                 QStringLiteral("followed"));
+        // A small change is not made by staying put, though that is within the tolerance.
+        QCOMPARE(adherenceForStructured("adh_yield_nomove", sn, "9.0", "9.0",
+                                        18, 18, 0, 0, 32.4, 32.4),
                  QStringLiteral("ignored"));
         // A shot with no known target cannot show whether the yield moved.
         QCOMPARE(adherenceForStructured("adh_yield_noprior", sn, "9.0", "9.0",
@@ -1904,6 +1908,8 @@ private slots:
                  QStringLiteral("followed"));
         QCOMPARE(adherenceFor("adh_compound_ignored", "1 + 4", "1 + 2", "1 + 2"),
                  QStringLiteral("ignored"));
+        QCOMPARE(adherenceFor("adh_compound_kept", "1 + 4", "1+4", "1+4"),
+                 QStringLiteral("followed"));
     }
 
     // A non-numeric single-token setting ("3F") scores via exact string
@@ -1915,6 +1921,8 @@ private slots:
                  QStringLiteral("followed"));
         QCOMPARE(adherenceFor("adh_3f_ignored", "3F", "3C", "3C"),
                  QStringLiteral("ignored"));
+        QCOMPARE(adherenceFor("adh_3f_kept", "3F", "3F", "3F"),
+                 QStringLiteral("followed"));
     }
 
     // Incidental padding is not prose. " 8.75 " is the same dial position as

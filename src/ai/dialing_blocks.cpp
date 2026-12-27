@@ -526,8 +526,8 @@ QJsonObject buildSawPredictionBlock(Settings* settings,
     sawPrediction["sourceTier"] = sourceTier;
     if (predictedDripG >= 0.2) {
         sawPrediction["recommendation"] = QString(
-            "Set the stop-at-weight target ~%1 g lower than your aim "
-            "to land near goal — that's the typical post-cutoff drip "
+            "Set the stop-at-weight target to the yield you want. The app "
+            "already stops ~%1 g early for the typical post-cutoff drip "
             "on the currently loaded profile, scale and basket.")
                 .arg(predictedDripG, 0, 'f', 1);
     }
@@ -563,15 +563,13 @@ bool grinderMatches(const QString& recommendedRaw, const QString& actualRaw,
     const QString prior = priorRaw.trimmed();
 
     if (recommended.isEmpty()) return true;
-    if (recommended == actual && recommended != prior) return true;
+    if (recommended == actual) return true;
 
     // Compound notation: compare normalized, so spacing cannot decide it.
     const QString rKey = GrinderAliases::compoundKey(recommended);
     if (!rKey.isEmpty()) {
         const QString aKey = GrinderAliases::compoundKey(actual);
-        if (aKey.isEmpty()) return false;
-        if (rKey != aKey) return false;
-        return rKey != GrinderAliases::compoundKey(prior);   // no-movement guard
+        return rKey == aKey;
     }
 
     const std::optional<double> r = GrinderAliases::leadingDialNumber(recommended);
@@ -615,14 +613,16 @@ bool setupChangedFromPrior(const ShotProjection& prior, const ShotProjection& ac
         || d.changed(QStringLiteral("doseG")) || d.changed(QStringLiteral("targetYieldG"));
 }
 
-// Same no-movement guard as grinderMatches: a recommendation that equals where
-// the user already was does not score a free "followed".
+// Same no-movement guard as grinderMatches: a small change within the tolerance
+// is not followed by staying put. A recommendation equal to the prior is, since
+// the advisor asks for that when the next shot was set to something else.
 bool numberMatches(double recommended, double actual, double prior, double tolerance)
 {
     const bool inTolerance = std::abs(recommended - actual) <= tolerance + 1e-9;
     const bool moved = std::abs(actual - prior) > tolerance + 1e-9
                     || std::abs(recommended - prior) > tolerance + 1e-9;
-    return inTolerance && moved;
+    const bool keepPrior = std::abs(recommended - prior) < 0.05;  // the same to the 0.1 g shown
+    return inTolerance && (moved || keepPrior);
 }
 
 QString computeAdherence(const QJsonObject& sn, const ShotProjection& actual,

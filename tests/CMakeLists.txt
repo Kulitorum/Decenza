@@ -1010,7 +1010,7 @@ add_library(decenza_aimanagertestlib STATIC
     ${CMAKE_SOURCE_DIR}/src/ai/aiconversation.cpp)
 set_target_properties(decenza_aimanagertestlib PROPERTIES AUTOMOC ON AUTOMOC_PATH_PREFIX OFF)
 target_link_libraries(decenza_aimanagertestlib PUBLIC
-    decenza_dialingblockslib decenza_aiproviderlib decenza_shotlib)
+    decenza_advisornextshotlib decenza_dialingblockslib decenza_aiproviderlib decenza_shotlib)
 
 add_library(decenza_conversationsessioncontracttestlib STATIC)
 set_target_properties(decenza_conversationsessioncontracttestlib PROPERTIES AUTOMOC ON)
@@ -1038,7 +1038,7 @@ add_decenza_test(tst_aimanager
     ${CMAKE_BINARY_DIR}/version_code.cpp
     $<TARGET_OBJECTS:decenza_testairesources>
 )
-target_link_libraries(tst_aimanager PRIVATE decenza_aimanagertestlib decenza_advisornextshotlib decenza_serviceoperationtestlib
+target_link_libraries(tst_aimanager PRIVATE decenza_aimanagertestlib decenza_serviceoperationtestlib
     decenza_filebundletestlib
     decenza_conversationsessioncontracttestlib decenza_beanbaselib
     decenza_communitysettingslib decenza_baglinktestlib decenza_beanuicontracttestlib Qt6::RemoteObjects)
@@ -1364,7 +1364,7 @@ add_library(decenza_shotcomparisonlib STATIC ${CMAKE_SOURCE_DIR}/src/history/sho
 set_target_properties(decenza_shotcomparisonlib PROPERTIES AUTOMOC ON AUTOMOC_PATH_PREFIX OFF)
 target_link_libraries(decenza_shotcomparisonlib PUBLIC decenza_testlib)
 
-# The advisor's "Update next shot" (tst_profilemanager, tst_aimanager).
+# The advisor's "Update next shot" (tst_profilemanager, decenza_aimanagertestlib).
 add_library(decenza_advisornextshotlib STATIC
     ${CMAKE_SOURCE_DIR}/src/ai/advisornextshot.h
     ${CMAKE_SOURCE_DIR}/src/ai/advisornextshot.cpp)
