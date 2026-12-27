@@ -305,6 +305,8 @@ For the in-app conversation, `AIManager::buildConversationUserPromptFor(conversa
 
 **Every question carries `nextShotSetup`**: the grind, RPM, dose and target weight the next shot is set to, from `AdvisorNextShot::setupFor`, when the setup asked about is the one loaded. `currentBean` is the shot's. In a shot's payload it is a field like the others. For a follow-up it is stored beside the message, whose text stays what the user typed (the rating and bean capture read it), and `AIManager::sanitizeApiMessages` joins the two as `{question, nextShotSetup}` for the provider.
 
+**A saved conversation gets the current system prompt** with its next question (`AIConversation::ensureSystemPrompt`), so an update of the prompt reaches it.
+
 **A conversation is stored whole and shortened only as it is sent.** `AIConversation::requestMessages()` replaces all but the last two exchanges with a line per shot. A question is saved with its answer, so one that failed stays in memory for Retry and is never stored, and the first answer in the app is what puts the conversation on the saved list. The shot's payload stays attached until a question about that shot is answered.
 
 Note: `dialing_get_context` (the MCP read tool) calls the same `DialingBlocks::buildAdvisorContextBlocks` assembler, with `GrinderCalibration::Omit` (#1164) and no `recentAssistantTurns` — an MCP client owns its own conversation, so prior turns are already in its context. It does **not** go through `enrichUserPromptObject`: it assembles its own response envelope (the blocks plus `currentBean`, `profile`, `tastingFeedback`, `shotAnalysis`, and its own `sawPrediction`). The block-level shape is shared by construction; the wrapper envelope is not.

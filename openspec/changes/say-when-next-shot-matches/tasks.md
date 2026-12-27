@@ -12,6 +12,7 @@
 - [x] 2.3 Describe the field in the system prompt and define "moving" against it
 - [x] 2.4 Score advice to keep the last shot's value as followed; verify in `tst_dialing_blocks`
 - [x] 2.5 Correct the drip prediction's advice, which counted the drip twice, and keep field names out of replies
+- [x] 2.6 Send the current system prompt in saved conversations, so they follow these rules too; verify in `tst_aimanager`
 
 ## 3. Finish
 
@@ -19,3 +20,4 @@
 - [x] 3.2 Build and run the full suite in Qt Creator
 - [x] 3.3 With Jeff's yes to the provider calls, ask about a shot after changing the grind and check that the reply starts from the shot and names the grind to set back or keep
 - [x] 3.4 After the rebuild, ask once more and check that the target weight is the yield wanted and no field name shows
+- [x] 3.5 Build and run the full suite again after 2.6

@@ -63,6 +63,7 @@ private:
         // was opened for, or in Continue Chat of the last shot named in the conversation.
         QString setupKey;
         qint64 setupRecipeId = 0;
+        QString setupProfile;
         bool repliedSinceOpened = false;
         quint64 contextGeneration = 0;
         QPointer<AIConversation> contextConversation;

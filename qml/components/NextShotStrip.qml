@@ -46,8 +46,8 @@ Rectangle {
     }
 
     // Non-breaking within a value, so a narrow window wraps between values.
-    function describe(rows: var): string {
-        return rows.map(row => (label(row.field) + " " + ValueText.nextShotChange(row)).replace(/ /g, "\u00a0"))
+    function describe(values: var): string {
+        return values.map(row => (label(row.field) + " " + ValueText.nextShotChange(row)).replace(/ /g, "\u00a0"))
                    .join(" · ")
     }
 

@@ -35,6 +35,16 @@ The system prompt SHALL tell the advisor to work out its advice from the shot, t
 - **WHEN** the advisor recommends keeping the grind at 11
 - **THEN** its reply SHALL say to set the grind back to 11
 
+### Requirement: Saved conversations SHALL use the current system prompt
+
+A question asked in a saved conversation SHALL be sent with the system prompt of the running version of the app for that conversation's drink and profile, not with the one it was started with. The saved prompt SHALL be kept only when the profile is not known.
+
+#### Scenario: A conversation started before an update
+
+- **GIVEN** a conversation saved by a version whose system prompt did not describe `nextShotSetup`
+- **WHEN** the user asks another question in it, from AI Advice or Continue Chat
+- **THEN** the provider SHALL receive the current system prompt with the earlier messages
+
 ### Requirement: The drip prediction SHALL NOT ask for a lower target weight
 
 `sawPrediction.recommendation` SHALL say to set the target weight to the yield wanted, and that the app already stops early by the predicted drip.

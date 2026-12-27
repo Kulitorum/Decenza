@@ -13,6 +13,7 @@ The advisor also did not know the grind had been changed. Applying the first rep
 - The advisor compares its advice with those settings as well as with the shot. It repeats a change the user has already made, and names a value to set back.
 - Advice to keep a value the last shot had counts as followed when the next shot keeps it. It used to count as ignored.
 - The advisor is no longer told to set the target weight low to allow for the drip after the shot stops. The app already stops early by that amount, so shots came out about a gram short.
+- A conversation saved before an update follows the current instructions. It used to keep the ones it was started with.
 - The advisor does not write the names of the data fields it reads in its replies.
 
 ## Capabilities

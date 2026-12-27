@@ -50,7 +50,8 @@ QString AIConversation::providerName() const
     return "AI";
 }
 
-void AIConversation::ask(const QString& systemPrompt, const QString& userMessage)
+void AIConversation::ask(const QString& systemPrompt, const QString& userMessage,
+                         const QJsonObject& nextShotSetup)
 {
     if (!m_aiManager) {
         AIOperationLog::begin("conversation", false, 0, m_pendingShotId)->finish("rejected", "managerUnavailable");
@@ -68,7 +69,7 @@ void AIConversation::ask(const QString& systemPrompt, const QString& userMessage
     m_systemPrompt = systemPrompt;
     m_errorMessage.clear();
 
-    addUserMessage(userMessage);
+    addUserMessage(userMessage, nextShotSetup);
     sendRequest();
 
     emit historyChanged();
@@ -779,7 +780,7 @@ QString AIConversation::multiShotSystemPrompt(const QString& beverageType, const
 
 void AIConversation::ensureSystemPrompt(const QString& beverageType, const QString& profileTitle)
 {
-    if (m_systemPrompt.isEmpty())
+    if (m_systemPrompt.isEmpty() || !profileTitle.isEmpty())
         m_systemPrompt = multiShotSystemPrompt(beverageType, profileTitle);
 }
 

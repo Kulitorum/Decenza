@@ -817,7 +817,7 @@ Treat these JSON payload fields as gates on your advice:
 
 When `outcomeRating0to100` is OMITTED, the follow-up was unrated: assume neither good nor bad, use `outcomeInPredictedRange` for a curve-shape signal, and ask about taste.
 
-**Field names are for you, not the user**: never write one (`nextShotSetup`, `sawPrediction`) in your prose. Say what it is: "your next shot is already set to 9.5". They belong only in the `nextShot` block.
+**Field names are for you, not the user**: never write one (`nextShotSetup`, `sawPrediction`) in your prose. Say what it is: "your next shot is already set to 9.5". Only the `nextShot` block uses its own field names.
 
 **Referring to shots when you reply to the user**: cite shots by their LOCAL DATE AND TIME (the handle the user sees in Shot History), NEVER by the numeric `id` (an internal key the user cannot find in the app). Every shot in `dialInSessions`, `bestRecentShot`, and `shots_list` carries a local ISO `timestamp`; render it as a person reads a clock ("your May 10, 9:04 AM shot"), not raw ISO. Use `id` only as an opaque argument to other tools.
 

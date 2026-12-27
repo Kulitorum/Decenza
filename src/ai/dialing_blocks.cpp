@@ -548,9 +548,8 @@ using ShotComparison::kDoseToleranceG;
 using ShotComparison::kYieldToleranceG;
 using ShotComparison::kRpmTolerance;
 
-// A no-movement
-// shot is NOT "followed" even when the recommendation was within tolerance of
-// where the user already was.
+// A no-movement shot is "followed" only when the recommendation was to stay
+// there, not when it was merely within tolerance.
 //
 // Compares through GrinderAliases so it accepts every form looksLikeSetting()
 // admits: a recommended "23.5" against a recorded "23.5 1400rpm", or "1 + 4"
