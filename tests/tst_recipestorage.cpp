@@ -2811,8 +2811,9 @@ private slots:
         withRawDb(path, "wrap_setup", [&](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
             QVERIFY(ShotRowFixtures::createBagTables(db));
-            createMinimalShots(db);  // the drain read below joins shot counts
+            createMinimalShots(db);
             insertBeanPair(db, &finishedId, &openId);
+            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, finishedId, {{"inInventory", true}}));
             Recipe r = sampleRecipe(); r.bagId = finishedId;
             recipeId = RecipeStorage::insertRecipeStatic(db, r);
         });
@@ -2821,6 +2822,12 @@ private slots:
         RecipeStorage storage;
         storage.initialize(path);
 
+        CoffeeBagStorage bags;
+        bags.initialize(path);
+        bags.setRecipeRollHandler([&storage](qint64 id, std::function<void()> done) {
+            storage.relinkFinishedBag(id, std::move(done));
+        });
+
         // Moves: one relinked emission naming the target bag, + recipesChanged.
         // finishedBagRolled carries the same successor and moved ids, which
         // MainController follows with the active bag.
@@ -2828,8 +2835,18 @@ private slots:
             QSignalSpy relinked(&storage, &RecipeStorage::recipesRelinked);
             QSignalSpy changed(&storage, &RecipeStorage::recipesChanged);
             QSignalSpy rolled(&storage, &RecipeStorage::finishedBagRolled);
-            storage.requestRelinkForFinishedBag(finishedId);
-            QTRY_COMPARE(relinked.count(), 1);
+            // The dialog can activate the new bag as soon as the write replies.
+            // The active recipe must already have received its new link by then.
+            qsizetype rollsAtReply = -1;
+            bags.requestUpdateBagWithCompletion(finishedId, {{"inInventory", false}}, this,
+                [&](qint64 id, bool ok, const QString&, const QString& reason) {
+                    rollsAtReply = rolled.count();
+                    QCOMPARE(id, finishedId);
+                    QVERIFY2(ok, qPrintable(reason));
+                }, {{"inInventory", true}});
+            QTRY_VERIFY(rollsAtReply >= 0);
+            QCOMPARE(rollsAtReply, 1);
+            QCOMPARE(relinked.count(), 1);
             QCOMPARE(rolled.count(), 1);
             QCOMPARE(rolled.at(0).at(1).toLongLong(), openId);
             QCOMPARE(rolled.at(0).at(2).toList().first().toLongLong(), recipeId);

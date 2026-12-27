@@ -1530,8 +1530,8 @@ void MainController::setupRecipeConnections() {
 
     // --- Relink lifecycle (recipe-bag-lifecycle): silent and dup-guarded;
     // the courtesy toast lives in main.qml on recipesRelinked.
-    connect(m_bagStorage, &CoffeeBagStorage::bagFinished, this, [this](qint64 bagId) {
-        m_recipeStorage->requestRelinkForFinishedBag(bagId);
+    m_bagStorage->setRecipeRollHandler([this](qint64 bagId, std::function<void()> done) {
+        m_recipeStorage->relinkFinishedBag(bagId, std::move(done));
     });
     // Shots must not keep landing on a finished bag: the active selection moves
     // with the recipes, to the successor the roll chose, once they have moved.

@@ -12,6 +12,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <utility>
 
 #include "core/coffeebagfields.h"
 #include "network/visualizersync.h"
@@ -206,6 +207,11 @@ public:
                                                    const QString& reason)>;
     using BagSimpleCompletion = std::function<void(qint64 bagId, bool success,
                                                    const QString& reason)>;
+
+    // The finish reply may trigger another bag selection. Wait until the host
+    // has followed the migrated recipe before releasing it.
+    using RecipeRoll = std::function<void(qint64, std::function<void()>)>;
+    void setRecipeRollHandler(RecipeRoll handler) { m_recipeRoll = std::move(handler); }
 
     explicit CoffeeBagStorage(QObject* parent = nullptr);
     ~CoffeeBagStorage();
@@ -434,9 +440,7 @@ signals:
     // programmatic result (the MCP tool's one-shot) and the UI does not consume
     // it; main.qml toasts this, as it does ShotHistoryStorage::errorOccurred.
     void errorOccurred(const QString& message);
-    // The bag left inventory (requestMarkEmpty, or any update carrying
-    // inInventory=false). The recipe roll-on-finish relink hooks onto this
-    // (recipe-bag-lifecycle).
+    // The bag left inventory. Recipe migration may still be in flight.
     void bagFinished(qint64 bagId);
     // The bag returned to inventory (an update carrying inInventory=true), so
     // wake-on-restock treats it like a newly added bag.
@@ -466,8 +470,10 @@ private:
                    QVariantMap expectedEditable = {});
     void finishBagUpdate(qint64 bagId, const QVariantMap& fields, bool success,
                          const QString& refusal, const QVariantMap& committedBag = {},
-                         bool emitLegacySignals = true);
-    void emitInventoryLifecycle(qint64 bagId, const QVariantMap& fields);
+                         bool emitLegacySignals = true, std::function<void()> done = {});
+    void emitInventoryLifecycle(qint64 bagId, const QVariantMap& fields,
+                                std::function<void()> done = {});
+    RecipeRoll m_recipeRoll;
     // Run `work(db)` on a background thread, then `done(dbOpened)` on the main
     // thread. Read callers must skip their "Ready" emission when dbOpened is
     // false (open failure → empty result that must not be read as not-found).

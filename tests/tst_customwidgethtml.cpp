@@ -3769,6 +3769,7 @@ void TestCustomWidgetHtml::reviewBeanPickerFollowsTheShotAndAcknowledgedSelectio
                 property string editBeanBaseJson: ""
                 property string editNotes: "Local recovery draft"
                 property var _committedState: ({})
+                property string _bagRefreshRequestId: "earlier-lookup"
                 property bool pendingVisualizerUpdate: false
                 property bool pendingDecentUpdate: false
                 %4
@@ -3805,6 +3806,7 @@ void TestCustomWidgetHtml::reviewBeanPickerFollowsTheShotAndAcknowledgedSelectio
     QVERIFY(QMetaObject::invokeMethod(object.get(), "selected",
         Q_ARG(QVariant, QVariant(44)), Q_ARG(QVariant, QVariant(bag))));
     QCOMPARE(object->property("selectedBagId").toInt(), 44);
+    QCOMPARE(page->property("_bagRefreshRequestId").toString(), QStringLiteral(""));
     QVERIFY(engine.newQObject(page).property(QStringLiteral("_draftDetails")).isNull());
     QCOMPARE(service->property("activeBagId").toInt(), 99);
     QVERIFY(object->setProperty("rowBagId", 44));

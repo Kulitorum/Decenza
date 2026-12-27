@@ -1617,6 +1617,15 @@ QVector<qint64> RecipeStorage::relinkForRestockedBagStatic(QSqlDatabase& db, qin
 
 void RecipeStorage::requestRelinkForFinishedBag(qint64 finishedBagId)
 {
+    relinkFinishedBag(finishedBagId, {});
+}
+
+void RecipeStorage::relinkFinishedBag(qint64 finishedBagId, std::function<void()> done)
+{
+    if (m_dbPath.isEmpty()) {
+        if (done) done();
+        return;
+    }
     auto movedIds = std::make_shared<QVariantList>();
     auto targetBagId = std::make_shared<qint64>(-1);
     auto targetName = std::make_shared<QString>();
@@ -1630,19 +1639,20 @@ void RecipeStorage::requestRelinkForFinishedBag(qint64 finishedBagId)
             if (!moved.isEmpty())
                 *targetName = bagDisplayName(CoffeeBagStorage::loadBagStatic(db, target));
         },
-        [this, finishedBagId, movedIds, targetBagId, targetName](bool dbOpened) {
+        [this, finishedBagId, movedIds, targetBagId, targetName, complete = std::move(done)](bool dbOpened) {
             // A roll that never ran says nothing about a successor; reporting -1
             // would clear the active bag while one exists.
             if (!dbOpened) {
                 DIAG_WARN(RECIPES, "RecipeStorage") << "roll for finished bag" << finishedBagId
                     << "not run: database would not open - recipes and the active bag stay put";
-                return;
+            } else {
+                emit finishedBagRolled(finishedBagId, *targetBagId, *movedIds);
+                if (!movedIds->isEmpty()) {
+                    emit recipesRelinked(*movedIds, *targetBagId, *targetName);
+                    emit recipesChanged();
+                }
             }
-            emit finishedBagRolled(finishedBagId, *targetBagId, *movedIds);
-            if (movedIds->isEmpty())
-                return;
-            emit recipesRelinked(*movedIds, *targetBagId, *targetName);
-            emit recipesChanged();
+            if (complete) complete();
         });
 }
 

@@ -1198,21 +1198,23 @@ void CoffeeBagStorage::updateBag(qint64 bagId, const QVariantMap& fields,
         // Write: emit regardless — *success is false on open failure.
         [this, bagId, fields, success, refusal, committedBag, contextGuard, completion,
          emitLegacySignals](bool dbOpened) {
-            finishBagUpdate(bagId, fields, *success, *refusal, *committedBag, emitLegacySignals);
-            if (completion && contextGuard) {
+            auto reply = [bagId, success, refusal, dbOpened, completion, contextGuard] {
+                if (!completion || !contextGuard) return;
                 const QString reason = !dbOpened ? QStringLiteral("databaseUnavailable")
                     : *refusal == QLatin1String("staleData") ? QStringLiteral("staleData")
                     : *refusal == QLatin1String("notFound") ? QStringLiteral("notFound")
                     : refusal->isEmpty() ? (*success ? QString() : QStringLiteral("writeFailed"))
                                          : QStringLiteral("validationFailed");
                 completion(bagId, *success, *refusal, reason);
-            }
+            };
+            finishBagUpdate(bagId, fields, *success, *refusal, *committedBag, emitLegacySignals,
+                            std::move(reply));
         });
 }
 
 void CoffeeBagStorage::finishBagUpdate(qint64 bagId, const QVariantMap& fields, bool success,
                                        const QString& refusal, const QVariantMap& committedBag,
-                                       bool emitLegacySignals)
+                                       bool emitLegacySignals, std::function<void()> done)
 {
     if (success && !committedBag.isEmpty())
         emit bagUpdateCommitted(bagId, committedBag);
@@ -1224,23 +1226,31 @@ void CoffeeBagStorage::finishBagUpdate(qint64 bagId, const QVariantMap& fields, 
         // value, so the user must be told.
         if (emitLegacySignals)
             emit errorOccurred(QStringLiteral("Couldn't save your bean changes — please try again."));
+        if (done) done();
         return;
     }
     emit bagsChanged();
     if (touchesVisualizerFields(fields))
         emit bagVisualizerFieldsChanged(bagId);
-    emitInventoryLifecycle(bagId, fields);
+    emitInventoryLifecycle(bagId, fields, std::move(done));
 }
 
-void CoffeeBagStorage::emitInventoryLifecycle(qint64 bagId, const QVariantMap& fields)
+void CoffeeBagStorage::emitInventoryLifecycle(qint64 bagId, const QVariantMap& fields,
+                                               std::function<void()> done)
 {
     // Whichever surface wrote it: exit → roll-on-finish, return → wake-on-restock.
     if (fields.contains(QStringLiteral("inInventory"))) {
         if (fields.value(QStringLiteral("inInventory")).toBool())
             emit bagRestocked(bagId);
-        else
+        else {
             emit bagFinished(bagId);
+            if (m_recipeRoll) {
+                m_recipeRoll(bagId, std::move(done));
+                return;
+            }
+        }
     }
+    if (done) done();
 }
 
 void CoffeeBagStorage::requestMarkEmpty(qint64 bagId)

@@ -354,7 +354,16 @@ private slots:
         source.execute("stale", "update", secondId, {{"inInventory", false}}, second, -1);
         QTRY_COMPARE(done.size(), 10);
         QVERIFY(!done.last().at(3).toBool());
+        std::function<void()> resume;
+        storage.setRecipeRollHandler([&](qint64 id, std::function<void()> complete) {
+            QCOMPARE(id, firstId);
+            resume = std::move(complete);
+        });
         source.execute("finish", "update", firstId, {{"inInventory", false}}, old, -1);
+        QTRY_VERIFY(bool(resume));
+        QCOMPARE(done.size(), 10);
+        resume();
+        QTRY_COMPARE(done.size(), 11);
         QTRY_COMPARE(source.inventory().size(), 6);
         QVERIFY(done.last().at(3).toBool());
     }

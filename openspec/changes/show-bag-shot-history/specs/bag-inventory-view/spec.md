@@ -9,6 +9,10 @@ After saving a genuinely new, non-frozen coffee bag in Change Beans for inventor
 - **THEN** the user can finish either match by date or keep all bags
 - **AND** dismissal keeps all bags
 
+#### Scenario: Replacing a bag with an active recipe
+- **WHEN** finishing the old bag moves its active recipe to the new bag
+- **THEN** the app SHALL update the active recipe link before activating the new bag
+
 #### Scenario: No eligible replacement
 - **WHEN** a roast is reused, a bag is edited, or the only matches are unopened, finished or frozen
 - **THEN** the app skips the offer

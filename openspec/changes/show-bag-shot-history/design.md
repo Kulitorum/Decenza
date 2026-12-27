@@ -8,10 +8,10 @@ Make the existing actions reachable. Keep the recipe migration policy, restock b
 
 ## Decisions
 
-Return eligible older bags with a successful create response. Use the existing coffee identity rule, requiring a coffee name for fallback matches. Offer individual choices by date, with dismissal keeping all bags. Check the old bag's identity and lifecycle fields when writing. Keep creation and finishing separate so declining or failing to finish cannot lose the new bag.
+Return eligible older bags with a successful create response. Use the existing coffee identity rule, requiring a coffee name for fallback matches. Offer individual choices by date, with dismissal keeping all bags. Check the old bag's identity and lifecycle fields when writing. Keep creation and finishing separate so declining or failing to finish cannot lose the new bag. Reply to the finish request after its recipe migration updates the active recipe link so selecting the replacement cannot deactivate a migrated recipe.
 
 Use the saved shot's bag ID for an asynchronous ID-only History request on automatic review. Preserve supplied lists and manual single-shot views. Use the normal History page for card taps.
 
 ## Risks / Trade-offs
 
-The open date can be missing until the first shot. Skip the prompt then. A list is a snapshot like a History selection. Load failure leaves single-shot review usable.
+The open date can be missing until the first shot. Skip the prompt then. Refresh automatic lists when the shot changes bags, including after stepping or restoring browser history. Ignore superseded replies. Load failure leaves single-shot review usable.

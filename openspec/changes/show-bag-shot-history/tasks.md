@@ -10,3 +10,8 @@
 - [ ] 2.6 Check dismissal without a button and activation of a recipe linked to the replaced bag with disposable data.
 - [x] 2.4 Verify card History and Older/Newer in the web app. Two Hometown Blend bags returned 50 and 62 shots and a finished Sublunar bag returned four. The active setup differed after the first review. Repeating History, review and both navigation buttons preserved the restored original selection.
 - [ ] 2.5 Verify automatic review after a newly saved shot in a test session.
+
+## 3. Review fixes
+- [x] 3.1 Complete a finish request after its recipe migration.
+- [x] 3.2 Follow corrected bags in automatic review and retain explicit History lists.
+- [x] 3.3 Add regression tests for finish ordering, bag corrections, stale responses and browser restoration.

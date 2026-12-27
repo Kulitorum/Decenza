@@ -27,3 +27,9 @@ When opened from a list of shots, the shot page SHALL let the user step to the n
 - **WHEN** the saved shot has a bag and no list was supplied
 - **THEN** automatic review SHALL offer the same stepping controls for shots of that exact bag, newest first, when the list includes the reviewed shot and another shot
 - **AND** a missing bag or failed lookup leaves the single shot usable
+
+#### Scenario: Correcting the reviewed shot's bag
+- **WHEN** the shot's bag changes during automatic review, including after a step
+- **THEN** the page SHALL discard the previous bag's list and ignore its pending replies
+- **AND** it SHALL load neighbors for the corrected bag if present
+- **AND** a review opened with an explicit History list SHALL retain that list

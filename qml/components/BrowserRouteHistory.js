@@ -270,6 +270,7 @@ function normalizeEntry(value) {
     case "postShotReview": {
         safe.editShotId = _positiveId(args.editShotId)
         safe.autoClose = args.autoClose === true
+        if (args.followReviewBag === true) safe.followReviewBag = true
         if (args.shotIds !== undefined) {
             safe.shotIds = _shotNeighborWindow(args.shotIds, safe.editShotId)
             if (!safe.shotIds) return null
@@ -528,8 +529,10 @@ function pageProperties(entry, hostId) {
     case "sensorCalibration": return {sensor: args.sensor || 0,
                                       initialRestoreContext: args.restoreContext || null}
     case "settings": return {requestedTabId: args.requestedTabId || ""}
-    case "shotDetail": return {editShotId: args.editShotId || 0, shotIds: args.shotIds || [], autoClose: false}
-    case "postShotReview": return {editShotId: args.editShotId || 0, shotIds: args.shotIds || [], autoClose: args.autoClose === true}
+    case "shotDetail":
+    case "postShotReview": return {editShotId: args.editShotId || 0, shotIds: args.shotIds || [],
+                                   followReviewBag: args.followReviewBag === true,
+                                   autoClose: entry.route === "postShotReview" && args.autoClose === true}
     case "favoriteInfo": return args
     case "profileInfo": return {profileFilename: args.profileFilename || "", profileName: args.profileName || ""}
     case "recipeWizard":

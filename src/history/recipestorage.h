@@ -306,6 +306,7 @@ public:
     // bag of the same bean identity (dup-guard: skip when the target bag
     // already has a recipe with the same profile title + drink type).
     Q_INVOKABLE void requestRelinkForFinishedBag(qint64 finishedBagId);
+    void relinkFinishedBag(qint64 finishedBagId, std::function<void()> done);
     // Wake-on-restock: relink stale recipes matching the new bag's bean
     // identity onto it, MRU-first, same dup-guard.
     Q_INVOKABLE void requestRelinkForRestockedBag(qint64 newBagId);
