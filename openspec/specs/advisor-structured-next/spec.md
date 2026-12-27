@@ -4,6 +4,7 @@
 Defines the optional trailing `nextShot` JSON block an AI Advisor response appends when it makes a concrete grind/dose/profile recommendation — its schema, the system-prompt teaching that produces it, `AIManager`'s tolerant parser, `AIConversation`'s per-turn persistence of the parsed block, and its surfacing through the `ai_advisor_invoke` MCP tool envelope.
 
 ## Requirements
+
 ### Requirement: AI advisor responses SHALL carry an optional structured `nextShot` JSON block
 
 The shot-analysis system prompt SHALL instruct the LLM that, when its response
@@ -47,7 +48,6 @@ optional.
 
 - **WHEN** a response moves the grind setting but leaves dose and profile unchanged
 - **THEN** the block contains `grinderSetting` and omits `doseG` and `profileTitle`
-
 
 ### Requirement: `AIManager` SHALL parse the trailing structured block tolerantly
 
@@ -118,7 +118,6 @@ a schema migration. Every assistant turn in it SHALL read as having no
 - **WHEN** a conversation saved before this change is loaded
 - **THEN** loading succeeds and `structuredNextForAssistantTurn` returns `std::nullopt` for every assistant turn
 
-
 ### Requirement: `structuredNextForAssistantTurn` returns the stored block per turn
 
 `std::optional<QJsonObject> structuredNextForAssistantTurn(qsizetype index)
@@ -163,3 +162,18 @@ schema.
 - **WHEN** a client reads the `ai_advisor_invoke` tool description
 - **THEN** it names `structuredNext`, states that the field is omitted when absent, and points to this spec for the schema
 
+### Requirement: A value moves from the shot's or from the next shot's settings
+
+The block SHALL include a value when the one recommended differs from the shot's or from `nextShotSetup`, so that it names a change the user has already made and a value to set back to the shot's.
+
+#### Scenario: Setting a value back to the shot's
+
+- **GIVEN** a shot at grind 11 and `nextShotSetup.grinderSetting` of 11.25
+- **WHEN** a response recommends keeping the grind at 11
+- **THEN** the block contains `grinderSetting: "11"`
+
+#### Scenario: The user has already made the change
+
+- **GIVEN** a shot at grind 11 and `nextShotSetup.grinderSetting` of 11.25
+- **WHEN** a response recommends grind 11.25
+- **THEN** the block contains `grinderSetting: "11.25"`
