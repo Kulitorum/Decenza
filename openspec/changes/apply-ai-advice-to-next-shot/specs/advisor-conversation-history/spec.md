@@ -63,7 +63,7 @@ While the window says the shot's data will be included, the next question SHALL 
 - **AND** once answered, Continue Chat SHALL open the new conversation
 
 ### Requirement: The app SHALL have one conversation window
-AI Advice and Continue Chat SHALL open the same window: AI Advice for the shot it is opened from, and Continue Chat for the saved conversation last opened or answered, without a shot's data or the taste questions. While a conversation opens, the window SHALL NOT show the one opened before it.
+AI Advice and Continue Chat SHALL open the same window: AI Advice for the shot it is opened from, and Continue Chat for the saved conversation last opened or answered, without a shot's data or the taste questions. While a conversation opens, the window SHALL NOT show the messages of the one opened before it. On a phone or tablet, leaving the full-screen editor other than by Cancel or Send SHALL keep what was typed and show it in the message box.
 
 #### Scenario: Continuing the latest conversation
 
@@ -76,6 +76,18 @@ AI Advice and Continue Chat SHALL open the same window: AI Advice for the shot i
 - **GIVEN** a long conversation about one coffee was open
 - **WHEN** the user opens AI Advice on a shot of another coffee that has a shorter saved conversation
 - **THEN** the window SHALL show that coffee's conversation, at its latest message
+
+#### Scenario: Continue Chat while an answer is coming
+
+- **GIVEN** a question about a shot is waiting for its answer
+- **WHEN** the user leaves AI Advice and taps Continue Chat
+- **THEN** the window SHALL show that conversation without an error
+
+#### Scenario: Back from the phone editor
+
+- **GIVEN** the user has typed a message in the full-screen editor
+- **WHEN** they press Back
+- **THEN** the message SHALL be in the message box, and tapping the box SHALL open it for editing
 
 ### Requirement: The latest message SHALL be in view
 Asking a question SHALL scroll the conversation to it. Its answer SHALL scroll into view, starting from the question when the answer is taller than the window.

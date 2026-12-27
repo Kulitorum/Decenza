@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import Decenza
 import "ValueText.js" as ValueText
 
-// What the latest reply would change on the next shot, for every AI window. The app decides what
+// What the latest reply would change on the next shot, for the AI window. The app decides what
 // is offered and applies it (AdvisorNextShot).
 Rectangle {
     id: strip

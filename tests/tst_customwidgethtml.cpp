@@ -2748,7 +2748,9 @@ void TestCustomWidgetHtml::settingsConversationRetainsRefusedDraftAndProjectsUns
     QVERIFY(!send.isEmpty() && !discard.isEmpty() && !completed.isEmpty());
     completed.replace(QStringLiteral("function onCompleted("), QStringLiteral("function finish("));
     const QString show = liftFunction(overlay, QStringLiteral("function showTranscript("));
-    QVERIFY(!show.isEmpty());
+    QString editorClosed = liftFunction(overlay, QStringLiteral("onClosed: {"));
+    QVERIFY(!show.isEmpty() && editorClosed.contains(QStringLiteral("_pendingMessage")));
+    editorClosed.replace(QStringLiteral("onClosed:"), QStringLiteral("function closed()"));
 
     const QString tab = readSource(QStringLiteral("/qml/pages/settings/SettingsAITab.qml"));
     const QString tabDirty = lifted(tab, QStringLiteral(
@@ -2800,6 +2802,7 @@ void TestCustomWidgetHtml::settingsConversationRetainsRefusedDraftAndProjectsUns
                 id: inputDialog
                 property bool visible: false
                 property string _pendingMessage: ""
+                %13
             }
             property QtObject phoneText: QtObject { id: inputDialogTextArea; property string text: "" }
             property QtObject scroll: QtObject {
@@ -2862,7 +2865,8 @@ void TestCustomWidgetHtml::settingsConversationRetainsRefusedDraftAndProjectsUns
         }
     )QML").arg(send, canSend, sendPending, overlayDirty, discard, completed + QLatin1Char('\n') + show,
                tabDirty, canDiscard)
-          .arg(leaveTab + QLatin1Char('\n') + confirmLeave, pageDirty, itemChanged, leave);
+          .arg(leaveTab + QLatin1Char('\n') + confirmLeave, pageDirty, itemChanged, leave)
+          .arg(editorClosed);
     qml.replace(QStringLiteral("ConversationSession"), QStringLiteral("session"));
     qml.replace(QStringLiteral("Keyboard."), QStringLiteral("keyboard."));
     qml.replace(QStringLiteral("AppShell"), QStringLiteral("shell"));
@@ -2890,15 +2894,16 @@ void TestCustomWidgetHtml::settingsConversationRetainsRefusedDraftAndProjectsUns
     };
 
     // Until its own chat has opened, the window does not show the one opened before it.
-    QVERIFY(window->setProperty("_openRequestId", QStringLiteral("open-1")));
-    QVERIFY(QMetaObject::invokeMethod(window, "showTranscript"));
-    QCOMPARE(window->property("_transcript").toString(), QString());
-    QVERIFY(session->setProperty("state",
-        QVariantMap{{QStringLiteral("transcript"), QStringLiteral("Its own chat")}}));
-    QVERIFY(QMetaObject::invokeMethod(window, "finish", Q_ARG(QVariant, QStringLiteral("open-1")),
-        Q_ARG(QVariant, QStringLiteral("openShot")), Q_ARG(QVariant, true),
-        Q_ARG(QVariant, QVariantMap()), Q_ARG(QVariant, QString())));
-    QCOMPARE(window->property("_transcript").toString(), QStringLiteral("Its own chat"));
+    for (const QString& operation : {QStringLiteral("openShot"), QStringLiteral("loadMostRecent")}) {
+        QVERIFY(window->setProperty("_openRequestId", QStringLiteral("open-1")));
+        QVERIFY(QMetaObject::invokeMethod(window, "showTranscript"));
+        QCOMPARE(window->property("_transcript").toString(), QString());
+        QVERIFY(session->setProperty("state", QVariantMap{{QStringLiteral("transcript"), operation}}));
+        QVERIFY(QMetaObject::invokeMethod(window, "finish", Q_ARG(QVariant, QStringLiteral("open-1")),
+            Q_ARG(QVariant, operation), Q_ARG(QVariant, true),
+            Q_ARG(QVariant, QVariantMap()), Q_ARG(QVariant, QString())));
+        QCOMPARE(window->property("_transcript").toString(), operation);
+    }
 
     QVERIFY(!dirty());
     QVERIFY(object->setProperty("conversation", QVariant::fromValue(window)));
@@ -2948,6 +2953,16 @@ void TestCustomWidgetHtml::settingsConversationRetainsRefusedDraftAndProjectsUns
     QCOMPARE(page->property("backRequests").toInt(), 1);
     QVERIFY(input->property("text").toString().isEmpty());
     QVERIFY(!dirty());
+
+    // Closing the phone's editor keeps what was typed.
+    auto* editor = object->property("phoneInput").value<QObject*>();
+    auto* editorText = object->property("phoneText").value<QObject*>();
+    QVERIFY(editor && editorText);
+    QVERIFY(editorText->setProperty("text", QStringLiteral("Typed on a phone")));
+    QVERIFY(QMetaObject::invokeMethod(editor, "closed"));
+    QCOMPARE(input->property("text").toString(), QStringLiteral("Typed on a phone"));
+    QVERIFY(dirty());
+    QVERIFY(input->setProperty("text", QString()));
     QVERIFY(page->setProperty("tabActive", false));
     QTRY_VERIFY(page->property("conversationTab").value<QObject*>() == nullptr);
 }

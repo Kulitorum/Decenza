@@ -146,7 +146,7 @@ For each, verify the element is tappable and works. With TalkBack, verify it's a
 - [ ] **SettingsPreferencesTab.qml** — Preferences → day-of-week buttons toggle, scroll-down indicator works
 - [ ] **SettingsShotHistoryTab.qml** — Shot History → Copy URL button works (when server running)
 - [ ] **SettingsUpdateTab.qml** — Updates → scroll-down indicator works
-- [ ] **SettingsAITab.qml** — AI tab → conversation overlay dismiss area works
+- [ ] **SettingsAITab.qml** — AI tab → Continue Chat opens the last conversation; Back returns to Settings
 
 ---
 

@@ -45,6 +45,8 @@
 - [x] 5.16 Open Continue Chat in the AI Advice window (`ConversationOverlay.openMostRecent`) and remove its separate window; verify in the running app that it opens the latest conversation at its end, keeps the text while waiting, opens a long answer at its question, and that Clear, Back and leaving Settings with an unsent message still work
 - [x] 5.17 Show no chat until the opened one has arrived, so another coffee's chat neither flashes nor leaves the window blank; verify in `tst_CustomWidgetHtml` and in the running app, from a long chat to a shorter one
 - [x] 5.18 Build and run the full test suite in Qt Creator; verify it passes
+- [ ] 5.19 Keep a message typed in the phone editor when it is left with Back, show no error when Continue Chat opens during an answer, and leave the window open when Clear is refused; verify in `tst_CustomWidgetHtml` and in the running app
+- [x] 5.20 Build and run the full test suite in Qt Creator; verify it passes
 
 ## Workflow follow-up
 

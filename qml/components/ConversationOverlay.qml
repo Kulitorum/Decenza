@@ -201,7 +201,9 @@ DecenzaDialog {
                     unsupportedBeverageDialog.beverageType = overlay.beverageType
                     unsupportedBeverageDialog.open()
                 } else if (!success) {
-                    overlay._operationError = reason
+                    // Busy: Continue Chat already shows the chat being answered.
+                    if (operation !== "loadMostRecent" || reason !== "busy")
+                        overlay._operationError = reason
                 } else {
                     conversationFlickable.contentY = Math.max(0,
                         conversationFlickable.contentHeight - conversationFlickable.height)
@@ -268,13 +270,15 @@ DecenzaDialog {
     // Shows a question at the bottom, and its answer from the question down. The question's
     // place is measured when the answer arrives, by laying out the turns before it.
     function showTranscript() {
-        // Until this chat has opened, the state still carries the one opened before it.
+        // Until this chat has opened, the state still carries the one opened before it, and
+        // a shorter chat drawn after a long one would stay blank (QTBUG-145449).
         const transcript = overlay._openRequestId.length > 0
             ? "" : ConversationSession.state.transcript || ""
         if (transcript === overlay._transcript)
             return
         // The app publishes an answer with busy off.
-        const isAnswer = !ConversationSession.busy && overlay._transcript.length > 0
+        const isAnswer = !ConversationSession.busy
+            && overlay._transcript.length > 0 && transcript.length > 0
         let questionTop = 0
         if (isAnswer) {
             // The separator AIConversation::getConversationText() puts between turns.
@@ -401,7 +405,8 @@ DecenzaDialog {
                             onClicked: {
                                 ConversationSession.request("clear")
                                 // Without a shot there is nothing to start a new conversation about.
-                                if (overlay.shotLabel.length === 0)
+                                // During an answer Clear is refused, and the window says so.
+                                if (overlay.shotLabel.length === 0 && !ConversationSession.busy)
                                     overlay.close()
                             }
                         }
@@ -515,7 +520,7 @@ DecenzaDialog {
                     readonly property string _error: overlay.sessionState.errorMessage || overlay._operationError
                     visible: (_error.length > 0) && !ConversationSession.busy
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Theme.scaled(36)
+                    Layout.preferredHeight: Math.max(Theme.scaled(36), errorText.implicitHeight + Theme.scaled(8))
                     radius: Theme.scaled(4)
                     color: Qt.rgba(Theme.errorColor.r, Theme.errorColor.g, Theme.errorColor.b, 0.15)
                     border.color: Theme.errorColor
@@ -528,13 +533,14 @@ DecenzaDialog {
                         spacing: Theme.scaled(8)
 
                         Text {
+                            id: errorText
                             Layout.fillWidth: true
                             text: overlay.sessionState.errorMessage ||
                                 (overlay._operationError.length > 0 ? operationFailedText.text : "")
                             font.pixelSize: Theme.smallFont.pixelSize
                             color: Theme.errorColor
                             wrapMode: Text.WordWrap
-                            maximumLineCount: 2
+                            maximumLineCount: 6
                             elide: Text.ElideRight
                             verticalAlignment: Text.AlignVCenter
                         }
@@ -712,11 +718,16 @@ DecenzaDialog {
 
                         Text {
                             anchors.left: parent.left
+                            anchors.right: parent.right
                             anchors.leftMargin: Theme.scaled(12)
+                            anchors.rightMargin: Theme.scaled(12)
                             anchors.verticalCenter: parent.verticalCenter
-                            text: inputRow.inputPlaceholder
+                            text: conversationInput.text || inputRow.inputPlaceholder
+                            textFormat: Text.PlainText
+                            maximumLineCount: 1
+                            elide: Text.ElideRight
                             font: Theme.bodyFont
-                            color: Theme.textSecondaryColor
+                            color: conversationInput.text.length > 0 ? Theme.textColor : Theme.textSecondaryColor
                             Accessible.ignored: true
                         }
 
@@ -724,10 +735,11 @@ DecenzaDialog {
                             id: inputTapArea
                             anchors.fill: parent
                             accessibleName: TranslationManager.translate("conversation.input.accessible", "Type a message")
+                            Accessible.description: conversationInput.text
                             accessibleItem: mobileInputButton
                             enabled: inputRow.canSend
                             onAccessibleClicked: {
-                                inputDialogTextArea.text = conversationInput.text  // A refused message.
+                                inputDialogTextArea.text = conversationInput.text
                                 inputDialog.open()
                                 // Focus waits for inputDialog.onOpened to avoid a keyboard flash.
                             }
@@ -868,7 +880,10 @@ DecenzaDialog {
         // thread in a stale paint: the response flashes, then vanishes until a tap.
         property string _pendingMessage: ""
         onClosed: {
-            if (_pendingMessage.length === 0) return
+            if (_pendingMessage.length === 0) {
+                conversationInput.text = inputDialogTextArea.text  // Back keeps the draft.
+                return
+            }
             conversationInput.text = _pendingMessage
             _pendingMessage = ""
             conversationInput.sendFollowUp()
@@ -908,7 +923,10 @@ DecenzaDialog {
                     anchors.verticalCenter: parent.verticalCenter
                     text: TranslationManager.translate("common.cancel", "Cancel")
                     accessibleName: TranslationManager.translate("common.cancel", "Cancel")
-                    onClicked: inputDialog.close()
+                    onClicked: {
+                        inputDialogTextArea.text = ""
+                        inputDialog.close()
+                    }
                 }
 
                 Text {

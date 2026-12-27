@@ -16,7 +16,7 @@ The tablet and the web client run the same pages against the same app, so anythi
 
 ## Decisions
 
-**One small class owns it.** `AdvisorNextShot` takes a reply's block and the shot it was about, and answers with the list of changes against the current setup. It also applies, undoes and keeps the reminder. `ConversationSessionSource` holds a reference to it and publishes the results, because that source already serves both AI windows and the web client. The pages only format numbers and call three actions.
+**One small class owns it.** `AdvisorNextShot` takes a reply's block and the shot it was about, and answers with the list of changes against the current setup. It also applies, undoes and keeps the reminder. `ConversationSessionSource` holds a reference to it and publishes the results, because that source already serves the AI window, on the tablet and in the web client. The pages only format numbers and call three actions.
 
 **Apply through `applyBrewSettings`.** It is all or nothing, checks limits and detects a setup that changed. Values that aren't advised are passed back as they are, temperature included. The alternative, setting each value through the single-value paths the grind and dose widgets use, could stop halfway.
 
