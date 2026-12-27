@@ -470,8 +470,14 @@ private slots:
         QCOMPARE(manager.conversationIndex().first().key, secondKey);
         session->conversation->setShotIdForCurrentTurn(41);
         QSignalSpy completed(&source, &ConversationSessionStateSource::operationCompleted);
+        // The window scrolls to the chat's end on completion, so the chat must be there by then.
+        QString shownAtCompletion;
+        connect(&source, &ConversationSessionStateSource::operationCompleted, &source, [&] {
+            shownAtCompletion = session->publishedState.value(QStringLiteral("transcript")).toString();
+        });
         source.loadMostRecent(clientId, QUuid::createUuid().toString(QUuid::WithoutBraces));
         QCOMPARE(completed.size(), 1);
+        QVERIFY(shownAtCompletion.contains(QStringLiteral("Second thread answer")));
         QVERIFY(completed.first().at(3).toBool());
         QCOMPARE(session->conversation->storageKey(), secondKey);
         QVERIFY(session->conversation->getConversationText().contains(QStringLiteral("Second thread answer")));

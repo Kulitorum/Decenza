@@ -42,6 +42,9 @@
 - [x] 5.13 Build and run the full test suite in Qt Creator; verify it passes
 - [x] 5.14 Scroll AI Advice to each question and its answer; verify in the running app with two identical answers, a failed question replaced by another, and Retry after leaving the page
 - [x] 5.15 Build and run the full test suite in Qt Creator; verify it passes
+- [x] 5.16 Open Continue Chat in the AI Advice window (`ConversationOverlay.openMostRecent`) and remove its separate window; verify in the running app that it opens the latest conversation at its end, keeps the text while waiting, opens a long answer at its question, and that Clear, Back and leaving Settings with an unsent message still work
+- [x] 5.17 Show no chat until the opened one has arrived, so another coffee's chat neither flashes nor leaves the window blank; verify in `tst_CustomWidgetHtml` and in the running app, from a long chat to a shorter one
+- [x] 5.18 Build and run the full test suite in Qt Creator; verify it passes
 
 ## Workflow follow-up
 

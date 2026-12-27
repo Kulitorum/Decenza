@@ -10,7 +10,7 @@ The tablet and the web client run the same pages against the same app, so anythi
 
 ## Goals / Non-Goals
 
-**Goals:** one place that decides what is offered, applied, undone and reminded of; the same strip in both AI windows.
+**Goals:** one place that decides what is offered, applied, undone and reminded of; one AI window, whichever way it is opened.
 
 **Non-Goals:** applying a profile or temperature; changing what the advisor is asked or what it replies; offering advice that external AI apps give over MCP anywhere but in the AI windows.
 

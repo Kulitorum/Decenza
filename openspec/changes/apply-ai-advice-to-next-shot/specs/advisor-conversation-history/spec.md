@@ -62,6 +62,21 @@ While the window says the shot's data will be included, the next question SHALL 
 - **THEN** that question SHALL carry the shot's data
 - **AND** once answered, Continue Chat SHALL open the new conversation
 
+### Requirement: The app SHALL have one conversation window
+AI Advice and Continue Chat SHALL open the same window: AI Advice for the shot it is opened from, and Continue Chat for the saved conversation last opened or answered, without a shot's data or the taste questions. While a conversation opens, the window SHALL NOT show the one opened before it.
+
+#### Scenario: Continuing the latest conversation
+
+- **GIVEN** conversations about two coffees
+- **WHEN** the user taps Continue Chat
+- **THEN** the one last opened or answered SHALL open, showing its latest message
+
+#### Scenario: Another coffee's conversation
+
+- **GIVEN** a long conversation about one coffee was open
+- **WHEN** the user opens AI Advice on a shot of another coffee that has a shorter saved conversation
+- **THEN** the window SHALL show that coffee's conversation, at its latest message
+
 ### Requirement: The latest message SHALL be in view
 Asking a question SHALL scroll the conversation to it. Its answer SHALL scroll into view, starting from the question when the answer is taller than the window.
 

@@ -443,7 +443,7 @@ TYPE_CLASSES = {
         "DecenzaDialog", "Dialog", "Popup", "DecenzaFileDialog", "DecenzaFolderDialog", "DatePickerDialog",
         "SelectionDialog", "DeviceMigrationDialog", "CustomEditorPopup", "ScreensaverEditorPopup",
         "ZoneOptionsPopup", "ReadoutOptionsPopup", "SleepEditorPopup", "BackgroundPickerDialog",
-        "ThemeAdvancedDialog", "ConversationArchiveDialog", "MemoryUsageDialog", "UnsavedChangesDialog",
+        "ThemeAdvancedDialog", "ConversationArchiveDialog", "ConversationOverlay", "MemoryUsageDialog", "UnsavedChangesDialog",
         "TranslationErrorToast", "StatusToast",
     },
     STRUCTURAL: {

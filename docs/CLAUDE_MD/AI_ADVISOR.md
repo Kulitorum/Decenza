@@ -327,7 +327,7 @@ This block is the load-bearing precondition for #1053's closed-loop coaching —
 
 #### Putting the advice on the next shot
 
-`AdvisorNextShot` (`src/ai/advisornextshot.h`) offers the latest reply's grind, RPM, dose and target weight as an update to the next shot. There is one for the app, so every AI window and every client agree. `ConversationSessionSource` publishes the offer as the state's `nextShot`, and `NextShotStrip.qml` shows it with **Update next shot** and **Undo**. Temperature and profile advice stay in the text.
+`AdvisorNextShot` (`src/ai/advisornextshot.h`) offers the latest reply's grind, RPM, dose and target weight as an update to the next shot. There is one for the app, so every client agrees. `ConversationSessionSource` publishes the offer as the state's `nextShot`, and `NextShotStrip.qml` shows it with **Update next shot** and **Undo**. Temperature and profile advice stay in the text.
 
 - `AdvisedValue` (`src/ai/advisedvalue.h`) decides which fields are usable, for this and for `computeAdherence()`.
 - Values are applied through `ProfileManager::applyBrewSettings`, so Brew Settings' limits hold, and an offer made against an older setup is refused. A ratio stays a ratio.

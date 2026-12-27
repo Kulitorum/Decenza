@@ -25,17 +25,8 @@ KeyboardAwareContainer {
     property string pendingOllamaRequestId: ""
     property string pendingClipboardRequestId: ""
     property string pendingClipboardText: ""
-    property string pendingConversationSendRequestId: ""
-    property string pendingConversationSendText: ""
-    property string pendingConversationLoadRequestId: ""
-    property string conversationRequestError: ""
-    readonly property bool browserHasUnsavedChanges: conversationInput.text.length > 0
-        || conversationInput.preeditText.length > 0 || pendingConversationSendRequestId.length > 0
-
-    SharedMarkdownSource {
-        id: transcriptContent
-        markdown: ConversationSession.state.transcript || ""
-    }
+    readonly property ConversationOverlay conversation: conversationLoader.item as ConversationOverlay
+    readonly property bool browserHasUnsavedChanges: conversation !== null && conversation.browserHasUnsavedChanges
 
     function requestLeave() {
         Keyboard.commit()
@@ -53,60 +44,18 @@ KeyboardAwareContainer {
         showSave: false
         showSaveAs: false
         showCancel: true
-        canDiscard: aiTab.pendingConversationSendRequestId.length === 0
+        canDiscard: aiTab.conversation === null || !aiTab.conversation.sendPending
         messageText: !canDiscard
             ? TranslationManager.translate("settings.ai.conversation.pendingLeave",
                 "Wait for the message request to finish before leaving Settings.")
             : TranslationManager.translate("settings.ai.conversation.unsentLeave",
                 "Your conversation message has not been sent. Discard it and leave Settings?")
         onDiscardClicked: {
-            if (aiTab.pendingConversationSendRequestId.length > 0) return
-            aiTab.discardConversationDraft()
+            if (!conversationExitDialog.canDiscard) return
+            aiTab.conversation?.discardDraft()
             AppShell.backRequested()
         }
         onLeaveCancelled: AppShell.browserBackCancelled()
-    }
-
-    function discardConversationDraft() {
-        if (pendingConversationSendRequestId.length > 0) return
-        Keyboard.commit()
-        conversationInput.text = ""
-        conversationRequestError = ""
-    }
-
-    function sendConversationMessage() {
-        Keyboard.commit()
-        if (!ConversationSession.ready || ConversationSession.busy
-                || pendingConversationSendRequestId.length > 0
-                || conversationInput.text.trim().length === 0) return false
-        conversationRequestError = ""
-        pendingConversationSendText = conversationInput.text
-        pendingConversationSendRequestId = ConversationSession.request("sendMessage",
-            {text: pendingConversationSendText})
-        if (pendingConversationSendRequestId.length === 0) {
-            pendingConversationSendText = ""
-            return false
-        }
-        conversationInput.text = ""
-        return true
-    }
-
-    function completeConversationSend(requestId, operation, success) {
-        if (operation !== "sendMessage" || requestId !== pendingConversationSendRequestId)
-            return false
-        pendingConversationSendRequestId = ""
-        if (!success) {
-            if (conversationInput.text.length === 0 && conversationInput.preeditText.length === 0)
-                conversationInput.text = pendingConversationSendText
-            showConversationError()
-        }
-        pendingConversationSendText = ""
-        return true
-    }
-    function showConversationError() {
-        conversationRequestError = TranslationManager.translate("conversation.operationFailed",
-            "Could not complete the conversation request. Please try again.")
-        AccessibilityManager.announce(conversationRequestError, true)
     }
 
     ExternalUrlOpener { id: externalUrlOpener }
@@ -794,12 +743,9 @@ KeyboardAwareContainer {
                               ? TranslationManager.translate("settings.ai.continueConversationAccessible", "Continue previous AI conversation")
                               : TranslationManager.translate("settings.ai.noConversationAccessible", "No saved AI conversation")
                         onClicked: {
-                            aiTab.conversationRequestError = ""
-                            aiTab.pendingConversationLoadRequestId = ConversationSession.request("loadMostRecent")
-                            conversationOverlay.open()
-                            Qt.callLater(function() {
-                                conversationFlickable.contentY = Math.max(0, conversationFlickable.contentHeight - conversationFlickable.height)
-                            })
+                            // A local, not a bare `(…)` line: see scripts/check_qml_asi_hazards.py.
+                            const overlay = conversationLoader.ensure() as ConversationOverlay
+                            overlay?.openMostRecent()
                         }
                     }
                 }
@@ -2253,254 +2199,19 @@ KeyboardAwareContainer {
         }
     }
 
-    // Conversation overlay panel
-    DecenzaDialog {
-        id: conversationOverlay
-        // A dialog drawn over the tab, opened by Continue Chat; not settings of its own.
-        SettingsSearch.overlay: true
-        width: aiTab.width
-        height: aiTab.height
-        padding: 0
-        modal: true
-        browserUnloadDirty: aiTab.browserHasUnsavedChanges
-        closePolicy: Dialog.CloseOnEscape | Dialog.CloseOnPressOutside
-        onOpened: conversationInput.forceActiveFocus(Qt.PopupFocusReason)
-        onClosed: {
-            Keyboard.commit()
-            ConversationSession.request("save")
-            if (aiTab.visible && continueConversationBtn.visible)
-                continueConversationBtn.forceActiveFocus(Qt.PopupFocusReason)
-        }
-        background: Rectangle { color: Qt.rgba(0, 0, 0, 0.7) }
-
-        contentItem: Rectangle {
-            anchors.fill: parent
-            anchors.margins: Theme.scaled(16)
-            color: Theme.surfaceColor
-            radius: Theme.cardRadius
-
-            MouseArea { anchors.fill: parent; onClicked: {} }
-
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: Theme.spacingMedium
-                spacing: Theme.spacingSmall
-
-                RowLayout {
-                    Layout.fillWidth: true
-
-                    ColumnLayout {
-                        spacing: Theme.scaled(2)
-                        Text {
-                            text: TranslationManager.translate("settings.ai.conversation.title", "AI Conversation")
-                            font: Theme.subtitleFont
-                            color: Theme.textColor
-                        }
-                        Text {
-                            visible: ConversationSession.state && (ConversationSession.state.contextLabel || "").length > 0
-                            text: (ConversationSession.state.contextLabel || "")
-                            font.pixelSize: Theme.labelFont.pixelSize
-                            color: Theme.textSecondaryColor
-                        }
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    AccessibleButton {
-                        text: TranslationManager.translate("settings.ai.conversation.clear", "Clear")
-                        accessibleName: TranslationManager.translate("settings.ai.clearConversation", "Clear entire AI conversation history")
-                        destructive: true
-                        onClicked: {
-                            ConversationSession.request("clear")
-                            conversationOverlay.close()
-                        }
-                    }
-
-                    Item { Layout.preferredWidth: Theme.scaled(8) }
-
-                    StyledIconButton {
-                        text: "\u00D7"
-                        accessibleName: TranslationManager.translate("common.close", "Close")
-                        onClicked: {
-                            conversationOverlay.close()
-                        }
-                    }
+    OnDemandLoader {
+        id: conversationLoader
+        sourceComponent: Component {
+            ConversationOverlay {
+                parent: Overlay.overlay
+                width: parent.width
+                height: parent.height
+                onClosed: {
+                    Keyboard.commit()
+                    if (aiTab.visible && continueConversationBtn.visible)
+                        continueConversationBtn.forceActiveFocus(Qt.PopupFocusReason)
                 }
-
-                Flickable {
-                    id: conversationFlickable
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    contentHeight: conversationText.height
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
-
-                    TextArea {
-                        id: conversationText
-                        width: parent.width
-                        // Markdown -> HTML, then emoji: raw emoji would reach the platform
-                        // colour renderer (the macOS render-thread crash), and injecting <img>
-                        // before the parse would truncate the reply. See markdownrenderer.h.
-                        text: Theme.replaceEmojiWithImg(
-                                  transcriptContent.html,
-                                  Theme.bodyFont.pixelSize, true)
-                        // RichText: the binding above produces HTML, not markdown. See
-                        // markdownrenderer.h — MarkdownText here would truncate at the first emoji.
-                        textFormat: Text.RichText
-                        wrapMode: TextEdit.WordWrap
-                        readOnly: true
-                        selectByMouse: true
-                        font: Theme.bodyFont
-                        color: Theme.textColor
-                        background: null
-                        padding: 0
-
-                        Accessible.role: Accessible.EditableText
-                        Accessible.name: TranslationManager.translate("conversation.accessible.transcript", "AI conversation transcript")
-                        // toAccessibleText: `text` is HTML now, not markdown.
-                        Accessible.description: Theme.toAccessibleText(text)
-                        Accessible.focusable: true
-                        activeFocusOnTab: true
-
-                        onCursorRectangleChanged: {
-                            if (selectedText.length === 0) {
-                                selectionScrollTimer.stop()
-                                return
-                            }
-                            var cursorViewY = cursorRectangle.y - conversationFlickable.contentY
-                            var margin = Theme.scaled(30)
-                            if (cursorViewY > conversationFlickable.height - margin) {
-                                selectionScrollTimer.scrollStep = Math.min(Theme.scaled(10), Math.max(2, (cursorViewY - conversationFlickable.height + margin) / 2))
-                                if (!selectionScrollTimer.running) selectionScrollTimer.start()
-                            } else if (cursorViewY < margin) {
-                                selectionScrollTimer.scrollStep = -Math.min(Theme.scaled(10), Math.max(2, (margin - cursorViewY) / 2))
-                                if (!selectionScrollTimer.running) selectionScrollTimer.start()
-                            } else {
-                                selectionScrollTimer.stop()
-                            }
-                        }
-                    }
-
-                    Timer {
-                        id: selectionScrollTimer
-                        property real scrollStep: 0
-                        interval: 30
-                        repeat: true
-                        onTriggered: {
-                            if (conversationText.selectedText.length === 0) { stop(); return }
-                            var newY = conversationFlickable.contentY + scrollStep
-                            newY = Math.max(0, Math.min(newY, conversationFlickable.contentHeight - conversationFlickable.height))
-                            if (newY === conversationFlickable.contentY) { stop(); return }
-                            conversationFlickable.contentY = newY
-                        }
-                    }
-                }
-
-                RowLayout {
-                    visible: (ConversationSession.state.busy ?? false)
-                    Layout.fillWidth: true
-
-                    BusyIndicator {
-                        running: true
-                        Layout.preferredWidth: Theme.scaled(20)
-                        Layout.preferredHeight: Theme.scaled(20)
-                        palette.dark: Theme.primaryColor
-                    }
-
-                    Text {
-                        text: TranslationManager.translate("settings.ai.conversation.thinking", "Thinking...")
-                        font: Theme.bodyFont
-                        color: Theme.textSecondaryColor
-                    }
-                }
-
-                // Error message display
-                Text {
-                    visible: text.length > 0 && !ConversationSession.busy
-                    text: aiTab.conversationRequestError || ConversationSession.state.errorMessage || ""
-                    color: Theme.errorColor
-                    font.pixelSize: Theme.labelFont.pixelSize
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
-                }
-
-                NextShotStrip {
-                    Layout.fillWidth: true
-                    chat: conversationFlickable
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Theme.spacingSmall
-
-                    StyledTextField {
-                        id: conversationInput
-                        Layout.fillWidth: true
-                        placeholder: TranslationManager.translate("settings.ai.conversation.placeholder", "Ask a question...")
-                        enabled: ConversationSession.ready && !ConversationSession.busy
-                            && aiTab.pendingConversationSendRequestId.length === 0
-
-                        Keys.onReturnPressed: aiTab.sendConversationMessage()
-                        Keys.onEnterPressed: aiTab.sendConversationMessage()
-                    }
-
-                    AccessibleButton {
-                        primary: conversationInput.text.length > 0
-                        enabled: conversationInput.text.length > 0 && ConversationSession.ready
-                            && !ConversationSession.busy && aiTab.pendingConversationSendRequestId.length === 0
-                        text: TranslationManager.translate("settings.ai.conversation.send", "Send")
-                        accessibleName: TranslationManager.translate("settings.ai.sendMessage", "Send message to AI")
-                        onClicked: aiTab.sendConversationMessage()
-                    }
-                }
-            }
-        }
-
-        property real _preResponseHeight: 0
-        property bool _waitingForResponse: false
-        property string _lastTranscript: ""
-        Connections {
-            target: ConversationSession
-            function onCompleted(requestId, operation, success, result, reason) {
-                if (operation === "loadMostRecent" && requestId === aiTab.pendingConversationLoadRequestId) {
-                    aiTab.pendingConversationLoadRequestId = ""
-                    if (!success) aiTab.showConversationError()
-                    conversationOverlay._waitingForResponse = false
-                    Qt.callLater(function() {
-                        conversationFlickable.contentY = Math.max(0, conversationFlickable.contentHeight - conversationFlickable.height)
-                    })
-                    return
-                }
-                if (operation.endsWith("NextShot")) {
-                    if (success || reason === "offerChanged") aiTab.conversationRequestError = ""
-                    else aiTab.showConversationError()
-                    return
-                }
-                if (!aiTab.completeConversationSend(requestId, operation, success)) return
-                if (!success) { conversationOverlay._waitingForResponse = false; return }
-                conversationOverlay._waitingForResponse = false
-                Qt.callLater(function() {
-                    conversationFlickable.contentY = Math.max(0, conversationOverlay._preResponseHeight)
-                    // Mobile render thread can stay asleep when text updates from a network reply;
-                    // force a repaint so the reply appears without a touch.
-                    conversationText.update()
-                    conversationFlickable.update()
-                })
-            }
-            function onStateChanged() {
-                const transcript = ConversationSession.state.transcript || ""
-                if (transcript === conversationOverlay._lastTranscript) return
-                conversationOverlay._lastTranscript = transcript
-                if (!conversationOverlay._waitingForResponse)
-                    conversationOverlay._preResponseHeight = conversationText.contentHeight
-                conversationOverlay._waitingForResponse = true
-                Qt.callLater(function() {
-                    conversationFlickable.contentY = Math.max(0, conversationFlickable.contentHeight - conversationFlickable.height)
-                    conversationText.update()
-                    conversationFlickable.update()
-                })
             }
         }
     }
-
 }

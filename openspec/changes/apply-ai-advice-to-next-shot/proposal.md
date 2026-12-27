@@ -41,7 +41,7 @@ Shot Review's own "Update next shot" offer keeps its rules.
 
 ## Impact
 
-- **AI windows:** `ConversationOverlay.qml` (Shot Review) and the Continue Chat window in `SettingsAITab.qml` share one new strip component.
+- **AI window:** `ConversationOverlay.qml` gains the strip, and Continue Chat opens it too: its own window in `SettingsAITab.qml`, which lost its text while waiting and opened a long answer at its end, is removed.
 - **Home screen:** `IdlePage.qml` gains the reminder dialog. The web client shows the same pages, so it gets both.
 - **App side:** a small class that works out, applies and undoes the changes through the function Brew Settings already uses; the AI window's service carries the offer and the reminder; `SettingsAI` stores the setting and the pending reminder.
 - **Manual:** a sentence or two about Update next shot in the AI Advice section.

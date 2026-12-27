@@ -321,6 +321,7 @@ void ConversationSessionSource::loadMostRecent(QString clientId, QString request
             m_shotHistory->requestShotForRequest(internalRequestId, shotId);
         }
     }
+    publishState(clientId);  // Before the completion, on which the window scrolls to the chat's end.
     finish(clientId, requestId, operation, true);
 }
 
