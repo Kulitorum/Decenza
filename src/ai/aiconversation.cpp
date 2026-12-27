@@ -216,18 +216,12 @@ std::optional<QJsonObject> AIConversation::structuredNextForTurn(qsizetype index
 void AIConversation::setShotIdForCurrentTurn(qint64 shotId)
 {
     m_pendingShotId = shotId;
-    // Stamp the most recent user turn ONLY when it has no shotId, which
-    // protects the prior pair's attribution when called between turns.
-    if (shotId == 0) return;
-    for (qsizetype i = m_messages.size() - 1; i >= 0; --i) {
-        QJsonObject msg = m_messages.at(i).toObject();
-        if (msg.value("role").toString() == QStringLiteral("user")) {
-            if (msg.contains(QStringLiteral("shotId"))) return;
-            msg["shotId"] = static_cast<double>(shotId);
-            m_messages.replace(i, msg);
-            return;
-        }
-    }
+    if (shotId == 0 || m_messages.isEmpty()) return;
+    // Never a turn that has its answer: that would make old advice about this shot.
+    QJsonObject turn = m_messages.last().toObject();
+    if (turn.value("role").toString() != QStringLiteral("user")) return;
+    turn["shotId"] = static_cast<double>(shotId);
+    m_messages.replace(m_messages.size() - 1, turn);
 }
 
 QList<AIConversation::HistoricalAssistantTurn>

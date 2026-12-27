@@ -26,7 +26,7 @@ A value that Brew Settings would not accept, or a grind given in words rather th
 - **THEN** only the dose is listed
 
 ### Requirement: Advice is offered only for the setup it is about
-The offer SHALL be shown only while the coffee, profile, equipment and recipe set up for the next shot are those of the shot the window is open for. Continue Chat opens without a shot and SHALL use the most recent shot instead. A reply saved from an earlier visit SHALL be offered only when it is about that same shot. A follow-up asked in Continue Chat SHALL count as being about the last shot named in the conversation.
+The offer SHALL be shown only while the coffee, profile, equipment and recipe set up for the next shot are those of the shot the window is open for. Continue Chat opens without a shot and SHALL use the last shot named in the conversation, which a follow-up asked there is about. A reply saved from an earlier visit SHALL be offered only when it is about the shot the window is open for, or in Continue Chat about the most recent shot.
 
 #### Scenario: Asking about an old shot of another coffee
 - **WHEN** the user asks about a shot made with a different coffee or recipe than the one set up now
@@ -42,6 +42,11 @@ The offer SHALL be shown only while the coffee, profile, equipment and recipe se
 - **GIVEN** a reply about the most recent shot advised a finer grind, and the user closed the window without updating
 - **WHEN** the user reopens AI Advice for that shot, or opens Continue Chat
 - **THEN** the change is offered again
+
+#### Scenario: Continue Chat about another recipe's shot
+- **GIVEN** the conversation is about a shot made with one recipe, and a newer shot used another recipe with the same coffee, profile and equipment
+- **WHEN** a follow-up in Continue Chat advises a change
+- **THEN** the change is offered while the first recipe is active, and not while the other one is
 
 ### Requirement: Update next shot applies every listed change at once
 Tapping "Update next shot" SHALL immediately set the next shot to all of the listed values, or to none of them if it cannot. Without a tap, the next-shot setup SHALL NOT change. The active recipe SHALL remember the new grind, RPM and dose as it does when they are changed elsewhere. The target weight SHALL change only the current setup.

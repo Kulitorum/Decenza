@@ -9,6 +9,7 @@
 
 #include <QtTest>
 #include "core/appsettings.h"
+#include "core/dbutils.h"
 #include <QVariant>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -578,61 +579,91 @@ private slots:
     }
 
     // A saved thread reopened on a new shot holds advice about an earlier one, which the user has
-    // already pulled.
+    // already pulled. The two shots differ only in their recipe.
     void onlyAdviceAboutTheOpenShotIsOffered()
     {
         QNetworkAccessManager network;
         NextShotFixture next;
         loadDFlowProfile(next.setup);
         Settings& settings = next.setup.settings;
-        AiSettingsGuard noProvider(&settings);
+        AiSettingsGuard guard(&settings);
+        settings.ai()->setAiProvider(QStringLiteral("openai"));
+        settings.ai()->setOpenaiApiKey(QStringLiteral("test-key-never-sent"));
+        settings.ai()->setRemindNextShotChanges(true);
+        settings.ai()->setNextShotReminder({});
         AIManager manager(&network, &settings);
-        ShotProjection shot;
-        shot.id = 41;
-        shot.beanBrand = QStringLiteral("Next shot ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
-        shot.beanType = QStringLiteral("Bean");
-        shot.profileName = next.setup.profileManager.currentProfileTitle();
-        shot.beverageType = QStringLiteral("espresso");
-        shot.equipmentId = qMax<qint64>(0, settings.dye()->activeEquipmentId());
-        shot.doseWeightG = 18;
-        shot.finalWeightG = 36;
-        shot.durationSec = 30;
-        settings.dye()->setDyeBeanBrand(shot.beanBrand);
-        settings.dye()->setDyeBeanType(shot.beanType);
+        auto fake = std::make_unique<DiagnosticTestProvider>();
+        auto* provider = fake.get();
+        connect(provider, &AIProvider::analysisComplete, &manager, &AIManager::onAnalysisComplete);
+        manager.m_openaiProvider = std::move(fake);
+
+        ShotRecord record;
+        record.summary.profileName = next.setup.profileManager.currentProfileTitle();
+        record.summary.beverageType = QStringLiteral("espresso");
+        record.summary.beanBrand = QStringLiteral("Next shot ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+        record.summary.beanType = QStringLiteral("Bean");
+        record.summary.doseWeight = 18;
+        record.summary.finalWeight = 36;
+        record.summary.duration = 30;
+        record.pressure.append(QPointF(0.0, 6.0));
+        settings.dye()->setDyeBeanBrand(record.summary.beanBrand);
+        settings.dye()->setDyeBeanType(record.summary.beanType);
         settings.dye()->setDyeBeanWeight(18.0);
+        settings.dye()->setActiveEquipmentId(-1);
         settings.dye()->setActiveRecipeId(-1);
 
-        ConversationSessionSource source(manager, next.advisor, nullptr);
+        QTemporaryDir dir;
+        const QString dbPath = dir.filePath(QStringLiteral("shots.db"));
+        QList<qint64> ids;
+        {
+            ShotHistoryStorage shots;
+            QVERIFY(shots.initialize(dbPath));
+            for (int i = 0; i < 2; ++i) {
+                record.summary.uuid = QStringLiteral("next-shot-%1").arg(i);
+                record.summary.timestamp = 1765300000 + i * 3600;
+                ids << shots.importShotRecord(record, false);
+            }
+            shots.close();
+        }
+        const qint64 earlier = ids.first();
+        const qint64 latest = ids.last();
+        QVERIFY(withTempDb(dbPath, QStringLiteral("next_shot_recipe"), [&](QSqlDatabase& db) {
+            QVERIFY(QSqlQuery(db).exec(QStringLiteral("UPDATE shots SET recipe_id = 7 WHERE id = %1").arg(latest)));
+        }));
+        ShotHistoryStorage history;
+        QVERIFY(history.initialize(dbPath));
+        QCOMPARE(history.lastSavedShotId(), latest);
+
+        ConversationSessionSource source(manager, next.advisor, &history);
         QSignalSpy completed(&source, &ConversationSessionStateSource::operationCompleted);
         const auto newId = [] { return QUuid::createUuid().toString(QUuid::WithoutBraces); };
         const QString client = newId();
         source.openClient(client);
         auto* session = source.ensureSession(client);
         QVERIFY(session);
+        AIConversation* conversation = session->conversation;
         const auto openShot = [&](qint64 id) {
-            ShotProjection opened = shot;
-            opened.id = id;
-            const QString request = newId();
-            if (source.beginRequest(client, request, QStringLiteral("openShot")))
-                source.prepareShotConversation(client, request, *session, opened.toVariantMap(), id, {}, true);
+            source.openShot(client, newId(), {}, id, {});
+            QTRY_VERIFY(!session->contextLoading);
+            QCOMPARE(session->shotId, id);
         };
         const auto offer = [&] { return source.stateFor(*session).value(QStringLiteral("nextShot")).toMap(); };
+        const auto offered = [&] { return offer().value(QStringLiteral("changes")).toList().size(); };
+        const auto reply = [&](double dose) {
+            emit provider->analysisComplete(QStringLiteral("Change the dose.\n```json\n{\"doseG\":%1}\n```").arg(dose));
+        };
 
-        openShot(41);
-        session->conversation->addUserMessage(QStringLiteral("How was it?"));
-        session->conversation->setShotIdForCurrentTurn(41);
-        session->conversation->addAssistantMessage(QStringLiteral("Use more coffee."),
-                                                   QJsonObject{{QStringLiteral("doseG"), 19.0}});
-        // Continue Chat sends a follow-up without a shot.
-        session->conversation->addUserMessage(QStringLiteral("Are you sure?"));
-        session->conversation->addAssistantMessage(QStringLiteral("Yes."),
-                                                   QJsonObject{{QStringLiteral("doseG"), 19.0}});
-        session->conversation->saveToStorage();
-        QCOMPARE(offer().value(QStringLiteral("changes")).toList().size(), 1);
-
-        openShot(42);
-        QVERIFY(offer().isEmpty());
-        openShot(41);
+        openShot(earlier);
+        conversation->m_systemPrompt = QStringLiteral("system");
+        conversation->addUserMessage(QStringLiteral("How was it?"));
+        conversation->setShotIdForCurrentTurn(earlier);
+        conversation->addAssistantMessage(QStringLiteral("Use more coffee."),
+                                          QJsonObject{{QStringLiteral("doseG"), 19.0}});
+        conversation->saveToStorage();
+        QCOMPARE(offered(), 1);
+        openShot(latest);
+        QCOMPARE(offered(), 0);
+        openShot(earlier);
         const QString offerId = offer().value(QStringLiteral("offerId")).toString();
         QVERIFY(!offerId.isEmpty());
 
@@ -640,13 +671,39 @@ private slots:
         source.updateNextShot(client, newId(), QStringLiteral("an older offer"));
         source.updateNextShot(client, newId(), offerId);
         QCOMPARE(settings.dye()->dyeBeanWeight(), 19.0);
+        QTRY_COMPARE(source.nextShotReminder().size(), 1);
+        source.acknowledgeNextShot(client, newId());
+        QTRY_VERIFY(source.nextShotReminder().isEmpty());
         source.undoNextShot(client, newId());
         QCOMPARE(settings.dye()->dyeBeanWeight(), 18.0);
-        QCOMPARE(completed.size(), 3);
+        QCOMPARE(completed.size(), 4);
         for (qsizetype i = 0; i < completed.size(); ++i) {
             QCOMPARE(completed.at(i).at(0).toString(), client);
             QCOMPARE(completed.at(i).at(3).toBool(), i > 0);
         }
+
+        // Continue Chat names no shot: its follow-ups are about the last one named.
+        source.loadMostRecent(client, newId());
+        QTRY_VERIFY(source.m_pendingShotLoads.isEmpty());
+        QCOMPARE(offered(), 0);
+        source.sendMessage(client, newId(), QStringLiteral("Are you sure?"));
+        QCOMPARE(provider->calls, 1);
+        reply(19.5);
+        QCOMPARE(offered(), 1);
+        settings.dye()->setActiveRecipeId(7);
+        QCOMPARE(offered(), 0);
+        settings.dye()->setActiveRecipeId(-1);
+
+        // Asking about the latest shot must not claim that answered follow-up for it.
+        openShot(latest);
+        settings.dye()->setActiveRecipeId(7);
+        source.sendMessage(client, newId(), QStringLiteral("And this one?"));
+        QCOMPARE(provider->calls, 2);
+        QCOMPARE(offered(), 0);
+        reply(17.5);
+        QCOMPARE(offered(), 1);
+        settings.dye()->setActiveRecipeId(-1);
+        QTRY_VERIFY(history.isDbWorkIdle());
     }
 
     void closingBusyConversationWaitsForItsHostOperation()

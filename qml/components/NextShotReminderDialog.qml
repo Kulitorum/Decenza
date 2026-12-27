@@ -35,6 +35,10 @@ DecenzaDialog {
             close()
         }
     }
+    onOpened: {
+        okButton.forceActiveFocus()
+        AccessibilityManager.announce(changesText.Accessible.name, true)
+    }
 
     background: Rectangle {
         color: Theme.surfaceColor
@@ -46,6 +50,7 @@ DecenzaDialog {
         spacing: Theme.scaled(16)
 
         Text {
+            id: changesText
             Layout.fillWidth: true
             text: root._changes.map(change => root.label(change.field) + " " + ValueText.nextShotChange(change)).join("\n")
             textFormat: Text.PlainText
@@ -56,6 +61,7 @@ DecenzaDialog {
             Accessible.name: root.title + ". " + text
         }
         AccessibleButton {
+            id: okButton
             Layout.alignment: Qt.AlignHCenter
             text: TranslationManager.translate("common.button.ok", "OK")
             accessibleName: text

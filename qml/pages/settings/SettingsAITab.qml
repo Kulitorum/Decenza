@@ -98,12 +98,15 @@ KeyboardAwareContainer {
         if (!success) {
             if (conversationInput.text.length === 0 && conversationInput.preeditText.length === 0)
                 conversationInput.text = pendingConversationSendText
-            conversationRequestError = TranslationManager.translate("conversation.operationFailed",
-                "Could not complete the conversation request. Please try again.")
-            AccessibilityManager.announce(conversationRequestError, true)
+            showConversationError()
         }
         pendingConversationSendText = ""
         return true
+    }
+    function showConversationError() {
+        conversationRequestError = TranslationManager.translate("conversation.operationFailed",
+            "Could not complete the conversation request. Please try again.")
+        AccessibilityManager.announce(conversationRequestError, true)
     }
 
     ExternalUrlOpener { id: externalUrlOpener }
@@ -2462,17 +2465,15 @@ KeyboardAwareContainer {
             function onCompleted(requestId, operation, success, result, reason) {
                 if (operation === "loadMostRecent" && requestId === aiTab.pendingConversationLoadRequestId) {
                     aiTab.pendingConversationLoadRequestId = ""
-                    if (!success) {
-                        aiTab.conversationRequestError = TranslationManager.translate("conversation.operationFailed",
-                            "Could not complete the conversation request. Please try again.")
-                        AccessibilityManager.announce(aiTab.conversationRequestError, true)
-                    }
+                    if (!success) aiTab.showConversationError()
                     conversationOverlay._waitingForResponse = false
                     Qt.callLater(function() {
                         conversationFlickable.contentY = Math.max(0, conversationFlickable.contentHeight - conversationFlickable.height)
                     })
                     return
                 }
+                if (!success && operation.endsWith("NextShot") && reason !== "offerChanged")
+                    aiTab.showConversationError()
                 if (!aiTab.completeConversationSend(requestId, operation, success)) return
                 if (!success) { conversationOverlay._waitingForResponse = false; return }
                 conversationOverlay._waitingForResponse = false

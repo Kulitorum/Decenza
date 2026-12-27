@@ -2736,11 +2736,13 @@ void TestCustomWidgetHtml::settingsConversationRetainsRefusedDraftAndProjectsUns
     const QString source = readSource(QStringLiteral("/qml/pages/settings/SettingsAITab.qml"));
     const QString send = liftFunction(source, QStringLiteral("function sendConversationMessage("));
     const QString complete = liftFunction(source, QStringLiteral("function completeConversationSend("));
+    const QString showError = liftFunction(source, QStringLiteral("function showConversationError("));
     const QString discard = liftFunction(source, QStringLiteral("function discardConversationDraft("));
     const auto dirty = QRegularExpression(QStringLiteral(
         "readonly property bool browserHasUnsavedChanges:([^\\n]+\\n[^\\n]+)")).match(source);
     QVERIFY(!send.isEmpty());
     QVERIFY(!complete.isEmpty());
+    QVERIFY(!showError.isEmpty());
     QVERIFY(dirty.hasMatch());
     QVERIFY(!discard.isEmpty());
     QString leaveTab = liftFunction(source, QStringLiteral("function requestLeave("));
@@ -2748,7 +2750,8 @@ void TestCustomWidgetHtml::settingsConversationRetainsRefusedDraftAndProjectsUns
     QVERIFY(!leaveTab.isEmpty());
     QVERIFY(!confirmLeave.isEmpty());
     confirmLeave.replace(QStringLiteral("onDiscardClicked:"), QStringLiteral("function discardConversationAndLeave()"));
-    QString handlers = send + QLatin1Char('\n') + complete + QLatin1Char('\n') + discard
+    QString handlers = send + QLatin1Char('\n') + complete + QLatin1Char('\n') + showError
+        + QLatin1Char('\n') + discard
         + QLatin1Char('\n') + leaveTab + QLatin1Char('\n') + confirmLeave;
     handlers.replace(QStringLiteral("ConversationSession"), QStringLiteral("session"));
     handlers.replace(QStringLiteral("Keyboard"), QStringLiteral("keyboard"));

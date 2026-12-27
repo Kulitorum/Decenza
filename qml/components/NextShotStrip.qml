@@ -39,7 +39,9 @@ Rectangle {
             return TranslationManager.translate("postshotreview.carry.grind", "Grind")
         if (field === "dose")
             return TranslationManager.translate("postshotreview.carry.dose", "Dose")
-        return field === "rpm" ? "RPM" : TranslationManager.translate("nextShot.stopAt", "Stop at")
+        if (field === "rpm")
+            return TranslationManager.translate("grind.quickSelect.rpmLabel", "RPM")
+        return TranslationManager.translate("nextShot.stopAt", "Stop at")
     }
 
     visible: changeCount > 0 || canUndo

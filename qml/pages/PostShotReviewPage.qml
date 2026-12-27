@@ -326,6 +326,7 @@ T.Page {
         return String(value ?? "")
     }
     function carryForwardSummary() {
+        const rpm = TranslationManager.translate("grind.quickSelect.rpmLabel", "RPM")
         const labels = {
             bagId: TranslationManager.translate("postshotreview.carry.beans", "Beans"),
             beanBrand: TranslationManager.translate("postshotreview.carry.roaster", "Roaster"),
@@ -338,7 +339,7 @@ T.Page {
             grinderSetting: TranslationManager.translate("postshotreview.carry.grind", "Grind"),
             grindPinned: TranslationManager.translate("postshotreview.carry.grind", "Grind"),
             lastGrindSetting: TranslationManager.translate("postshotreview.carry.grind", "Grind"),
-            rpm: "RPM", rpmPinned: "RPM", lastRpm: "RPM",
+            rpm: rpm, rpmPinned: rpm, lastRpm: rpm,
             equipmentId: TranslationManager.translate("postshotreview.carry.equipment", "Equipment"),
             barista: TranslationManager.translate("postshotreview.carry.barista", "Barista"),
             targetWeight: TranslationManager.translate("postshotreview.carry.target", "Stop at (ratio unchanged)")

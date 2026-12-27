@@ -103,8 +103,8 @@ public:
     std::optional<QJsonObject> structuredNextForTurn(qsizetype index) const;
 
     /**
-     * Call BEFORE the assistant message is appended: the id is applied to
-     * the latest user turn AND latched onto the next assistant turn.
+     * Call BEFORE the assistant message is appended: the id is applied to a
+     * user turn still waiting for its answer AND latched onto the turns added next.
      * Without it recentAdvice cannot attribute a prior recommendation to its
      * shot (#1053).
      */

@@ -329,7 +329,7 @@ This block is the load-bearing precondition for #1053's closed-loop coaching —
 
 - `AdvisedValue` (`src/ai/advisedvalue.h`) decides which fields are usable, for this and for `computeAdherence()`.
 - Values are applied through `ProfileManager::applyBrewSettings`, so Brew Settings' limits hold, and an offer made against an older setup is refused. A ratio stays a ratio.
-- An offer needs the coffee, profile, equipment and recipe of the window's shot (in Continue Chat, the most recent shot) to be the ones loaded, and a reply about that shot or given since the window opened. A Continue Chat follow-up counts as about the last shot named before it.
+- An offer needs the coffee, profile, equipment and recipe of the window's shot to be the ones loaded, and a reply about that shot or given since the window opened. Continue Chat has no shot of its own: a follow-up there is about the last shot named in the conversation, and a saved reply is offered only if that is the most recent shot.
 - Undo is offered until the setup changes some other way or the app restarts.
 
 The part the user does by hand (grinder setting, RPM, dose) is saved in `SettingsAI::nextShotReminder` and shown on the home screen by `NextShotReminderDialog.qml` until OK. It changes nothing. `Settings.ai.remindNextShotChanges` turns it off.

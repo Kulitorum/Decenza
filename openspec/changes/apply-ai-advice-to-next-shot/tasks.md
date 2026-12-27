@@ -9,7 +9,7 @@
 
 ## 2. The strip in the AI windows
 
-- [x] 2.1 Publish the offer and the update and undo actions with the AI window's state, for the window's shot or the most recent shot in Continue Chat; verify in `tst_AIManager`, which already runs the real source, that a reply about an earlier shot is not offered and one about this shot is, and that both actions report their result to the client that asked
+- [x] 2.1 Publish the offer and the update and undo actions with the AI window's state, for the window's shot or the last shot named in Continue Chat's conversation; verify in `tst_AIManager`, which already runs the real source, that a reply about an earlier shot is not offered and one about this shot is, and that both actions report their result to the client that asked
 - [x] 2.2 Add one strip component, with a screen reader name for each change and button, and use it in `ConversationOverlay.qml` and the Continue Chat window; verify with the build's QML lint and `tst_qmlinventory`, then on screen in the simulator in both windows at tablet and phone width
 
 ## 3. The reminder

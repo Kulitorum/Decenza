@@ -2903,9 +2903,9 @@ private slots:
         QTest::addColumn<QJsonObject>("values");
         QTest::addColumn<bool>("ratio");
         QTest::addColumn<QStringList>("changes");
-        QTest::newRow("grind and dose")
-            << QJsonObject{{"grinderSetting", "4.75"}, {"doseG", 18.5}} << false
-            << QStringList{"grind 5.0>4.75", "dose 18>18.5"};
+        QTest::newRow("grind, dose and target weight")
+            << QJsonObject{{"grinderSetting", "4.75"}, {"doseG", 18.5}, {"targetWeightG", 38.0}} << false
+            << QStringList{"grind 5.0>4.75", "dose 18>18.5", "target 36>38"};
         QTest::newRow("already set")
             << QJsonObject{{"grinderSetting", "5"}, {"doseG", 18.0}, {"targetWeightG", 36.0}} << false
             << QStringList{};
@@ -2915,6 +2915,12 @@ private slots:
         QTest::newRow("a note after the grind")
             << QJsonObject{{"grinderSetting", "4.75 (one step finer)"}} << false
             << QStringList{"grind 5.0>4.75"};
+        QTest::newRow("a setting in clicks")
+            << QJsonObject{{"grinderSetting", "28 clicks"}} << false
+            << QStringList{"grind 5.0>28 clicks"};
+        QTest::newRow("words after a two-part grind")
+            << QJsonObject{{"grinderSetting", "1 + 4, one click finer"}, {"doseG", 18.5}} << false
+            << QStringList{"dose 18>18.5"};
         QTest::newRow("a number of clicks")
             << QJsonObject{{"grinderSetting", "2 clicks finer"}, {"doseG", 18.5}} << false
             << QStringList{"dose 18>18.5"};
@@ -2957,11 +2963,14 @@ private slots:
     void advisorUpdateSetsTheNextShotAndUndoRestoresIt()
     {
         AdvisorFixture a;
-        a.setBrew({18.0, QStringLiteral("5.0"), 0, YieldSpec::modeRatio(), 2.0, 94.0});
+        a.f.settings.dye()->setDyeGrinderBrand(QStringLiteral("Turin"));
+        a.f.settings.dye()->setDyeGrinderModel(QStringLiteral("DF83V"));
+        a.setBrew({18.0, QStringLiteral("5.0"), 1400, YieldSpec::modeRatio(), 2.0, 94.0});
         const BrewSettingsSnapshot before = a.f.profileManager.brewSettingsSnapshot();
-        const auto advice = a.advice({{"grinderSetting", "4.75"}, {"doseG", 18.5},
+        const auto advice = a.advice({{"grinderSetting", "4.75"}, {"rpm", 900}, {"doseG", 18.5},
                                       {"targetWeightG", 40.7}, {"temperatureC", 90.0}});
         const QString offerId = a.next.offer(advice).value(QStringLiteral("offerId")).toString();
+        QVERIFY(a.next.offer(advice).value(QStringLiteral("available")).toBool());
 
         a.f.machineState.m_phase = MachineState::Phase::Pouring;
         QVERIFY(!a.next.offer(advice).value(QStringLiteral("available")).toBool());
@@ -2972,6 +2981,7 @@ private slots:
         QVERIFY(a.next.update(advice, offerId));
         const BrewSettingsSnapshot after = a.f.profileManager.brewSettingsSnapshot();
         QCOMPARE(after.grindSetting, QStringLiteral("4.75"));
+        QCOMPARE(after.grindRpm, 900);
         QCOMPARE(after.doseG, 18.5);
         QCOMPARE(after.yieldMode, YieldSpec::modeRatio());
         QCOMPARE(after.yieldValue, 2.2);
@@ -3006,6 +3016,8 @@ private slots:
         AdvisorFixture a;
         const auto reminder = [&a] { return a.text(a.next.reminder()); };
         QVERIFY(a.update({{"targetWeightG", 40.0}}));
+        QCOMPARE(a.f.profileManager.brewSettingsSnapshot().yieldMode, YieldSpec::modeAbsolute());
+        QCOMPARE(a.f.profileManager.brewSettingsSnapshot().yieldValue, 40.0);
         QVERIFY(reminder().isEmpty());
 
         // Two updates before OK: the grinder still stands at the first old value.

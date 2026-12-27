@@ -21,8 +21,9 @@ Advice to change the profile stays in the conversation. Brew temperature is left
 - `advisor-next-shot`: offering the AI advisor's changes for the next shot, applying and undoing them, and reminding the user of the ones they make by hand.
 
 ### Modified Capabilities
+- `advisor-conversation-history`: asking about a shot no longer marks an earlier, answered question as being about it.
 
-None. Shot Review's own "Update next shot" offer keeps its rules.
+Shot Review's own "Update next shot" offer keeps its rules.
 
 ## Impact
 

@@ -59,9 +59,8 @@ private:
         bool tasteIntakeEnabled = false;
         bool native = false;
         bool closeWhenIdle = false;
-        // The shot whose setup the next shot must share for advice to be offered: the open shot,
-        // or the most recent one in Continue Chat, where `shotId` stays 0.
-        qint64 setupShotId = 0;
+        // The setup the next shot must share for advice to be offered: the open shot's, or in
+        // Continue Chat, where `shotId` stays 0, that of the last shot named in the conversation.
         QString setupKey;
         qint64 setupRecipeId = 0;
         bool repliedSinceOpened = false;
@@ -72,7 +71,7 @@ private:
     };
     struct PendingShotLoad {
         QString clientId;
-        QString requestId;  // empty for Continue Chat's most recent shot, which no client waits for
+        QString requestId;  // empty for the shot Continue Chat is about, which no client waits for
         QPointer<AIConversation> conversation;
         quint64 generation = 0;
         qint64 shotId = 0;

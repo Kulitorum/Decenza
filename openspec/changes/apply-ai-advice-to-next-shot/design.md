@@ -28,7 +28,7 @@ The tablet and the web client run the same pages against the same app, so anythi
 
 **Use the shared grind check.** `classifyGrinderRecommendation` in `dialing_blocks.cpp` already tells a setting from prose and reads the number fields safely. It moves out of that file's private section so both callers use it.
 
-**Match on the conversation's own key, plus the recipe.** A conversation is filed under coffee, profile and equipment (`ConversationKey::derive`). Deriving the same key from the current setup says whether they match, and the shot's recipe is compared with the active one. In Continue Chat the most recent shot is loaded to compare with, through the history requests that exist.
+**Match on the conversation's own key, plus the recipe.** A conversation is filed under coffee, profile and equipment (`ConversationKey::derive`). Deriving the same key from the current setup says whether they match, and the shot's recipe is compared with the active one. In Continue Chat the last shot named in the conversation is loaded to compare with, through the history requests that exist: a follow-up there is about that shot, and the most recent one may have used another recipe.
 
 **The reminder is a saved record, and the page shows it when it can.** `SettingsAI` stores the by-hand changes (old and new value) with the recipe, coffee and equipment they were made for. What is published is the part that still holds: right setup, and values the next shot still has. The dialog belongs to `IdlePage`, opening when the page is active with something to show and closing without acknowledging when the page is left. It doesn't join the pop-up queue in `main.qml`: that queue shows a dialog once, and the web client doesn't have it.
 

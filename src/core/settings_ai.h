@@ -91,7 +91,7 @@ signals:
     void remindNextShotChangesChanged();
     void nextShotReminderChanged();
 
-    // Emitted whenever any AI setting changes.
+    // Emitted when a provider, key, endpoint or model changes.
     void configurationChanged();
 
 private:

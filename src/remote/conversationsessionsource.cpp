@@ -137,7 +137,9 @@ AdvisorNextShot::Advice ConversationSessionSource::adviceFor(const Session& sess
     if (!session.conversation || session.setupKey != session.conversation->storageKey())
         return {};
     const auto reply = session.conversation->latestReply();
-    const bool aboutThisShot = session.setupShotId > 0 && reply.shotId == session.setupShotId;
+    const qint64 shotId = session.shotId > 0 || !m_shotHistory ? session.shotId
+                                                               : m_shotHistory->lastSavedShotId();
+    const bool aboutThisShot = shotId > 0 && reply.shotId == shotId;
     return {session.repliedSinceOpened || aboutThisShot ? reply.structuredNext : QJsonObject(),
             session.setupKey, session.setupRecipeId};
 }
@@ -314,9 +316,9 @@ void ConversationSessionSource::loadMostRecent(QString clientId, QString request
         conversation->setStorageKey(recent.key);
         conversation->setContextLabel(recent.label());
         conversation->loadFromStorage();
-        if (m_shotHistory) {
+        const qint64 shotId = conversation->latestReply().shotId;
+        if (m_shotHistory && shotId > 0) {
             const QString internalRequestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-            const qint64 shotId = m_shotHistory->lastSavedShotId();
             m_pendingShotLoads.insert(internalRequestId, PendingShotLoad{
                 clientId, {}, conversation, session->contextGeneration, shotId, {}, {}, false});
             m_shotHistory->requestShotForRequest(internalRequestId, shotId);
@@ -727,7 +729,6 @@ void ConversationSessionSource::contextReady(AIConversation* conversation)
 void ConversationSessionSource::setSetupShot(Session& session, const QVariantMap& shot)
 {
     const ShotProjection projection = ShotProjection::fromVariantMap(shot);
-    session.setupShotId = projection.id;
     session.setupKey = shot.isEmpty() ? QString() : AIManager::conversationKey(projection);
     session.setupRecipeId = qMax<qint64>(0, projection.recipeId);
 }

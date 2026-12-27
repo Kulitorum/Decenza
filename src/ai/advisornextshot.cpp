@@ -89,8 +89,10 @@ AdvisorNextShot::AdvisorNextShot(ProfileManager& profiles, Settings& settings,
            &SettingsDye::dyeBeanWeightChanged, &SettingsDye::dyeGrinderSettingChanged,
            &SettingsDye::dyeGrinderRpmChanged, &SettingsDye::dyeGrinderBrandChanged,
            &SettingsDye::dyeGrinderModelChanged, &SettingsDye::activeBagIdChanged,
-           &SettingsDye::activeRecipeIdChanged, &SettingsDye::activeEquipmentIdChanged);
-    listen(settings.brew(), &SettingsBrew::brewOverridesChanged, &SettingsBrew::temperatureOverrideChanged);
+           &SettingsDye::activeRecipeIdChanged, &SettingsDye::activeEquipmentIdChanged,
+           &SettingsDye::activeBagYieldSpecChanged);
+    listen(settings.brew(), &SettingsBrew::brewOverridesChanged, &SettingsBrew::temperatureOverrideChanged,
+           &SettingsBrew::lastUsedRatioChanged);
     listen(settings.ai(), &SettingsAI::nextShotReminderChanged);
     listen(&profiles, &ProfileManager::currentProfileChanged, &ProfileManager::targetWeightChanged);
     listen(&machine, &MachineState::phaseChanged);
@@ -238,7 +240,7 @@ void AdvisorNextShot::remember(const QVariantList& waiting, const QVariantList& 
             rows.append(change(field, before, after));
     }
     if (rows.isEmpty() && waiting.isEmpty())
-        return;  // nothing by hand, and any saved reminder is for another setup
+        return;  // nothing by hand; a saved reminder may be waiting for another setup
     m_settings.ai()->setNextShotReminder(rows.isEmpty() ? QJsonObject() : QJsonObject{
         {QStringLiteral("setup"), conversationKey({})}, {QStringLiteral("recipeId"), recipeId()},
         {QStringLiteral("changes"), QJsonArray::fromVariantList(rows)}});

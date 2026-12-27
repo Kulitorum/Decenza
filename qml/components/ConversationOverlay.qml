@@ -206,8 +206,8 @@ DecenzaDialog {
                         conversationInput.text = overlay._pendingSendText
                 }
                 overlay._pendingSendText = ""
-            // A refused next-shot update needs no error: the strip already shows the current offer.
-            } else if (!success && operation !== "state" && !operation.endsWith("NextShot")) {
+            // An out-of-date next-shot offer needs no error: the strip already shows the current one.
+            } else if (!success && operation !== "state" && reason !== "offerChanged") {
                 overlay._operationError = reason
             }
         }
