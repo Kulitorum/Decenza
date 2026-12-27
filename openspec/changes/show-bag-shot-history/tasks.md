@@ -9,7 +9,7 @@
 - [x] 2.3 Verify both choices in the browser with disposable bags. Keep all retained both roasts, adding the same roast again reused it without prompting, and Finish moved only the selected older roast to finished inventory. Removed the test bags and restored the original recipe. The web client needed a refresh after the reuse toast.
 - [ ] 2.6 Check dismissal without a button and activation of a recipe linked to the replaced bag with disposable data.
 - [x] 2.4 Verify card History and Older/Newer in the web app. Two Hometown Blend bags returned 50 and 62 shots and a finished Sublunar bag returned four. The active setup differed after the first review. Repeating History, review and both navigation buttons preserved the restored original selection.
-- [ ] 2.5 Verify automatic review after a newly saved shot in a test session.
+- [x] 2.5 Verified automatic review in Wasm. The first shot had no neighbors. After the second shot, Older and Newer moved between both shots and browser Back and Forward restored their positions. History showed two shots for the active roast and none for the other open bag of the same coffee.
 
 ## 3. Review fixes
 - [x] 3.1 Complete a finish request after its recipe migration.
