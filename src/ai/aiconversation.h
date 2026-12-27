@@ -29,8 +29,6 @@ class AIConversation : public QObject {
 
     Q_PROPERTY(bool busy READ isBusy NOTIFY busyChanged)
     Q_PROPERTY(bool hasHistory READ hasHistory NOTIFY historyChanged)
-    Q_PROPERTY(bool hasSavedConversation READ hasSavedConversation NOTIFY savedConversationChanged)
-    Q_PROPERTY(QString lastResponse READ lastResponse NOTIFY responseReceived)
     Q_PROPERTY(QString providerName READ providerName NOTIFY providerChanged)
     Q_PROPERTY(int messageCount READ messageCount NOTIFY historyChanged)
     Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY errorOccurred)
@@ -44,7 +42,6 @@ public:
 
     bool isBusy() const { return m_busy; }
     bool hasHistory() const { return !m_messages.isEmpty(); }
-    QString lastResponse() const { return m_lastResponse; }
     QString providerName() const;
     int messageCount() const { return static_cast<int>(m_messages.size()); }
     QString errorMessage() const { return m_errorMessage; }
@@ -82,6 +79,9 @@ public:
                                                const QString& profileType = QString(),
                                                const QString& profileKbId = QString());
 
+    // followUp() refuses a thread without a prompt, and ai_advisor_invoke stores its threads so.
+    void ensureSystemPrompt(const QString& beverageType, const QString& profileTitle);
+
     Q_INVOKABLE void saveToStorage();
     Q_INVOKABLE void loadFromStorage();
 
@@ -96,15 +96,13 @@ public:
      */
     void repairStaleTurnShotIds();
 
-    Q_INVOKABLE bool hasSavedConversation() const;
-
     // `index` is into m_messages. nullopt for a clarifying question, a legacy
     // conversation or a non-assistant turn.
     std::optional<QJsonObject> structuredNextForTurn(qsizetype index) const;
 
     /**
-     * Call BEFORE the assistant message is appended: the id is applied to
-     * the latest user turn AND latched onto the next assistant turn.
+     * Call BEFORE the assistant message is appended: the id is applied to a
+     * user turn still waiting for its answer AND latched onto the turns added next.
      * Without it recentAdvice cannot attribute a prior recommendation to its
      * shot (#1053).
      */
@@ -119,6 +117,10 @@ public:
     // Most-recent-first. Only turns with BOTH a non-zero shotId AND a stored
     // structuredNext qualify; others do not consume a slot.
     QList<HistoricalAssistantTurn> recentAssistantTurns(qsizetype max) const;
+
+    // The newest assistant turn, even with an empty structuredNext. Continue Chat sends its
+    // follow-ups without a shotId: they are about the last shot named before them.
+    HistoricalAssistantTurn latestReply() const;
 
     /**
      * For `ai_advisor_invoke`. It does NOT go through repairStaleTurnShotIds, so on an install carrying
@@ -240,7 +242,6 @@ signals:
     void canRetryChanged();
     void contextLabelChanged();
     void providerChanged();
-    void savedConversationChanged();
 
 private slots:
     void onAnalysisComplete(const QString& response);
@@ -250,14 +251,15 @@ private:
     void sendRequest();
     // Falls back to the English source when no TranslationManager is set.
     QString tr_(const char* key, const char* fallback) const;
-    // The unanswered user turn onAnalysisFailed kept for retry; dropped so two
+    // The user turn onAnalysisFailed kept for retry. Dropped before the next question, so two
     // consecutive user-role messages are never sent.
-    void dropTrailingFailedUserTurn();
+    static void dropUnansweredQuestion(QJsonArray& messages);
     void addUserMessage(const QString& message);
     // nullopt writes no `structuredNext` key (add-structured-next-shot).
     void addAssistantMessage(const QString& message,
                              const std::optional<QJsonObject>& structuredNext = std::nullopt);
-    void trimHistory();
+    // m_messages, with all but the last MAX_VERBATIM_PAIRS pairs replaced by a summary.
+    QJsonArray requestMessages() const;
     static QString summarizeShotMessage(const QString& content);
     static QString summarizeAdvice(const QString& response);
     static QString stripStructuredNextBlock(const QString& content);
@@ -296,11 +298,9 @@ private:
     // the readers return 0 / nullopt.
     QJsonArray m_messages;
     // Messages this object appended since the last loadFromStorage()/
-    // saveToStorage(), i.e. not yet confirmed on disk. Kept as messages, not a
-    // count, because trimHistory() compacts m_messages into a summary.
-    // saveToStorage() uses it to detect another writer (appendAssistantTurnForKey,
-    // the MCP path) and splice these onto the disk copy instead of overwriting
-    // it.
+    // saveToStorage(), i.e. not yet confirmed on disk. saveToStorage() uses it
+    // to detect another writer (appendAssistantTurnForKey, the MCP path) and
+    // splice these onto the disk copy instead of overwriting it.
     QJsonArray m_unsyncedMessages;
 
     // Turn shotIds repairStaleTurnShotIds() dropped this session. Kept so
@@ -310,7 +310,6 @@ private:
     // Latch for setShotIdForCurrentTurn: the next addAssistantMessage stamps
     // it, then resets it so a free-form followUp produces an unstamped turn.
     qint64 m_pendingShotId = 0;
-    QString m_lastResponse;
     QString m_errorMessage;
     bool m_busy = false;
     QString m_storageKey;

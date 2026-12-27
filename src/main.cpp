@@ -1724,6 +1724,8 @@ int main(int argc, char *argv[])
                      mainController.profileManager(), &ProfileManager::refreshProfiles);
     QObject::connect(&backupManager, &DatabaseBackupManager::mediaRestored,
                      &screensaverManager, &ScreensaverVideoManager::reloadPersonalMedia);
+    QObject::connect(&backupManager, &DatabaseBackupManager::conversationsRestored,
+                     &aiManager, &AIManager::reloadConversations);
     backupManager.start();
 
     checkpoint("Managers wired");
@@ -1898,7 +1900,9 @@ int main(int argc, char *argv[])
         historyServiceSource.completeShotLoad(requestId, shotId, success);
     });
     NativeComparisonServiceSource comparisonServiceSource(*mainController.shotHistory());
-    ConversationSessionSource conversationSessionSource(aiManager, mainController.shotHistory());
+    AdvisorNextShot advisorNextShot(*mainController.profileManager(), settings, machineState);
+    ConversationSessionSource conversationSessionSource(aiManager, advisorNextShot,
+                                                        mainController.shotHistory());
     const QString nativeConversationId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     conversationSessionSource.bindNativeSession(nativeConversationId);
     ConversationSession::setNativeSessionId(nativeConversationId);

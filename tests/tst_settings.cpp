@@ -577,21 +577,31 @@ private slots:
         QCOMPARE(raw.value(keys[2]), QVariant(false));
     }
 
-    void aiModelChoicesSurviveBackup() {
+    void aiChoicesSurviveBackup() {
         auto* ai = m_settings.ai();
         const QJsonObject original = ai->providerModels();
+        const bool taste = ai->tasteIntakeOnAsk();
+        const bool remind = ai->remindNextShotChanges();
         const auto restore = qScopeGuard([&] {
+            ai->setTasteIntakeOnAsk(taste);
+            ai->setRemindNextShotChanges(remind);
             for (const QString& id : {QStringLiteral("openai"), QStringLiteral("openrouter")})
                 ai->setProviderModel(id, original.value(id).toString());
         });
         ai->setProviderModel("openai", "gpt-6-luna");
         ai->setProviderModel("openrouter", "openai/gpt-6.1-sol");
+        ai->setTasteIntakeOnAsk(!taste);
+        ai->setRemindNextShotChanges(!remind);
         const QJsonObject backup = SettingsSerializer::exportToJson(&m_settings, false)["ai"].toObject();
         ai->setProviderModel("openai", QString());
         ai->setProviderModel("openrouter", QString());
+        ai->setTasteIntakeOnAsk(taste);
+        ai->setRemindNextShotChanges(remind);
         SettingsSerializer::importFromJson(&m_settings, QJsonObject{{"ai", backup}});
         QCOMPARE(ai->providerModel("openai"), QString("gpt-6-luna"));
         QCOMPARE(ai->providerModel("openrouter"), QString("openai/gpt-6.1-sol"));
+        QCOMPARE(ai->tasteIntakeOnAsk(), !taste);
+        QCOMPARE(ai->remindNextShotChanges(), !remind);
     }
 
     // ==========================================

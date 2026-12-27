@@ -9,6 +9,7 @@
 
 #include <QtTest>
 #include "core/appsettings.h"
+#include "core/dbutils.h"
 #include <QVariant>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -39,11 +40,13 @@
 #include "core/settings.h"
 #include "core/settings_dye.h"
 #include "core/settings_ai.h"  // settings.ai()->set*: full type for the extraction-routing tests
+#include "core/settings_brew.h"
 #include "history/shotprojection.h"
 #include "history/shothistorystorage.h"
 #include "history/shothistory_types.h"
 #include "ai/dialing_blocks.h"
 #include "mcp/mcptoolregistry.h"
+#include "mocks/McpTestFixture.h"
 #include "remote/conversationsessionsource.h"
 #include "remote/beanuiservicesource.h"
 #include "network/beanbaseclient.h"
@@ -127,6 +130,12 @@ struct AiSettingsGuard {
     Settings* m_settings;
     QString m_provider, m_openaiKey, m_anthropicKey, m_geminiKey, m_openrouterKey,
             m_ollamaEndpoint, m_ollamaModel;
+};
+
+// The setup a ConversationSessionSource puts advice on.
+struct NextShotFixture {
+    McpTestFixture setup;
+    AdvisorNextShot advisor{setup.profileManager, setup.settings, setup.machineState};
 };
 
 } // namespace
@@ -256,7 +265,8 @@ private slots:
         QNetworkAccessManager network;
         Settings settings;
         AIManager manager(&network, &settings);
-        ConversationSessionSource source(manager, nullptr);
+        NextShotFixture next;
+        ConversationSessionSource source(manager, next.advisor, nullptr);
         const QString clientId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         source.openClient(clientId);
         auto* session = source.ensureSession(clientId);
@@ -271,7 +281,6 @@ private slots:
         QVERIFY(originalTranscript.contains(QStringLiteral("Saved advice")));
         emit session->conversation->busyChanged();
         emit session->conversation->historyChanged();
-        emit session->conversation->savedConversationChanged();
         QCOMPARE(changes.size(), 1);
         session->conversation->setContextLabel(QStringLiteral("Updated context"));
         QCOMPARE(changes.size(), 2);
@@ -300,14 +309,18 @@ private slots:
         const QByteArray messages = QJsonDocument(QJsonArray{
             QJsonObject{{"role", "user"}, {"content", "How do I improve this shot?"}},
             QJsonObject{{"role", "assistant"}, {"content", "Try a finer grind."}}}).toJson();
-        stored.setValue("ai/conversations/index", QJsonDocument(QJsonArray{metadata}).toJson());
+        // 2.2.3 listed a conversation that was opened and left without a question.
+        const QJsonObject unasked{{"key", "unasked-test"}, {"beanBrand", "Unasked coffee"}};
+        stored.setValue("ai/conversations/unasked-test/messages", QByteArray("[]"));
+        stored.setValue("ai/conversations/index", QJsonDocument(QJsonArray{unasked, metadata}).toJson());
         stored.setValue("ai/conversations/" + key + "/messages", messages);
         stored.setValue("ai/conversations/" + key + "/systemPrompt", "Stored prompt");
         stored.sync();
         manager.loadConversationIndex();
         manager.conversation()->setContextLabel(QStringLiteral("Active chat"));
         const int activeCount = manager.conversation()->messageCount();
-        ConversationSessionSource source(manager, nullptr);
+        NextShotFixture next;
+        ConversationSessionSource source(manager, next.advisor, nullptr);
         const QString client = QUuid::createUuid().toString(QUuid::WithoutBraces);
         const QString otherClient = QUuid::createUuid().toString(QUuid::WithoutBraces);
         source.openClient(client);
@@ -368,7 +381,8 @@ private slots:
         QNetworkAccessManager network;
         Settings settings;
         AIManager manager(&network, &settings);
-        ConversationSessionSource source(manager, nullptr);
+        NextShotFixture next;
+        ConversationSessionSource source(manager, next.advisor, nullptr);
         const QString clientId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         const QString requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         const QString readId = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -415,7 +429,8 @@ private slots:
             manager.saveConversationIndex();
         });
         manager.m_conversationIndex.clear();
-        ConversationSessionSource source(manager, nullptr);
+        NextShotFixture next;
+        ConversationSessionSource source(manager, next.advisor, nullptr);
         const QString clientId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         source.openClient(clientId);
         auto* session = source.ensureSession(clientId);
@@ -455,8 +470,14 @@ private slots:
         QCOMPARE(manager.conversationIndex().first().key, secondKey);
         session->conversation->setShotIdForCurrentTurn(41);
         QSignalSpy completed(&source, &ConversationSessionStateSource::operationCompleted);
+        // The window scrolls to the chat's end on completion, so the chat must be there by then.
+        QString shownAtCompletion;
+        connect(&source, &ConversationSessionStateSource::operationCompleted, &source, [&] {
+            shownAtCompletion = session->publishedState.value(QStringLiteral("transcript")).toString();
+        });
         source.loadMostRecent(clientId, QUuid::createUuid().toString(QUuid::WithoutBraces));
         QCOMPARE(completed.size(), 1);
+        QVERIFY(shownAtCompletion.contains(QStringLiteral("Second thread answer")));
         QVERIFY(completed.first().at(3).toBool());
         QCOMPARE(session->conversation->storageKey(), secondKey);
         QVERIFY(session->conversation->getConversationText().contains(QStringLiteral("Second thread answer")));
@@ -495,7 +516,8 @@ private slots:
             manager.saveConversationIndex();
         });
         manager.m_conversationIndex.clear();
-        ConversationSessionSource source(manager, nullptr);
+        NextShotFixture next;
+        ConversationSessionSource source(manager, next.advisor, nullptr);
         const QString clientId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         const QString openId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         const QString readId = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -541,7 +563,8 @@ private slots:
         QNetworkAccessManager network;
         Settings settings;
         AIManager manager(&network, &settings);
-        ConversationSessionSource source(manager, nullptr);
+        NextShotFixture next;
+        ConversationSessionSource source(manager, next.advisor, nullptr);
         const QString nativeId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         source.bindNativeSession(nativeId);
         for (int i = 0; i < ConversationSessionSource::MaxRemoteSessions * 2; ++i) {
@@ -563,12 +586,215 @@ private slots:
         QVERIFY(source.m_sessions.contains(nativeId));
     }
 
+    // A saved thread reopened on a new shot holds advice about an earlier one, which the user has
+    // already pulled. The two shots differ only in their recipe.
+    void onlyAdviceAboutTheOpenShotIsOffered()
+    {
+        QNetworkAccessManager network;
+        NextShotFixture next;
+        loadDFlowProfile(next.setup);
+        Settings& settings = next.setup.settings;
+        AiSettingsGuard guard(&settings);
+        settings.ai()->setAiProvider(QStringLiteral("openai"));
+        settings.ai()->setOpenaiApiKey(QStringLiteral("test-key-never-sent"));
+        settings.ai()->setRemindNextShotChanges(true);
+        settings.ai()->setNextShotReminder({});
+        AIManager manager(&network, &settings);
+        auto fake = std::make_unique<DiagnosticTestProvider>();
+        auto* provider = fake.get();
+        connect(provider, &AIProvider::analysisComplete, &manager, &AIManager::onAnalysisComplete);
+        connect(provider, &AIProvider::analysisFailed, &manager, &AIManager::onAnalysisFailed);
+        manager.m_openaiProvider = std::move(fake);
+
+        ShotRecord record;
+        record.summary.profileName = next.setup.profileManager.currentProfileTitle();
+        record.summary.beverageType = QStringLiteral("espresso");
+        record.summary.beanBrand = QStringLiteral("Next shot ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+        record.summary.beanType = QStringLiteral("Bean");
+        record.summary.doseWeight = 18;
+        record.summary.finalWeight = 36;
+        record.summary.duration = 30;
+        record.pressure.append(QPointF(0.0, 6.0));
+        settings.dye()->setDyeBeanBrand(record.summary.beanBrand);
+        settings.dye()->setDyeBeanType(record.summary.beanType);
+        settings.dye()->setDyeBeanWeight(18.0);
+        settings.dye()->setActiveEquipmentId(-1);
+        settings.dye()->setActiveRecipeId(-1);
+
+        QTemporaryDir dir;
+        const QString dbPath = dir.filePath(QStringLiteral("shots.db"));
+        QList<qint64> ids;
+        {
+            ShotHistoryStorage shots;
+            QVERIFY(shots.initialize(dbPath));
+            for (int i = 0; i < 2; ++i) {
+                record.summary.uuid = QStringLiteral("next-shot-%1").arg(i);
+                record.summary.timestamp = 1765300000 + i * 3600;
+                ids << shots.importShotRecord(record, false);
+            }
+            shots.close();
+        }
+        const qint64 earlier = ids.first();
+        const qint64 latest = ids.last();
+        QVERIFY(withTempDb(dbPath, QStringLiteral("next_shot_recipe"), [&](QSqlDatabase& db) {
+            QVERIFY(QSqlQuery(db).exec(QStringLiteral("UPDATE shots SET recipe_id = 7 WHERE id = %1").arg(latest)));
+        }));
+        ShotHistoryStorage history;
+        QVERIFY(history.initialize(dbPath));
+        QCOMPARE(history.lastSavedShotId(), latest);
+
+        ConversationSessionSource source(manager, next.advisor, &history);
+        QSignalSpy completed(&source, &ConversationSessionStateSource::operationCompleted);
+        const auto newId = [] { return QUuid::createUuid().toString(QUuid::WithoutBraces); };
+        const QString client = newId();
+        source.openClient(client);
+        auto* session = source.ensureSession(client);
+        QVERIFY(session);
+        AIConversation* conversation = session->conversation;
+        const auto openShot = [&](qint64 id) {
+            source.openShot(client, newId(), {}, id, {});
+            QTRY_VERIFY(!session->contextLoading);
+            QCOMPARE(session->shotId, id);
+        };
+        const auto offer = [&] { return session->publishedState.value(QStringLiteral("nextShot")).toMap(); };
+        const auto offered = [&] { return offer().value(QStringLiteral("changes")).toList().size(); };
+        const auto reply = [&](double dose) {
+            emit provider->analysisComplete(QStringLiteral("Change the dose.\n```json\n{\"doseG\":%1}\n```").arg(dose));
+        };
+
+        openShot(earlier);
+        conversation->m_systemPrompt = QStringLiteral("system");
+        conversation->addUserMessage(QStringLiteral("How was it?"));
+        conversation->setShotIdForCurrentTurn(earlier);
+        conversation->addAssistantMessage(QStringLiteral("Use more coffee."),
+                                          QJsonObject{{QStringLiteral("doseG"), 19.0}});
+        conversation->saveToStorage();
+        openShot(latest);
+        QCOMPARE(offered(), 0);
+        openShot(earlier);
+        QCOMPARE(offered(), 1);
+        const QString offerId = offer().value(QStringLiteral("offerId")).toString();
+        QVERIFY(!offerId.isEmpty());
+
+        completed.clear();
+        source.updateNextShot(client, newId(), QStringLiteral("an older offer"));
+        source.updateNextShot(client, newId(), offerId);
+        QCOMPARE(settings.dye()->dyeBeanWeight(), 19.0);
+        QTRY_COMPARE(source.nextShotReminder().size(), 1);
+        source.acknowledgeNextShot(client, newId());
+        QTRY_VERIFY(source.nextShotReminder().isEmpty());
+        source.undoNextShot(client, newId());
+        QCOMPARE(settings.dye()->dyeBeanWeight(), 18.0);
+        QCOMPARE(completed.size(), 4);
+        for (qsizetype i = 0; i < completed.size(); ++i) {
+            QCOMPARE(completed.at(i).at(0).toString(), client);
+            QCOMPARE(completed.at(i).at(3).toBool(), i > 0);
+        }
+
+        // Continue Chat names no shot: its follow-ups are about the last one named.
+        source.loadMostRecent(client, newId());
+        QTRY_VERIFY(source.m_pendingShotLoads.isEmpty());
+        QCOMPARE(offered(), 0);
+        source.sendMessage(client, newId(), QStringLiteral("Are you sure?"));
+        QCOMPARE(provider->calls, 1);
+        reply(19.5);
+        QCOMPARE(offered(), 1);
+        settings.dye()->setActiveRecipeId(7);
+        QTRY_COMPARE(offered(), 0);
+        settings.dye()->setActiveRecipeId(-1);
+        QTRY_COMPARE(offered(), 1);
+        source.loadMostRecent(client, newId());
+        QTRY_VERIFY(source.m_pendingShotLoads.isEmpty());
+        QCOMPARE(offered(), 0);
+
+        // Asking about the latest shot must not claim that answered follow-up for it.
+        openShot(latest);
+        settings.dye()->setActiveRecipeId(7);
+        source.sendMessage(client, newId(), QStringLiteral("And this one?"));
+        QCOMPARE(provider->calls, 2);
+        QCOMPARE(offered(), 0);
+        reply(17.5);
+        QCOMPARE(offered(), 1);
+        QVERIFY(session->pendingShotSummary.isEmpty());
+
+        // Saved advice about the most recent shot is offered in Continue Chat too.
+        source.loadMostRecent(client, newId());
+        QTRY_VERIFY(source.m_pendingShotLoads.isEmpty());
+        QCOMPARE(offered(), 1);
+
+        const auto asked = [&] { return conversation->m_messages.last().toObject(); };
+        const auto askedWithShot = [&] {
+            return asked().value(QStringLiteral("content")).toString().startsWith(QLatin1Char('{'));
+        };
+        const auto askAndFail = [&](const QString& question) {
+            source.sendMessage(client, newId(), question);
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression("outcome=failed reason=providerFailure"));
+            emit provider->analysisFailed(QStringLiteral("offline"));
+        };
+
+        // The question that replaces a failed one carries the shot's data in its place.
+        openShot(earlier);
+        askAndFail(QStringLiteral("And the first one?"));
+        askAndFail(QStringLiteral("Was the first one better?"));
+        QVERIFY(askedWithShot());
+
+        // It is still about its own shot when retried with another one open.
+        openShot(latest);
+        source.retry(client, newId());
+        reply(17.0);
+        QCOMPARE(offered(), 0);
+        // That request was a shortened one. The conversation still holds its first answer.
+        QVERIFY(conversation->getConversationText().contains(QStringLiteral("Use more coffee.")));
+
+        // Removing the shot data leaves the question on its own, even in place of one that had it.
+        QVERIFY(!session->pendingShotSummary.isEmpty());
+        askAndFail(QStringLiteral("How was it?"));
+        source.dismissShot(client, newId());
+        QCOMPARE(source.stateFor(*session).value(QStringLiteral("shotId")).toLongLong(), qint64(0));
+        source.sendMessage(client, newId(), QStringLiteral("What is channeling?"));
+        QCOMPARE(asked().value(QStringLiteral("content")).toString(), QStringLiteral("What is channeling?"));
+        QVERIFY(!asked().contains(QStringLiteral("shotId")));
+        reply(17.0);
+
+        // Clearing the chat sends the shot's data again. Until the new chat has an answer it is not
+        // one Continue Chat could open, but its failed question can be retried.
+        openShot(latest);
+        source.sendMessage(client, newId(), QStringLiteral("How was it?"));
+        reply(17.0);
+        source.clear(client, newId());
+        QTRY_VERIFY(!session->contextLoading);
+        askAndFail(QStringLiteral("How was it?"));
+        QVERIFY(askedWithShot());
+        source.save(client, newId());
+        QVERIFY(manager.conversationIndex().value(0).key != conversation->storageKey());
+        openShot(latest);
+        source.retry(client, newId());
+        reply(17.0);
+        QCOMPARE(manager.conversationIndex().value(0).key, conversation->storageKey());
+
+        // One only ai_advisor_invoke has used is listed when it is answered here, not when opened.
+        source.clear(client, newId());
+        QTRY_VERIFY(!session->contextLoading);
+        AIConversation::appendAssistantTurnForKey(conversation->storageKey(), latest,
+            QStringLiteral("mcp question"), QStringLiteral("mcp answer"), std::nullopt);
+        openShot(latest);
+        QCOMPARE(conversation->messageCount(), 2);
+        QVERIFY(manager.conversationIndex().value(0).key != conversation->storageKey());
+        source.sendMessage(client, newId(), QStringLiteral("And now?"));
+        reply(17.0);
+        QCOMPARE(conversation->messageCount(), 4);
+        QCOMPARE(manager.conversationIndex().value(0).key, conversation->storageKey());
+        settings.dye()->setActiveRecipeId(-1);
+        QTRY_VERIFY(history.isDbWorkIdle());
+    }
+
     void closingBusyConversationWaitsForItsHostOperation()
     {
         QNetworkAccessManager network;
         Settings settings;
         AIManager manager(&network, &settings);
-        ConversationSessionSource source(manager, nullptr);
+        NextShotFixture next;
+        ConversationSessionSource source(manager, next.advisor, nullptr);
         const QString clientId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         source.openClient(clientId);
         auto* session = source.ensureSession(clientId);
@@ -589,7 +815,8 @@ private slots:
         QNetworkAccessManager network;
         Settings settings;
         AIManager manager(&network, &settings);
-        ConversationSessionSource source(manager, nullptr);
+        NextShotFixture next;
+        ConversationSessionSource source(manager, next.advisor, nullptr);
         const QString clientId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         source.openClient(clientId);
         QVERIFY(source.ensureSession(clientId));
@@ -1158,8 +1385,7 @@ private slots:
         emit provider->analysisComplete(QStringLiteral("answer for first"));
         QCOMPARE(firstResponses.size(), 1);
         QCOMPARE(secondResponses.size(), 0);
-        QCOMPARE(first.lastResponse(), QStringLiteral("answer for first"));
-        QVERIFY(second.lastResponse().isEmpty());
+        QCOMPARE(firstResponses.first().first().toString(), QStringLiteral("answer for first"));
         QVERIFY(!first.isBusy());
         QVERIFY(!second.isBusy());
         first.clearHistory();
@@ -2418,6 +2644,80 @@ private slots:
         settings.clear();
     }
 
+    // Closing the AI window saves the thread while Retry is still offered, so the failed question
+    // must stay out of that save as well as out of the ones after it is replaced.
+    void aiConversation_failedQuestionIsNeverSaved()
+    {
+        AppSettings settings;
+        settings.clear();
+        QNetworkAccessManager nam;
+        Settings appSettings;
+        AiSettingsGuard noProvider(&appSettings);
+        AIManager mgr(&nam, &appSettings);
+        const QString key = QStringLiteral("test_failed_question");
+        // As 2.2.3 left it on disk.
+        settings.setValue("ai/conversations/" + key + "/systemPrompt", QStringLiteral("system"));
+        settings.setValue("ai/conversations/" + key + "/messages", QByteArray(
+            R"([{"role":"user","content":"u1"},{"role":"assistant","content":"a1"},)"
+            R"({"role":"user","content":"failed before"}])"));
+
+        AIConversation conv(&mgr);
+        conv.setStorageKey(key);
+        conv.loadFromStorage();
+        const auto saved = [&] {
+            AIConversation reloaded(&mgr);
+            reloaded.setStorageKey(key);
+            reloaded.loadFromStorage();
+            return reloaded.getConversationText();
+        };
+        const auto askAndFail = [&](const QString& question) {
+            QTest::ignoreMessage(QtWarningMsg,
+                                 QRegularExpression("outcome=rejected reason=notConfigured"));
+            QVERIFY(conv.followUp(question));
+        };
+
+        askAndFail(QStringLiteral("failed one"));
+        conv.saveToStorage();
+        QVERIFY(conv.canRetry());
+        QVERIFY2(!saved().contains("failed one"), qPrintable(saved()));
+
+        askAndFail(QStringLiteral("failed two"));
+        askAndFail(QStringLiteral("u2"));
+        conv.addAssistantMessage(QStringLiteral("a2"));
+        conv.saveToStorage();
+        QCOMPARE(conv.messageCount(), 4);
+        QVERIFY2(!saved().contains("failed"), qPrintable(saved()));
+        QVERIFY(saved().contains("u2"));
+
+        settings.clear();
+    }
+
+    // Shortening the conversation itself lost the shot the second time it was shortened.
+    void aiConversation_onlyTheRequestIsShortened()
+    {
+        AIConversation conv(nullptr);
+        conv.addUserMessage(QStringLiteral(
+            "{\"shotLabel\":\"Dec 26, 9:04 AM\",\"question\":\"How was it?\","
+            "\"profile\":{\"title\":\"D-Flow\"},"
+            "\"shot\":{\"doseG\":18,\"yieldG\":36,\"durationSec\":30}}"));
+        for (int i = 1; i <= 6; ++i) {
+            conv.addAssistantMessage(QStringLiteral("answer"));
+            conv.addUserMessage(QStringLiteral("follow-up %1").arg(i));
+        }
+        const auto summary = [&] {
+            return conv.requestMessages().first().toObject().value(QStringLiteral("content")).toString();
+        };
+        const QString shot = QString::fromUtf8("Previous shots summary:\n"
+                                               "- Shot (Dec 26, 9:04 AM): \"D-Flow\" 18.0g→36.0g, 30s\n");
+        QCOMPARE(summary(), shot + QStringLiteral("(3 earlier follow-up message(s) omitted for brevity)"));
+
+        // 2.2.3 stored the shortened conversation.
+        conv.m_messages = conv.requestMessages();
+        conv.addAssistantMessage(QStringLiteral("answer"));
+        conv.addUserMessage(QStringLiteral("follow-up 7"));
+        QVERIFY2(summary().startsWith(shot), qPrintable(summary()));
+    }
+
     // Root-cause fix: AIManager::switchConversationFor must load real disk
     // content for a key even when that key was never added to
     // m_conversationIndex (i.e. only ever written by the MCP
@@ -2450,6 +2750,12 @@ private slots:
                  "switchConversationFor must load real disk content even for a key absent from m_conversationIndex");
         QCOMPARE(mgr.conversation()->messageCount(), 2);
 
+        // Reopening shows what was added meanwhile.
+        AIConversation::appendAssistantTurnForKey(
+            key, 222, QStringLiteral("mcp-only user"), QStringLiteral("mcp-only assistant"), std::nullopt);
+        mgr.switchConversationFor(mgr.conversation(), QVariant::fromValue(keyShot));
+        QCOMPARE(mgr.conversation()->messageCount(), 4);
+
         settings.clear();
     }
 
@@ -2481,63 +2787,6 @@ private slots:
         QCOMPARE(shotIdAt(conv, 1), 0);
         QCOMPARE(shotIdAt(conv, 2), 8473);  // user turn of pair 2
         QCOMPARE(shotIdAt(conv, 3), 8473);  // assistant turn of pair 2
-    }
-
-    // fix-multishot-advice-tracking, task 5.1: pins the exact sequence
-    // ConversationOverlay.qml's sendFollowUp() performs — stamp shotId
-    // BEFORE the turn is sent, guarded on shotId > 0 — for both the
-    // ask() (new conversation) and followUp() (existing conversation)
-    // branches sendFollowUp() dispatches to. ask()/followUp() themselves
-    // require a live provider (network), so this mirrors their internal
-    // effect via addUserMessage/addAssistantMessage, exactly like the
-    // test above.
-    void sendFollowUpEquivalent_stampsShotIdBeforeAskAndFollowUp()
-    {
-        QNetworkAccessManager nam;
-        Settings appSettings;
-        AIManager mgr(&nam, &appSettings);
-        AIConversation conv(&mgr);
-        conv.m_systemPrompt = "system";
-
-        // ask() branch: new conversation, overlay.shotId resolved (>0).
-        const qint64 overlayShotId1 = 555;
-        if (overlayShotId1 > 0)
-            conv.setShotIdForCurrentTurn(overlayShotId1);
-        conv.addUserMessage("first message");
-        conv.addAssistantMessage("first reply");
-        QCOMPARE(shotIdAt(conv, 0), overlayShotId1);
-        QCOMPARE(shotIdAt(conv, 1), overlayShotId1);
-
-        // followUp() branch: existing conversation, a later shot resolved.
-        const qint64 overlayShotId2 = 556;
-        if (overlayShotId2 > 0)
-            conv.setShotIdForCurrentTurn(overlayShotId2);
-        conv.addUserMessage("second message");
-        conv.addAssistantMessage("second reply");
-        QCOMPARE(shotIdAt(conv, 2), overlayShotId2);
-        QCOMPARE(shotIdAt(conv, 3), overlayShotId2);
-    }
-
-    // The QML guard (`if (overlay.shotId > 0)`) must skip the stamp for a
-    // free-form follow-up with no resolved shot — a stale/wrong id must
-    // NOT get attached, matching the guard's purpose in
-    // ConversationOverlay.qml's sendFollowUp().
-    void sendFollowUpEquivalent_unresolvedShotIdSkipsStamp()
-    {
-        QNetworkAccessManager nam;
-        Settings appSettings;
-        AIManager mgr(&nam, &appSettings);
-        AIConversation conv(&mgr);
-        conv.m_systemPrompt = "system";
-
-        const qint64 overlayShotId = 0;  // no resolved shot
-        if (overlayShotId > 0)
-            conv.setShotIdForCurrentTurn(overlayShotId);
-        conv.addUserMessage("general question");
-        conv.addAssistantMessage("general reply");
-
-        QCOMPARE(shotIdAt(conv, 0), qint64(0));
-        QCOMPARE(shotIdAt(conv, 1), qint64(0));
     }
 
     void aiConversation_recentAssistantTurns_skipsLegacyAndQuestionTurns()
@@ -3505,8 +3754,11 @@ private slots:
         sw.beanType = QStringLiteral("Type");
         sw.profileName = QStringLiteral("Profile");
         const QString key = mgr.switchConversationFor(mgr.conversation(), QVariant::fromValue(sw));
-        // The index entry exists (switchConversationFor added it) but the
-        // messages blob itself is garbage — simulating an interrupted write.
+        mgr.conversation()->addUserMessage(QStringLiteral("u"));
+        mgr.conversation()->addAssistantMessage(QStringLiteral("a"));
+        mgr.conversation()->saveToStorage();
+        // The index entry exists but the messages blob itself is garbage —
+        // simulating an interrupted write.
         settings.setValue(QStringLiteral("ai/conversations/") + key + "/messages",
                            QByteArrayLiteral("{not valid json"));
 
@@ -4359,6 +4611,7 @@ private slots:
         // copy — the ai_advisor_invoke path. Its array still carries 987654.
         QJsonArray onDisk = turnsWithShotIds({liveId, 987654});
         onDisk.append(QJsonObject{{"role", "user"}, {"content", "appended elsewhere"}});
+        onDisk.append(QJsonObject{{"role", "assistant"}, {"content", "answered elsewhere"}});
         settings.setValue("ai/conversations/" + key + "/messages",
                           QJsonDocument(onDisk).toJson(QJsonDocument::Compact));
         settings.sync();

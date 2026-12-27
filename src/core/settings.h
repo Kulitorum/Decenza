@@ -10,6 +10,7 @@
 #ifdef DECENZA_TESTING
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #endif
 // The domain sub-objects are INCLUDED, not forward-declared, so the QML-facing Q_PROPERTYs carry
 // their concrete types. Behind a `QObject*`:
@@ -132,8 +133,14 @@ public:
     // settings_<domain>.cpp still resolve the symbol.
     static QString testQSettingsPath()
     {
-        return QDir::tempPath() + QStringLiteral("/decenza_test_settings_%1.ini")
-            .arg(QCoreApplication::applicationPid());
+        // Process ids are reused, so an earlier run may have left a file at this path.
+        static const QString path = [] {
+            const QString p = QDir::tempPath() + QStringLiteral("/decenza_test_settings_%1.ini")
+                .arg(QCoreApplication::applicationPid());
+            QFile::remove(p);
+            return p;
+        }();
+        return path;
     }
 #endif
 

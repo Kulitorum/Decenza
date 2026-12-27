@@ -2733,80 +2733,119 @@ void TestCustomWidgetHtml::sharedSupportClosureResumesNativePopupQueueAfterLastM
 
 void TestCustomWidgetHtml::settingsConversationRetainsRefusedDraftAndProjectsUnsavedState()
 {
-    const QString source = readSource(QStringLiteral("/qml/pages/settings/SettingsAITab.qml"));
-    const QString send = liftFunction(source, QStringLiteral("function sendConversationMessage("));
-    const QString complete = liftFunction(source, QStringLiteral("function completeConversationSend("));
-    const QString discard = liftFunction(source, QStringLiteral("function discardConversationDraft("));
-    const auto dirty = QRegularExpression(QStringLiteral(
-        "readonly property bool browserHasUnsavedChanges:([^\\n]+\\n[^\\n]+)")).match(source);
-    QVERIFY(!send.isEmpty());
-    QVERIFY(!complete.isEmpty());
-    QVERIFY(dirty.hasMatch());
-    QVERIFY(!discard.isEmpty());
-    QString leaveTab = liftFunction(source, QStringLiteral("function requestLeave("));
-    QString confirmLeave = liftFunction(source, QStringLiteral("onDiscardClicked:"));
-    QVERIFY(!leaveTab.isEmpty());
-    QVERIFY(!confirmLeave.isEmpty());
+    const auto lifted = [](const QString& source, const QString& pattern) {
+        return QRegularExpression(pattern).match(source).captured(1);
+    };
+    const QString overlay = readSource(QStringLiteral("/qml/components/ConversationOverlay.qml"));
+    const QString overlayDirty = lifted(overlay, QStringLiteral(
+        "readonly property bool browserHasUnsavedChanges: (\\([\\s\\S]*?\\n    \\))"));
+    const QString sendPending = lifted(overlay, QStringLiteral("readonly property bool sendPending: ([^\\n]+)"));
+    const QString canSend = lifted(overlay, QStringLiteral("property bool canSend: ([\\s\\S]*?)\\n\\s*property"));
+    const QString send = liftFunction(overlay, QStringLiteral("function sendFollowUp("));
+    const QString discard = liftFunction(overlay, QStringLiteral("function discardDraft("));
+    QString completed = liftFunction(overlay, QStringLiteral("function onCompleted("));
+    QVERIFY(!overlayDirty.isEmpty() && !sendPending.isEmpty() && !canSend.isEmpty());
+    QVERIFY(!send.isEmpty() && !discard.isEmpty() && !completed.isEmpty());
+    completed.replace(QStringLiteral("function onCompleted("), QStringLiteral("function finish("));
+    const QString show = liftFunction(overlay, QStringLiteral("function showTranscript("));
+    QString editorClosed = liftFunction(overlay, QStringLiteral("onClosed: {"));
+    QVERIFY(!show.isEmpty() && editorClosed.contains(QStringLiteral("_pendingMessage")));
+    editorClosed.replace(QStringLiteral("onClosed:"), QStringLiteral("function closed()"));
+
+    const QString tab = readSource(QStringLiteral("/qml/pages/settings/SettingsAITab.qml"));
+    const QString tabDirty = lifted(tab, QStringLiteral(
+        "readonly property bool browserHasUnsavedChanges: ([^\\n]+)"));
+    const QString canDiscard = lifted(tab, QStringLiteral("canDiscard: ([^\\n]+)"));
+    const QString leaveTab = liftFunction(tab, QStringLiteral("function requestLeave("));
+    QString confirmLeave = liftFunction(tab, QStringLiteral("onDiscardClicked:"));
+    QVERIFY(!tabDirty.isEmpty() && !canDiscard.isEmpty() && !leaveTab.isEmpty() && !confirmLeave.isEmpty());
     confirmLeave.replace(QStringLiteral("onDiscardClicked:"), QStringLiteral("function discardConversationAndLeave()"));
-    QString handlers = send + QLatin1Char('\n') + complete + QLatin1Char('\n') + discard
-        + QLatin1Char('\n') + leaveTab + QLatin1Char('\n') + confirmLeave;
-    handlers.replace(QStringLiteral("ConversationSession"), QStringLiteral("session"));
-    handlers.replace(QStringLiteral("Keyboard"), QStringLiteral("keyboard"));
-    handlers.replace(QStringLiteral("TranslationManager"), QStringLiteral("translator"));
-    handlers.replace(QStringLiteral("AccessibilityManager"), QStringLiteral("accessibility"));
-    handlers.replace(QStringLiteral("AppShell"), QStringLiteral("shell"));
+
     const QString pageSource = readSource(QStringLiteral("/qml/pages/SettingsPage.qml"));
-    const auto projection = QRegularExpression(QStringLiteral(
-        "readonly property bool browserHasUnsavedChanges:\\s*([^\\n]+)")).match(pageSource);
-    QVERIFY(projection.hasMatch());
+    const QString pageDirty = lifted(pageSource, QStringLiteral(
+        "readonly property bool browserHasUnsavedChanges:\\s*([^\\n]+)"));
     QString itemChanged = liftFunction(pageSource, QStringLiteral("onItemChanged:"));
-    QVERIFY(!itemChanged.isEmpty());
+    const QString leave = liftFunction(pageSource, QStringLiteral("function handleBack("));
+    QVERIFY(!pageDirty.isEmpty() && !itemChanged.isEmpty() && !leave.isEmpty());
     itemChanged.replace(QStringLiteral(" as SettingsAITab"), QString());
-    QString leave = liftFunction(pageSource, QStringLiteral("function handleBack("));
-    leave.replace(QStringLiteral("Keyboard"), QStringLiteral("keyboard"));
-    leave.replace(QStringLiteral("AppShell"), QStringLiteral("shell"));
-    QQmlEngine engine;
-    QQmlComponent component(&engine);
-    component.setData(QStringLiteral(R"QML(
+
+    QString qml = QStringLiteral(R"QML(
         import QtQml
         import QtQuick
         QtObject {
             id: aiTab
-            property string pendingConversationSendRequestId: ""
-            property string pendingConversationSendText: ""
-            property string conversationRequestError: ""
-            readonly property bool browserHasUnsavedChanges: %1
-            property QtObject conversationInput: QtObject {
-                property string text: ""
-                property string preeditText: ""
-            }
-            property QtObject session: QtObject {
+            property QtObject sessionStub: QtObject {
+                id: session
                 property bool ready: true
                 property bool busy: false
-                property bool admitted: true
+                property var state: ({ transcript: "The chat opened before" })
                 property int calls: 0
                 function request(operation, fields) {
                     if (operation !== "sendMessage") throw Error("Unexpected operation")
-                    ++calls
-                    return admitted ? "send-" + calls : ""
+                    return "send-" + ++calls
                 }
             }
-            property QtObject keyboard: QtObject { function commit() {} }
-            property QtObject shell: settingsPage.shell
-            property QtObject conversationExitDialog: QtObject { function open() { ++settingsPage.exitPrompts } }
-            property QtObject translator: QtObject { function translate(key, fallback) { return fallback } }
-            property QtObject accessibility: QtObject { function announce(message, urgent) {} }
-            property Item settingsPage: Item {
+            property QtObject keyboardStub: QtObject { id: keyboard; function commit() {} function hide() {} }
+            property QtObject shellStub: QtObject {
+                id: shell
+                function backRequested() { ++settingsPage.backRequests }
+            }
+            property QtObject input: QtObject {
+                id: conversationInput
+                property string text: ""
+                property string preeditText: ""
+                property bool focus: false
+                %1
+            }
+            property QtObject row: QtObject { id: inputRow; property bool canSend: %2 }
+            property QtObject phoneInput: QtObject {
+                id: inputDialog
+                property bool visible: false
+                property string _pendingMessage: ""
+                %13
+            }
+            property QtObject phoneText: QtObject { id: inputDialogTextArea; property string text: "" }
+            property QtObject scroll: QtObject {
+                id: conversationFlickable
+                property real contentY: 0
+                property real contentHeight: 0
+                property real height: 0
+            }
+            property QtObject window: QtObject {
+                id: overlay
+                property bool contextLoading: false
+                property string _transcript: ""
+                property string _openRequestId: ""
+                property string _operationError: ""
+                property string _pendingSendRequestId: ""
+                property string _pendingSendText: ""
+                property var _pendingIntakeMetadataRequests: ({})
+                property var _unconfirmedIntakeMetadataByShot: ({})
+                property bool intakeVisible: false
+                property string intakeTasteBalance: ""
+                property string intakeTasteBody: ""
+                property int intakeOverall: 0
+                readonly property bool sendPending: %3
+                readonly property bool browserHasUnsavedChanges: %4
+                %5
+                %6
+            }
+            property QtObject conversation: null  // Built when Continue Chat is first tapped.
+            readonly property bool browserHasUnsavedChanges: %7
+            property QtObject exitDialog: QtObject {
+                id: conversationExitDialog
+                property bool canDiscard: %8
+                function open() { ++settingsPage.exitPrompts }
+            }
+            %9
+            property Item page: Item {
                 id: settingsPage
                 property QtObject conversationTab: null
                 property int tabCount: 0
                 property bool tabActive: false
                 property int backRequests: 0
                 property int exitPrompts: 0
-                property QtObject keyboard: aiTab.keyboard
-                property QtObject shell: QtObject { function backRequested() { ++settingsPage.backRequests } }
-                property QtObject exitDialog: QtObject { function open() { ++settingsPage.exitPrompts } }
-                readonly property bool browserHasUnsavedChanges: %2
+                readonly property bool browserHasUnsavedChanges: %10
                 Repeater {
                     model: settingsPage.tabCount
                     Loader {
@@ -2818,80 +2857,112 @@ void TestCustomWidgetHtml::settingsConversationRetainsRefusedDraftAndProjectsUns
                                 function requestLeave() { aiTab.requestLeave() }
                             }
                         }
-                        %4
+                        %11
                     }
                 }
-                %5
+                %12
             }
-            %3
         }
-    )QML").arg(dirty.captured(1), projection.captured(1), handlers, itemChanged, leave).toUtf8(), QUrl());
+    )QML").arg(send, canSend, sendPending, overlayDirty, discard, completed + QLatin1Char('\n') + show,
+               tabDirty, canDiscard)
+          .arg(leaveTab + QLatin1Char('\n') + confirmLeave, pageDirty, itemChanged, leave)
+          .arg(editorClosed);
+    qml.replace(QStringLiteral("ConversationSession"), QStringLiteral("session"));
+    qml.replace(QStringLiteral("Keyboard."), QStringLiteral("keyboard."));
+    qml.replace(QStringLiteral("AppShell"), QStringLiteral("shell"));
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(qml.toUtf8(), QUrl());
     std::unique_ptr<QObject> object(component.create());
     QVERIFY2(object, qPrintable(component.errorString()));
-    auto* input = object->property("conversationInput").value<QObject*>();
-    auto* session = object->property("session").value<QObject*>();
-    auto* page = object->property("settingsPage").value<QObject*>();
-    QVERIFY(input && session && page);
-    QVERIFY(!page->property("browserHasUnsavedChanges").toBool());
-    QVERIFY(input->setProperty("text", QStringLiteral("Draft before lazy tab creation")));
-    QVERIFY(page->setProperty("tabCount", 1));
-    QVERIFY(!page->property("browserHasUnsavedChanges").toBool());
-    QVERIFY(page->setProperty("tabActive", true));
-    QTRY_VERIFY(page->property("browserHasUnsavedChanges").toBool());
+    auto* input = object->property("input").value<QObject*>();
+    auto* session = object->property("sessionStub").value<QObject*>();
+    auto* window = object->property("window").value<QObject*>();
+    auto* page = object->property("page").value<QObject*>();
+    QVERIFY(input && session && window && page);
+    const auto dirty = [&] { return page->property("browserHasUnsavedChanges").toBool(); };
     const auto sendMessage = [&] {
         QVariant result;
-        if (!QMetaObject::invokeMethod(object.get(), "sendConversationMessage", Q_RETURN_ARG(QVariant, result))) return false;
-        return result.toBool();
+        return QMetaObject::invokeMethod(input, "sendFollowUp", Q_RETURN_ARG(QVariant, result))
+            && result.toBool();
     };
     const auto finish = [&](const QString& id, bool success) {
-        QVariant result;
-        if (!QMetaObject::invokeMethod(object.get(), "completeConversationSend", Q_RETURN_ARG(QVariant, result),
-                Q_ARG(QVariant, id), Q_ARG(QVariant, QStringLiteral("sendMessage")), Q_ARG(QVariant, success))) return false;
-        return result.toBool();
+        return QMetaObject::invokeMethod(window, "finish", Q_ARG(QVariant, id),
+            Q_ARG(QVariant, QStringLiteral("sendMessage")), Q_ARG(QVariant, success),
+            Q_ARG(QVariant, QVariantMap()), Q_ARG(QVariant, success ? QString() : QStringLiteral("busy")));
     };
+
+    // Until its own chat has opened, the window does not show the one opened before it.
+    for (const QString& operation : {QStringLiteral("openShot"), QStringLiteral("loadMostRecent")}) {
+        QVERIFY(window->setProperty("_openRequestId", QStringLiteral("open-1")));
+        QVERIFY(QMetaObject::invokeMethod(window, "showTranscript"));
+        QCOMPARE(window->property("_transcript").toString(), QString());
+        QVERIFY(session->setProperty("state", QVariantMap{{QStringLiteral("transcript"), operation}}));
+        QVERIFY(QMetaObject::invokeMethod(window, "finish", Q_ARG(QVariant, QStringLiteral("open-1")),
+            Q_ARG(QVariant, operation), Q_ARG(QVariant, true),
+            Q_ARG(QVariant, QVariantMap()), Q_ARG(QVariant, QString())));
+        QCOMPARE(window->property("_transcript").toString(), operation);
+    }
+
+    QVERIFY(!dirty());
+    QVERIFY(object->setProperty("conversation", QVariant::fromValue(window)));
     QVERIFY(input->setProperty("text", QStringLiteral("Keep this question")));
-    QVERIFY(page->property("browserHasUnsavedChanges").toBool());
+    QVERIFY(page->setProperty("tabCount", 1));
+    QVERIFY(!dirty());
+    QVERIFY(page->setProperty("tabActive", true));
+    QTRY_VERIFY(dirty());
+
+    // Sent: still unsaved, and neither sent twice nor discarded, until the app has replied.
     QVERIFY(sendMessage());
     QVERIFY(input->property("text").toString().isEmpty());
-    QVERIFY(page->property("browserHasUnsavedChanges").toBool());
+    QVERIFY(dirty());
+    QVERIFY(input->setProperty("text", QStringLiteral("Too soon")));
     QVERIFY(!sendMessage());
+    QVERIFY(input->setProperty("text", QString()));
     QCOMPARE(session->property("calls").toInt(), 1);
     QVERIFY(QMetaObject::invokeMethod(page, "handleBack"));
     QCOMPARE(page->property("exitPrompts").toInt(), 1);
-    QCOMPARE(page->property("backRequests").toInt(), 0);
     QVERIFY(QMetaObject::invokeMethod(object.get(), "discardConversationAndLeave"));
-    QCOMPARE(page->property("backRequests").toInt(), 0); // A pending request cannot be discarded.
-    QVERIFY(!finish(QStringLiteral("other-overlay"), false));
-    QCOMPARE(object->property("pendingConversationSendRequestId").toString(), QStringLiteral("send-1"));
+    QCOMPARE(page->property("backRequests").toInt(), 0);
+    QVERIFY(finish(QStringLiteral("another-window"), true));
+    QVERIFY(window->property("sendPending").toBool());
+
+    // Refused: the question comes back, unless a newer one is being written.
     QVERIFY(finish(QStringLiteral("send-1"), false));
     QCOMPARE(input->property("text").toString(), QStringLiteral("Keep this question"));
-    QVERIFY(!object->property("conversationRequestError").toString().isEmpty());
-    QVERIFY(page->property("browserHasUnsavedChanges").toBool());
+    QVERIFY(!window->property("_operationError").toString().isEmpty());
     QVERIFY(sendMessage());
     QVERIFY(input->setProperty("text", QStringLiteral("Newer draft")));
     QVERIFY(finish(QStringLiteral("send-2"), false));
     QCOMPARE(input->property("text").toString(), QStringLiteral("Newer draft"));
     QVERIFY(sendMessage());
     QVERIFY(finish(QStringLiteral("send-3"), true));
-    QVERIFY(!page->property("browserHasUnsavedChanges").toBool());
+    QVERIFY(!dirty());
     QVERIFY(input->setProperty("preeditText", QStringLiteral("Composing")));
-    QVERIFY(page->property("browserHasUnsavedChanges").toBool());
+    QVERIFY(dirty());
     QVERIFY(input->setProperty("preeditText", QString()));
     QVERIFY(input->setProperty("text", QStringLiteral("Offline draft")));
     QVERIFY(session->setProperty("ready", false));
     QVERIFY(!sendMessage());
     QCOMPARE(input->property("text").toString(), QStringLiteral("Offline draft"));
-    QVERIFY(session->setProperty("ready", true));
-    QVERIFY(session->setProperty("admitted", false));
-    QVERIFY(!sendMessage());
-    QCOMPARE(input->property("text").toString(), QStringLiteral("Offline draft"));
-    QVERIFY(page->property("browserHasUnsavedChanges").toBool());
+
     QVERIFY(QMetaObject::invokeMethod(page, "handleBack"));
     QCOMPARE(page->property("backRequests").toInt(), 0);
     QVERIFY(QMetaObject::invokeMethod(object.get(), "discardConversationAndLeave"));
     QCOMPARE(page->property("backRequests").toInt(), 1);
     QVERIFY(input->property("text").toString().isEmpty());
-    QVERIFY(!page->property("browserHasUnsavedChanges").toBool());
+    QVERIFY(!dirty());
+
+    // Closing the phone's editor keeps what was typed.
+    auto* editor = object->property("phoneInput").value<QObject*>();
+    auto* editorText = object->property("phoneText").value<QObject*>();
+    QVERIFY(editor && editorText);
+    QVERIFY(editorText->setProperty("text", QStringLiteral("Typed on a phone")));
+    QVERIFY(QMetaObject::invokeMethod(editor, "closed"));
+    QCOMPARE(input->property("text").toString(), QStringLiteral("Typed on a phone"));
+    QVERIFY(dirty());
+    QVERIFY(input->setProperty("text", QString()));
     QVERIFY(page->setProperty("tabActive", false));
     QTRY_VERIFY(page->property("conversationTab").value<QObject*>() == nullptr);
 }
@@ -3250,7 +3321,10 @@ void TestCustomWidgetHtml::layoutChipsMoveOnlyWhereTheyAreDropped()
     QCOMPARE(drag(a0, {a1, at("b", 1, 0.5), QPoint(a1.x(), 380)}), QString());
     QCOMPARE(order("a"), QStringLiteral("a0,a1"));
     QCOMPARE(order("b"), QStringLiteral("b0,b1,b2"));
-    // Dropped in its own bar's empty space, past its neighbour.
+    // Dropped in its own bar's empty space, past its neighbour. That neighbour is still sliding
+    // back from the last drag, and a press before it settles picks it up instead.
+    QTRY_COMPARE(at("a", 0, 0.5), a0);
+    QTRY_COMPARE(at("a", 1, 0.5), a1);
     QCOMPARE(drag(a0, {a1, QPoint(500, a1.y())}), QStringLiteral("topLeft 0>1"));
 }
 

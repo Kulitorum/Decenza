@@ -1028,6 +1028,7 @@ target_link_libraries(decenza_beanuicontracttestlib PUBLIC Qt6::RemoteObjects)
 
 add_decenza_test(tst_aimanager
     tst_aimanager.cpp
+    mocks/MockTransport.h
     ${CMAKE_SOURCE_DIR}/src/remote/beanuiservicesource.cpp
     ${CMAKE_SOURCE_DIR}/src/remote/beanuiservicesource.h
     ${CMAKE_SOURCE_DIR}/src/remote/conversationsessionsource.cpp
@@ -1037,7 +1038,7 @@ add_decenza_test(tst_aimanager
     ${CMAKE_BINARY_DIR}/version_code.cpp
     $<TARGET_OBJECTS:decenza_testairesources>
 )
-target_link_libraries(tst_aimanager PRIVATE decenza_aimanagertestlib decenza_serviceoperationtestlib
+target_link_libraries(tst_aimanager PRIVATE decenza_aimanagertestlib decenza_advisornextshotlib decenza_serviceoperationtestlib
     decenza_filebundletestlib
     decenza_conversationsessioncontracttestlib decenza_beanbaselib
     decenza_communitysettingslib decenza_baglinktestlib decenza_beanuicontracttestlib Qt6::RemoteObjects)
@@ -1362,6 +1363,13 @@ target_link_libraries(decenza_aiproviderlib PUBLIC decenza_testlib)
 add_library(decenza_shotcomparisonlib STATIC ${CMAKE_SOURCE_DIR}/src/history/shotcomparison.cpp)
 set_target_properties(decenza_shotcomparisonlib PROPERTIES AUTOMOC ON AUTOMOC_PATH_PREFIX OFF)
 target_link_libraries(decenza_shotcomparisonlib PUBLIC decenza_testlib)
+
+# The advisor's "Update next shot" (tst_profilemanager, tst_aimanager).
+add_library(decenza_advisornextshotlib STATIC
+    ${CMAKE_SOURCE_DIR}/src/ai/advisornextshot.h
+    ${CMAKE_SOURCE_DIR}/src/ai/advisornextshot.cpp)
+set_target_properties(decenza_advisornextshotlib PROPERTIES AUTOMOC ON AUTOMOC_PATH_PREFIX OFF)
+target_link_libraries(decenza_advisornextshotlib PUBLIC decenza_profilelib decenza_shotcomparisonlib)
 
 add_library(decenza_dialingblockslib STATIC ${CMAKE_SOURCE_DIR}/src/ai/dialing_blocks.cpp)
 set_target_properties(decenza_dialingblockslib PROPERTIES AUTOMOC ON AUTOMOC_PATH_PREFIX OFF)
@@ -1836,7 +1844,7 @@ add_decenza_test(tst_profilemanager
     ${CMAKE_SOURCE_DIR}/src/core/fddiagnostics.cpp
     ${CMAKE_BINARY_DIR}/version_code.cpp
 )
-target_link_libraries(tst_profilemanager PRIVATE decenza_memorymonitortestlib decenza_webdebugloggerlib decenza_profilelib decenza_shotlib Qt6::Qml)
+target_link_libraries(tst_profilemanager PRIVATE decenza_memorymonitortestlib decenza_webdebugloggerlib decenza_advisornextshotlib decenza_profilelib decenza_shotlib Qt6::Qml)
 
 # --- tst_profileeditorapppath: D-Flow/A-Flow profile editing through the path a USER takes ---
 # Companion to tst_profileeditorparity, which exercises ProfileGenerator and
@@ -1870,6 +1878,7 @@ target_sources(tst_tclimport PRIVATE ${PROFILES_QRC})
 # the built-in resource it warns, and QTest::failOnWarning turns that into a
 # failure unrelated to anything under test.
 target_sources(tst_profileeditorapppath PRIVATE ${PROFILES_QRC})
+target_sources(tst_aimanager PRIVATE ${PROFILES_QRC})
 # ProfileShapeIndex builds its shape index from :/profiles/*.json, so the shape
 # resolution tests need the built-ins present. Attached here rather than at the
 # target's own definition because PROFILES_QRC is declared further down this

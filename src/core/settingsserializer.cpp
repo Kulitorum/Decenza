@@ -310,6 +310,8 @@ QJsonObject SettingsSerializer::exportToJson(Settings* settings, bool includeSen
         ai["openrouterApiKey"] = aiSettings->openrouterApiKey();
     }
     ai["providerModels"] = aiSettings->providerModels();
+    ai["tasteIntakeOnAsk"] = aiSettings->tasteIntakeOnAsk();
+    ai["remindNextShotChanges"] = aiSettings->remindNextShotChanges();
     root["ai"] = ai;
 
     // DYE (Describe Your Espresso) metadata. Bean identity fields (brand,
@@ -795,6 +797,9 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
             aiSettings->setOpenrouterApiKey(ai["openrouterApiKey"].toString());
         }
         if (ai["providerModels"].isObject()) aiSettings->setProviderModels(ai["providerModels"].toObject());
+        if (ai.contains("tasteIntakeOnAsk")) aiSettings->setTasteIntakeOnAsk(ai["tasteIntakeOnAsk"].toBool());
+        if (ai.contains("remindNextShotChanges"))
+            aiSettings->setRemindNextShotChanges(ai["remindNextShotChanges"].toBool());
     }
 
     // DYE metadata. Bean identity fields (beanBrand/beanType/roastDate/

@@ -1052,9 +1052,11 @@ private slots:
         conversationSettings.setValue(QStringLiteral("ai/conversations/zip-existing/messages"), QByteArrayLiteral("[]"));
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(
             QStringLiteral(".*SettingsSerializer.*importFromJson replacing.*favorites.*")));
+        QSignalSpy conversations(&manager, &DatabaseBackupManager::conversationsRestored);
         QVERIFY(manager.restoreBackupFile(created.first().first().toString(),
                                           false, true, true, true, true));
         QTRY_COMPARE_WITH_TIMEOUT(restored.size(), 2, 10000);
+        QCOMPARE(conversations.size(), 1);
         QCOMPARE(failed.size(), 0);
         QCOMPARE(settings.scaleAddress(), QStringLiteral("uploaded-zip-scale"));
         conversationSettings.sync();

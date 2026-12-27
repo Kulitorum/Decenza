@@ -201,6 +201,8 @@ NativeSettingsPreferencesSource::NativeSettingsPreferencesSource(Settings& setti
             [changed] { changed(QStringLiteral("ai")); });
     connect(m_settings.ai(), &SettingsAI::tasteIntakeOnAskChanged, this,
             [changed] { changed(QStringLiteral("ai")); });
+    connect(m_settings.ai(), &SettingsAI::remindNextShotChangesChanged, this,
+            [changed] { changed(QStringLiteral("ai")); });
     auto* mcp = m_settings.mcp();
     connect(mcp, &SettingsMcp::mcpEnabledChanged, this, [changed] { changed(QStringLiteral("mcp")); });
     connect(mcp, &SettingsMcp::mcpAccessLevelChanged, this, [changed] { changed(QStringLiteral("mcp")); });
@@ -476,6 +478,7 @@ QVariantMap NativeSettingsPreferencesSource::capturePreferences() const
     result.insert(QStringLiteral("ai.anthropicEndpoint"), ai->anthropicEndpoint());
     result.insert(QStringLiteral("ai.providerModels"), ai->providerModels().toVariantMap());
     result.insert(QStringLiteral("ai.tasteIntakeOnAsk"), ai->tasteIntakeOnAsk());
+    result.insert(QStringLiteral("ai.remindNextShotChanges"), ai->remindNextShotChanges());
 
     const auto* mcp = m_settings.mcp();
     result.insert(QStringLiteral("mcp.mcpEnabled"), mcp->mcpEnabled());
@@ -1036,6 +1039,10 @@ bool NativeSettingsPreferencesSource::validateAndApply(const QString& domain,
         if (name == QLatin1String("tasteIntakeOnAsk")) {
             if (!exactBool(value, &boolValue)) { *reason = QStringLiteral("invalidValue"); return false; }
             ai->setTasteIntakeOnAsk(boolValue); return true;
+        }
+        if (name == QLatin1String("remindNextShotChanges")) {
+            if (!exactBool(value, &boolValue)) { *reason = QStringLiteral("invalidValue"); return false; }
+            ai->setRemindNextShotChanges(boolValue); return true;
         }
         if (name == QLatin1String("ollamaModel")) {
             if (value.metaType().id() != QMetaType::QString || value.toString().size() > 160) {

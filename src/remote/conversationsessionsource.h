@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ai/advisornextshot.h"
 #include "rep_conversationsession_source.h"
 
 #include <QHash>
@@ -16,8 +17,8 @@ class ConversationSessionSource final : public ConversationSessionStateSimpleSou
 {
     Q_OBJECT
 public:
-    explicit ConversationSessionSource(AIManager& manager, ShotHistoryStorage* shotHistory,
-                                       QObject* parent = nullptr);
+    ConversationSessionSource(AIManager& manager, AdvisorNextShot& nextShot,
+                              ShotHistoryStorage* shotHistory, QObject* parent = nullptr);
     void openClient(const QString& clientId);
 
     // The native window keeps its existing AIConversation object. This binds
@@ -33,6 +34,9 @@ public:
     void clear(QString clientId, QString requestId) override;
     void dismissShot(QString clientId, QString requestId) override;
     void save(QString clientId, QString requestId) override;
+    void updateNextShot(QString clientId, QString requestId, QString offerId) override;
+    void undoNextShot(QString clientId, QString requestId) override;
+    void acknowledgeNextShot(QString clientId, QString requestId) override;
     void archive(QString clientId, QString requestId, QString operation, QVariantMap fields) override;
     void closeClient(QString clientId) override;
 
@@ -49,12 +53,17 @@ private:
         qint64 shotId = 0;
         QString shotLabel;
         QString beverageType = QStringLiteral("espresso");
-        QString pendingShotSummary;
+        QString pendingShotSummary;  // Kept until a question about the shot has been answered.
         bool isMistakeShot = false;
         bool contextLoading = false;
         bool tasteIntakeEnabled = false;
         bool native = false;
         bool closeWhenIdle = false;
+        // The setup the next shot must share for advice to be offered: that of the shot the window
+        // was opened for, or in Continue Chat of the last shot named in the conversation.
+        QString setupKey;
+        qint64 setupRecipeId = 0;
+        bool repliedSinceOpened = false;
         quint64 contextGeneration = 0;
         QPointer<AIConversation> contextConversation;
         QString contextRequestId;
@@ -62,7 +71,7 @@ private:
     };
     struct PendingShotLoad {
         QString clientId;
-        QString requestId;
+        QString requestId;  // empty for the shot Continue Chat is about, which no client waits for
         QPointer<AIConversation> conversation;
         quint64 generation = 0;
         qint64 shotId = 0;
@@ -73,6 +82,7 @@ private:
 
     Session* ensureSession(const QString& clientId);
     void attachConversation(const QString& clientId, AIConversation* conversation);
+    AdvisorNextShot::Advice adviceFor(const Session& session) const;
     QVariantMap stateFor(const Session& session) const;
     void publishState(const QString& clientId);
     void finish(const QString& clientId, const QString& requestId,
@@ -81,6 +91,9 @@ private:
     void fail(const QString& clientId, const QString& requestId,
               const QString& operation, const QString& reason);
     void contextReady(AIConversation* conversation);
+    void includeShot(Session& session);
+    void setSetupShot(Session& session, const QVariantMap& shot);
+    void nextShotChanged();
     void storedShotReady(const QString& internalRequestId, qint64 shotId,
                          const QVariantMap& shot, const QString& reason);
     void prepareShotConversation(const QString& clientId, const QString& requestId,
@@ -94,6 +107,7 @@ private:
     void endRequest(const QString& clientId, const QString& requestId);
 
     AIManager& m_manager;
+    AdvisorNextShot& m_nextShot;
     QSet<QString> m_openClients;
     QPointer<ShotHistoryStorage> m_shotHistory;
     QString m_nativeSessionId;

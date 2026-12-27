@@ -1763,7 +1763,7 @@ private slots:
                  QStringLiteral("unclear"));
         sn["targetWeightG"] = QStringLiteral("32");
         QTest::ignoreMessage(QtWarningMsg,
-            QRegularExpression("targetWeightG is not a JSON number"));
+            QRegularExpression("cannot score targetWeightG"));
         QCOMPARE(adherenceForStructured("adh_yield_string", sn, "9.0", "9.0",
                                         18, 18, 0, 0, 36, 32),
                  QStringLiteral("unclear"));
@@ -1880,12 +1880,12 @@ private slots:
     // version of this fix produced the second one.
     void recentAdvice_proseGrinderSettingIsUnclear()
     {
-        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("grinderSetting is prose"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("cannot score grinderSetting"));
         // User DID move — still unknowable, because the advice named no value.
         QCOMPARE(adherenceFor("adh_prose_moved", "a touch coarser than 9", "9.0", "8.75"),
                  QStringLiteral("unclear"));
 
-        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("grinderSetting is prose"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("cannot score grinderSetting"));
         // User did NOT move. Same verdict — the point is that the recommendation
         // is unscoreable, so the follow-up shot cannot change the answer. If this
         // case ever diverges from the one above, scoring is reading the seeded
@@ -1933,7 +1933,7 @@ private slots:
     void recentAdvice_numericJsonGrinderSettingIsUnclear()
     {
         QTest::ignoreMessage(QtWarningMsg,
-            QRegularExpression("grinderSetting is not a JSON string"));
+            QRegularExpression("cannot score grinderSetting"));
         QCOMPARE(adherenceFor("adh_numeric_json", QJsonValue(8.75), "9.0", "9.0"),
                  QStringLiteral("unclear"));
     }
@@ -1945,7 +1945,7 @@ private slots:
     // surviving in the one shape the prose tests didn't cover.
     void recentAdvice_singleWordProseIsUnclear()
     {
-        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("grinderSetting is prose"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("cannot score grinderSetting"));
         QCOMPARE(adherenceFor("adh_word_prose", "coarser", "9.0", "8.75"),
                  QStringLiteral("unclear"));
     }
@@ -1981,7 +1981,7 @@ private slots:
         sn["rpm"] = QStringLiteral("1400");            // string, not number
 
         QTest::ignoreMessage(QtWarningMsg,
-            QRegularExpression("rpm is not a JSON number"));
+            QRegularExpression("cannot score rpm"));
         QCOMPARE(adherenceForStructured("adh_rpm_string", sn, "9.0", "9.0"),
                  QStringLiteral("unclear"));
     }
@@ -1994,7 +1994,7 @@ private slots:
         sn.remove(QStringLiteral("grinderSetting"));
         sn["rpm"] = 0;
 
-        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("rpm is 0"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("cannot score rpm"));
         QCOMPARE(adherenceForStructured("adh_rpm_zero", sn, "9.0", "9.0"),
                  QStringLiteral("unclear"));
     }

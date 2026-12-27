@@ -1,4 +1,5 @@
 #include "core/diagnosticlogging.h"
+#include "advisedvalue.h"
 #include "dialing_blocks.h"
 #include "dialing_helpers.h"
 #include "shotsummarizer.h"
@@ -547,106 +548,6 @@ using ShotComparison::kDoseToleranceG;
 using ShotComparison::kYieldToleranceG;
 using ShotComparison::kRpmTolerance;
 
-// What a `structuredNext` field asks of adherence scoring. The fields are
-// authored by an LLM, so "the model recommended something we can check" is not
-// a given and must be a distinct state from "recommended nothing".
-enum class RecommendationKind {
-    None,         // field absent, or explicitly empty — nothing was asked for
-    Scoreable,    // a value we can compare against the shot
-    Unscoreable,  // something was asked for, but not in a form we can check
-};
-
-// Models do write prose here ("a touch coarser than 9", GPT-5.6 Terra and
-// GPT-5.4 mini, observed live 2026-07-30), and prose cannot be scored.
-//
-//   1. Whitespace does NOT mean prose: every Eureka Mignon and 1Zpresso entry
-//      uses compound notation, written "1 + 4" as readily as "1+4".
-//      GrinderAliases::looksLikeSetting() is the shared authority for the
-//      syntax, and grinderMatches() compares through the same header.
-//   2. The JSON type is not guaranteed. A model may emit an unquoted
-//      `"grinderSetting": 4.75`, and QJsonValue::toString() returns a null
-//      QString for a non-string (qtbase/src/corelib/serialization/qjsonvalue.cpp:776).
-//      Read as "no grind change", grinderMatches()' isEmpty() early-out would
-//      score it as followed.
-RecommendationKind classifyGrinderRecommendation(const QJsonObject& sn,
-                                                 QString& outRecommended)
-{
-    outRecommended.clear();
-    if (!sn.contains(QStringLiteral("grinderSetting")))
-        return RecommendationKind::None;
-
-    const QJsonValue v = sn.value(QStringLiteral("grinderSetting"));
-    if (!v.isString()) {
-        DIAG_WARN(AI, "dialing_blocks") << "computeAdherence: grinderSetting is not a JSON string (type"
-                   << int(v.type()) << ") — cannot score it";
-        return RecommendationKind::Unscoreable;
-    }
-
-    // Trim before anything else: a padded "4.75 " is the same dial position as
-    // "4.75", and grinderMatches() compares against untrimmed database values.
-    const QString s = v.toString().trimmed();
-    if (s.isEmpty())
-        return RecommendationKind::None;   // explicit "grind unchanged"
-
-    if (!GrinderAliases::looksLikeSetting(s)) {
-        DIAG_WARN(AI, "dialing_blocks") << "computeAdherence: grinderSetting is prose, not a setting —"
-                   << "cannot score it:" << s;
-        return RecommendationKind::Unscoreable;
-    }
-
-    outRecommended = s;
-    return RecommendationKind::Scoreable;
-}
-
-// rpm, doseG, targetWeightG. QJsonValue::toInt() returns 0 for a JSON string ("rpm":
-// "1400"), for null, and for a model that writes 0 meaning "unchanged" against
-// the schema's OMIT; read as 0, a malformed value scored "followed". Fail
-// closed to Unscoreable.
-RecommendationKind classifyPositiveNumberField(const QJsonObject& sn, const char* key,
-                                               double& outValue)
-{
-    outValue = 0.0;
-    const QString k = QString::fromLatin1(key);
-    if (!sn.contains(k))
-        return RecommendationKind::None;
-
-    const QJsonValue v = sn.value(k);
-    if (!v.isDouble()) {
-        DIAG_WARN(AI, "dialing_blocks") << "computeAdherence:" << key << "is not a JSON number (type"
-                   << int(v.type()) << ") — cannot score it";
-        return RecommendationKind::Unscoreable;
-    }
-    const double d = v.toDouble();
-    if (d <= 0.0) {
-        DIAG_WARN(AI, "dialing_blocks") << "computeAdherence:" << key << "is" << d
-                   << "— not a usable recommendation, cannot score it";
-        return RecommendationKind::Unscoreable;
-    }
-    outValue = d;
-    return RecommendationKind::Scoreable;
-}
-
-RecommendationKind classifyStringField(const QJsonObject& sn, const char* key,
-                                       QString& outValue)
-{
-    outValue.clear();
-    const QString k = QString::fromLatin1(key);
-    if (!sn.contains(k))
-        return RecommendationKind::None;
-
-    const QJsonValue v = sn.value(k);
-    if (!v.isString()) {
-        DIAG_WARN(AI, "dialing_blocks") << "computeAdherence:" << key << "is not a JSON string (type"
-                   << int(v.type()) << ") — cannot score it";
-        return RecommendationKind::Unscoreable;
-    }
-    const QString s = v.toString().trimmed();
-    if (s.isEmpty())
-        return RecommendationKind::None;   // explicit "unchanged"
-    outValue = s;
-    return RecommendationKind::Scoreable;
-}
-
 // A no-movement
 // shot is NOT "followed" even when the recommendation was within tolerance of
 // where the user already was.
@@ -734,15 +635,16 @@ QString computeAdherence(const QJsonObject& sn, const ShotProjection& actual,
 
     // EVERY field goes through a classify step, folded in here, so a new field
     // added below without one looks obviously wrong.
-    const auto fold = [&](RecommendationKind kind, auto&& scoreIt) {
+    using Kind = AdvisedValue::Kind;
+    const auto fold = [&](Kind kind, auto&& scoreIt) {
         switch (kind) {
-        case RecommendationKind::None:
+        case Kind::None:
             break;
-        case RecommendationKind::Unscoreable:
+        case Kind::Unusable:
             anyRecommendation = true;   // something WAS asked for
             anyUnscoreable = true;
             break;
-        case RecommendationKind::Scoreable:
+        case Kind::Usable:
             anyRecommendation = true;
             ++total;
             if (scoreIt()) ++matched;
@@ -750,37 +652,44 @@ QString computeAdherence(const QJsonObject& sn, const ShotProjection& actual,
         }
     };
 
+    const auto checked = [&](Kind kind, const char* key) {
+        if (kind == Kind::Unusable)
+            DIAG_WARN(AI, "dialing_blocks") << "computeAdherence: cannot score" << key
+                                            << sn.value(QLatin1StringView(key));
+        return kind;
+    };
+
     QString recommendedGrind;
-    fold(classifyGrinderRecommendation(sn, recommendedGrind), [&] {
+    fold(checked(AdvisedValue::grind(sn, recommendedGrind), "grinderSetting"), [&] {
         return grinderMatches(recommendedGrind, actual.grinderSetting, prior.grinderSetting);
     });
 
     double recommendedRpm = 0.0;
-    fold(classifyPositiveNumberField(sn, "rpm", recommendedRpm), [&] {
+    fold(checked(AdvisedValue::number(sn, "rpm", recommendedRpm), "rpm"), [&] {
         return rpmMatches(static_cast<int>(recommendedRpm),
                           static_cast<int>(actual.rpm), static_cast<int>(prior.rpm));
     });
 
     double recommendedDose = 0.0;
-    fold(classifyPositiveNumberField(sn, "doseG", recommendedDose), [&] {
+    fold(checked(AdvisedValue::number(sn, "doseG", recommendedDose), "doseG"), [&] {
         return numberMatches(recommendedDose, actual.doseWeightG, prior.doseWeightG,
                              kDoseToleranceG);
     });
 
     double recommendedYield = 0.0;
-    RecommendationKind yieldKind = classifyPositiveNumberField(sn, "targetWeightG", recommendedYield);
+    Kind yieldKind = checked(AdvisedValue::number(sn, "targetWeightG", recommendedYield), "targetWeightG");
     // The effective target, as dialInSessions showed the model. A shot with no
     // known target cannot show whether the yield moved.
-    const double actualTarget = yieldKind == RecommendationKind::Scoreable ? effectiveTargetWeightG(actual) : 0.0;
-    const double priorTarget = yieldKind == RecommendationKind::Scoreable ? effectiveTargetWeightG(prior) : 0.0;
-    if (yieldKind == RecommendationKind::Scoreable && (actualTarget <= 0.0 || priorTarget <= 0.0))
-        yieldKind = RecommendationKind::Unscoreable;
+    const double actualTarget = yieldKind == Kind::Usable ? effectiveTargetWeightG(actual) : 0.0;
+    const double priorTarget = yieldKind == Kind::Usable ? effectiveTargetWeightG(prior) : 0.0;
+    if (yieldKind == Kind::Usable && (actualTarget <= 0.0 || priorTarget <= 0.0))
+        yieldKind = Kind::Unusable;
     fold(yieldKind, [&] {
         return numberMatches(recommendedYield, actualTarget, priorTarget, kYieldToleranceG);
     });
 
     QString recommendedProfile;
-    fold(classifyStringField(sn, "profileTitle", recommendedProfile), [&] {
+    fold(checked(AdvisedValue::text(sn, "profileTitle", recommendedProfile), "profileTitle"), [&] {
         // ShotProjection's profile_name is the title, matching profileTitle.
         return recommendedProfile == actual.profileName
             && recommendedProfile != prior.profileName;

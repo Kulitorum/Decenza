@@ -117,6 +117,7 @@ set(shared_qml_files
     CommunitySuggestionsCard.qml BeanSuggestionsDialog.qml
     ConversationOverlay.qml
     ConversationArchiveDialog.qml
+    NextShotStrip.qml NextShotReminderDialog.qml ValueText.js
     DecentUploadStatus.qml
     ExpandableTextArea.qml
     GraphChip.qml

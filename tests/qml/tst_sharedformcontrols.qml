@@ -1967,7 +1967,7 @@ TestCase {
         const before = MarkdownRenderer.calls()
         for (let i = 0; i < 100; ++i) {
             view.state = { transcript: "Saved advice", busy: i % 2 === 0,
-                           hasSavedConversation: i % 3 === 0, messageCount: i }
+                           canRetry: i % 3 === 0, messageCount: i }
             compare(view.overlayContent, "Saved advice")
             compare(view.settingsContent, view.overlayContent)
         }

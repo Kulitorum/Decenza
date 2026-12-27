@@ -2,6 +2,7 @@
 #include "settings.h"
 #include "core/applogging.h"
 
+#include <QJsonDocument>
 #include <QUrl>
 
 namespace {
@@ -153,6 +154,30 @@ void SettingsAI::setTasteIntakeOnAsk(bool enabled) {
     if (tasteIntakeOnAsk() != enabled) {
         m_settings.setValue("ai/tasteIntakeOnAsk", enabled);
         emit tasteIntakeOnAskChanged();
+    }
+}
+
+bool SettingsAI::remindNextShotChanges() const {
+    return m_settings.value("ai/remindNextShotChanges", true).toBool();
+}
+
+void SettingsAI::setRemindNextShotChanges(bool enabled) {
+    if (remindNextShotChanges() != enabled) {
+        m_settings.setValue("ai/remindNextShotChanges", enabled);
+        if (!enabled)
+            setNextShotReminder({});
+        emit remindNextShotChangesChanged();
+    }
+}
+
+QJsonObject SettingsAI::nextShotReminder() const {
+    return QJsonDocument::fromJson(m_settings.value("ai/nextShotReminder").toByteArray()).object();
+}
+
+void SettingsAI::setNextShotReminder(const QJsonObject& reminder) {
+    if (nextShotReminder() != reminder) {
+        m_settings.setValue("ai/nextShotReminder", QJsonDocument(reminder).toJson(QJsonDocument::Compact));
+        emit nextShotReminderChanged();
     }
 }
 

@@ -99,6 +99,8 @@ signals:
 
     void mediaRestored();
 
+    void conversationsRestored();
+
     /// Android only
     void storagePermissionNeeded();
 

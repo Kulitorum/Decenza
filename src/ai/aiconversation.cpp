@@ -66,7 +66,6 @@ void AIConversation::ask(const QString& systemPrompt, const QString& userMessage
     m_messages = QJsonArray();
     m_unsyncedMessages = QJsonArray();
     m_systemPrompt = systemPrompt;
-    m_lastResponse.clear();
     m_errorMessage.clear();
 
     addUserMessage(userMessage);
@@ -96,7 +95,8 @@ bool AIConversation::followUp(const QString& userMessage)
 
     m_errorMessage.clear();
 
-    dropTrailingFailedUserTurn();
+    dropUnansweredQuestion(m_messages);
+    dropUnansweredQuestion(m_unsyncedMessages);
 
     // Closed-loop rating capture (#1055 Layer 1): when the prior assistant
     // turn asked about taste AND the reply carries a score, persist it so
@@ -140,12 +140,10 @@ void AIConversation::clearHistory()
     m_messages = QJsonArray();
     m_unsyncedMessages = QJsonArray();
     m_systemPrompt.clear();
-    m_lastResponse.clear();
     m_errorMessage.clear();
 
     emit historyChanged();
     emit canRetryChanged();
-    emit savedConversationChanged();
     DIAG_DEBUG(AI, "AIConversation") << "History cleared for key:" << m_storageKey;
 }
 
@@ -154,7 +152,6 @@ void AIConversation::resetInMemory()
     m_messages = QJsonArray();
     m_unsyncedMessages = QJsonArray();
     m_systemPrompt.clear();
-    m_lastResponse.clear();
     m_errorMessage.clear();
     emit historyChanged();
     emit canRetryChanged();
@@ -216,18 +213,12 @@ std::optional<QJsonObject> AIConversation::structuredNextForTurn(qsizetype index
 void AIConversation::setShotIdForCurrentTurn(qint64 shotId)
 {
     m_pendingShotId = shotId;
-    // Stamp the most recent user turn ONLY when it has no shotId, which
-    // protects the prior pair's attribution when called between turns.
-    if (shotId == 0) return;
-    for (qsizetype i = m_messages.size() - 1; i >= 0; --i) {
-        QJsonObject msg = m_messages.at(i).toObject();
-        if (msg.value("role").toString() == QStringLiteral("user")) {
-            if (msg.contains(QStringLiteral("shotId"))) return;
-            msg["shotId"] = static_cast<double>(shotId);
-            m_messages.replace(i, msg);
-            return;
-        }
-    }
+    if (shotId == 0 || m_messages.isEmpty()) return;
+    // Never a turn that has its answer: that would make old advice about this shot.
+    QJsonObject turn = m_messages.last().toObject();
+    if (turn.value("role").toString() != QStringLiteral("user")) return;
+    turn["shotId"] = static_cast<double>(shotId);
+    m_messages.replace(m_messages.size() - 1, turn);
 }
 
 QList<AIConversation::HistoricalAssistantTurn>
@@ -248,6 +239,24 @@ AIConversation::recentAssistantTurns(qsizetype max) const
         });
     }
     return out;
+}
+
+AIConversation::HistoricalAssistantTurn AIConversation::latestReply() const
+{
+    HistoricalAssistantTurn reply;
+    bool found = false;
+    for (qsizetype i = m_messages.size() - 1; i >= 0 && reply.shotId == 0; --i) {
+        const QJsonObject msg = m_messages.at(i).toObject();
+        if (!found) {
+            if (msg.value("role").toString() != QStringLiteral("assistant"))
+                continue;
+            reply.content = msg.value("content").toString();
+            reply.structuredNext = msg.value("structuredNext").toObject();
+            found = true;
+        }
+        reply.shotId = msg.value("shotId").toInteger();
+    }
+    return reply;
 }
 
 QList<AIConversation::HistoricalAssistantTurn>
@@ -320,7 +329,8 @@ void AIConversation::appendAssistantTurnForKey(
         QJsonDocument(messages).toJson(QJsonDocument::Compact));
     settings.setValue(prefix + "timestamp",
         QDateTime::currentDateTime().toString(Qt::ISODate));
-    // systemPrompt is not written: recentAdvice reads only `messages`.
+    // systemPrompt is not written: recentAdvice reads only `messages`, and the thread's first
+    // in-app question supplies one (ensureSystemPrompt).
 }
 
 // A null map clears every turn shotId.
@@ -572,14 +582,11 @@ int AIConversation::dropUnresolvableShotIds(QJsonArray& messages,
     return dropped;
 }
 
-void AIConversation::dropTrailingFailedUserTurn()
+void AIConversation::dropUnansweredQuestion(QJsonArray& messages)
 {
-    // A successful turn always ends on an assistant turn, so this only fires
-    // in the failed state.
-    if (!m_messages.isEmpty() &&
-        m_messages.last().toObject().value("role").toString() == QStringLiteral("user")) {
-        m_messages.removeLast();
-    }
+    if (!messages.isEmpty()
+        && messages.last().toObject().value("role").toString() == QStringLiteral("user"))
+        messages.removeLast();
 }
 
 void AIConversation::sendRequest()
@@ -596,18 +603,15 @@ void AIConversation::sendRequest()
     emit busyChanged();
     emit canRetryChanged();
 
-    trimHistory();
-
-    DIAG_DEBUG(AI, "AIConversation") << "Sending request with" << m_messages.size() << "messages";
-    m_aiManager->analyzeConversation(this, m_systemPrompt, m_messages, m_pendingShotId);
+    const QJsonArray request = requestMessages();
+    DIAG_DEBUG(AI, "AIConversation") << "Sending request with" << request.size() << "of"
+             << m_messages.size() << "messages";
+    m_aiManager->analyzeConversation(this, m_systemPrompt, request, m_pendingShotId);
 }
 
 void AIConversation::onAnalysisComplete(const QString& response)
 {
     if (!m_busy) return;  // Not our request
-
-    m_busy = false;
-    m_lastResponse = response;
 
     // The trailing fenced ```json `nextShot` block (#1054), persisted so
     // recentAdvice (#1053) need not re-parse prose.
@@ -615,6 +619,7 @@ void AIConversation::onAnalysisComplete(const QString& response)
 
     saveToStorage();
 
+    m_busy = false;
     emit busyChanged();
     emit historyChanged();
     emit canRetryChanged();
@@ -630,8 +635,8 @@ void AIConversation::onAnalysisFailed(const QString& error)
     m_busy = false;
     m_errorMessage = error;
 
-    // The failed user turn stays in history for retry (add-ai-advisor-retry).
-    // saveToStorage runs only on success, so it never survives a reload.
+    // The failed user turn stays in history for retry (add-ai-advisor-retry);
+    // saveToStorage leaves it out.
     emit busyChanged();
     emit historyChanged();
     emit canRetryChanged();
@@ -768,6 +773,12 @@ QString AIConversation::multiShotSystemPrompt(const QString& beverageType, const
         "Track progress across shots and reference previous attempts to identify trends. "
         "Keep advice to ONE specific change per shot — don't overload with multiple adjustments.");
     return base;
+}
+
+void AIConversation::ensureSystemPrompt(const QString& beverageType, const QString& profileTitle)
+{
+    if (m_systemPrompt.isEmpty())
+        m_systemPrompt = multiShotSystemPrompt(beverageType, profileTitle);
 }
 
 QString AIConversation::stripStructuredNextBlock(const QString& content)
@@ -925,6 +936,13 @@ void AIConversation::saveToStorage()
         return;
     }
 
+    // Each reply is saved with its question as it arrives. A question still without one has
+    // failed or is waiting, and is never saved.
+    if (m_messages.isEmpty()
+        || m_messages.last().toObject().value("role").toString() == QStringLiteral("user")
+        || (m_unsyncedMessages.isEmpty() && m_forgottenShotIds.isEmpty()))
+        return;
+
     AppSettings settings;
     QString prefix = "ai/conversations/" + m_storageKey + "/";
 
@@ -940,7 +958,8 @@ void AIConversation::saveToStorage()
         QJsonParseError err{};
         const QJsonDocument onDiskDoc = QJsonDocument::fromJson(onDiskRaw, &err);
         if (err.error == QJsonParseError::NoError && onDiskDoc.isArray()) {
-            const QJsonArray onDisk = onDiskDoc.array();
+            QJsonArray onDisk = onDiskDoc.array();
+            dropUnansweredQuestion(onDisk);  // saved by versions up to 2.2.3
             if (onDisk.size() > expectedPriorSize) {
                 QJsonArray merged = onDisk;
                 for (const QJsonValue& v : std::as_const(m_unsyncedMessages))
@@ -971,12 +990,10 @@ void AIConversation::saveToStorage()
 
     settings.setValue(prefix + "timestamp", QDateTime::currentDateTime().toString(Qt::ISODate));
     m_unsyncedMessages = QJsonArray();
-    // Adopt the reconciled array only when it differs, so trimHistory()'s
-    // compaction survives the common path.
-    if (toWrite.size() != m_messages.size())
-        m_messages = toWrite;
+    m_messages = toWrite;
+    if (m_aiManager)
+        m_aiManager->listConversation(m_storageKey);
 
-    emit savedConversationChanged();
     DIAG_DEBUG(AI, "AIConversation") << "Saved conversation with" << m_messages.size() << "messages to key:" << m_storageKey;
 }
 
@@ -1041,6 +1058,8 @@ void AIConversation::loadFromStorage()
 {
     if (m_storageKey.isEmpty()) return;
 
+    m_errorMessage.clear();  // It was about the conversation held until now.
+
     AppSettings settings;
     QString prefix = "ai/conversations/" + m_storageKey + "/";
 
@@ -1066,60 +1085,38 @@ void AIConversation::loadFromStorage()
 
     repairStaleTurnShotIds();
 
-    m_lastResponse.clear();
-    for (qsizetype i = m_messages.size() - 1; i >= 0; i--) {
-        QJsonObject msg = m_messages[i].toObject();
-        if (msg["role"].toString() == "assistant") {
-            m_lastResponse = msg["content"].toString();
-            break;
-        }
-    }
     m_unsyncedMessages = QJsonArray();
 
     emit historyChanged();
     emit canRetryChanged();
-    emit savedConversationChanged();
     DIAG_DEBUG(AI, "AIConversation") << "Loaded conversation with" << m_messages.size() << "messages from key:" << m_storageKey;
 }
 
-bool AIConversation::hasSavedConversation() const
+QJsonArray AIConversation::requestMessages() const
 {
-    if (m_storageKey.isEmpty()) return false;
+    constexpr qsizetype maxVerbatim = MAX_VERBATIM_PAIRS * 2 + 1;
+    if (m_messages.size() <= maxVerbatim) return m_messages;
 
-    AppSettings settings;
-    QString prefix = "ai/conversations/" + m_storageKey + "/";
-    QByteArray messagesJson = settings.value(prefix + "messages").toByteArray();
-    if (messagesJson.isEmpty()) return false;
-
-    QJsonParseError parseError;
-    QJsonDocument doc = QJsonDocument::fromJson(messagesJson, &parseError);
-    if (parseError.error != QJsonParseError::NoError) {
-        DIAG_WARN(AI, "AIConversation") << "hasSavedConversation: corrupted data for key" << m_storageKey;
-        return false;
-    }
-    return doc.isArray() && !doc.array().isEmpty();
-}
-
-void AIConversation::trimHistory()
-{
-    int maxVerbatim = MAX_VERBATIM_PAIRS * 2 + 1;
-    if (m_messages.size() <= maxVerbatim) return;
-
-    int oldCount = static_cast<int>(m_messages.size()) - maxVerbatim;
+    qsizetype oldCount = m_messages.size() - maxVerbatim;
     // Ensure oldCount lands on a pair boundary (even index) so verbatim
     // messages start with a user message — required for Gemini role alternation
     if (oldCount % 2 != 0) {
         oldCount++;
     }
-    if (oldCount >= static_cast<int>(m_messages.size())) return;
+    if (oldCount >= m_messages.size()) return m_messages;
 
+    const QString summaryHeading = QStringLiteral("Previous shots summary:\n");
     QStringList summaries;
     int droppedFollowUps = 0;
 
-    for (int i = 0; i < oldCount; i++) {
+    for (qsizetype i = 0; i < oldCount; i++) {
         QJsonObject msg = m_messages[i].toObject();
         if (msg["role"].toString() == "user") {
             QString content = msg["content"].toString();
+            if (content.startsWith(summaryHeading)) {  // stored by versions up to 2.2.3
+                summaries.append(content.mid(summaryHeading.size()));
+                continue;
+            }
             QString summary = summarizeShotMessage(content);
             if (!summary.isEmpty()) {
                 if (i + 1 < oldCount) {
@@ -1137,7 +1134,7 @@ void AIConversation::trimHistory()
                 // payload shape moved without this code following it.
                 if (content.trimmed().startsWith(QLatin1Char('{'))
                     && content.contains(QStringLiteral("\"shotLabel\""))) {
-                    DIAG_WARN(AI, "AIConversation") << "trimHistory: Shot message could not be summarized, payload may have changed shape";
+                    DIAG_WARN(AI, "AIConversation") << "requestMessages: Shot message could not be summarized, payload may have changed shape";
                 }
                 droppedFollowUps++;
             }
@@ -1149,7 +1146,7 @@ void AIConversation::trimHistory()
     if (!summaries.isEmpty() || droppedFollowUps > 0) {
         QString summaryContent;
         if (!summaries.isEmpty()) {
-            summaryContent = "Previous shots summary:\n" + summaries.join("\n");
+            summaryContent = summaryHeading + summaries.join("\n");
         }
         if (droppedFollowUps > 0) {
             if (!summaryContent.isEmpty()) summaryContent += "\n";
@@ -1167,17 +1164,10 @@ void AIConversation::trimHistory()
         trimmed.append(ackMsg);
     }
 
-    for (int i = oldCount; i < m_messages.size(); i++) {
+    for (qsizetype i = oldCount; i < m_messages.size(); i++) {
         trimmed.append(m_messages[i]);
     }
-
-    int removed = static_cast<int>(m_messages.size()) - static_cast<int>(trimmed.size());
-    m_messages = trimmed;
-
-    if (removed > 0) {
-        DIAG_DEBUG(AI, "AIConversation") << "Trimmed history, removed" << removed << "messages,"
-                 << summaries.size() << "shots summarized," << m_messages.size() << "messages remaining";
-    }
+    return trimmed;
 }
 
 QString AIConversation::summarizeShotMessage(const QString& content)

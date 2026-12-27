@@ -496,6 +496,8 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/components/NativeFormControlStyle.qml` | 26 | native + Wasm | state/style/interaction producer; `RecipeWizardPage.qml` (26.2) |
 | `qml/components/NativeKeyboardInteraction.qml` | 26 | native + Wasm | state/style/interaction producer; `BeanInfoPage.qml` (26.2) |
 | `qml/components/NativeSwitchStyle.qml` | 26 | native + Wasm | state/style/interaction producer; `AutoFavoritesPage.qml` (18) |
+| `qml/components/NextShotReminderDialog.qml` | 14 / 26 | native + Wasm | presentation; `IdlePage.qml` (14) |
+| `qml/components/NextShotStrip.qml` | 24 / 26 | native + Wasm | presentation; `ConversationOverlay.qml` (26.3), `SettingsAITab.qml` (20/24) |
 | `qml/components/OnDemandLoader.qml` | 26 | native + Wasm | presentation; `PostShotReviewPage.qml` (26.3) |
 | `qml/components/EspressoCompletionPolicy.js` | 16 / 17 | native + Wasm | shared operation identity policy; completion/navigation fixtures and 16.3/17.3 runtime |
 | `qml/components/EspressoCompletionCoordinator.qml` | 16 / 17 | native + Wasm | shared completion coordinator; Espresso completion/review (16.3/17.3) |
@@ -639,6 +641,7 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/components/ChecklistRow.qml` | 21 | native + Wasm | presentation; `SettingsAITab.qml` (21) |
 | `qml/components/UploadMissingShots.qml` | 21 | native + Wasm | presentation; `SettingsVisualizerTab.qml` (21) |
 | `qml/components/ValueInput.qml` | 26 | native + Wasm | presentation; `AutoFavoritesPage.qml` (18) |
+| `qml/components/ValueText.js` | 26 | native + Wasm | policy/data producer; `NextShotStrip.qml`, `NextShotReminderDialog.qml`, `PostShotReviewPage.qml` (26.3), `RecipeWizardPage.qml` (26.2) |
 | `qml/components/VisualizerDuplicateResolver.qml` | 18 / 26 | native + Wasm | presentation; `VisualizerBrowserPage.qml` (18) |
 | `qml/components/graphs/AutoRangingAxis.qml` | 26 | native + Wasm | graph descriptor/series producer; `FlowCalibrationPage.qml` (16/24) |
 | `qml/components/graphs/CustomLegend.qml` | 26 | native + Wasm | presentation; `FlowCalibrationPage.qml` (16/24) |

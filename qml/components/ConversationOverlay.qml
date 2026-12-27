@@ -18,7 +18,7 @@ DecenzaDialog {
     readonly property var sessionState: ConversationSession.state
     SharedMarkdownSource {
         id: transcriptContent
-        markdown: overlay.sessionState.transcript || ""
+        markdown: overlay._transcript
     }
     readonly property bool contextLoading: Boolean(sessionState.contextLoading)
     property string shotDebugLog: ""
@@ -28,15 +28,15 @@ DecenzaDialog {
     property var _pendingIntakeMetadataRequests: ({})
     property var _unconfirmedIntakeMetadataByShot: ({})
     property string _operationError: ""
-    property bool _conversationReadyForScroll: false
-    property string _lastSessionResponse: ""
+    property string _transcript: ""
+    readonly property bool sendPending: _pendingSendRequestId.length > 0
     // For the host page's beforeunload guard. A sent message stays dirty until
     // its correlated host reply.
     readonly property bool browserHasUnsavedChanges: (
-        conversationInput.text.length > 0
+        conversationInput.text.length > 0 || conversationInput.preeditText.length > 0
         || (inputDialog.visible && (inputDialogTextArea.text.length > 0
                                     || inputDialog._pendingMessage.length > 0))
-        || _pendingSendRequestId.length > 0
+        || sendPending
         || Object.keys(_pendingIntakeMetadataRequests).length > 0
         || Object.keys(_unconfirmedIntakeMetadataByShot).length > 0
         || intakeVisible && (intakeTasteBalance.length > 0
@@ -123,6 +123,16 @@ DecenzaDialog {
             conversationText.forceActiveFocus(Qt.PopupFocusReason)
     }
     onClosed: ConversationSession.request("save")
+    on_OperationErrorChanged: {
+        if (overlay.visible && overlay._operationError.length > 0)
+            AccessibilityManager.announce(operationFailedText.text, true)
+    }
+    Tr {
+        id: operationFailedText
+        key: "conversation.operationFailed"
+        fallback: "Could not complete the conversation request. Please try again."
+        visible: false
+    }
     onAboutToShow: {
         conversationFlickable.contentY = Math.max(0,
             conversationFlickable.contentHeight - conversationFlickable.height)
@@ -141,7 +151,6 @@ DecenzaDialog {
         var bevType = shotData.beverageType || "espresso"
         overlay.pendingShotSummary = ""
         overlay.intakeVisible = false
-        overlay._conversationReadyForScroll = false
 
         var shotTs = shotData.timestamp || 0
         var shotLabel = DateUtils.shotTimeLabel(shotTs, Qt.locale(), Settings.app.use12HourTime)
@@ -163,24 +172,39 @@ DecenzaDialog {
             shotId: shotId,
             shotLabel: shotLabel
         })
+        overlay.showTranscript()
         overlay.open()
+    }
+
+    // Continue Chat: the last conversation, about no shot of its own.
+    function openMostRecent() {
+        overlay._operationError = ""
+        overlay._openRequestId = ConversationSession.request("loadMostRecent")
+        overlay.showTranscript()
+        overlay.open()
+    }
+
+    function discardDraft() {
+        Keyboard.commit()
+        conversationInput.text = ""
+        overlay._operationError = ""
     }
 
     Connections {
         target: ConversationSession
         function onCompleted(requestId, operation, success, result, reason) {
-            if (operation === "openShot" && requestId === overlay._openRequestId) {
+            if ((operation === "openShot" || operation === "loadMostRecent")
+                    && requestId === overlay._openRequestId) {
                 overlay._openRequestId = ""
+                overlay.showTranscript()
                 if (!success && reason === "unsupportedBeverage") {
                     unsupportedBeverageDialog.beverageType = overlay.beverageType
                     unsupportedBeverageDialog.open()
                 } else if (!success) {
-                    overlay._operationError = reason
+                    // Busy: Continue Chat already shows the chat being answered.
+                    if (operation !== "loadMostRecent" || reason !== "busy")
+                        overlay._operationError = reason
                 } else {
-                    overlay._conversationReadyForScroll = true
-                    overlay._pendingScrollKind = ""
-                    conversationText._observedTranscript = ConversationSession.state.transcript || ""
-                    overlay._lastSessionResponse = ConversationSession.state.lastResponse || ""
                     conversationFlickable.contentY = Math.max(0,
                         conversationFlickable.contentHeight - conversationFlickable.height)
                     if (ConversationSession.state.tasteIntakeEnabled) {
@@ -197,15 +221,17 @@ DecenzaDialog {
                 }
             } else if (operation === "sendMessage" && requestId === overlay._pendingSendRequestId) {
                 overlay._pendingSendRequestId = ""
-                if (success) {
-                    if (overlay.pendingShotSummary.length > 0)
-                        overlay.pendingShotSummaryCleared()
-                } else {
+                if (!success) {
                     overlay._operationError = reason
-                    if (conversationInput.text.length === 0)
+                    if (conversationInput.text.length === 0 && conversationInput.preeditText.length === 0)
                         conversationInput.text = overlay._pendingSendText
                 }
                 overlay._pendingSendText = ""
+            } else if (operation === "dismissShot" && success) {
+                overlay.shotId = 0  // The state that follows names no shot, and hides the banner.
+            } else if (operation.endsWith("NextShot")) {
+                // An out-of-date offer needs no error: the strip already shows the current one.
+                overlay._operationError = success || reason === "offerChanged" ? "" : reason
             } else if (!success && operation !== "state") {
                 overlay._operationError = reason
             }
@@ -216,14 +242,7 @@ DecenzaDialog {
                 overlay.pendingShotSummary = state.pendingShotSummary || ""
                 overlay.isMistakeShot = Boolean(state.isMistakeShot)
             }
-            if (!overlay._conversationReadyForScroll)
-                return
-            overlay.handleTranscriptChanged()
-            const response = state.lastResponse || ""
-            if (response !== overlay._lastSessionResponse) {
-                overlay._lastSessionResponse = response
-                overlay._waitingForResponse = false
-            }
+            overlay.showTranscript()
         }
     }
 
@@ -248,17 +267,30 @@ DecenzaDialog {
         }
     }
 
-    function handleTranscriptChanged() {
-        const nextTranscript = sessionState.transcript || ""
-        if (nextTranscript === conversationText._observedTranscript)
+    // Shows a question at the bottom, and its answer from the question down. The question's
+    // place is measured when the answer arrives, by laying out the turns before it.
+    function showTranscript() {
+        // Until this chat has opened, the state still carries the one opened before it, and
+        // a shorter chat drawn after a long one would stay blank (QTBUG-145449).
+        const transcript = overlay._openRequestId.length > 0
+            ? "" : ConversationSession.state.transcript || ""
+        if (transcript === overlay._transcript)
             return
-        conversationText._observedTranscript = nextTranscript
-        const isResponse = overlay._waitingForResponse
-        if (!isResponse) {
-            overlay._preResponseHeight = conversationText.contentHeight
-            overlay._waitingForResponse = true
+        // The app publishes an answer with busy off.
+        const isAnswer = !ConversationSession.busy
+            && overlay._transcript.length > 0 && transcript.length > 0
+        let questionTop = 0
+        if (isAnswer) {
+            // The separator AIConversation::getConversationText() puts between turns.
+            const question = overlay._transcript.lastIndexOf("\n\n---\n\n")
+            if (question > 0) {
+                overlay._transcript = overlay._transcript.slice(0, question)
+                questionTop = conversationFlickable.contentHeight
+            }
         }
-        overlay._pendingScrollKind = isResponse ? "preResponse" : "bottom"
+        overlay._transcript = transcript
+        const bottom = Math.max(0, conversationFlickable.contentHeight - conversationFlickable.height)
+        conversationFlickable.contentY = isAnswer ? Math.min(questionTop, bottom) : bottom
     }
 
     // Stops events passing through to the page below
@@ -372,9 +404,10 @@ DecenzaDialog {
                             anchors.fill: parent
                             onClicked: {
                                 ConversationSession.request("clear")
-                                overlay._waitingForResponse = false
-                                overlay._pendingScrollKind = ""
-                                overlay._preResponseHeight = 0
+                                // Without a shot there is nothing to start a new conversation about.
+                                // During an answer Clear is refused, and the window says so.
+                                if (overlay.shotLabel.length === 0 && !ConversationSession.busy)
+                                    overlay.close()
                             }
                         }
                     }
@@ -401,7 +434,6 @@ DecenzaDialog {
                         width: parent.width
                         // Markdown -> HTML, THEN emoji: Qt's Markdown importer drops
                         // everything after an inline <img>. See markdownrenderer.h.
-                        property string _observedTranscript: ""
                         text: Theme.replaceEmojiWithImg(
                                   transcriptContent.html,
                                   Theme.bodyFont.pixelSize, true)
@@ -440,19 +472,7 @@ DecenzaDialog {
                             }
                         }
 
-                        // Scrolls off the layout-completion signal, not Qt.callLater (which
-                        // fires before layout settles), so the response shows on mobile
-                        // without a tap to wake the render loop.
                         onContentHeightChanged: {
-                            var kind = overlay._pendingScrollKind
-                            if (kind === "bottom") {
-                                conversationFlickable.contentY = Math.max(0,
-                                    conversationFlickable.contentHeight - conversationFlickable.height)
-                                overlay._pendingScrollKind = ""
-                            } else if (kind === "preResponse") {
-                                conversationFlickable.contentY = Math.max(0, overlay._preResponseHeight)
-                                overlay._pendingScrollKind = ""
-                            }
                             // The mobile render thread can sleep through property changes
                             // from network replies, so repaint on every layout pass.
                             conversationText.update()
@@ -500,7 +520,7 @@ DecenzaDialog {
                     readonly property string _error: overlay.sessionState.errorMessage || overlay._operationError
                     visible: (_error.length > 0) && !ConversationSession.busy
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Theme.scaled(36)
+                    Layout.preferredHeight: Math.max(Theme.scaled(36), errorText.implicitHeight + Theme.scaled(8))
                     radius: Theme.scaled(4)
                     color: Qt.rgba(Theme.errorColor.r, Theme.errorColor.g, Theme.errorColor.b, 0.15)
                     border.color: Theme.errorColor
@@ -513,16 +533,14 @@ DecenzaDialog {
                         spacing: Theme.scaled(8)
 
                         Text {
+                            id: errorText
                             Layout.fillWidth: true
                             text: overlay.sessionState.errorMessage ||
-                                (overlay._operationError.length > 0
-                                    ? TranslationManager.translate("conversation.operationFailed",
-                                        "Could not complete the conversation request. Please try again.")
-                                    : "")
+                                (overlay._operationError.length > 0 ? operationFailedText.text : "")
                             font.pixelSize: Theme.smallFont.pixelSize
                             color: Theme.errorColor
                             wrapMode: Text.WordWrap
-                            maximumLineCount: 2
+                            maximumLineCount: 6
                             elide: Text.ElideRight
                             verticalAlignment: Text.AlignVCenter
                         }
@@ -635,14 +653,15 @@ DecenzaDialog {
                                 id: dismissShotArea
                                 anchors.fill: parent
                                 anchors.margins: -Theme.scaled(4)
-                                onClicked: {
-                                    // Declined: the next message is not about this shot.
-                                    overlay.shotId = 0
-                                    overlay.pendingShotSummaryCleared()
-                                }
+                                onClicked: ConversationSession.request("dismissShot")
                             }
                         }
                     }
+                }
+
+                NextShotStrip {
+                    Layout.fillWidth: true
+                    chat: conversationFlickable
                 }
 
                 RowLayout {
@@ -652,7 +671,7 @@ DecenzaDialog {
 
                     property bool canSend: ConversationSession.ready &&
                                            !ConversationSession.busy &&
-                                           !overlay.contextLoading
+                                           !overlay.contextLoading && !overlay.sendPending
                     property string inputPlaceholder: overlay.pendingShotSummary.length > 0
                                      ? TranslationManager.translate("conversation.placeholder.withshot", "Ask about this shot...")
                                      : TranslationManager.translate("conversation.placeholder", "Ask a follow-up question...")
@@ -673,6 +692,7 @@ DecenzaDialog {
                             Keyboard.commit()
                             if (text.trim().length === 0 || !inputRow.canSend)
                                 return false
+                            overlay._operationError = ""
                             overlay._pendingSendText = text
                             overlay._pendingSendRequestId = ConversationSession.request(
                                 "sendMessage", { text: text })
@@ -698,11 +718,16 @@ DecenzaDialog {
 
                         Text {
                             anchors.left: parent.left
+                            anchors.right: parent.right
                             anchors.leftMargin: Theme.scaled(12)
+                            anchors.rightMargin: Theme.scaled(12)
                             anchors.verticalCenter: parent.verticalCenter
-                            text: inputRow.inputPlaceholder
+                            text: conversationInput.text || inputRow.inputPlaceholder
+                            textFormat: Text.PlainText
+                            maximumLineCount: 1
+                            elide: Text.ElideRight
                             font: Theme.bodyFont
-                            color: Theme.textSecondaryColor
+                            color: conversationInput.text.length > 0 ? Theme.textColor : Theme.textSecondaryColor
                             Accessible.ignored: true
                         }
 
@@ -710,10 +735,11 @@ DecenzaDialog {
                             id: inputTapArea
                             anchors.fill: parent
                             accessibleName: TranslationManager.translate("conversation.input.accessible", "Type a message")
+                            Accessible.description: conversationInput.text
                             accessibleItem: mobileInputButton
                             enabled: inputRow.canSend
                             onAccessibleClicked: {
-                                inputDialogTextArea.text = ""
+                                inputDialogTextArea.text = conversationInput.text
                                 inputDialog.open()
                                 // Focus waits for inputDialog.onOpened to avoid a keyboard flash.
                             }
@@ -854,7 +880,10 @@ DecenzaDialog {
         // thread in a stale paint: the response flashes, then vanishes until a tap.
         property string _pendingMessage: ""
         onClosed: {
-            if (_pendingMessage.length === 0) return
+            if (_pendingMessage.length === 0) {
+                conversationInput.text = inputDialogTextArea.text  // Back keeps the draft.
+                return
+            }
             conversationInput.text = _pendingMessage
             _pendingMessage = ""
             conversationInput.sendFollowUp()
@@ -894,7 +923,10 @@ DecenzaDialog {
                     anchors.verticalCenter: parent.verticalCenter
                     text: TranslationManager.translate("common.cancel", "Cancel")
                     accessibleName: TranslationManager.translate("common.cancel", "Cancel")
-                    onClicked: inputDialog.close()
+                    onClicked: {
+                        inputDialogTextArea.text = ""
+                        inputDialog.close()
+                    }
                 }
 
                 Text {
@@ -969,13 +1001,6 @@ DecenzaDialog {
         }
     }
 
-    // Scroll targets, applied in conversationText.onContentHeightChanged.
-    property real _preResponseHeight: 0
-    property bool _waitingForResponse: false
-    property string _pendingScrollKind: ""  // "" | "bottom" | "preResponse"
-
-    // The parent must clear pendingShotSummary.
-    signal pendingShotSummaryCleared()
     // The overlay has already saved the axes, so the host (PostShotReviewPage)
     // advances its baseline rather than re-saving. "" / 0 means not tapped.
     signal tasteIntakeSubmitted(string tasteBalance, string tasteBody, int overall)

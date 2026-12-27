@@ -21,6 +21,9 @@ class SettingsAI : public QObject {
     // picker before the conversation; when false, it opens the conversation
     // directly. See add-ai-taste-intake.
     Q_PROPERTY(bool tasteIntakeOnAsk READ tasteIntakeOnAsk WRITE setTasteIntakeOnAsk NOTIFY tasteIntakeOnAskChanged FINAL)
+    // Whether the home screen reminds the user to set the grinder and weigh the dose after
+    // "Update next shot". Turning it off discards a waiting reminder.
+    Q_PROPERTY(bool remindNextShotChanges READ remindNextShotChanges WRITE setRemindNextShotChanges NOTIFY remindNextShotChangesChanged FINAL)
 
 public:
     explicit SettingsAI(QObject* parent = nullptr);
@@ -58,6 +61,13 @@ public:
     bool tasteIntakeOnAsk() const;
     void setTasteIntakeOnAsk(bool enabled);
 
+    bool remindNextShotChanges() const;
+    void setRemindNextShotChanges(bool enabled);
+
+    // The unacknowledged reminder, or empty. AdvisorNextShot owns its content.
+    QJsonObject nextShotReminder() const;
+    void setNextShotReminder(const QJsonObject& reminder);
+
     // Per-provider selected model, stored under ai/model/<providerId>, for every
     // provider with a catalog (AIProvider::availableModels). Empty = unset → the
     // provider's default. Ollama keeps its own ollamaModel field.
@@ -78,8 +88,10 @@ signals:
     void anthropicEndpointChanged();
     void openrouterApiKeyChanged();
     void tasteIntakeOnAskChanged();
+    void remindNextShotChangesChanged();
+    void nextShotReminderChanged();
 
-    // Emitted whenever any AI setting changes.
+    // Emitted when a provider, key, endpoint or model changes.
     void configurationChanged();
 
 private:
