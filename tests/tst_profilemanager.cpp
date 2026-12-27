@@ -2912,6 +2912,15 @@ private slots:
         QTest::newRow("grind in words")
             << QJsonObject{{"grinderSetting", "a touch finer"}, {"doseG", 18.5}} << false
             << QStringList{"dose 18>18.5"};
+        QTest::newRow("a note after the grind")
+            << QJsonObject{{"grinderSetting", "4.75 (one step finer)"}} << false
+            << QStringList{"grind 5.0>4.75"};
+        QTest::newRow("a number of clicks")
+            << QJsonObject{{"grinderSetting", "2 clicks finer"}, {"doseG", 18.5}} << false
+            << QStringList{"dose 18>18.5"};
+        QTest::newRow("an RPM after the grind")
+            << QJsonObject{{"grinderSetting", "4.75 1400rpm"}} << false
+            << QStringList{"grind 5.0>4.75 1400rpm"};
         QTest::newRow("a value Brew Settings refuses")
             << QJsonObject{{"grinderSetting", "4.75"}, {"targetWeightG", 900.0}} << false
             << QStringList{"grind 5.0>4.75"};

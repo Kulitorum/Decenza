@@ -48,6 +48,7 @@ DecenzaDialog {
         Text {
             Layout.fillWidth: true
             text: root._changes.map(change => root.label(change.field) + " " + ValueText.nextShotChange(change)).join("\n")
+            textFormat: Text.PlainText
             font: Theme.bodyFont
             color: Theme.textColor
             wrapMode: Text.WordWrap

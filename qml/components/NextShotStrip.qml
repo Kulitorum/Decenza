@@ -89,6 +89,7 @@ Rectangle {
                 // Non-breaking within a change, so a narrow window wraps between changes.
                 text: strip.changes.map(change => (strip.label(change.field) + " " + ValueText.nextShotChange(change))
                                         .replace(/ /g, "\u00a0")).join(" · ")
+                textFormat: Text.PlainText
                 font: Theme.bodyFont
                 color: Theme.textColor
                 wrapMode: Text.WordWrap

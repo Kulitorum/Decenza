@@ -19,7 +19,7 @@ When the latest reply in an AI conversation window advises a grind setting, grin
 - **THEN** no changes are listed and no button is shown
 
 ### Requirement: Only usable values are offered
-A value that Brew Settings would not accept, or a grind given in words rather than as a setting, SHALL be left out of the list. Advice to change the profile SHALL stay in the conversation text only.
+A value that Brew Settings would not accept, or a grind given in words rather than as a setting, SHALL be left out of the list. A note in brackets after a grind setting SHALL be left off it. Advice to change the profile SHALL stay in the conversation text only.
 
 #### Scenario: Grind advised in words
 - **WHEN** a reply advises the grind "a touch finer" and a dose of 18.5 g

@@ -3,6 +3,7 @@
 #include "../core/grinderaliases.h"
 
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QString>
 
 // Reads one field of a reply's `structuredNext`. An LLM writes these fields, so "advised something
@@ -36,7 +37,12 @@ inline Kind text(const QJsonObject& advice, const char* key, QString& out)
 inline Kind grind(const QJsonObject& advice, QString& out)
 {
     const Kind kind = text(advice, "grinderSetting", out);
-    return kind == Kind::Usable && !GrinderAliases::looksLikeSetting(out) ? Kind::Unusable : kind;
+    // "8.75 (one step finer)" advises 8.75, but "2 clicks finer" does not advise 2.
+    static const QRegularExpression note(QStringLiteral(R"(\s*\(.*\)$)"));
+    static const QRegularExpression words(QStringLiteral(R"(^\S+\s+[^\d+\s])"));
+    out.remove(note);
+    const bool setting = GrinderAliases::looksLikeSetting(out) && !words.match(out).hasMatch();
+    return kind == Kind::Usable && !setting ? Kind::Unusable : kind;
 }
 
 // rpm, doseG, targetWeightG. QJsonValue::toInt() returns 0 for a JSON string ("rpm": "1400"), for
