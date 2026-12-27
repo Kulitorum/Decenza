@@ -19,6 +19,12 @@ The review of this change also found faults in the AI chat itself, which are fix
 - A question that failed came back after the user asked something else instead, or closed the window.
 - "Remove shot data" did nothing.
 - After Clear, the next question went out without the shot's data, and Continue Chat could not find the new conversation.
+- A question asked in place of one that failed went out without the shot's data.
+- When the first question about a coffee failed, or was never asked, Continue Chat opened that empty conversation and refused every message, and an older conversation could drop off the list to make room for it.
+- AI Advice refused every question about a coffee that only an MCP client had asked about.
+- Conversations restored from the backup list did not show until a restart, and asking a question first lost them.
+
+Rotating the MCP access token also announced success before it had happened.
 
 Advice to change the profile stays in the conversation. Brew temperature is left out because the advisor's replies don't carry it as a value.
 
@@ -28,7 +34,7 @@ Advice to change the profile stays in the conversation. Brew temperature is left
 - `advisor-next-shot`: offering the AI advisor's changes for the next shot, applying and undoing them, and reminding the user of the ones they make by hand.
 
 ### Modified Capabilities
-- `advisor-conversation-history`: asking about a shot no longer marks an earlier, answered question as being about it. A shortened conversation keeps its shots, and the user decides whether a question carries the shot's data.
+- `advisor-conversation-history`: asking about a shot no longer marks an earlier, answered question as being about it. Only what is sent to the provider is shortened, a conversation is listed once it has an answer, and the user decides whether a question carries the shot's data.
 
 Shot Review's own "Update next shot" offer keeps its rules.
 
@@ -38,4 +44,4 @@ Shot Review's own "Update next shot" offer keeps its rules.
 - **Home screen:** `IdlePage.qml` gains the reminder dialog. The web client shows the same pages, so it gets both.
 - **App side:** a small class that works out, applies and undoes the changes through the function Brew Settings already uses; the AI window's service carries the offer and the reminder; `SettingsAI` stores the setting and the pending reminder.
 - **Manual:** a sentence or two about Update next shot in the AI Advice section.
-- No database change and no new AI request. A long conversation sends a line for each shot it shortened away, and the first question after Clear sends the shot's data.
+- No database change and no new AI request. A long conversation sends a line for each shot it no longer sends in full, and the first question after Clear, or in place of a failed one, sends the shot's data.

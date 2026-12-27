@@ -97,16 +97,21 @@ void ConversationSessionSource::attachConversation(const QString& clientId,
     const auto sessionIt = m_sessions.find(clientId);
     if (sessionIt != m_sessions.end())
         sessionIt->conversationIdentity = conversation;
-    connect(conversation, &AIConversation::busyChanged, this,
-            [this, conversation] { conversationChanged(conversation); });
-    connect(conversation, &AIConversation::historyChanged, this,
-            [this, conversation] { conversationChanged(conversation); });
-    connect(conversation, &AIConversation::responseReceived, this, [this, conversation] {
+    connect(conversation, &AIConversation::busyChanged, this, [this, conversation] {
         const auto it = m_sessions.find(m_clientByConversation.value(conversation));
-        if (it != m_sessions.end())
+        const bool answered = !conversation->isBusy() && !conversation->canRetry();
+        if (it != m_sessions.end() && answered) {
             it->repliedSinceOpened = true;
+            // A retried question can be about the shot that was open before this one.
+            if (it->shotId <= 0 || conversation->latestReply().shotId == it->shotId)
+                it->pendingShotSummary.clear();
+        }
         conversationChanged(conversation);
     });
+    connect(conversation, &AIConversation::historyChanged, this,
+            [this, conversation] { conversationChanged(conversation); });
+    connect(conversation, &AIConversation::responseReceived, this,
+            [this, conversation] { conversationChanged(conversation); });
     connect(conversation, &AIConversation::savedConversationChanged, this,
             [this, conversation] { conversationChanged(conversation); });
     connect(conversation, &AIConversation::contextLabelChanged, this,
@@ -173,7 +178,8 @@ QVariantMap ConversationSessionSource::stateFor(const Session& session) const
     state.insert(QStringLiteral("shotId"), session.shotId);
     state.insert(QStringLiteral("shotLabel"), session.shotLabel);
     state.insert(QStringLiteral("beverageType"), session.beverageType);
-    state.insert(QStringLiteral("pendingShotSummary"), session.pendingShotSummary);
+    state.insert(QStringLiteral("pendingShotSummary"),
+                 conversation->isBusy() ? QString() : session.pendingShotSummary);
     state.insert(QStringLiteral("isMistakeShot"), session.isMistakeShot);
     state.insert(QStringLiteral("tasteIntakeEnabled"), session.tasteIntakeEnabled);
     state.insert(QStringLiteral("aiConfigured"), m_manager.isConfigured());
@@ -467,7 +473,6 @@ void ConversationSessionSource::sendMessage(QString clientId, QString requestId,
             fail(clientId, requestId, QStringLiteral("sendMessage"), QStringLiteral("noPriorConversation"));
             return;
         }
-        m_manager.switchConversationFor(session->conversation, session->shot);
         const QString prompt = session->conversation->multiShotSystemPrompt(
             session->beverageType.toLower(), session->shot.value(QStringLiteral("profileName")).toString());
         session->conversation->ask(prompt, message);
@@ -479,7 +484,6 @@ void ConversationSessionSource::sendMessage(QString clientId, QString requestId,
         fail(clientId, requestId, QStringLiteral("sendMessage"), QStringLiteral("notAccepted"));
         return;
     }
-    session->pendingShotSummary.clear();
     finish(clientId, requestId, QStringLiteral("sendMessage"), true);
 }
 

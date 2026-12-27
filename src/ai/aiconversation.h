@@ -82,6 +82,9 @@ public:
                                                const QString& profileType = QString(),
                                                const QString& profileKbId = QString());
 
+    // followUp() refuses a thread without a prompt, and ai_advisor_invoke stores its threads so.
+    void ensureSystemPrompt(const QString& beverageType, const QString& profileTitle);
+
     Q_INVOKABLE void saveToStorage();
     Q_INVOKABLE void loadFromStorage();
 
@@ -255,13 +258,14 @@ private:
     // Falls back to the English source when no TranslationManager is set.
     QString tr_(const char* key, const char* fallback) const;
     // The user turn onAnalysisFailed kept for retry. Dropped before the next question, so two
-    // consecutive user-role messages are never sent, and never written to storage.
-    static bool dropUnansweredQuestion(QJsonArray& messages);
+    // consecutive user-role messages are never sent.
+    static void dropUnansweredQuestion(QJsonArray& messages);
     void addUserMessage(const QString& message);
     // nullopt writes no `structuredNext` key (add-structured-next-shot).
     void addAssistantMessage(const QString& message,
                              const std::optional<QJsonObject>& structuredNext = std::nullopt);
-    void trimHistory();
+    // m_messages, with all but the last MAX_VERBATIM_PAIRS pairs replaced by a summary.
+    QJsonArray requestMessages() const;
     static QString summarizeShotMessage(const QString& content);
     static QString summarizeAdvice(const QString& response);
     static QString stripStructuredNextBlock(const QString& content);
@@ -300,11 +304,9 @@ private:
     // the readers return 0 / nullopt.
     QJsonArray m_messages;
     // Messages this object appended since the last loadFromStorage()/
-    // saveToStorage(), i.e. not yet confirmed on disk. Kept as messages, not a
-    // count, because trimHistory() compacts m_messages into a summary.
-    // saveToStorage() uses it to detect another writer (appendAssistantTurnForKey,
-    // the MCP path) and splice these onto the disk copy instead of overwriting
-    // it.
+    // saveToStorage(), i.e. not yet confirmed on disk. saveToStorage() uses it
+    // to detect another writer (appendAssistantTurnForKey, the MCP path) and
+    // splice these onto the disk copy instead of overwriting it.
     QJsonArray m_unsyncedMessages;
 
     // Turn shotIds repairStaleTurnShotIds() dropped this session. Kept so

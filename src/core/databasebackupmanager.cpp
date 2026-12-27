@@ -959,8 +959,11 @@ bool DatabaseBackupManager::restoreBackupFile(const QString& path, bool merge,
                                 appSettings, conversations,
                                 shotsImported ? shotImport.idMapOrNull() : nullptr,
                                 shotsImported ? shotImport.equipmentIdMapOrNull() : nullptr);
-                            if (tally.conversationsImported > 0 || !merge) appSettings.sync();
                             conversationNote = AIConversation::importRefusalNote(tally, managerGuard->m_translationManager);
+                            if (tally.conversationsImported > 0 || !merge) {
+                                appSettings.sync();
+                                emit managerGuard->conversationsRestored();
+                            }
                         }
                     }
                 }

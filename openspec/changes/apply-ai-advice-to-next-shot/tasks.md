@@ -30,6 +30,12 @@
 - [x] 5.2 Never save a question that failed, whether the window is closed or another question replaces it; verify in `tst_AIManager`, starting from a thread an earlier version saved with one
 - [x] 5.3 Make "Remove shot data" work, and after Clear include the shot's data again and list the new conversation; verify in `tst_AIManager` what the next question carries and which conversation is most recent
 - [x] 5.4 Build and run the full test suite in Qt Creator; verify it passes
+- [x] 5.5 Shorten only what is sent and keep the conversation whole; verify in `tst_AIManager`, including a conversation 2.2.3 shortened
+- [x] 5.6 Save and list a conversation only once it has an answer; verify in `tst_AIManager` with a first question that fails and with an empty conversation 2.2.3 listed
+- [x] 5.7 Keep the shot's data attached until a question about the shot is answered; verify in `tst_AIManager` that the question asked in place of a failed one carries it
+- [x] 5.8 Let AI Advice continue a conversation only MCP has used, and show what was added to it since; verify in `tst_AIManager`
+- [x] 5.9 Reload the list after a restore from the backup list; verify the signal in `tst_BackupOperationPolicy`
+- [x] 5.10 Build and run the full test suite in Qt Creator; verify it passes
 
 ## Workflow follow-up
 

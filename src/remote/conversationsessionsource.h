@@ -53,7 +53,7 @@ private:
         qint64 shotId = 0;
         QString shotLabel;
         QString beverageType = QStringLiteral("espresso");
-        QString pendingShotSummary;
+        QString pendingShotSummary;  // Kept until a question about the shot has been answered.
         bool isMistakeShot = false;
         bool contextLoading = false;
         bool tasteIntakeEnabled = false;

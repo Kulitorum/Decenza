@@ -391,7 +391,9 @@ private:
     int m_contextSerial = 0;
 
 public:
-    void reloadConversations() { loadConversationIndex(); }
+    void reloadConversations() { loadConversationIndex(); emit conversationIndexChanged(); }
+    // Makes a saved conversation the most recent one, adding it to the index if it is new.
+    void listConversation(const QString& key);
 private:
     void loadConversationIndex();
     void saveConversationIndex();
@@ -416,6 +418,9 @@ private:
     QPointer<AIConversation> m_conversationRequestOwner;
     TranslationManager* m_translationManager = nullptr;
     QList<ConversationEntry> m_conversationIndex;
+    // By key. A conversation is indexed only once it has an answer, so that one opened and left
+    // is not what Continue Chat opens and does not evict another.
+    QHash<QString, ConversationEntry> m_openedConversations;
     bool m_isConversationRequest = false;
     bool m_isBagExtractionRequest = false;
     QString m_bagExtractionToken;

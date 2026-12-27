@@ -303,6 +303,8 @@ The shot's own payload is a `QJsonObject` from `ShotSummarizer::buildUserPromptO
 
 For the in-app conversation, `AIManager::buildConversationUserPromptFor(conversation, shot, question, shotLabel)` assembles the finished turn: that payload plus `question`, `shotLabel`, and `changesFromPreviousShotInConversation` (what moved since the previous shot in this thread, `anyChange: false` when nothing did). **The question is a field, not text wrapped around the object.** The question-recovery heuristic in `getConversationText` and the brace-matching JSON scanner in `extractShotFields` existed only to undo the old wrapping and are deleted — stored content parses with a plain `QJsonDocument::fromJson`. Nothing had to be kept for old conversations: 2.0.4 cleared them once when the key changed.
 
+**A conversation is stored whole and shortened only as it is sent.** `AIConversation::requestMessages()` replaces all but the last two exchanges with a line per shot. A question is saved with its answer, so one that failed stays in memory for Retry and is never stored, and the first answer is what puts the conversation on the saved list. The shot's payload stays attached until a question about that shot is answered.
+
 Note: `dialing_get_context` (the MCP read tool) calls the same `DialingBlocks::buildAdvisorContextBlocks` assembler, with `GrinderCalibration::Omit` (#1164) and no `recentAssistantTurns` — an MCP client owns its own conversation, so prior turns are already in its context. It does **not** go through `enrichUserPromptObject`: it assembles its own response envelope (the blocks plus `currentBean`, `profile`, `tastingFeedback`, `shotAnalysis`, and its own `sawPrediction`). The block-level shape is shared by construction; the wrapper envelope is not.
 
 ### Structured `nextShot` output (issue #1054)
@@ -317,7 +319,7 @@ The shot-analysis system prompt asks the model to append a fenced ` ```json ` bl
 
 `AIManager::parseStructuredNext(QString)` extracts the trailing block. The parser is conservative: only the **last** fenced block whose closing fence is followed by nothing but whitespace, and whose opener is tagged `json` (case-insensitive), qualifies. Mid-message fenced blocks (e.g., the model echoing prior advice for context) are intentionally ignored. Malformed JSON returns `nullopt` with a `qWarning`. Absent block returns `nullopt` silently — the model is supposed to omit the block on clarifying-question responses.
 
-The parsed object is persisted on the assistant message as `structuredNext` alongside `role` / `content` in `AIConversation::m_messages`. `AIConversation::structuredNextForLastAssistantTurn()` reads it back. Older saved conversations (no `structuredNext` key) load cleanly and the reader returns `nullopt`.
+The parsed object is persisted on the assistant message as `structuredNext` alongside `role` / `content` in `AIConversation::m_messages`. `AIConversation::structuredNextForTurn(index)` reads it back. Older saved conversations (no `structuredNext` key) load cleanly and the reader returns `nullopt`.
 
 `ai_advisor_invoke` (MCP) parses the trailing block from the assistant response and surfaces it as a top-level `structuredNext` field in the tool result envelope, alongside `response`. The field is **omitted** (no `null`) when the response carries no recommendation.
 
@@ -329,7 +331,7 @@ This block is the load-bearing precondition for #1053's closed-loop coaching —
 
 - `AdvisedValue` (`src/ai/advisedvalue.h`) decides which fields are usable, for this and for `computeAdherence()`.
 - Values are applied through `ProfileManager::applyBrewSettings`, so Brew Settings' limits hold, and an offer made against an older setup is refused. A ratio stays a ratio.
-- An offer needs the coffee, profile, equipment and recipe of the window's shot to be the ones loaded, and a reply about that shot. Continue Chat has no shot of its own: a follow-up there is about the last shot named in the conversation, and a saved reply is offered only if that is the most recent shot.
+- An offer needs the coffee, profile, equipment and recipe of the window's shot to be the ones loaded, and a reply about that shot. Continue Chat, and AI Advice after "Remove shot data", have no shot of their own: a follow-up there is about the last shot named in the conversation, and a saved reply is offered only if that is the most recent shot.
 - Undo is offered until the setup changes some other way or the app restarts.
 
 The part the user does by hand (grinder setting, RPM, dose) is saved in `SettingsAI::nextShotReminder` and shown on the home screen by `NextShotReminderDialog.qml` until OK. It changes nothing. `Settings.ai.remindNextShotChanges` turns it off.

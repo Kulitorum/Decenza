@@ -1564,6 +1564,11 @@ void AIManager::loadConversationIndex()
                     DIAG_WARN(AI, "AIManager") << "loadConversationIndex: Skipping entry with empty key";
                     continue;
                 }
+                // Versions up to 2.2.3 indexed a conversation when it was opened.
+                const QByteArray messages = settings.value(
+                    "ai/conversations/" + entry.key + "/messages").toByteArray();
+                if (messages.isEmpty() || messages == "[]")
+                    continue;
                 m_conversationIndex.append(entry);
             }
         }
@@ -1599,6 +1604,16 @@ bool AIManager::touchConversationEntry(const QString& key)
     return false;
 }
 
+void AIManager::listConversation(const QString& key)
+{
+    if (touchConversationEntry(key) || !m_openedConversations.contains(key)) return;
+    evictOldestConversation();
+    ConversationEntry entry = m_openedConversations.value(key);
+    entry.timestamp = QDateTime::currentSecsSinceEpoch();
+    m_conversationIndex.prepend(entry);
+    saveConversationIndex();
+}
+
 void AIManager::evictOldestConversation()
 {
     if (m_conversationIndex.size() < MAX_CONVERSATIONS) return;
@@ -1622,8 +1637,8 @@ QString AIManager::switchConversationFor(AIConversation* conversation, const QVa
     const ShotProjection shot = coerceShot(shotData);
     const QString key = conversationKey(shot);
 
-    // Clearing a conversation keeps its key but takes it off the index, so it is added again below.
-    if (conversation->storageKey() == key && touchConversationEntry(key))
+    // A failed question is only in memory, where it can still be retried.
+    if (conversation->storageKey() == key && conversation->canRetry())
         return key;
 
     if (conversation->isBusy()) {
@@ -1651,16 +1666,14 @@ QString AIManager::switchConversationFor(AIConversation* conversation, const QVa
     entry.profileName = shot.profileName;
     entry.equipmentLabel = shot.equipmentLabel();
     entry.equipmentId = shot.equipmentId;
-    entry.timestamp = QDateTime::currentSecsSinceEpoch();
+    m_openedConversations.insert(key, entry);
 
     conversation->setStorageKey(key);
     conversation->setContextLabel(entry.label());
     conversation->loadFromStorage();
-
-    if (!touchConversationEntry(key)) {
-        evictOldestConversation();
-        m_conversationIndex.prepend(entry);
-        saveConversationIndex();
+    if (conversation->hasHistory()) {
+        conversation->ensureSystemPrompt(shot.beverageType, shot.profileName);
+        listConversation(key);
     }
 
     emit conversation->savedConversationChanged();

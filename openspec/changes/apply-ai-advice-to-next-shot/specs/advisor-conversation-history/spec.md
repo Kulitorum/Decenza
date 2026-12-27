@@ -2,26 +2,44 @@
 
 ## ADDED Requirements
 
-### Requirement: Trimming SHALL keep the last shot the trimmed turns were about
-When older turns are replaced by a summary, the summary turn SHALL carry the `shotId` of the last trimmed turn that had one, so a follow-up without a shot of its own is still about the last shot named in the conversation.
-
-#### Scenario: The question that named the shot is trimmed
-
-- **GIVEN** a conversation asked one question about a shot, followed by follow-ups without a shot
-- **WHEN** enough follow-ups are sent for that question to be replaced by the summary
-- **THEN** the latest reply SHALL still be about that shot
-
-### Requirement: Trimming SHALL keep what an earlier summary says about its shots
-When the turns being replaced include an earlier summary, the new summary SHALL keep every shot named in it and add to its count of omitted follow-ups, so the advisor still has each shot's profile, dose, yield and time however long the conversation gets.
+### Requirement: Only what is sent SHALL be shortened
+A request SHALL carry the last two exchanges in full and one line for each earlier shot, with its profile, dose, yield and time, so the advisor still has every shot in the conversation. The conversation itself SHALL keep every turn, so a follow-up without a shot of its own stays about the last shot named in it.
 
 #### Scenario: Many follow-ups about one shot
 
 - **GIVEN** a conversation asked one question about a shot, then six follow-ups without a shot
 - **WHEN** the last follow-up is sent
-- **THEN** the request SHALL still carry the shot's dose, yield and time in its summary
+- **THEN** the request SHALL still carry the shot's dose, yield and time
+- **AND** the conversation SHALL still show the first question and its answer
+
+#### Scenario: A conversation shortened by an earlier version
+
+- **GIVEN** a saved conversation that starts with the summary an earlier version put in place of its first turns
+- **WHEN** another question is sent
+- **THEN** the request SHALL still name the shots in that summary
+
+### Requirement: A conversation SHALL be listed once it has an answer
+Opening AI Advice SHALL NOT add a conversation to the saved list or make an older one drop off it; its first answer SHALL. Continue Chat and the archive SHALL offer only conversations on that list.
+
+#### Scenario: The first question fails
+
+- **GIVEN** a saved conversation about one coffee
+- **WHEN** the user opens AI Advice on another coffee, the first question fails and they close the window
+- **THEN** Continue Chat SHALL open the saved conversation
+
+#### Scenario: A conversation only an MCP client has used
+
+- **GIVEN** `ai_advisor_invoke` has answered about a coffee the app never asked about
+- **WHEN** the user opens AI Advice on that coffee and asks a question
+- **THEN** the question SHALL be sent as a follow-up in that conversation
+
+#### Scenario: Backup restored
+
+- **WHEN** a backup that holds conversations is restored
+- **THEN** Continue Chat SHALL offer them without a restart
 
 ### Requirement: The user SHALL see and control whether a question carries the shot's data
-While the window says the shot's data will be included, the next question SHALL carry it. "Remove shot data" SHALL take it off, and the questions that follow SHALL NOT be about that shot. Clearing a conversation opened for a shot SHALL include the shot's data again, unless the user removed it.
+While the window says the shot's data will be included, the next question SHALL carry it. It SHALL say so until a question about the shot has been answered. "Remove shot data" SHALL take it off, and the questions that follow SHALL NOT be about that shot. Clearing a conversation opened for a shot SHALL include the shot's data again, unless the user removed it.
 
 #### Scenario: Remove shot data
 
@@ -30,17 +48,23 @@ While the window says the shot's data will be included, the next question SHALL 
 - **THEN** the message SHALL be hidden before the question is sent
 - **AND** the question SHALL be sent without the shot's data and without its `shotId`
 
+#### Scenario: A failed question is replaced
+
+- **GIVEN** the first question about a shot failed
+- **WHEN** the user asks a different question instead of retrying
+- **THEN** that question SHALL carry the shot's data
+
 #### Scenario: Clear and ask again
 
 - **GIVEN** the user has asked about a shot in AI Advice
 - **WHEN** the user taps Clear and asks another question
 - **THEN** that question SHALL carry the shot's data
-- **AND** Continue Chat SHALL open the new conversation
+- **AND** once answered, Continue Chat SHALL open the new conversation
 
 ## MODIFIED Requirements
 
 ### Requirement: `setShotIdForCurrentTurn` SHALL bind the shot id to the current user/assistant turn pair
-When `AIManager` resolves a shot, it SHALL call `setShotIdForCurrentTurn(shotId)` before the assistant response is appended, so the most recent user turn and the assistant turn appended next share the same `shotId`. If it is called after the assistant message is appended, it SHALL leave that pair as it is and apply the id to the pair added next. A second call on a pair still waiting for its answer SHALL overwrite the id (last write wins).
+The surface that asks about a shot SHALL call `setShotIdForCurrentTurn(shotId)` before the assistant response is appended, so the most recent user turn and the assistant turn appended next share the same `shotId`. If it is called after the assistant message is appended, it SHALL leave that pair as it is and apply the id to the pair added next. A second call on a pair still waiting for its answer SHALL overwrite the id (last write wins).
 
 #### Scenario: User and assistant of the same turn pair share shotId
 
@@ -51,10 +75,10 @@ When `AIManager` resolves a shot, it SHALL call `setShotIdForCurrentTurn(shotId)
 
 #### Scenario: In-app conversation overlay stamps shotId before sending
 
-- **GIVEN** the user opens the conversation overlay for a specific shot (`overlay.shotId` is a valid, non-zero database id)
+- **GIVEN** the user opens the conversation overlay for a specific shot and has not removed its data
 - **AND** the user types a follow-up message and sends it
-- **WHEN** `sendFollowUp()` calls `conversation.setShotIdForCurrentTurn(overlay.shotId)` and then `conversation.ask(...)` or `conversation.followUp(...)`
-- **THEN** the resulting user/assistant turn pair SHALL carry `shotId == overlay.shotId`
+- **WHEN** `ConversationSessionSource::sendMessage` calls `setShotIdForCurrentTurn` with the session's `shotId` and then `ask(...)` or `followUp(...)`
+- **THEN** the resulting user/assistant turn pair SHALL carry that `shotId`
 - **AND** a subsequent call to `recentAssistantTurns()` SHALL be able to find this turn (given it also carries `structuredNext`)
 
 #### Scenario: A question about a new shot leaves an answered pair alone

@@ -1724,6 +1724,8 @@ int main(int argc, char *argv[])
                      mainController.profileManager(), &ProfileManager::refreshProfiles);
     QObject::connect(&backupManager, &DatabaseBackupManager::mediaRestored,
                      &screensaverManager, &ScreensaverVideoManager::reloadPersonalMedia);
+    QObject::connect(&backupManager, &DatabaseBackupManager::conversationsRestored,
+                     &aiManager, &AIManager::reloadConversations);
     backupManager.start();
 
     checkpoint("Managers wired");
