@@ -70,6 +70,7 @@ src/
 │   ├── shotsample.h        # One shot sample in app units, whichever machine sent it
 │   ├── machinestate.*      # Phase tracking, stop-at-weight, stop-at-volume
 │   ├── steamhealthtracker.* # Tracks steam health metrics over time
+│   ├── warmuptimer.*       # Times warm-ups and counts down the next one
 │   └── weightprocessor.*   # Centralised weight filtering and smoothing
 ├── mcp/                    # Model Context Protocol server (AI agent tools)
 │   ├── mcpserver.*         # WebSocket server, session management

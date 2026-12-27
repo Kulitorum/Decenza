@@ -130,6 +130,7 @@ MachineUiSnapshot NativeHostSessionServiceSource::captureMachineUi(DE1Device& m_
     machineUi.canDecreaseTargetWeight = m_machineState.canDecreaseTargetWeight();
     machineUi.hotWaterTargetWeight = m_machineState.hotWaterTargetWeight();
     machineUi.standbySwitchOpen = m_machineState.standbySwitchOpen();
+    machineUi.warmupRemainingSec = m_machineState.warmupRemainingSec();
     machineUi.filteredGoalPressure = m_mainController.filteredGoalPressure();
     machineUi.filteredGoalFlow = m_mainController.filteredGoalFlow();
     machineUi.steamHeaterOn = m_mainController.steamHeaterOn();

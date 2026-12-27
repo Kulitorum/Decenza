@@ -774,6 +774,7 @@ set(SOURCES
     src/ble/transport/qtscalebletransport.cpp
     src/core/asynclogger.cpp
     src/machine/machinestate.cpp
+    src/machine/warmuptimer.cpp
     src/machine/weightprocessor.cpp
     src/machine/models/machinemodels.cpp
     src/machine/models/profilewire.cpp
@@ -1214,6 +1215,7 @@ set(HEADERS
     src/ble/transport/qtscalebletransport.h
     src/core/asynclogger.h
     src/machine/machinestate.h
+    src/machine/warmuptimer.h
     src/machine/shotsample.h
     src/machine/models/machinemodel.h
     src/machine/models/machinemodels.h

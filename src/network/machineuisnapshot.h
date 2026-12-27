@@ -49,6 +49,7 @@
     DOUBLE_FIELD(filteredGoalPressure)          \
     DOUBLE_FIELD(filteredGoalFlow)              \
     BOOL_FIELD(standbySwitchOpen)              \
+    INT_FIELD(warmupRemainingSec, 0)           \
     BOOL_FIELD(steamHeaterOn)                  \
     BOOL_FIELD(steamSoftStopped)               \
     BOOL_FIELD(hardwareSteamTwoTapStop)        \
