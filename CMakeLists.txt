@@ -1303,6 +1303,7 @@ set(HEADERS
     src/history/decentuploadstate.h
     src/history/shotuploadchange.h
     src/history/shotscope.h
+    src/history/shotmerit.h
     src/history/shotdebuglogger.h
     src/history/shotfileparser.h
     src/history/shotimporter.h
@@ -1310,6 +1311,7 @@ set(HEADERS
     src/models/shotcomparisonmodel.h
     src/models/flowcalibrationmodel.h
     src/models/flowcalibrationmath.h
+    src/models/priorshot.h
     src/network/shotserver.h
     src/network/shotservertls.h
     src/network/tlspemwriter.h
@@ -1952,9 +1954,12 @@ set(QML_FILES
     qml/components/GraphLegend.qml
     qml/components/GraphFlowScaleCard.qml
     qml/components/GraphStepEndingsCard.qml
+    qml/components/GraphPriorShotCard.qml
+    qml/components/GraphPreferenceToggleCard.qml
     qml/components/GraphOptionsButton.qml
     qml/components/GraphOptionsDialog.qml
     qml/components/GraphOptionToggleCard.qml
+    qml/components/GraphOptionHeader.qml
     qml/components/GraphRightAxisLabels.qml
     qml/components/GraphSeries.qml
     qml/components/HoverTip.qml

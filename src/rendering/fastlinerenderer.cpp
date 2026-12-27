@@ -106,6 +106,16 @@ void FastLineRenderer::itemChange(ItemChange change, const ItemChangeData& data)
     QQuickItem::itemChange(change, data);
 }
 
+void FastLineRenderer::geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) {
+    // The vertices are in pixels. A live curve's next sample would rebuild them; a curve set
+    // once with setPoints() would stay at the old size.
+    if (newGeometry.size() != oldGeometry.size()) {
+        m_geometryDirty = true;
+        update();
+    }
+    QQuickItem::geometryChange(newGeometry, oldGeometry);
+}
+
 // Triangle strip: 2 vertices per point, either side of the line.
 static constexpr int MAX_VERTICES = FastLineRenderer::MAX_POINTS * 2;
 

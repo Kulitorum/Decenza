@@ -436,7 +436,7 @@ TYPE_CLASSES = {
     },
     COMPOSITE: {
         "SettingsActionRow", "UploadAccountSection", "UploadMissingShots", "PortalDevicePanel",
-        "LayoutEditorZone", "LibraryPanel", "ColorEditor", "SubsystemLogView",
+        "LayoutEditorZone", "LibraryPanel", "ColorEditor", "SubsystemLogView", "GraphPriorShotCard",
     },
     VIEW: {"Repeater", "ListView"},
     OVERLAY: {

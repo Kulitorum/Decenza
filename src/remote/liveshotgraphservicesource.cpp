@@ -103,6 +103,8 @@ NativeLiveShotGraphSource::NativeLiveShotGraphSource(ShotDataModel& model,
             this, &NativeLiveShotGraphSource::publishModelChanges);
     connect(&m_model, &ShotDataModel::cleared,
             this, &NativeLiveShotGraphSource::resetEpoch);
+    connect(&m_model, &ShotDataModel::priorShotChanged,
+            this, &NativeLiveShotGraphSource::resetEpoch);
     connect(&m_model, &ShotDataModel::weightDataCleared,
             this, &NativeLiveShotGraphSource::resetEpoch);
     connect(&m_model, &ShotDataModel::graphCorrectionFinished,
@@ -209,6 +211,13 @@ QVariantMap NativeLiveShotGraphSource::captureSnapshot(QString* error) const
         {QStringLiteral("conductance"), pointList(m_model.conductanceData())},
         {QStringLiteral("darcyResistance"), pointList(m_model.darcyResistanceData())}
     };
+    // Capped, not refused: an over-long past shot must not cost the live graph.
+    const auto addPrior = [&series](const QString& name, const QVector<QPointF>& points) {
+        series.insert(name, pointList(points.first(qMin(points.size(), qsizetype(FastLineRenderer::MAX_POINTS)))));
+    };
+    addPrior(QStringLiteral("priorPressure"), m_model.priorShot().pressure);
+    addPrior(QStringLiteral("priorFlow"), m_model.priorShot().flow);
+    addPrior(QStringLiteral("priorWeight"), m_model.priorShot().weight);
     QVariantMap snapshot{
         {QStringLiteral("series"), series},
         {QStringLiteral("rawTime"), m_model.rawTime()},

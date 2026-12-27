@@ -20,6 +20,7 @@ constexpr QLatin1String kKeyShowSteamFlow{"steamGraph/showFlow"};
 constexpr QLatin1String kKeyShowSteamTemperature{"steamGraph/showTemperature"};
 constexpr QLatin1String kKeyAdvancedMode{"shotReview/advancedMode"};
 constexpr QLatin1String kKeyShowStepEndings{"graph/showStepEndings"};
+constexpr QLatin1String kKeyPriorShot{"graph/priorShot"};
 constexpr QLatin1String kKeyFlowMultiplier{"graph/flowMultiplier"};
 constexpr QLatin1String kKeyRightAxisMode{"graph/rightAxisMode"};
 
@@ -33,6 +34,8 @@ SettingsGraph::SettingsGraph(QObject* parent) : QObject(parent)
     // from what this user was seeing.
     if (!m_settings.contains(kKeyShowStepEndings))
         m_settings.setValue(kKeyShowStepEndings, advancedMode());
+    if (!m_settings.contains(kKeyPriorShot))
+        m_settings.setValue(kKeyPriorShot, advancedMode() ? QStringLiteral("best") : QStringLiteral("off"));
 
 #define WATCH_TRACE(Getter, Setter, Key, Default, Signal) connect(this, &SettingsGraph::Signal, this, &SettingsGraph::snapshotChanged);
     DECENZA_GRAPH_TRACES(WATCH_TRACE)
@@ -42,6 +45,7 @@ SettingsGraph::SettingsGraph(QObject* parent) : QObject(parent)
 #undef WATCH_STEAM_TRACE
     connect(this, &SettingsGraph::advancedModeChanged, this, &SettingsGraph::snapshotChanged);
     connect(this, &SettingsGraph::showStepEndingsChanged, this, &SettingsGraph::snapshotChanged);
+    connect(this, &SettingsGraph::priorShotChanged, this, &SettingsGraph::snapshotChanged);
     connect(this, &SettingsGraph::flowMultiplierChanged, this, &SettingsGraph::snapshotChanged);
     connect(this, &SettingsGraph::rightAxisModeChanged, this, &SettingsGraph::snapshotChanged);
 }
@@ -57,6 +61,7 @@ QVariantMap SettingsGraph::snapshot() const
 #undef PROJECT_STEAM_TRACE
     values.insert(QStringLiteral("advancedMode"), advancedMode());
     values.insert(QStringLiteral("showStepEndings"), showStepEndings());
+    values.insert(QStringLiteral("priorShot"), priorShot());
     values.insert(QStringLiteral("flowMultiplier"), flowMultiplier());
     values.insert(QStringLiteral("rightAxisMode"), rightAxisMode());
     return values;
@@ -110,6 +115,17 @@ bool SettingsGraph::showStepEndings() const {
 
 void SettingsGraph::setShowStepEndings(bool show) {
     writeBool(kKeyShowStepEndings, false, show, &SettingsGraph::showStepEndingsChanged);
+}
+
+QString SettingsGraph::priorShot() const {
+    const QString choice = m_settings.value(kKeyPriorShot).toString();
+    return GraphPreferences::priorShotChoices().contains(choice) ? choice : QStringLiteral("off");
+}
+
+void SettingsGraph::setPriorShot(const QString& choice) {
+    if (priorShot() == choice || !GraphPreferences::priorShotChoices().contains(choice)) return;
+    m_settings.setValue(kKeyPriorShot, choice);
+    emit priorShotChanged();
 }
 
 #undef DECENZA_GRAPH_BOOL

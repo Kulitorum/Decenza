@@ -116,6 +116,13 @@ void ShotDataModel::recordWeightSource(const QString& source)
         m_weightSource = source;
 }
 
+void ShotDataModel::setPriorShot(const PriorShotCurves& curves)
+{
+    if (curves.pressure.isEmpty() && m_priorShot.pressure.isEmpty()) return;
+    m_priorShot = curves;
+    emit priorShotChanged();
+}
+
 void ShotDataModel::clear() {
     m_weightSource.clear();
     m_portalMountingMode.clear();
@@ -140,6 +147,7 @@ void ShotDataModel::clear() {
     m_cumulativeWeightPoints.clear();
     m_weightFlowRatePoints.clear();
     m_weightFlowRateRawPoints.clear();
+    m_priorShot = {};
     m_consecutiveSpikeRejections = 0;
 
     m_pressureGoalSegments.clear();

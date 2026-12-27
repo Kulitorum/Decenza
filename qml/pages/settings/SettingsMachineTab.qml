@@ -74,6 +74,11 @@ KeyboardAwareContainer {
         onFailed: function(message) { preferenceError.show(message) }
     }
     PreferenceWrite {
+        id: graphPreferenceWrite
+        domain: "graph"
+        onFailed: function(message) { preferenceError.show(message) }
+    }
+    PreferenceWrite {
         id: contextPreferenceWrite
         onFailed: function(message) { preferenceError.show(message) }
     }
@@ -1028,6 +1033,13 @@ KeyboardAwareContainer {
                                 }
                             }
                         }
+                    }
+
+                    GraphPriorShotCard {
+                        SettingsSearch.title: TranslationManager.translate("graph.options.priorShot", "Earlier Shot")
+                        SettingsSearch.keywords: ["best prior shot", "previous shot", "last shot", "compare", "overlay", "live"]
+                        visible: extractionViewCard.currentMode === "chart"
+                        writer: graphPreferenceWrite
                     }
                 }
 

@@ -53,6 +53,35 @@ Item {
     readonly property alias conductanceRenderer: conductance
     readonly property alias darcyResistanceRenderer: darcyResistance
     readonly property alias temperatureMixRenderer: temperatureMix
+    readonly property alias priorPressureRenderer: priorPressure
+    readonly property alias priorFlowRenderer: priorFlow
+    readonly property alias priorWeightRenderer: priorWeight
+
+    // An earlier shot's curve: the axes, color and legend state of the live one it sits behind.
+    // Wide, so it can't be mistaken for one of the live curves.
+    component PriorTrace: FastLineRenderer {
+        id: trace
+
+        required property FastLineRenderer live
+
+        anchors.fill: parent
+        color: trace.live.color
+        lineWidth: trace.live.lineWidth * 2.5
+        minX: trace.live.minX; maxX: trace.live.maxX
+        minY: trace.live.minY; maxY: trace.live.maxY
+        visible: trace.live.visible
+    }
+
+    // First, so every live trace paints over it. Clipped, since it can pass this shot's axes.
+    Item {
+        anchors.fill: pressure
+        clip: true
+        opacity: 0.25
+
+        PriorTrace { id: priorPressure; live: pressure }
+        PriorTrace { id: priorFlow; live: flow }
+        PriorTrace { id: priorWeight; live: weight }
+    }
 
     FastLineRenderer {
         id: pressure

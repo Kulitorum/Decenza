@@ -53,6 +53,7 @@ Item {
         machineTargetWeight: LiveShotGraph.machineTargetWeight
         weightAtStop: LiveShotGraph.weightAtStop
         finalWeight: LiveShotGraph.finalWeight
+        priorShotEnd: LiveShotGraph.priorShotEnd
     }
 
     ShotGraphOptions {
@@ -145,6 +146,9 @@ Item {
                                     darcyResistance, temperatureMix) {
             LiveShotGraph.registerFastSeries(pressure, flow, temperature, weight,
                 weightFlow, resistance, conductance, darcyResistance, temperatureMix)
+        }
+        onPriorSeriesReady: function(pressure, flow, weight) {
+            LiveShotGraph.registerPriorSeries(pressure, flow, weight)
         }
         onRightAxisTapped: chart.toggleRightAxis()
         onAccessibilityAnnouncementRequested: function(announcement) {

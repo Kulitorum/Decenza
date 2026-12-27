@@ -272,25 +272,41 @@ private slots:
         QCOMPARE(SettingsGraph::nextRightAxisMode(QStringLiteral("sideways")), weight);
     }
 
-    void stepEndingsStartFromAdvancedCurvesThenStandAlone()
+    void graphOptionsStartFromAdvancedCurvesThenStandAlone_data()
     {
+        QTest::addColumn<QString>("key");
+        QTest::addColumn<QByteArray>("property");
+        QTest::addColumn<QVariant>("withAdvanced");
+        QTest::addColumn<QVariant>("without");
+        QTest::newRow("step endings") << QStringLiteral("graph/showStepEndings") << QByteArray("showStepEndings")
+                                      << QVariant(true) << QVariant(false);
+        QTest::newRow("earlier shot") << QStringLiteral("graph/priorShot") << QByteArray("priorShot")
+                                      << QVariant(QStringLiteral("best")) << QVariant(QStringLiteral("off"));
+    }
+
+    void graphOptionsStartFromAdvancedCurvesThenStandAlone()
+    {
+        QFETCH(const QString, key);
+        QFETCH(const QByteArray, property);
+        QFETCH(const QVariant, withAdvanced);
+        QFETCH(const QVariant, without);
         QSettings raw(Settings::testQSettingsPath(), QSettings::IniFormat);
-        const QString endings = QStringLiteral("graph/showStepEndings");
         const QString advanced = QStringLiteral("shotReview/advancedMode");
-        const QVariant originalEndings = raw.value(endings);
+        const QVariant original = raw.value(key);
         const QVariant originalAdvanced = raw.value(advanced);
         const auto restore = qScopeGuard([&] {
-            originalEndings.isValid() ? raw.setValue(endings, originalEndings) : raw.remove(endings);
+            original.isValid() ? raw.setValue(key, original) : raw.remove(key);
             originalAdvanced.isValid() ? raw.setValue(advanced, originalAdvanced) : raw.remove(advanced);
         });
 
         for (const bool wasAdvanced : {true, false}) {
-            raw.remove(endings);
+            raw.remove(key);
             raw.setValue(advanced, wasAdvanced);
-            QCOMPARE(SettingsGraph().showStepEndings(), wasAdvanced);
+            const QVariant& expected = wasAdvanced ? withAdvanced : without;
+            QCOMPARE(SettingsGraph().property(property), expected);
 
             SettingsGraph().setAdvancedMode(!wasAdvanced);
-            QCOMPARE(SettingsGraph().showStepEndings(), wasAdvanced);
+            QCOMPARE(SettingsGraph().property(property), expected);
         }
     }
 

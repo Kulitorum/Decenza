@@ -6,6 +6,7 @@
 #include "shotscope.h"
 #include "decentuploadstate.h"
 #include "upgradefloor.h"
+#include "models/priorshot.h"
 
 #include <QObject>
 #include <QSqlDatabase>
@@ -290,6 +291,24 @@ public:
     // The shot pulled just before `shotId` on the same profile, drink and equipment
     // package; 0 when there is none.
     static qint64 previousShotIdStatic(QSqlDatabase& db, qint64 shotId);
+
+    // What a running shot, not saved yet, is compared on.
+    struct PriorShotSetup {
+        qint64 recipeId = -1;  // <= 0 = none
+        QString profileKbId;
+        QString profileName;
+        QString beanBrand;
+        QString beanType;
+    };
+    // Which earlier shot to compare with, among those saved before `savedBefore` (epoch
+    // seconds) on this profile: from the same recipe, or from the same beans when the recipe
+    // has none to offer. 0 when neither has. Best may analyze every one of them: worker
+    // threads only.
+    static qint64 priorShotIdStatic(QSqlDatabase& db, PriorShot which, const PriorShotSetup& setup,
+                                    qint64 savedBefore);
+    // Async; emits priorShotCurvesReady with the same token, or nothing when no shot matches.
+    void requestPriorShotCurves(qint64 token, PriorShot which, const Profile& profile,
+                                const ShotMetadata& metadata, qint64 savedBefore);
     // The payload requestShotOutcome delivers.
     static QVariantMap shotOutcomeStatic(QSqlDatabase& db, qint64 shotId);
 
@@ -550,6 +569,7 @@ signals:
                                    const QString& reason);
     void shotReady(qint64 shotId, const ShotProjection& shot);
     void shotOutcomeReady(qint64 shotId, const QVariantMap& outcome);
+    void priorShotCurvesReady(qint64 token, const PriorShotCurves& curves);
     void shotOutcomeRequestReady(const QString& requestId, qint64 shotId,
                                  const QVariantMap& outcome, const QString& reason);
     void decentUploadStateRequestReady(const QString& requestId, qint64 shotId,
@@ -650,6 +670,8 @@ private:
     // shot_samples.data_blob — see loadShotRecordStatic.
     static void decompressSampleData(const QByteArray& blob, ShotRecord* record,
                                       QByteArray* outCorrectedBlob = nullptr);
+    // Only the curves of `shotId`, without the rest of its row.
+    static void loadShotSamplesStatic(QSqlDatabase& db, qint64 shotId, ShotRecord* record);
     void updateTotalShots();
     QString buildFilterQuery(const ShotFilter& filter, QVariantList& bindValues);
     ShotFilter parseFilterMap(const QVariantMap& filterMap);

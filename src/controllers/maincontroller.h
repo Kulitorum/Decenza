@@ -561,6 +561,8 @@ private slots:
                                 double deviceGroupTargetC);
 
 private:
+    // Replaces the earlier shot behind the live graph with the one chosen in settings.
+    void loadPriorShot();
     struct EndedEspressoOperation {
         qint64 operationId = 0;
         QString stopReason;
@@ -716,6 +718,8 @@ private:
     qint64 m_lastSavedShotId = 0;  // For post-shot review
     ShotReviewBaselines m_shotReviewBaselines;
     qint64 m_espressoOperationId = 0; // Monotonic token for correlating shot completion saves
+    qint64 m_espressoStartedAt = 0;  // Epoch seconds
+    qint64 m_priorShotRequest = 0;   // Only the latest one's answer is drawn
     qint64 m_lastSavedShotOperationId = 0;
     quint64 m_reviewOperationGeneration = 0;
     int m_reviewOperationKind = 0;

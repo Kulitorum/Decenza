@@ -41,6 +41,8 @@ class LiveShotGraphService final : public RemoteService
     Q_PROPERTY(QVariantList temperatureMixGoalPoints READ temperatureMixGoalPoints NOTIFY temperatureMixGoalPointsChanged FINAL)
     Q_PROPERTY(double profileTargetWeight READ profileTargetWeight NOTIFY graphChanged FINAL)
     Q_PROPERTY(double machineTargetWeight READ machineTargetWeight NOTIFY graphChanged FINAL)
+    // When the earlier shot ended, seconds into it; 0 when there is none to draw.
+    Q_PROPERTY(double priorShotEnd READ priorShotEnd NOTIFY graphChanged FINAL)
     Q_PROPERTY(QVariantList portalSamples READ portalSamples NOTIFY graphChanged FINAL)
     Q_PROPERTY(int portalSampleCount READ portalSampleCount NOTIFY graphChanged FINAL)
     Q_PROPERTY(double portalEcMin READ portalEcMin NOTIFY graphChanged FINAL)
@@ -68,6 +70,7 @@ public:
     QVariantList temperatureMixGoalPoints() const;
     double profileTargetWeight() const;
     double machineTargetWeight() const;
+    double priorShotEnd() const;
     QVariantList portalSamples() const;
     int portalSampleCount() const;
     double portalEcMin() const;
@@ -82,6 +85,8 @@ public:
                                         FastLineRenderer* weightFlow, FastLineRenderer* resistance,
                                         FastLineRenderer* conductance, FastLineRenderer* darcyResistance,
                                         FastLineRenderer* temperatureMix);
+    Q_INVOKABLE void registerPriorSeries(FastLineRenderer* pressure, FastLineRenderer* flow,
+                                         FastLineRenderer* weight);
 
 signals:
     void graphChanged();
@@ -140,4 +145,7 @@ private:
     QPointer<FastLineRenderer> m_conductance;
     QPointer<FastLineRenderer> m_darcyResistance;
     QPointer<FastLineRenderer> m_temperatureMix;
+    QPointer<FastLineRenderer> m_priorPressure;
+    QPointer<FastLineRenderer> m_priorFlow;
+    QPointer<FastLineRenderer> m_priorWeight;
 };

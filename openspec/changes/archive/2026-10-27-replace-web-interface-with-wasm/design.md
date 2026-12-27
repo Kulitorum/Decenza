@@ -451,9 +451,12 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/components/GraphFlowScaleCard.qml` | 26 | native + Wasm | presentation; `EspressoPage.qml` (14/17) |
 | `qml/components/GraphInspectBar.qml` | 26 | native + Wasm | presentation; `AutoFavoriteInfoPage.qml` (18) |
 | `qml/components/GraphLegend.qml` | 26 | native + Wasm | presentation; `AutoFavoriteInfoPage.qml` (18) |
+| `qml/components/GraphOptionHeader.qml` | 26 | native + Wasm | presentation; `EspressoPage.qml` (17), `SettingsMachineTab.qml` (20) |
 | `qml/components/GraphOptionToggleCard.qml` | 26 | native + Wasm | presentation; `EspressoPage.qml` (14/17) |
 | `qml/components/GraphOptionsButton.qml` | 26 | native + Wasm | presentation; `PostShotReviewPage.qml` (26.3) |
 | `qml/components/GraphOptionsDialog.qml` | 26 | native + Wasm | presentation; `PostShotReviewPage.qml` (26.3) |
+| `qml/components/GraphPreferenceToggleCard.qml` | 26 | native + Wasm | presentation; `EspressoPage.qml` (17), `PostShotReviewPage.qml` (26.3) |
+| `qml/components/GraphPriorShotCard.qml` | 26 | native + Wasm | presentation; `EspressoPage.qml` (17), `SettingsMachineTab.qml` (20) |
 | `qml/components/GraphReadout.qml` | 26 | native + Wasm | presentation; `PostShotReviewPage.qml` (26.3) |
 | `qml/components/GraphRightAxisLabels.qml` | 26 | native + Wasm | presentation; `AutoFavoriteInfoPage.qml` (18) |
 | `qml/components/GraphRightAxisLabelsView.qml` | 26 | native + Wasm | presentation; `AutoFavoriteInfoPage.qml` (18) |

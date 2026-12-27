@@ -123,8 +123,11 @@ set(shared_qml_files
     GraphChipRow.qml
     GraphFlowScaleCard.qml
     GraphStepEndingsCard.qml
+    GraphPriorShotCard.qml
+    GraphPreferenceToggleCard.qml
     StepsCard.qml
     GraphOptionToggleCard.qml
+    GraphOptionHeader.qml
     GraphOptionsButton.qml
     GraphOptionsDialog.qml
     GraphInspectBar.qml

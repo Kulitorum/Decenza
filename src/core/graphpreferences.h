@@ -28,6 +28,13 @@
     X(showSteamTemperature, setShowSteamTemperature, kKeyShowSteamTemperature, true, showSteamTemperatureChanged)
 
 namespace GraphPreferences {
+// Which earlier shot the live graph draws behind the running one.
+inline const QStringList& priorShotChoices()
+{
+    static const QStringList choices{QStringLiteral("off"), QStringLiteral("best"), QStringLiteral("previous")};
+    return choices;
+}
+
 inline QVariantMap defaults()
 {
     QVariantMap values;
@@ -37,6 +44,7 @@ inline QVariantMap defaults()
 #undef ADD_DEFAULT
     values.insert(QStringLiteral("advancedMode"), false);
     values.insert(QStringLiteral("showStepEndings"), false);
+    values.insert(QStringLiteral("priorShot"), QStringLiteral("off"));
     values.insert(QStringLiteral("flowMultiplier"), 2);
     values.insert(QStringLiteral("rightAxisMode"), QStringLiteral("weight"));
     return values;
@@ -60,6 +68,8 @@ inline bool validate(const QVariantMap& values)
         return false;
     const double number = multiplier.toDouble();
     if (!std::isfinite(number) || number != std::floor(number) || number < 1 || number > 3)
+        return false;
+    if (!priorShotChoices().contains(values.value(QStringLiteral("priorShot")).toString()))
         return false;
     const auto mode = values.value(QStringLiteral("rightAxisMode"));
     return mode.metaType().id() == QMetaType::QString

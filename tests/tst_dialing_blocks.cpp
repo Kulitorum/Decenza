@@ -36,6 +36,9 @@
 #include "history/shothistorystorage.h"
 #include "history/shotprojection.h"
 #include "history/equipmentstorage.h"
+#include "models/shotdatamodel.h"
+#include "network/visualizeruploader.h"
+#include "profile/profile.h"
 #include "ai/dialing_blocks.h"
 #include "ai/shotsummarizer.h"  // initTestCase pins the missing-resource qWarning
 #include "shotcurvefixtures.h"
@@ -664,6 +667,91 @@ private slots:
             QCOMPARE(ShotHistoryStorage::previousShotIdStatic(db, renamed), mid);
             QCOMPARE(ShotHistoryStorage::previousShotIdStatic(db, mid), preMigration);
         });
+    }
+
+    // charting "Earlier Shots Behind The Live Graph": the recipe's own shots first, then
+    // the same beans, always on the profile.
+    void priorShots_recipeFirstThenSameBeans()
+    {
+        const QString path = freshDbPath();
+        initAndClose(path);
+        withRawDb(path, QStringLiteral("prior"), [&](QSqlDatabase& db) {
+            const auto seed = [&](qint64 ts, const QString& profile, const QString& bean, int enjoyment,
+                                  double finalWeight = 36.0, qint64 recipeId = 0) {
+                const qint64 id = insertShot(db, { .timestamp = ts, .profileName = profile, .finalWeight = finalWeight,
+                    .beanBrand = QStringLiteral("TestRoaster"), .beanType = bean, .enjoyment = enjoyment,
+                    .targetWeight = 36.0 });
+                QSqlQuery q(db);
+                if (recipeId > 0 && !q.exec(QStringLiteral("UPDATE shots SET recipe_id = %1 WHERE id = %2")
+                                                .arg(recipeId).arg(id)))
+                    return qint64(-1);
+                return id;
+            };
+            const QString profile = QStringLiteral("My profile"), bean = QStringLiteral("TestBean");
+            const qint64 rated = seed(1000, profile, bean, 90);
+            const qint64 onRecipe = seed(1500, profile, bean, 0, 36.0, 7);
+            const qint64 badOnRecipe = seed(1600, profile, bean, 40, 36.0, 7);
+            seed(1700, profile, QStringLiteral("Other bean"), 95);
+            seed(1800, QStringLiteral("Other profile"), bean, 99);
+            const qint64 missedTarget = seed(1900, profile, bean, 0, 50.0, 8);
+            QVERIFY(rated > 0 && onRecipe > 0 && badOnRecipe > 0 && missedTarget > 0);
+
+            const auto find = [&](PriorShot which, qint64 recipeId, qint64 before = 5000) {
+                return ShotHistoryStorage::priorShotIdStatic(db, which,
+                    { recipeId, QString(), profile, QStringLiteral("testroaster "), bean }, before);
+            };
+            QCOMPARE(find(PriorShot::Previous, 7), badOnRecipe);
+            QCOMPARE(find(PriorShot::Best, 7), onRecipe);
+            // No recipe, or one with nothing to offer.
+            QCOMPARE(find(PriorShot::Previous, -1), missedTarget);
+            QCOMPARE(find(PriorShot::Best, -1), rated);
+            QCOMPARE(find(PriorShot::Best, 8), rated);
+            QCOMPARE(find(PriorShot::Previous, 7, 1500), rated);
+            QCOMPARE(find(PriorShot::Best, 7, 1000), 0);
+        });
+    }
+
+    // The next shot looks up its setup before it is saved, so what it asks for has to be
+    // what saveShot() stored.
+    void aNewShotFindsTheCurvesOfTheLastOneOnItsSetup()
+    {
+        const QString path = freshDbPath();
+        initAndClose(path);
+        ShotHistoryStorage storage;
+        QVERIFY(storage.initialize(path));
+        Profile profile;
+        profile.setTitle(QStringLiteral("80's Espresso"));
+        QVERIFY(!kbOf(profile.title()).isEmpty());
+        ShotMetadata metadata;
+        metadata.beanBrand = QStringLiteral("TestRoaster");
+        metadata.beanType = QStringLiteral("TestBean");
+        ShotDataModel model;
+        for (int i = 0; i < 5; ++i)
+            model.addSample(i * 0.2, 9.0, 2.0, 92.0, 90.0, 9.0, 0.0, 92.0, 94.0);
+
+        QSignalSpy saved(&storage, &ShotHistoryStorage::shotSaved);
+        storage.saveShot(&model, &profile, 25.0, 36.0, 18.0, metadata, QString(), 0.0, 36.0);
+        QTRY_COMPARE(saved.size(), 1);
+
+        QSignalSpy ready(&storage, &ShotHistoryStorage::priorShotCurvesReady);
+        const qint64 now = QDateTime::currentSecsSinceEpoch() + 1;
+        Profile otherProfile;
+        otherProfile.setTitle(QStringLiteral("Another profile"));
+        ShotMetadata otherBean = metadata;
+        otherBean.beanType = QStringLiteral("OtherBean");
+        storage.requestPriorShotCurves(1, PriorShot::Previous, otherProfile, metadata, now);
+        storage.requestPriorShotCurves(2, PriorShot::Previous, profile, otherBean, now);
+        storage.requestPriorShotCurves(3, PriorShot::Previous, profile, metadata, now - 3600);
+        storage.requestPriorShotCurves(4, PriorShot::Previous, profile, metadata, now);
+        // The requests run in order, so an answer to an earlier one would come first.
+        QTRY_VERIFY(!ready.isEmpty());
+        QCOMPARE(ready.size(), 1);
+        QCOMPARE(ready.first().at(0).toLongLong(), 4);
+        const auto curves = ready.first().at(1).value<PriorShotCurves>();
+        QCOMPARE(curves.pressure, model.pressureData());
+        QCOMPARE(curves.flow, model.flowData());
+        storage.close();
+        QTRY_VERIFY(storage.isDbWorkIdle());
     }
 
     // -------------------------------------------------------------------

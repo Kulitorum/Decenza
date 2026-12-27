@@ -13,4 +13,5 @@ QtObject {
     property real machineTargetWeight: 0
     property real weightAtStop: 0
     property real finalWeight: 0
+    property real priorShotEnd: 0
 }

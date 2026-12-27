@@ -15,7 +15,7 @@
 #include "ai/conductance.h"
 #include "ai/shotanalysis.h"
 #include "ai/shotsummarizer.h"
-#include "history/shotbadgeprojection.h"
+#include "history/shotmerit.h"
 #include "core/grinderaliases.h"
 #include "core/yieldspec.h"
 #include "models/shotdatamodel.h"
@@ -2242,6 +2242,28 @@ void ShotHistoryStorage::requestMostRecentShotIdImpl(const QString& requestId)
     });
 }
 
+namespace {
+struct ProfileMatch {
+    QString sql;
+    QVariantList values;
+};
+
+// Same profile over `shots s`, the way advisor threads key it — the knowledge-base id
+// when the shot resolved one, else its name. A row with no kb id (saved before migration 9
+// added it) is matched by name, so a new shot still finds an old one of the same profile.
+// Empty when there is no profile identity at all: an empty name would match every other
+// unnamed shot.
+ProfileMatch sameProfile(const QString& kbId, const QString& name)
+{
+    if (!kbId.isEmpty())
+        return { QStringLiteral("(s.profile_kb_id = ? OR (COALESCE(s.profile_kb_id, '') = '' "
+                                "AND s.profile_name = ?))"), { kbId, name } };
+    if (!name.trimmed().isEmpty())
+        return { QStringLiteral("s.profile_name = ?"), { name } };
+    return {};
+}
+} // namespace
+
 qint64 ShotHistoryStorage::previousShotIdStatic(QSqlDatabase& db, qint64 shotId)
 {
     QSqlQuery q(db);
@@ -2253,33 +2275,19 @@ qint64 ShotHistoryStorage::previousShotIdStatic(QSqlDatabase& db, qint64 shotId)
         return 0;
     }
     if (!q.next()) return 0;
-    const QString kbId = q.value(0).toString();
-    const QString name = q.value(1).toString();
     const qint64 equipmentId = q.value(2).toLongLong();
     const qint64 timestamp = q.value(3).toLongLong();
     const QString beverage = q.value(4).toString();
-    // No profile identity at all: an empty name would match every other
-    // unnamed shot, which is not "the previous shot on this setup".
-    if (kbId.isEmpty() && name.trimmed().isEmpty()) return 0;
+    const ProfileMatch profile = sameProfile(q.value(0).toString(), q.value(1).toString());
+    if (profile.sql.isEmpty()) return 0;
 
-    // Same profile the way advisor threads key it — the knowledge-base id
-    // when the shot resolved one, else its name — same drink, same package.
-    // A row with no kb id (saved before migration 9 added it) is matched by
-    // name, so a new shot still finds an old one of the same profile.
     QSqlQuery p(db);
     p.prepare(QStringLiteral(
-        "SELECT id FROM shots WHERE %1 AND COALESCE(beverage_type, '') = ? "
-        "AND COALESCE(equipment_id, 0) = ? "
-        "AND timestamp < ? AND id != ? ORDER BY timestamp DESC LIMIT 1")
-        .arg(kbId.isEmpty() ? QStringLiteral("profile_name = ?")
-                            : QStringLiteral("(profile_kb_id = ? OR (COALESCE(profile_kb_id, '') = '' "
-                                             "AND profile_name = ?))")));
-    if (kbId.isEmpty()) {
-        p.addBindValue(name);
-    } else {
-        p.addBindValue(kbId);
-        p.addBindValue(name);
-    }
+        "SELECT s.id FROM shots s WHERE %1 AND COALESCE(s.beverage_type, '') = ? "
+        "AND COALESCE(s.equipment_id, 0) = ? "
+        "AND s.timestamp < ? AND s.id != ? ORDER BY s.timestamp DESC LIMIT 1").arg(profile.sql));
+    for (const QVariant& value : profile.values)
+        p.addBindValue(value);
     p.addBindValue(beverage);
     p.addBindValue(equipmentId);
     p.addBindValue(timestamp);
@@ -2289,6 +2297,95 @@ qint64 ShotHistoryStorage::previousShotIdStatic(QSqlDatabase& db, qint64 shotId)
         return 0;
     }
     return p.next() ? p.value(0).toLongLong() : 0;
+}
+
+qint64 ShotHistoryStorage::priorShotIdStatic(QSqlDatabase& db, PriorShot which,
+                                             const PriorShotSetup& setup, qint64 savedBefore)
+{
+    const ProfileMatch profile = sameProfile(setup.profileKbId, setup.profileName);
+    if (profile.sql.isEmpty()) return 0;
+
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral(
+        "SELECT %1, s.recipe_id IS ? AS same_recipe FROM shots s %2 "
+        "WHERE %3 AND (s.recipe_id IS ? OR (%4)) AND s.timestamp < ? "
+        "ORDER BY same_recipe DESC, s.timestamp DESC%5")
+        .arg(ShotMerit::columns(), BagJoin::joins(), profile.sql,
+             BagJoin::identityMatchSql(QStringLiteral("?"), QStringLiteral("?")),
+             which == PriorShot::Previous ? QStringLiteral(" LIMIT 1") : QString()));
+    q.addBindValue(setup.recipeId);
+    for (const QVariant& value : profile.values)
+        q.addBindValue(value);
+    q.addBindValue(setup.recipeId);
+    q.addBindValue(setup.beanBrand);
+    q.addBindValue(setup.beanType);
+    q.addBindValue(savedBefore);
+    if (!q.exec()) {
+        DIAG_WARN(STORAGE, "ShotHistoryStorage") << "Prior shots on" << setup.profileName
+                                                << "unreadable:" << q.lastError().text();
+        return 0;
+    }
+    if (which == PriorShot::Previous)
+        return q.next() ? q.value(0).toLongLong() : 0;
+
+    struct Row : ShotMerit {
+        Row(const ShotMerit& merit, bool onRecipe) : ShotMerit(merit), sameRecipe(onRecipe) {}
+        bool sameRecipe;
+    };
+    QList<Row> rows;
+    while (q.next()) {
+        const ShotMerit merit = ShotMerit::read(q);
+        if (merit.counts())
+            rows.emplaceBack(merit, q.value(ShotMerit::kColumnCount).toBool());
+    }
+    for (const bool recipeOnly : { true, false }) {
+        const auto inScope = [recipeOnly](const Row& r) { return r.sameRecipe || !recipeOnly; };
+        if (const Row* best = ShotMerit::pick(rows, ShotMerit::Pick::Rated, inScope))
+            return best->id;
+        // 2-3 ms a shot on an SM-X210 (rankCandidates, dialing_blocks.cpp), on this worker.
+        for (Row& r : rows) {
+            if (inScope(r) && !r.isRatedBad())
+                r.rank(analyzeStoredShotStatic(db, r.id));
+        }
+        if (const Row* best = ShotMerit::pick(rows, ShotMerit::Pick::Latest, inScope))
+            return best->id;
+    }
+    return 0;
+}
+
+void ShotHistoryStorage::requestPriorShotCurves(qint64 token, PriorShot which, const Profile& profile,
+                                                const ShotMetadata& metadata, qint64 savedBefore)
+{
+    if (!m_ready) return;
+    // As saveShot() stores them, so a shot finds the ones saved before it.
+    const PriorShotSetup setup{ metadata.recipeId, resolveProfileKb(profile).persistableId(),
+                                profile.title(), metadata.beanBrand, metadata.beanType };
+    const QString dbPath = m_dbPath;
+    auto destroyed = m_destroyed;
+    runOnDbThread([this, dbPath, token, which, setup, savedBefore, destroyed]() {
+        ShotRecord record;
+        const bool opened = withTempDb(dbPath, "shs_prior", [&](QSqlDatabase& db) {
+            if (const qint64 shotId = priorShotIdStatic(db, which, setup, savedBefore))
+                loadShotSamplesStatic(db, shotId, &record);
+        });
+        if (!opened)
+            DIAG_WARN(STORAGE, "ShotHistoryStorage") << "Prior shot not read for the live graph - DB open failed";
+        if (*destroyed || record.pressure.isEmpty()) return;
+        QMetaObject::invokeMethod(this, [this, token, destroyed,
+                                         curves = PriorShotCurves{ record.pressure, record.flow, record.weight }]() {
+            if (!*destroyed)
+                emit priorShotCurvesReady(token, curves);
+        }, Qt::QueuedConnection);
+    });
+}
+
+void ShotHistoryStorage::loadShotSamplesStatic(QSqlDatabase& db, qint64 shotId, ShotRecord* record)
+{
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("SELECT data_blob FROM shot_samples WHERE shot_id = ?"));
+    q.bindValue(0, shotId);
+    if (q.exec() && q.next())
+        decompressSampleData(q.value(0).toByteArray(), record);  // no corrected blob: nothing written
 }
 
 QVariantMap ShotHistoryStorage::shotOutcomeStatic(QSqlDatabase& db, qint64 shotId)
@@ -2672,13 +2769,7 @@ ShotHistoryStorage::analyzeStoredShotStatic(QSqlDatabase& db, qint64 shotId)
         record.summary.beverageType = q.value(4).toString();
         record.profileKbId = q.value(5).toString();
     }
-    {
-        QSqlQuery q(db);
-        q.prepare(QStringLiteral("SELECT data_blob FROM shot_samples WHERE shot_id = ?"));
-        q.bindValue(0, shotId);
-        if (q.exec() && q.next())
-            decompressSampleData(q.value(0).toByteArray(), &record);  // no corrected blob: nothing written
-    }
+    loadShotSamplesStatic(db, shotId, &record);
     readShotPhases(db, shotId, record.phases);
     fillLegacyProfileKbId(record);
     const auto inputs = decenza::storage::detail::prepareAnalysisInputs(record.profileKbId,
