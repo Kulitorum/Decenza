@@ -1911,7 +1911,7 @@ DecenzaDialog {
                         Layout.rightMargin: Theme.scaled(20)
                         Layout.preferredHeight: Theme.scaled(36)
                         radius: Theme.scaled(8)
-                        color: Qt.rgba(1, 1, 1, 0.1)
+                        color: Theme.dropdownColor
 
                         Accessible.role: Accessible.Button
                         Accessible.name: trBeanDetails.text
