@@ -155,13 +155,9 @@ QVariantMap ConversationSessionSource::stateFor(const Session& session) const
     state.insert(QStringLiteral("busy"), conversation->isBusy());
     state.insert(QStringLiteral("hasHistory"), conversation->hasHistory());
     QString transcript = conversation->getConversationText();
-    QString lastResponse = conversation->lastResponse();
     const bool transcriptAvailable = transcript.toUtf8().size() <= MaxTranscriptBytes;
-    if (!transcriptAvailable) {
+    if (!transcriptAvailable)
         transcript.clear();
-        lastResponse.clear();
-    }
-    state.insert(QStringLiteral("lastResponse"), lastResponse);
     state.insert(QStringLiteral("providerName"), conversation->providerName());
     state.insert(QStringLiteral("messageCount"), conversation->messageCount());
     state.insert(QStringLiteral("errorMessage"), transcriptAvailable
@@ -182,7 +178,6 @@ QVariantMap ConversationSessionSource::stateFor(const Session& session) const
     state.insert(QStringLiteral("aiConfigured"), m_manager.isConfigured());
     state.insert(QStringLiteral("nextShot"), m_nextShot.offer(adviceFor(session)));
     if (!ServicePayload::fits(state, MaxStatePayloadBytes)) {
-        state.insert(QStringLiteral("lastResponse"), QString());
         state.insert(QStringLiteral("transcript"), QString());
         state.insert(QStringLiteral("transcriptAvailable"), false);
         state.insert(QStringLiteral("contextLabel"), QString());

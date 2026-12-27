@@ -40,6 +40,8 @@
 - [x] 5.11 List a conversation only MCP has used when it is answered in the app, not when it is opened; verify in `tst_AIManager`
 - [x] 5.12 Clear an error when another conversation is loaded or another question is sent
 - [x] 5.13 Build and run the full test suite in Qt Creator; verify it passes
+- [x] 5.14 Scroll AI Advice to each question and its answer; verify in the running app with two identical answers, a failed question replaced by another, and Retry after leaving the page
+- [x] 5.15 Build and run the full test suite in Qt Creator; verify it passes
 
 ## Workflow follow-up
 

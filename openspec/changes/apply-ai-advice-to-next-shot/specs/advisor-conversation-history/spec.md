@@ -62,6 +62,15 @@ While the window says the shot's data will be included, the next question SHALL 
 - **THEN** that question SHALL carry the shot's data
 - **AND** once answered, Continue Chat SHALL open the new conversation
 
+### Requirement: The latest message SHALL be in view
+Asking a question SHALL scroll the conversation to it. Its answer SHALL scroll into view, starting from the question when the answer is taller than the window.
+
+#### Scenario: A long answer
+
+- **GIVEN** a conversation longer than the window
+- **WHEN** the user asks a question and its answer arrives
+- **THEN** the question and the start of its answer SHALL be in view
+
 ## MODIFIED Requirements
 
 ### Requirement: `setShotIdForCurrentTurn` SHALL bind the shot id to the current user/assistant turn pair

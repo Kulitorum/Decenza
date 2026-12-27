@@ -29,7 +29,6 @@ class AIConversation : public QObject {
 
     Q_PROPERTY(bool busy READ isBusy NOTIFY busyChanged)
     Q_PROPERTY(bool hasHistory READ hasHistory NOTIFY historyChanged)
-    Q_PROPERTY(QString lastResponse READ lastResponse NOTIFY responseReceived)
     Q_PROPERTY(QString providerName READ providerName NOTIFY providerChanged)
     Q_PROPERTY(int messageCount READ messageCount NOTIFY historyChanged)
     Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY errorOccurred)
@@ -43,7 +42,6 @@ public:
 
     bool isBusy() const { return m_busy; }
     bool hasHistory() const { return !m_messages.isEmpty(); }
-    QString lastResponse() const { return m_lastResponse; }
     QString providerName() const;
     int messageCount() const { return static_cast<int>(m_messages.size()); }
     QString errorMessage() const { return m_errorMessage; }
@@ -312,7 +310,6 @@ private:
     // Latch for setShotIdForCurrentTurn: the next addAssistantMessage stamps
     // it, then resets it so a free-form followUp produces an unstamped turn.
     qint64 m_pendingShotId = 0;
-    QString m_lastResponse;
     QString m_errorMessage;
     bool m_busy = false;
     QString m_storageKey;

@@ -1379,8 +1379,7 @@ private slots:
         emit provider->analysisComplete(QStringLiteral("answer for first"));
         QCOMPARE(firstResponses.size(), 1);
         QCOMPARE(secondResponses.size(), 0);
-        QCOMPARE(first.lastResponse(), QStringLiteral("answer for first"));
-        QVERIFY(second.lastResponse().isEmpty());
+        QCOMPARE(firstResponses.first().first().toString(), QStringLiteral("answer for first"));
         QVERIFY(!first.isBusy());
         QVERIFY(!second.isBusy());
         first.clearHistory();

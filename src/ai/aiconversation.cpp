@@ -66,7 +66,6 @@ void AIConversation::ask(const QString& systemPrompt, const QString& userMessage
     m_messages = QJsonArray();
     m_unsyncedMessages = QJsonArray();
     m_systemPrompt = systemPrompt;
-    m_lastResponse.clear();
     m_errorMessage.clear();
 
     addUserMessage(userMessage);
@@ -141,7 +140,6 @@ void AIConversation::clearHistory()
     m_messages = QJsonArray();
     m_unsyncedMessages = QJsonArray();
     m_systemPrompt.clear();
-    m_lastResponse.clear();
     m_errorMessage.clear();
 
     emit historyChanged();
@@ -154,7 +152,6 @@ void AIConversation::resetInMemory()
     m_messages = QJsonArray();
     m_unsyncedMessages = QJsonArray();
     m_systemPrompt.clear();
-    m_lastResponse.clear();
     m_errorMessage.clear();
     emit historyChanged();
     emit canRetryChanged();
@@ -615,8 +612,6 @@ void AIConversation::sendRequest()
 void AIConversation::onAnalysisComplete(const QString& response)
 {
     if (!m_busy) return;  // Not our request
-
-    m_lastResponse = response;
 
     // The trailing fenced ```json `nextShot` block (#1054), persisted so
     // recentAdvice (#1053) need not re-parse prose.
@@ -1090,14 +1085,6 @@ void AIConversation::loadFromStorage()
 
     repairStaleTurnShotIds();
 
-    m_lastResponse.clear();
-    for (qsizetype i = m_messages.size() - 1; i >= 0; i--) {
-        QJsonObject msg = m_messages[i].toObject();
-        if (msg["role"].toString() == "assistant") {
-            m_lastResponse = msg["content"].toString();
-            break;
-        }
-    }
     m_unsyncedMessages = QJsonArray();
 
     emit historyChanged();
