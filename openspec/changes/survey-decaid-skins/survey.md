@@ -27,7 +27,7 @@ Size: S is a small change, M a normal feature, L a large one. Status is **Open**
 | # | Recommendation | From | Size | Status |
 |---|---|---|---|---|
 | 1 | Previous shot behind the live graph | Beanie | M | [show-previous-shot-live](../archive/2026-12-26-show-previous-shot-live/proposal.md) |
-| 2 | "Ready in 2:10" while heating | Streamline, NSX, Nova, partly Passione | S-M | [warmup-countdown](../warmup-countdown/proposal.md) |
+| 2 | "Ready in 2:10" while heating | Streamline, NSX, Nova, partly Passione | S-M | [warmup-countdown](../archive/2026-12-26-warmup-countdown/proposal.md) |
 | 3 | "Use for next shot" on AI advice | Beanie | S-M | Open |
 | 4 | "Finish the old bag?" when a new one is opened | Nova | S | Open |
 | 5 | A bag's shots within reach | WorkFlow, NSX, Nova | S | Open |
