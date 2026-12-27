@@ -114,6 +114,8 @@ LayoutWidgetItem {
         AccessibleMouseArea {
             anchors.fill: parent
             accessibleName: TranslationManager.translate("machineStatus.accessible", "Machine status: %1").arg(root.statusText)
+            accessibleItem: root
+            Accessible.ignored: true  // root carries the node
         }
     }
 
@@ -158,6 +160,8 @@ LayoutWidgetItem {
         AccessibleMouseArea {
             anchors.fill: parent
             accessibleName: TranslationManager.translate("machineStatus.accessible", "Machine status: %1").arg(root.statusText)
+            accessibleItem: root
+            Accessible.ignored: true  // root carries the node
         }
     }
 }

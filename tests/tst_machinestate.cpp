@@ -1280,51 +1280,77 @@ private slots:
 
     void warmupIsTimedAndCountsDownTheNextSimilarOne()
     {
-        TestFixture f;
-        const auto enter = [&](DE1::State state, DE1::SubState subState) {
-            f.setDE1State(state, subState);
+        MockTransport transport;
+        transport.m_connected = false;
+        DE1Device device;
+        Settings settings;
+        MachineState machine(&device);
+        machine.setSettings(&settings);
+        device.setTransport(&transport);
+
+        const auto report = [&](DE1::State state, DE1::SubState subState) {
+            QByteArray info;
+            info.append(char(state));
+            info.append(char(subState));
+            emit transport.dataReceived(DE1::Characteristic::STATE_INFO, info);
             QCoreApplication::processEvents();  // phaseChanged is deferred
         };
-        const auto wake = [&] {
-            enter(DE1::State::Sleep, DE1::SubState::Ready);
-            enter(DE1::State::Idle, DE1::SubState::Heating);
+        const auto reconnect = [&] {
+            transport.setConnectedSim(false);
+            transport.setConnectedSim(true);
+            QCoreApplication::processEvents();
         };
+        const auto heating = [&] { report(DE1::State::Idle, DE1::SubState::Heating); };
+        const auto ready = [&] { report(DE1::State::Idle, DE1::SubState::Ready); };
+        const auto sleep = [&] { report(DE1::State::Sleep, DE1::SubState::Ready); };
+        const auto wake = [&] { sleep(); heating(); };
         const auto remainingAt = [&](int sec, double groupC) {
             ShotSample sample;
             sample.timestamp = sec * 1000;
             sample.headTemp = groupC;
-            emit f.device.shotSampleReceived(sample);
-            return f.state.warmupRemainingSec();
+            emit device.shotSampleReceived(sample);
+            return machine.warmupRemainingSec();
         };
-        const auto ready = [&] { enter(DE1::State::Idle, DE1::SubState::Ready); };
 
-        // Connected to a machine already heating: its start was missed.
-        enter(DE1::State::Idle, DE1::SubState::Heating);
+        // Connected to a machine already heating: its start was missed. The app shows Sleep
+        // until the first report, so this looks like a wake.
+        reconnect();
+        heating();
         remainingAt(0, 22.0);
         remainingAt(60, 80.0);
         ready();
         QVERIFY(!WarmupTimer::typicalSec());
 
+        // Connected to a sleeping machine and woke it, as opening the app does.
+        sleep();
+        reconnect();
         wake();
         QCOMPARE(remainingAt(0, 22.0), 0);  // the first warm-up has nothing to go by
         remainingAt(130, 80.0);
         ready();
         QCOMPARE(WarmupTimer::typicalSec(), std::optional<int>(130));
 
-        QSignalSpy changed(&f.state, &MachineState::warmupRemainingSecChanged);
+        QSignalSpy changed(&machine, &MachineState::warmupRemainingSecChanged);
         wake();
         QCOMPARE(remainingAt(0, 20.0), 130);
         QCOMPARE(changed.count(), 1);
         QCOMPARE(remainingAt(65, 50.0), 65);
         QCOMPARE(remainingAt(140, 78.0), 0);  // overdue
 
-        // Slept, then dropped off, partway: neither is recorded.
+        // Slept, waited for water, then dropped off, partway: none is recorded.
+        wake();
+        QCOMPARE(remainingAt(0, 20.0), 130);
+        report(DE1::State::Refill, DE1::SubState::Ready);
+        heating();
+        QCOMPARE(remainingAt(30, 40.0), 0);
+        remainingAt(600, 80.0);
+        ready();
         wake();
         QCOMPARE(remainingAt(0, 55.0), 0);  // half-warm, with only a cold start to go by
         remainingAt(40, 70.0);
-        f.device.m_simulationMode = false;
-        f.state.onDE1StateChanged();
-        f.device.m_simulationMode = true;
+        reconnect();
+        heating();
+        remainingAt(90, 80.0);
         ready();
         QCOMPARE(WarmupTimer::typicalSec(), std::optional<int>(130));
 

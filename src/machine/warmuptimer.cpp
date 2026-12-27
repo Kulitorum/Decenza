@@ -30,11 +30,8 @@ std::optional<int> WarmupTimer::typicalSec(std::optional<double> startC)
 
 void WarmupTimer::onPhaseChanged(MachinePhase phase)
 {
-    const bool woke = m_phase == MachinePhase::Sleep;
-    const bool over = phase == MachinePhase::Ready || phase == MachinePhase::Sleep
-        || phase == MachinePhase::Disconnected;
-    m_phase = phase;
-    if (!woke && !over)
+    // Anything else ends the warm-up: waiting for a refill, say, is not heating time.
+    if (phase == MachinePhase::Idle || phase == MachinePhase::Heating)
         return;
 
     // A machine woken while still hot is ready within a second and is not a warm-up.
@@ -43,10 +40,12 @@ void WarmupTimer::onPhaseChanged(MachinePhase phase)
         QVariantList history = settings.value(kHistoryKey).toList();
         history.append(QVariantMap{{"startC", m_first->headTemp}, {"seconds", m_elapsedSec}});
         settings.setValue(kHistoryKey, history.mid(history.size() - kHistorySize));
-        DE1_LOG_TAGGED("Warmup", QStringLiteral("Ready after %1 s from %2 C, expected %3 s")
-                                     .arg(m_elapsedSec).arg(m_first->headTemp, 0, 'f', 1).arg(m_typicalSec));
+        const QString estimate = m_typicalSec > 0 ? QStringLiteral("expected %1 s").arg(m_typicalSec)
+                                                  : QStringLiteral("no estimate");
+        DE1_LOG_TAGGED("Warmup", QStringLiteral("Ready after %1 s from %2 C, %3")
+                                     .arg(m_elapsedSec).arg(m_first->headTemp, 0, 'f', 1).arg(estimate));
     }
-    m_warmingUp = woke && !over;
+    m_warmingUp = false;
     m_first.reset();
     m_elapsedSec = 0;
     setRemainingSec(0);

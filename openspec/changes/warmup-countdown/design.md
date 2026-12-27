@@ -10,7 +10,11 @@
 
 **Match on starting temperature, within 10 °C.** In the same recording the group rose 5 °C about every 13 s between 45 °C and 90 °C, so a start 10 °C off moves the answer by under half a minute, and usually less because the median spans both sides. A cold start (about 20 °C) and a half-warm one stay apart.
 
-**Work from the readings.** Each one carries its time and temperature, so the first after waking gives the start and the latest gives the elapsed time, with no clock or timer to manage. They arrive about twice a second while heating, enough for a clock that shows seconds. `DE1Device::temperature()` at the moment of waking would not do: opening the app can wake a DE1 within half a second, before any reading has arrived (seen in the maintainer's tablet log).
+**Work from the readings.** Each one carries its time and temperature, so the first after waking gives the start and the latest gives the elapsed time, with no clock or timer to manage. They arrive about twice a second while heating, enough for a clock that shows seconds. `DE1Device::temperature()` at the moment of waking would not do: opening the app wakes the DE1 as soon as it connects, when a reading may not have arrived yet.
+
+**Only a Sleep the machine reported counts.** Until the first report after connecting, `DE1Device` holds an assumed Sleep or the last session's state, so a machine that is already heating looks like one that just woke. The maintainer's tablet log has two such connects in 14, both after an app restart, with 83 and 85 seconds left. `DE1Device::woke()` leaves those out. Waking by opening the app still counts, because the state is read before the wake is sent.
+
+**Only heating time counts.** Any phase but Idle or Heating ends the timing, so ten minutes spent filling the tank is not taken for a ten-minute warm-up. Heating resumes afterwards without a number.
 
 **Start the history again.** The stored durations have no starting temperature and can't start a countdown. Reading both forms would only keep the power status average for the one warm-up it takes to refill.
 

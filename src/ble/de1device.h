@@ -411,6 +411,9 @@ signals:
     void connectingChanged();
     void stateChanged();
     void subStateChanged();
+    // The machine left a Sleep it had reported on this connection. state() alone can't tell:
+    // it reads Sleep, or the last session's state, until the first report.
+    void woke();
     void shotSampleReceived(const ShotSample& sample);
     void milkProbeChanged();
     void waterLevelChanged();
@@ -574,6 +577,7 @@ private:
     bool m_ownsTransport = false;
 
     DE1::State m_state = DE1::State::Sleep;
+    bool m_stateReported = false;  // On this connection; until then m_state is a guess
     bool m_sleepSent = false;  // Sent, while m_state still shows the state before it
     enum class SteamPurgeRequest { None, Pending, Acknowledged, Running, Cancelling };
     SteamPurgeRequest m_steamPurgeRequest = SteamPurgeRequest::None;

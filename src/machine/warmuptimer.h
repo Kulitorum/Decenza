@@ -20,6 +20,7 @@ public:
     // Median of the last ten warm-ups, or of those among them that started near startC.
     static std::optional<int> typicalSec(std::optional<double> startC = std::nullopt);
 
+    void onWoke() { m_warmingUp = true; }
     void onPhaseChanged(MachinePhase phase);
     void onShotSample(const ShotSample& sample);
 
@@ -29,7 +30,6 @@ signals:
 private:
     void setRemainingSec(int seconds);
 
-    MachinePhase m_phase = MachinePhase::Disconnected;
     bool m_warmingUp = false;
     std::optional<ShotSample> m_first;  // the first reading after waking
     int m_elapsedSec = 0;

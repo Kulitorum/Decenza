@@ -31,7 +31,7 @@ While the machine heats after leaving Sleep, the `machineStatus` widget SHALL sh
 
 ### Requirement: Finished warm-ups are recorded with their starting temperature
 
-When a warm-up reaches Ready, the app SHALL record its duration with its starting group temperature, keeping the last ten. A warm-up cut short by sleep or a disconnect, and a machine that is Ready within a second of waking, SHALL NOT be recorded.
+When a warm-up reaches Ready, the app SHALL record its duration with its starting group temperature, keeping the last ten. A warm-up interrupted by sleep, a disconnect, a tank refill or an operation, and a machine that is Ready within a second of waking, SHALL NOT be recorded.
 
 #### Scenario: The next countdown uses the last warm-up
 
@@ -42,3 +42,8 @@ When a warm-up reaches Ready, the app SHALL record its duration with its startin
 
 - **WHEN** the machine goes back to sleep or disconnects before reaching Ready
 - **THEN** that warm-up SHALL NOT be recorded
+
+#### Scenario: Tank refilled partway
+
+- **WHEN** the machine asks for water during a warm-up and heats again once the tank is filled
+- **THEN** the widget SHALL show "Heating" with no time, and that warm-up SHALL NOT be recorded
