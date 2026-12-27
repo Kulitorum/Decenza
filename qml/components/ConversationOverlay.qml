@@ -676,6 +676,7 @@ DecenzaDialog {
                             Keyboard.commit()
                             if (text.trim().length === 0 || !inputRow.canSend)
                                 return false
+                            overlay._operationError = ""
                             overlay._pendingSendText = text
                             overlay._pendingSendRequestId = ConversationSession.request(
                                 "sendMessage", { text: text })

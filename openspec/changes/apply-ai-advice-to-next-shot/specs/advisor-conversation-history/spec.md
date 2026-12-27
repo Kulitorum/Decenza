@@ -18,20 +18,21 @@ A request SHALL carry the last two exchanges in full and one line for each earli
 - **WHEN** another question is sent
 - **THEN** the request SHALL still name the shots in that summary
 
-### Requirement: A conversation SHALL be listed once it has an answer
-Opening AI Advice SHALL NOT add a conversation to the saved list or make an older one drop off it; its first answer SHALL. Continue Chat and the archive SHALL offer only conversations on that list.
+### Requirement: A conversation SHALL be listed once it has an answer in the app
+Opening AI Advice SHALL NOT add a conversation to the saved list or make an older one drop off it; its first answer in the app SHALL. Continue Chat and the archive SHALL offer only conversations on that list.
 
 #### Scenario: The first question fails
 
 - **GIVEN** a saved conversation about one coffee
 - **WHEN** the user opens AI Advice on another coffee, the first question fails and they close the window
-- **THEN** Continue Chat SHALL open the saved conversation
+- **THEN** Continue Chat SHALL open the saved conversation, without the other one's error
 
 #### Scenario: A conversation only an MCP client has used
 
 - **GIVEN** `ai_advisor_invoke` has answered about a coffee the app never asked about
 - **WHEN** the user opens AI Advice on that coffee and asks a question
 - **THEN** the question SHALL be sent as a follow-up in that conversation
+- **AND** its answer SHALL put the conversation on the saved list
 
 #### Scenario: Backup restored
 
@@ -87,3 +88,11 @@ The surface that asks about a shot SHALL call `setShotIdForCurrentTurn(shotId)` 
 - **WHEN** `setShotIdForCurrentTurn(99)` is called and the next user message is added
 - **THEN** the new user turn SHALL carry `shotId == 99`
 - **AND** the answered pair SHALL still have no `shotId`
+
+### Requirement: Every shot-driven surface stamps shotId
+This binding SHALL apply to every surface that drives turns for a resolved shot, not only MCP `ai_advisor_invoke`. Every AI window SHALL send its messages through `ConversationSessionSource::sendMessage`, which SHALL stamp the window's shot before calling `ask()` or `followUp()`.
+
+#### Scenario: MCP invoke stamps the shot
+
+- **WHEN** `ai_advisor_invoke` resolves a shot and asks the advisor about it
+- **THEN** the user and assistant turns of that pair share the resolved `shotId`

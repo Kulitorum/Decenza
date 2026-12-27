@@ -20,13 +20,13 @@ The tablet and the web client run the same pages against the same app, so anythi
 
 **Apply through `applyBrewSettings`.** It is all or nothing, checks limits and detects a setup that changed. Values that aren't advised are passed back as they are, temperature included. The alternative, setting each value through the single-value paths the grind and dose widgets use, could stop halfway.
 
-**Undo applies the previous values the same way.** The class remembers the values from before the update and the setup's revision after it. Undo is offered while the revision is still that one, so it can never overwrite a later change. This is kept in memory only.
+**Undo applies the previous values the same way.** The class remembers the values from before the update and the setup's revision after it. Undo is offered while the revision is still that one, so it can never overwrite a later change, and until a shot starts: from then on the grinder stands at the new setting. This is kept in memory only.
 
 **Show the change from the next-shot setup, not from the shot.** The setup is what the button changes. Two values count as the same when they would be displayed the same, not within the wider tolerances used to judge whether advice was followed: a 0.25 grind step is a real change here.
 
 **Keep the user's ratio.** With a ratio set, a target weight becomes target ÷ new dose. Switching to grams would quietly stop the target following the dose from then on. When no yield is set, the target is applied in grams, as Brew Settings does.
 
-**Use the shared grind check.** `classifyGrinderRecommendation` in `dialing_blocks.cpp` already tells a setting from prose and reads the number fields safely. It moves out of that file's private section so both callers use it.
+**Use the shared grind check.** `classifyGrinderRecommendation` in `dialing_blocks.cpp` already tells a setting from prose and reads the number fields safely. It becomes `AdvisedValue`, in a header of its own, so both callers use it.
 
 **Match on the conversation's own key, plus the recipe.** A conversation is filed under coffee, profile and equipment (`ConversationKey::derive`). Deriving the same key from the current setup says whether they match, and the shot's recipe is compared with the active one. In Continue Chat the last shot named in the conversation is loaded to compare with, through the history requests that exist: a follow-up there is about that shot, and the most recent one may have used another recipe.
 

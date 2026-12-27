@@ -1564,10 +1564,9 @@ void AIManager::loadConversationIndex()
                     DIAG_WARN(AI, "AIManager") << "loadConversationIndex: Skipping entry with empty key";
                     continue;
                 }
-                // Versions up to 2.2.3 indexed a conversation when it was opened.
-                const QByteArray messages = settings.value(
-                    "ai/conversations/" + entry.key + "/messages").toByteArray();
-                if (messages.isEmpty() || messages == "[]")
+                // Versions up to 2.2.3 indexed a conversation when it was opened, answered or not.
+                if (!settings.value("ai/conversations/" + entry.key + "/messages")
+                         .toByteArray().contains("\"assistant\""))
                     continue;
                 m_conversationIndex.append(entry);
             }
@@ -1636,6 +1635,14 @@ QString AIManager::switchConversationFor(AIConversation* conversation, const QVa
         return {};
     const ShotProjection shot = coerceShot(shotData);
     const QString key = conversationKey(shot);
+    ConversationEntry entry;
+    entry.key = key;
+    entry.beanBrand = shot.beanBrand;
+    entry.beanType = shot.beanType;
+    entry.profileName = shot.profileName;
+    entry.equipmentLabel = shot.equipmentLabel();
+    entry.equipmentId = shot.equipmentId;
+    m_openedConversations.insert(key, entry);
 
     // A failed question is only in memory, where it can still be retried.
     if (conversation->storageKey() == key && conversation->canRetry())
@@ -1653,30 +1660,16 @@ QString AIManager::switchConversationFor(AIConversation* conversation, const QVa
     // Not clearHistory(), which would delete stored data.
     conversation->resetInMemory();
 
-    // Load from disk whether or not the thread is indexed: the index only tracks threads the
-    // IN-APP flow touched, while ai_advisor_invoke's appendAssistantTurnForKey
-    // writes turns straight to QSettings. Otherwise hasHistory() reads false,
-    // QML calls ask() instead of followUp(), and the next saveToStorage()
-    // destroys those turns (fix-multishot-advice-tracking). loadFromStorage
-    // is a no-op for an empty key.
-    ConversationEntry entry;
-    entry.key = key;
-    entry.beanBrand = shot.beanBrand;
-    entry.beanType = shot.beanType;
-    entry.profileName = shot.profileName;
-    entry.equipmentLabel = shot.equipmentLabel();
-    entry.equipmentId = shot.equipmentId;
-    m_openedConversations.insert(key, entry);
-
+    // Load from disk whether or not the thread is indexed: the index lists only threads answered
+    // in the app, while ai_advisor_invoke's appendAssistantTurnForKey writes turns straight to
+    // QSettings. Otherwise hasHistory() reads false, ConversationSessionSource::sendMessage calls
+    // ask() instead of followUp(), and the next saveToStorage() destroys those turns
+    // (fix-multishot-advice-tracking).
     conversation->setStorageKey(key);
     conversation->setContextLabel(entry.label());
     conversation->loadFromStorage();
-    if (conversation->hasHistory()) {
-        conversation->ensureSystemPrompt(shot.beverageType, shot.profileName);
-        listConversation(key);
-    }
+    touchConversationEntry(key);
 
-    emit conversation->savedConversationChanged();
     DIAG_DEBUG(AI, "AIManager") << "Switched to conversation key:" << key << "(" << entry.label() << ")";
     return key;
 }

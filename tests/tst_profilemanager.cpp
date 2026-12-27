@@ -3012,6 +3012,13 @@ private slots:
         QVERIFY(!a.next.offer(advice).value(QStringLiteral("canUndo")).toBool());
         QVERIFY(!a.next.undo());
         QCOMPARE(a.f.settings.dye()->dyeGrinderSetting(), QStringLiteral("4.5"));
+
+        // The next shot changes nothing in the setup, but it is the one the update was for.
+        QVERIFY(a.update(values));
+        QVERIFY(a.next.offer(advice).value(QStringLiteral("canUndo")).toBool());
+        emit a.f.machineState.espressoCycleStarted();
+        QVERIFY(!a.next.offer(advice).value(QStringLiteral("canUndo")).toBool());
+        QVERIFY(!a.next.undo());
     }
 
     void advisorReminderListsWhatIsLeftToDoByHand()

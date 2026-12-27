@@ -88,7 +88,7 @@ When the user brews by ratio, an advised target weight SHALL be applied as the r
 - **THEN** the window lists dose 18 → 19 g and stop at 36 → 38 g
 
 ### Requirement: The update can be undone
-After an update the window SHALL offer "Undo" until the next-shot setup changes in any other way or the app restarts. "Undo" SHALL restore every value the update changed, including those the recipe remembered, and SHALL withdraw that update's reminder.
+After an update the window SHALL offer "Undo" until the next-shot setup changes in any other way, a shot starts or the app restarts. "Undo" SHALL restore every value the update changed, including those the recipe remembered, and SHALL withdraw that update's reminder.
 
 #### Scenario: Undoing
 - **GIVEN** the user updated the next shot from grind 5.0 to 4.75
@@ -100,6 +100,11 @@ After an update the window SHALL offer "Undo" until the next-shot setup changes 
 - **GIVEN** the user updated the next shot
 - **WHEN** they then change the dose in Brew Settings
 - **THEN** "Undo" is no longer offered
+
+#### Scenario: The next shot was pulled
+- **GIVEN** the user updated the next shot and pulled it
+- **WHEN** they open AI Advice on that shot
+- **THEN** the window does not say "Next shot updated" or offer "Undo"
 
 ### Requirement: The home screen reminds the user of changes they make by hand
 After an update that changed the grind, RPM or dose, the home screen SHALL open a "Before your next shot" dialog the next time the user is on it. The dialog SHALL list only those changes, each with its old and new value, and SHALL NOT list the target weight. It SHALL NOT open when only the target weight changed. If the advice is updated again before the reminder is acknowledged, the dialog SHALL show each change from the value before the first update.

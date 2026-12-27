@@ -29,7 +29,6 @@ class AIConversation : public QObject {
 
     Q_PROPERTY(bool busy READ isBusy NOTIFY busyChanged)
     Q_PROPERTY(bool hasHistory READ hasHistory NOTIFY historyChanged)
-    Q_PROPERTY(bool hasSavedConversation READ hasSavedConversation NOTIFY savedConversationChanged)
     Q_PROPERTY(QString lastResponse READ lastResponse NOTIFY responseReceived)
     Q_PROPERTY(QString providerName READ providerName NOTIFY providerChanged)
     Q_PROPERTY(int messageCount READ messageCount NOTIFY historyChanged)
@@ -98,8 +97,6 @@ public:
      * (see ShotHistoryStorage::existingShotIds).
      */
     void repairStaleTurnShotIds();
-
-    Q_INVOKABLE bool hasSavedConversation() const;
 
     // `index` is into m_messages. nullopt for a clarifying question, a legacy
     // conversation or a non-assistant turn.
@@ -247,7 +244,6 @@ signals:
     void canRetryChanged();
     void contextLabelChanged();
     void providerChanged();
-    void savedConversationChanged();
 
 private slots:
     void onAnalysisComplete(const QString& response);

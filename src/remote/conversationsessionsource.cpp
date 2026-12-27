@@ -112,8 +112,6 @@ void ConversationSessionSource::attachConversation(const QString& clientId,
             [this, conversation] { conversationChanged(conversation); });
     connect(conversation, &AIConversation::responseReceived, this,
             [this, conversation] { conversationChanged(conversation); });
-    connect(conversation, &AIConversation::savedConversationChanged, this,
-            [this, conversation] { conversationChanged(conversation); });
     connect(conversation, &AIConversation::contextLabelChanged, this,
             [this, conversation] { conversationChanged(conversation); });
     connect(conversation, &AIConversation::providerChanged, this,
@@ -156,7 +154,6 @@ QVariantMap ConversationSessionSource::stateFor(const Session& session) const
         return state;
     state.insert(QStringLiteral("busy"), conversation->isBusy());
     state.insert(QStringLiteral("hasHistory"), conversation->hasHistory());
-    state.insert(QStringLiteral("hasSavedConversation"), conversation->hasSavedConversation());
     QString transcript = conversation->getConversationText();
     QString lastResponse = conversation->lastResponse();
     const bool transcriptAvailable = transcript.toUtf8().size() <= MaxTranscriptBytes;
@@ -467,17 +464,19 @@ void ConversationSessionSource::sendMessage(QString clientId, QString requestId,
     }
     session->conversation->setShotIdForCurrentTurn(session->shotId);
 
+    const QString beverageType = session->beverageType.toLower();
+    const QString profileName = session->shot.value(QStringLiteral("profileName")).toString();
     bool accepted = false;
     if (!session->conversation->hasHistory()) {
         if (session->shot.isEmpty()) {
             fail(clientId, requestId, QStringLiteral("sendMessage"), QStringLiteral("noPriorConversation"));
             return;
         }
-        const QString prompt = session->conversation->multiShotSystemPrompt(
-            session->beverageType.toLower(), session->shot.value(QStringLiteral("profileName")).toString());
-        session->conversation->ask(prompt, message);
+        session->conversation->ask(
+            session->conversation->multiShotSystemPrompt(beverageType, profileName), message);
         accepted = session->conversation->isBusy();
     } else {
+        session->conversation->ensureSystemPrompt(beverageType, profileName);
         accepted = session->conversation->followUp(message);
     }
     if (!accepted) {

@@ -96,6 +96,8 @@ AdvisorNextShot::AdvisorNextShot(ProfileManager& profiles, Settings& settings,
     listen(settings.ai(), &SettingsAI::nextShotReminderChanged);
     listen(&profiles, &ProfileManager::currentProfileChanged, &ProfileManager::targetWeightChanged);
     listen(&machine, &MachineState::phaseChanged);
+    // The shot the update was for: the grinder now stands where the update put it.
+    connect(&machine, &MachineState::espressoCycleStarted, this, [this] { m_undo.reset(); });
 }
 
 // Activating a recipe changes most of the setup, one signal at a time.

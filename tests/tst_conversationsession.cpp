@@ -190,6 +190,10 @@ private slots:
         QTRY_COMPARE(session->nextShotReminder(), reminder);
         session->request(QStringLiteral("updateNextShot"), {{QStringLiteral("offerId"), QStringLiteral("offer")}});
         QTRY_COMPARE(source.lastOfferId, QStringLiteral("offer"));
+        for (const QString& operation : {QStringLiteral("undoNextShot"), QStringLiteral("acknowledgeNextShot")}) {
+            session->request(operation);
+            QTRY_COMPARE(source.pending.last().operation, operation);
+        }
     }
 
     void storedShotRequestIdentityAndOverridesAreStrict()

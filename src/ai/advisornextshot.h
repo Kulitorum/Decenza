@@ -38,7 +38,8 @@ public:
     // Applies the offer `offerId` names, all of it. False, changing nothing, when the machine is
     // running or that is no longer the offer.
     bool update(const Advice& advice, const QString& offerId);
-    // False, changing nothing, when the machine is running or the setup has changed since update().
+    // False, changing nothing, when the machine is running, or the setup has changed or a shot has
+    // started since update().
     bool undo();
 
     // The by-hand changes the user has not acknowledged and the loaded setup still has.

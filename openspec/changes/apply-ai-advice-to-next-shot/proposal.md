@@ -23,8 +23,9 @@ The review of this change also found faults in the AI chat itself, which are fix
 - When the first question about a coffee failed, or was never asked, Continue Chat opened that empty conversation and refused every message, and an older conversation could drop off the list to make room for it.
 - AI Advice refused every question about a coffee that only an MCP client had asked about.
 - Conversations restored from the backup list did not show until a restart, and asking a question first lost them.
+- Continue Chat could open one conversation with the error of another under it, and AI Advice kept showing a failed request after a later one worked.
 
-Rotating the MCP access token also announced success before it had happened.
+Rotating the MCP access token also announced success before it had happened, and settings backups left out "Ask how the shot tasted before chatting".
 
 Advice to change the profile stays in the conversation. Brew temperature is left out because the advisor's replies don't carry it as a value.
 

@@ -481,7 +481,7 @@ wrong mechanism, asserted as fact. `src/ai/aiprovider.cpp` now says so.
 did. Unguarded this is silent corruption: prose matches no real setting and
 parses as no number, so `computeAdherence()` scored it `"ignored"` and told the
 next turn the user disregarded advice they may have followed exactly. Fixed by
-`classifyGrinderRecommendation()` in `src/ai/dialing_blocks.cpp`.
+what is now `AdvisedValue::grind()` in `src/ai/advisedvalue.h`.
 
 **Outcome.** Terra became the default: cheaper than `gpt-5.4` on both axes and
 a generation newer. Luna measured at least as well as Terra at 10× less and is

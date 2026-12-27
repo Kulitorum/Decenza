@@ -146,7 +146,6 @@ void AIConversation::clearHistory()
 
     emit historyChanged();
     emit canRetryChanged();
-    emit savedConversationChanged();
     DIAG_DEBUG(AI, "AIConversation") << "History cleared for key:" << m_storageKey;
 }
 
@@ -333,8 +332,8 @@ void AIConversation::appendAssistantTurnForKey(
         QJsonDocument(messages).toJson(QJsonDocument::Compact));
     settings.setValue(prefix + "timestamp",
         QDateTime::currentDateTime().toString(Qt::ISODate));
-    // systemPrompt is not written: recentAdvice reads only `messages`, and
-    // AIManager::switchConversationFor adds one when the thread is opened in-app.
+    // systemPrompt is not written: recentAdvice reads only `messages`, and the thread's first
+    // in-app question supplies one (ensureSystemPrompt).
 }
 
 // A null map clears every turn shotId.
@@ -783,9 +782,8 @@ QString AIConversation::multiShotSystemPrompt(const QString& beverageType, const
 
 void AIConversation::ensureSystemPrompt(const QString& beverageType, const QString& profileTitle)
 {
-    if (!m_systemPrompt.isEmpty()) return;
-    m_systemPrompt = multiShotSystemPrompt(beverageType, profileTitle);
-    AppSettings().setValue("ai/conversations/" + m_storageKey + "/systemPrompt", m_systemPrompt);
+    if (m_systemPrompt.isEmpty())
+        m_systemPrompt = multiShotSystemPrompt(beverageType, profileTitle);
 }
 
 QString AIConversation::stripStructuredNextBlock(const QString& content)
@@ -1001,7 +999,6 @@ void AIConversation::saveToStorage()
     if (m_aiManager)
         m_aiManager->listConversation(m_storageKey);
 
-    emit savedConversationChanged();
     DIAG_DEBUG(AI, "AIConversation") << "Saved conversation with" << m_messages.size() << "messages to key:" << m_storageKey;
 }
 
@@ -1066,6 +1063,8 @@ void AIConversation::loadFromStorage()
 {
     if (m_storageKey.isEmpty()) return;
 
+    m_errorMessage.clear();  // It was about the conversation held until now.
+
     AppSettings settings;
     QString prefix = "ai/conversations/" + m_storageKey + "/";
 
@@ -1103,26 +1102,7 @@ void AIConversation::loadFromStorage()
 
     emit historyChanged();
     emit canRetryChanged();
-    emit savedConversationChanged();
     DIAG_DEBUG(AI, "AIConversation") << "Loaded conversation with" << m_messages.size() << "messages from key:" << m_storageKey;
-}
-
-bool AIConversation::hasSavedConversation() const
-{
-    if (m_storageKey.isEmpty()) return false;
-
-    AppSettings settings;
-    QString prefix = "ai/conversations/" + m_storageKey + "/";
-    QByteArray messagesJson = settings.value(prefix + "messages").toByteArray();
-    if (messagesJson.isEmpty()) return false;
-
-    QJsonParseError parseError;
-    QJsonDocument doc = QJsonDocument::fromJson(messagesJson, &parseError);
-    if (parseError.error != QJsonParseError::NoError) {
-        DIAG_WARN(AI, "AIConversation") << "hasSavedConversation: corrupted data for key" << m_storageKey;
-        return false;
-    }
-    return doc.isArray() && !doc.array().isEmpty();
 }
 
 QJsonArray AIConversation::requestMessages() const

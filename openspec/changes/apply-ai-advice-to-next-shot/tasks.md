@@ -6,6 +6,7 @@
 - [x] 1.2 Add `AdvisorNextShot`: the list of changes for a reply against the current setup, offered only when coffee, profile, equipment and recipe match; verify in `tst_ProfileManager` with grind and dose advised, nothing to change, grind in words, dose only under a ratio, and another recipe active
 - [x] 1.3 Apply the list through `applyBrewSettings`, keeping a ratio as a ratio, and refuse while the machine is running or after the setup changed; verify in `tst_ProfileManager` the values set, temperature left alone, and nothing changed on a refusal
 - [x] 1.4 Undo to the previous values while nothing else has changed; verify in `tst_ProfileManager` that every value comes back and that a later change withdraws Undo
+- [x] 1.5 End Undo when a shot starts; verify in `tst_ProfileManager`
 
 ## 2. The strip in the AI windows
 
@@ -36,6 +37,9 @@
 - [x] 5.8 Let AI Advice continue a conversation only MCP has used, and show what was added to it since; verify in `tst_AIManager`
 - [x] 5.9 Reload the list after a restore from the backup list; verify the signal in `tst_BackupOperationPolicy`
 - [x] 5.10 Build and run the full test suite in Qt Creator; verify it passes
+- [x] 5.11 List a conversation only MCP has used when it is answered in the app, not when it is opened; verify in `tst_AIManager`
+- [x] 5.12 Clear an error when another conversation is loaded or another question is sent
+- [x] 5.13 Build and run the full test suite in Qt Creator; verify it passes
 
 ## Workflow follow-up
 

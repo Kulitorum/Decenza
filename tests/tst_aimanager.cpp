@@ -281,7 +281,6 @@ private slots:
         QVERIFY(originalTranscript.contains(QStringLiteral("Saved advice")));
         emit session->conversation->busyChanged();
         emit session->conversation->historyChanged();
-        emit session->conversation->savedConversationChanged();
         QCOMPARE(changes.size(), 1);
         session->conversation->setContextLabel(QStringLiteral("Updated context"));
         QCOMPARE(changes.size(), 2);
@@ -651,7 +650,7 @@ private slots:
             QTRY_VERIFY(!session->contextLoading);
             QCOMPARE(session->shotId, id);
         };
-        const auto offer = [&] { return source.stateFor(*session).value(QStringLiteral("nextShot")).toMap(); };
+        const auto offer = [&] { return session->publishedState.value(QStringLiteral("nextShot")).toMap(); };
         const auto offered = [&] { return offer().value(QStringLiteral("changes")).toList().size(); };
         const auto reply = [&](double dose) {
             emit provider->analysisComplete(QStringLiteral("Change the dose.\n```json\n{\"doseG\":%1}\n```").arg(dose));
@@ -664,10 +663,10 @@ private slots:
         conversation->addAssistantMessage(QStringLiteral("Use more coffee."),
                                           QJsonObject{{QStringLiteral("doseG"), 19.0}});
         conversation->saveToStorage();
-        QCOMPARE(offered(), 1);
         openShot(latest);
         QCOMPARE(offered(), 0);
         openShot(earlier);
+        QCOMPARE(offered(), 1);
         const QString offerId = offer().value(QStringLiteral("offerId")).toString();
         QVERIFY(!offerId.isEmpty());
 
@@ -695,8 +694,12 @@ private slots:
         reply(19.5);
         QCOMPARE(offered(), 1);
         settings.dye()->setActiveRecipeId(7);
-        QCOMPARE(offered(), 0);
+        QTRY_COMPARE(offered(), 0);
         settings.dye()->setActiveRecipeId(-1);
+        QTRY_COMPARE(offered(), 1);
+        source.loadMostRecent(client, newId());
+        QTRY_VERIFY(source.m_pendingShotLoads.isEmpty());
+        QCOMPARE(offered(), 0);
 
         // Asking about the latest shot must not claim that answered follow-up for it.
         openShot(latest);
@@ -734,6 +737,8 @@ private slots:
         source.retry(client, newId());
         reply(17.0);
         QCOMPARE(offered(), 0);
+        // That request was a shortened one. The conversation still holds its first answer.
+        QVERIFY(conversation->getConversationText().contains(QStringLiteral("Use more coffee.")));
 
         // Removing the shot data leaves the question on its own, even in place of one that had it.
         QVERIFY(!session->pendingShotSummary.isEmpty());
@@ -759,6 +764,19 @@ private slots:
         openShot(latest);
         source.retry(client, newId());
         reply(17.0);
+        QCOMPARE(manager.conversationIndex().value(0).key, conversation->storageKey());
+
+        // One only ai_advisor_invoke has used is listed when it is answered here, not when opened.
+        source.clear(client, newId());
+        QTRY_VERIFY(!session->contextLoading);
+        AIConversation::appendAssistantTurnForKey(conversation->storageKey(), latest,
+            QStringLiteral("mcp question"), QStringLiteral("mcp answer"), std::nullopt);
+        openShot(latest);
+        QCOMPARE(conversation->messageCount(), 2);
+        QVERIFY(manager.conversationIndex().value(0).key != conversation->storageKey());
+        source.sendMessage(client, newId(), QStringLiteral("And now?"));
+        reply(17.0);
+        QCOMPARE(conversation->messageCount(), 4);
         QCOMPARE(manager.conversationIndex().value(0).key, conversation->storageKey());
         settings.dye()->setActiveRecipeId(-1);
         QTRY_VERIFY(history.isDbWorkIdle());
@@ -2687,7 +2705,6 @@ private slots:
         const QString shot = QString::fromUtf8("Previous shots summary:\n"
                                                "- Shot (Dec 26, 9:04 AM): \"D-Flow\" 18.0g→36.0g, 30s\n");
         QCOMPARE(summary(), shot + QStringLiteral("(3 earlier follow-up message(s) omitted for brevity)"));
-        QCOMPARE(conv.messageCount(), 13);
 
         // 2.2.3 stored the shortened conversation.
         conv.m_messages = conv.requestMessages();
@@ -2727,10 +2744,6 @@ private slots:
         QVERIFY2(mgr.conversation()->hasHistory(),
                  "switchConversationFor must load real disk content even for a key absent from m_conversationIndex");
         QCOMPARE(mgr.conversation()->messageCount(), 2);
-        // followUp() and Continue Chat both need the prompt that ai_advisor_invoke does not store.
-        mgr.loadMostRecentConversation();
-        QCOMPARE(mgr.conversation()->storageKey(), key);
-        QVERIFY(!mgr.conversation()->m_systemPrompt.isEmpty());
 
         // Reopening shows what was added meanwhile.
         AIConversation::appendAssistantTurnForKey(
