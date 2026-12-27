@@ -64,8 +64,8 @@ struct SideEffectPort {
     // pitcherGone picks the word in the log ("pitcher" vs "water vessel").
     virtual void deactivateForIngredientDivergence(qint64 recipeId, bool pitcherGone) = 0;
 
-    // Re-seed the brew overrides from the recipe; upload the profile if one
-    // was armed.
+    // Re-seed the brew overrides from the recipe; upload the profile if its
+    // temperature changed.
     virtual void applyRecipeBrewOverridesAndUpload(const QVariantMap& recipe) = 0;
     virtual void restoreYieldAnchorAfterProfileLoad() = 0;
 };

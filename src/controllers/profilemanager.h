@@ -258,7 +258,9 @@ public:
                                                double temperature, const QString& grind,
                                                int rpm = -1);
     Q_INVOKABLE void activateBrewWithOverrides(double dose, double yield, double temperature, const QString& grind);
-    Q_INVOKABLE void clearBrewOverrides();
+    // Drops every session override. `baselineTemperatureC` is what the brew
+    // falls back to: the active recipe's temperature, else the profile's.
+    Q_INVOKABLE void clearBrewOverrides(double baselineTemperatureC);
 
     // Arm (or clear) ONLY the brew-temperature override, then re-upload. The
     // profile's own temperature disarms rather than pins a redundant override.

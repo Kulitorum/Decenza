@@ -664,12 +664,19 @@ void ProfileManager::applyTemperatureOverride(double temperatureC) {
     uploadCurrentProfile();
 }
 
-void ProfileManager::clearBrewOverrides() {
+void ProfileManager::clearBrewOverrides(double baselineTemperatureC) {
+    const double uploadedTemperatureC = getGroupTemperature();
     if (m_settings) {
         m_settings->brew()->clearAllBrewOverrides();
+        if (qAbs(baselineTemperatureC - m_currentProfile.espressoTemperature()) > 0.1)
+            m_settings->brew()->setTemperatureOverride(baselineTemperatureC);
     }
+    // The machine frames carry the temperature.
+    if (qAbs(getGroupTemperature() - uploadedTemperatureC) > 0.1)
+        uploadCurrentProfile();
     // MachineState sync happens via brewOverridesChanged signal connection
-    DIAG_DEBUG(PROFILES, "ProfileManager") << "Brew overrides cleared, profile defaults apply, target=" << m_currentProfile.targetWeight() << "g";
+    DIAG_DEBUG(PROFILES, "ProfileManager") << "Brew overrides cleared, target=" << m_currentProfile.targetWeight()
+             << "g, temperature=" << getGroupTemperature() << "C";
 }
 
 void ProfileManager::resetBrewOverridesForLoadedProfile() {

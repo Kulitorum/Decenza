@@ -157,6 +157,14 @@ private:
         }
     };
 
+    // An upload requested while one is in flight waits for it, so finish them all
+    // before counting writes.
+    static void settleUploads(McpTestFixture& f) {
+        while (f.profileManager.m_uploadInFlight)
+            emit f.device.profileUploaded(true, QString());
+        f.transport.clearWrites();
+    }
+
 private slots:
     void initTestCase() {
         // Redirect AppDataLocation, which ProfileManager::profilesPath() reads, so
@@ -2450,12 +2458,35 @@ private slots:
         // Clear genuinely clears (fix-recipe-grind-integrity Bug A: the flags
         // go false, not merely the values resyncing) — the EFFECTIVE values
         // then follow the profile defaults.
-        f.profileManager.clearBrewOverrides();
+        // The machine holds 96 °C frames, so the reset has to re-send them.
+        settleUploads(f);
+        f.profileManager.clearBrewOverrides(93.0);
 
         QVERIFY(!f.settings.brew()->hasBrewYieldOverride());
         QVERIFY(!f.settings.brew()->hasTemperatureOverride());
         QCOMPARE(f.profileManager.targetWeight(), 36.0);
         QCOMPARE(f.profileManager.getGroupTemperature(), 93.0);
+        QVERIFY(!f.transport.writes.isEmpty());
+    }
+
+    // Finishing a bag moves its active recipe to the next one, and that bag
+    // switch resets the overrides: the recipe's own temperature must survive.
+    void clearBrewOverridesKeepsTheRecipeTemperature() {
+        McpTestFixture f;
+        loadDFlowProfile(f, "Test", 36.0, 84.0);
+        f.profileManager.applyTemperatureOverride(87.0);
+        settleUploads(f);
+
+        f.profileManager.clearBrewOverrides(87.0);
+        QVERIFY(f.settings.brew()->hasTemperatureOverride());
+        QCOMPARE(f.profileManager.getGroupTemperature(), 87.0);
+        // Already on the machine: nothing to re-send.
+        QVERIFY(f.transport.writes.isEmpty());
+
+        // A one-off tweak goes back to the recipe's, not the profile's.
+        f.profileManager.applyTemperatureOverride(90.0);
+        f.profileManager.clearBrewOverrides(87.0);
+        QCOMPARE(f.profileManager.getGroupTemperature(), 87.0);
     }
 
     // A value matching the profile's own default is not an override — the

@@ -6,6 +6,7 @@ People rotate bags, sometimes of the same coffee. They need to see the shots fro
 
 - Offer to finish one matching open bag after saving a new coffee bag. Keep all by default.
 - Open exact-bag History from each bag card and browse the same bag from post-shot review.
+- Keep the active recipe's temperature when finishing its bag moves it to the next one.
 
 ## Capabilities
 
@@ -17,6 +18,7 @@ None.
 
 - `bag-inventory-view` adds the optional finish choice and History action.
 - `shot-page` supplies a bag list after brewing.
+- `recipe-activation` keeps the active recipe's temperature when its bag or profile is switched under it.
 
 ## Impact
 
