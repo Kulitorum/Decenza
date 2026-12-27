@@ -19,3 +19,6 @@
 - [x] 3.5 Recheck 3.4 in the running app (simulator; uploads to a real DE1 ride the next beta).
 - [x] 3.6 Keep the recipe's temperature and yield through a profile edit, send the temperature on every activation that changes it, and ignore the offset of a recipe with no profile.
 - [x] 3.7 Build and run the full suite with 3.6, and check a profile save and an activation after a cleaning run in the running app (simulator; the upload to a real DE1 rides the next beta).
+- [x] 3.8 Hold a running shot's stop targets through a profile edit, show the new target after an editor save, and ignore the yield and offset left in a hot water recipe.
+- [x] 3.9 Build and run the full suite with 3.8.
+- [x] 3.10 Check in the running app (simulator): the Shot Plan target after an editor save, Brew Settings and the Shot Plan with a hot water recipe that kept a yield and offset, and recipe activation.

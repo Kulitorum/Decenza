@@ -1558,7 +1558,8 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                     double tempC = brew->hasTemperatureOverride() ? brew->temperatureOverride()
                                                                   : profileManager->profileTargetTemperature();
                     if (clearBrew) {
-                        const QVariantMap recipe = mainController ? mainController->activeRecipe() : QVariantMap();
+                        const QVariantMap recipe = mainController
+                            ? BrewBaseline::brewDesign(mainController->activeRecipe()) : QVariantMap();
                         const BrewBaseline::Yield baseline = BrewBaseline::resolveYield(
                             recipe, dye->activeBagYieldMode(), dye->activeBagYieldValue(),
                             profileManager->profileTargetWeight());

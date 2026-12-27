@@ -142,6 +142,7 @@ QVariantMap ProfileManager::commitEditorDraft(const QString& sourceFilename, con
     if (!tryOnly) refreshProfiles();
     if (m_currentProfile.mode() == Profile::Mode::FrameBased) uploadCurrentProfile();
     emit currentProfileChanged();
+    emit targetWeightChanged();
     const QString resultSource = tryOnly ? QString() : target;
     const QVariantMap detail = editorProfileDetail(resultSource);
     return {{QStringLiteral("filename"), resultSource},

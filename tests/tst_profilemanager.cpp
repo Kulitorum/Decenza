@@ -2216,6 +2216,29 @@ private slots:
         QCOMPARE(f.profileManager.targetWeight(), 20.0);
     }
 
+    // MCP can edit the profile, and the web editor save it, during a shot. A raw
+    // push of the edited stop targets would end the running pour.
+    void shotLatchHoldsTheStopTargetsThroughAProfileEdit() {
+        McpTestFixture f;
+        loadAdvancedProfile(f);
+        QVariantMap edited = f.profileManager.getCurrentProfile();
+        edited["target_volume"] = 80.0;
+        f.profileManager.uploadProfile(edited);
+        QCOMPARE(f.machineState.targetWeight(), 36.0);
+        QCOMPARE(f.machineState.targetVolume(), 80.0);
+
+        f.profileManager.latchForShot();
+        edited["target_weight"] = 20.0;
+        edited["target_volume"] = 30.0;
+        f.profileManager.uploadProfile(edited);
+        QCOMPARE(f.machineState.targetWeight(), 36.0);
+        QCOMPARE(f.machineState.targetVolume(), 80.0);
+
+        f.profileManager.releaseShotLatch();
+        QCOMPARE(f.machineState.targetWeight(), 20.0);
+        QCOMPARE(f.machineState.targetVolume(), 30.0);
+    }
+
     // A cycle that arms the latch and never releases must not poison the
     // session. The latch is armed at espressoCycleStarted (which fires during
     // preheat, before any flow) and released at espressoCycleEnded; shotEnded
@@ -2375,6 +2398,11 @@ private slots:
         // The +10 g bump's path: straight at MachineState.
         f.machineState.setTargetWeight(f.machineState.targetWeight() + 10.0);
         QCOMPARE(f.machineState.targetWeight(), 46.0);
+        // A dose or yield change must not undo it.
+        f.settings.dye()->setDyeBeanWeight(20.0);
+        QCOMPARE(f.machineState.targetWeight(), 46.0);
+        f.settings.brew()->setBrewYieldOverride(30.0);
+        QCOMPARE(f.machineState.targetWeight(), 46.0);
 
         f.profileManager.releaseShotLatch();
     }
@@ -2487,6 +2515,10 @@ private slots:
         f.profileManager.applyTemperatureOverride(90.0);
         f.profileManager.clearBrewOverrides(87.0);
         QCOMPARE(f.profileManager.getGroupTemperature(), 87.0);
+
+        // 0 means unset (a replayed import records none), never "brew at 0 °C".
+        QVERIFY(!f.profileManager.armBrewTemperature(0.0));
+        QVERIFY(!f.settings.brew()->hasTemperatureOverride());
     }
 
     // A value matching the profile's own default is not an override — the
@@ -3141,9 +3173,12 @@ private slots:
 
     void createNewDFlowProfileSetsEditorType() {
         McpTestFixture f;
+        const quint64 generation = f.profileManager.brewLoadGeneration();
         // Title must start with "D-Flow" for currentEditorType() title-based detection
         f.profileManager.createNewDFlowProfile("D-Flow / Custom");
 
+        // Clears the overrides, so the bag's saved yield must be restored.
+        QVERIFY(f.profileManager.brewLoadGeneration() != generation);
         QCOMPARE(f.profileManager.currentEditorType(), "dflow");
         QVERIFY(f.profileManager.isProfileModified());
         QVERIFY(f.profileManager.frameCount() > 0);
@@ -3173,8 +3208,10 @@ private slots:
 
     void createNewProfileCreatesBlankAdvanced() {
         McpTestFixture f;
+        const quint64 generation = f.profileManager.brewLoadGeneration();
         f.profileManager.createNewProfile("Blank Profile");
 
+        QVERIFY(f.profileManager.brewLoadGeneration() != generation);
         QCOMPARE(f.profileManager.frameCount(), 1);
         QCOMPARE(f.profileManager.currentProfileName(), "*Blank Profile");
         QVERIFY(f.profileManager.isProfileModified());
@@ -3616,16 +3653,38 @@ private slots:
         const auto revision = draft.value("_sourceRevision").toString();
         QVERIFY(f.profileManager.duplicateProfile("draft_source", "D-Flow / Unrelated draft"));
         draft["target_weight"] = 44.0;
-        f.settings.brew()->setTemperatureOverride(90.0);
-        const quint64 generation = f.profileManager.brewLoadGeneration();
         QString reason;
         const auto saved = f.profileManager.commitEditorDraft("draft_source", draft, revision, {}, false, &reason);
         QVERIFY2(reason.isEmpty(), qPrintable(reason));
-        // The save cleared the overrides, so the active recipe's must be re-seeded.
-        QVERIFY(!f.settings.brew()->hasTemperatureOverride());
-        QVERIFY(f.profileManager.brewLoadGeneration() != generation);
         QCOMPARE(saved.value("filename").toString(), "draft_source");
         QCOMPARE(f.profileManager.getProfileByFilename("draft_source").value("target_weight").toDouble(), 44.0);
+    }
+
+    // The save clears the overrides: currentProfileChanged listeners must see a new
+    // generation to re-seed the active recipe's, and the Shot Plan the new target.
+    void editorSaveAnnouncesTheResetAndTheNewTarget() {
+        clearTestProfileStore();
+        McpTestFixture f;
+        loadDFlowProfile(f, "D-Flow / Draft source");
+        QVERIFY(f.profileManager.saveProfile("draft_source"));
+        auto draft = f.profileManager.editorProfileDetail("draft_source");
+        const auto revision = draft.value("_sourceRevision").toString();
+        draft["target_weight"] = 44.0;
+        f.settings.brew()->setTemperatureOverride(90.0);
+
+        const quint64 generation = f.profileManager.brewLoadGeneration();
+        quint64 seen = generation;
+        double shownTarget = f.profileManager.targetWeight();
+        connect(&f.profileManager, &ProfileManager::currentProfileChanged, this,
+                [&] { seen = f.profileManager.brewLoadGeneration(); });
+        connect(&f.profileManager, &ProfileManager::targetWeightChanged, this,
+                [&] { shownTarget = f.profileManager.targetWeight(); });
+        QString reason;
+        f.profileManager.commitEditorDraft("draft_source", draft, revision, {}, false, &reason);
+        QVERIFY2(reason.isEmpty(), qPrintable(reason));
+        QVERIFY(!f.settings.brew()->hasTemperatureOverride());
+        QVERIFY(seen != generation);
+        QCOMPARE(shownTarget, 44.0);
     }
 
     void editorSaveAsRequiresFreshOverwriteConfirmation() {

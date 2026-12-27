@@ -305,7 +305,7 @@ public:
     // Roll-on-finish: relink the finished bag's recipes to the newest open
     // bag of the same bean identity (dup-guard: skip when the target bag
     // already has a recipe with the same profile title + drink type).
-    // `done` runs after the signals, also when nothing could be read.
+    // `done` runs after the signals, also when nothing could be read; never once this is destroyed.
     void relinkFinishedBag(qint64 finishedBagId, std::function<void()> done);
     // Wake-on-restock: relink stale recipes matching the new bag's bean
     // identity onto it, MRU-first, same dup-guard.

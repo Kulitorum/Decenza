@@ -25,6 +25,15 @@ struct Yield {
     bool isStoreAnchor() const { return source == sourceRecipe() || source == sourceBag(); }
 };
 
+// What the active recipe designs for the loaded profile. One that names no
+// profile (hot water only) designs nothing: a yield or offset left in its row
+// was meant for a profile it no longer uses.
+inline QVariantMap brewDesign(const QVariantMap& activeRecipe)
+{
+    return activeRecipe.value(QStringLiteral("profileTitle")).toString().trimmed().isEmpty()
+        ? QVariantMap() : activeRecipe;
+}
+
 // Value and mode come from ONE rung: pairing a recipe's "ratio" with a bag's
 // 40 g would target 40 x the dose.
 inline Yield resolveYield(const QVariantMap& activeRecipe, const QString& bagMode,
@@ -42,14 +51,11 @@ inline Yield resolveYield(const QVariantMap& activeRecipe, const QString& bagMod
     return {profileTargetG, YieldSpec::modeAbsolute(), sourceProfile()};
 }
 
-// The recipe stores a signed offset against its own profile's temperature; one
-// that names no profile (hot water only) says nothing about the loaded one's.
+// The recipe stores a signed offset against its profile's temperature.
 inline double temperatureC(const QVariantMap& activeRecipe, double profileTempC)
 {
     const double offset = activeRecipe.value(QStringLiteral("tempOffsetC")).toDouble();
-    const bool namesProfile =
-        !activeRecipe.value(QStringLiteral("profileTitle")).toString().trimmed().isEmpty();
-    if (namesProfile && qAbs(offset) > 0.05 && profileTempC > 0)
+    if (qAbs(offset) > 0.05 && profileTempC > 0)
         return profileTempC + offset;
     return profileTempC;
 }

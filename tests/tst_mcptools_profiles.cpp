@@ -313,10 +313,14 @@ private slots:
         QJsonObject args;
         args["targetWeight"] = 40.0;
         args["pourFlow"] = 2.5;
+        // The edit clears the overrides, so a currentProfileChanged listener must see
+        // the new generation to re-seed the active recipe's.
         const quint64 generation = f.profileManager.brewLoadGeneration();
+        quint64 seen = generation;
+        connect(&f.profileManager, &ProfileManager::currentProfileChanged, this,
+                [&] { seen = f.profileManager.brewLoadGeneration(); });
         QJsonObject result = f.callTool("profiles_edit_params", args);
-        // The edit clears the overrides, so the active recipe's must be re-seeded.
-        QVERIFY(f.profileManager.brewLoadGeneration() != generation);
+        QVERIFY(seen != generation);
 
         QVERIFY(result["success"].toBool());
         QCOMPARE(result["editorType"].toString(), QString("dflow"));
@@ -383,8 +387,11 @@ private slots:
         QJsonObject args;
         args["espresso_temperature"] = 95.0;
         const quint64 generation = f.profileManager.brewLoadGeneration();
+        quint64 seen = generation;
+        connect(&f.profileManager, &ProfileManager::currentProfileChanged, this,
+                [&] { seen = f.profileManager.brewLoadGeneration(); });
         QJsonObject result = f.callTool("profiles_edit_params", args);
-        QVERIFY(f.profileManager.brewLoadGeneration() != generation);
+        QVERIFY(seen != generation);
 
         QVERIFY(result["success"].toBool());
         QCOMPARE(result["editorType"].toString(), QString("advanced"));

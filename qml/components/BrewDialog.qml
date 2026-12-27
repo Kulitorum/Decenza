@@ -1332,8 +1332,10 @@ DecenzaDialog {
                         // Enabled ⟺ highlighted. `overridden` measures against
                         // recipeTempBaseline, which handles an unset offset and lets the
                         // baseline return to the profile default; the raw stored offset
-                        // (0 when unset) would enable this at delta 0.
+                        // (0 when unset) would enable this at delta 0. A recipe with no
+                        // profile (hot water only) has no temperature to save.
                         enabled: tempInput.overridden && root.canWriteBrew
+                                 && (!root.recipeActive || (root.activeRecipe.profileTitle || "").trim() !== "")
                         onClicked: {
                             if (root.recipeActive) {
                                 // Persist the OFFSET, never the absolute

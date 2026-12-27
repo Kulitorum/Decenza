@@ -319,8 +319,11 @@ private slots:
         QCOMPARE(y.mode, QStringLiteral("ratio"));
         QCOMPARE(y.value, 2.2);
         QCOMPARE(BrewBaseline::temperatureC(recipe, 93.0), 90.0);
-        // A hot-water recipe's leftover offset must not reach the loaded profile.
-        QCOMPARE(BrewBaseline::temperatureC({{"tempOffsetC", -3.0}, {"profileTitle", " "}}, 93.0), 93.0);
+        // A hot-water recipe's leftover yield and offset must not reach the loaded profile.
+        QCOMPARE(BrewBaseline::brewDesign(recipe), recipe);
+        QVariantMap hotWater = recipe;
+        hotWater["profileTitle"] = " ";
+        QVERIFY(BrewBaseline::brewDesign(hotWater).isEmpty());
         QCOMPARE(BrewBaseline::persistTarget(y, true, true), BrewBaseline::sourceRecipe());
         QCOMPARE(BrewBaseline::anchorToRestore(y, 36.0).value, 2.2);
 

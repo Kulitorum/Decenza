@@ -293,19 +293,14 @@ ProfileManager::ProfileManager(Settings* settings, DE1Device* device,
 
     if (m_settings) {
         connect(m_settings->brew(), &SettingsBrew::brewOverridesChanged, this, [this]() {
-            if (m_machineState) {
-                m_machineState->setTargetWeight(targetWeight());
-            }
+            syncMachineStateToCurrentProfile();
             emit targetWeightChanged();
         });
         connect(m_settings->dye(), &SettingsDye::dyeBeanWeightChanged, this, [this]() {
             // Under a ratio anchor a dose write re-derives the gram target
-            // (add-yield-ratio-anchor). Inert mid-shot, where targetWeight()
-            // answers with the latched target (Decision 9), and under an
-            // absolute or no anchor, which ignore the dose.
-            if (m_machineState) {
-                m_machineState->setTargetWeight(targetWeight());
-            }
+            // (add-yield-ratio-anchor). Inert mid-shot, and under an absolute
+            // or no anchor, which ignore the dose.
+            syncMachineStateToCurrentProfile();
             emit targetWeightChanged();
         });
 
@@ -431,12 +426,11 @@ void ProfileManager::latchForShot() {
             m_settings->calibration()->effectiveFlowCalibration(m_baseProfileName);
     }
     m_shotSnapshotValid = true;
-    m_shotLatched = true;
     // main.cpp configures the WeightProcessor from machineState.targetWeight()
     // while the shot record reads latchedTargetG(); pushing here makes them
     // agree by construction rather than by the ladder's pushes.
-    if (m_machineState)
-        m_machineState->setTargetWeight(m_latchedTargetG);
+    syncMachineStateToCurrentProfile();
+    m_shotLatched = true;
     const QString anchor = m_latchedYieldMode == YieldSpec::modeRatio()
         ? QStringLiteral("ratio 1:%1").arg(m_latchedYieldAnchorValue, 0, 'f', 2)
         : m_latchedYieldMode == YieldSpec::modeAbsolute()
@@ -462,8 +456,7 @@ void ProfileManager::releaseShotLatch() {
     if (!qFuzzyCompare(resolved, m_latchedTargetG))
         DIAG_DEBUG(PROFILES, "ProfileManager").noquote() << QString("latch released, re-resolved %1g -> %2g")
             .arg(m_latchedTargetG, 0, 'f', 1).arg(resolved, 0, 'f', 1);
-    if (m_machineState)
-        m_machineState->setTargetWeight(resolved);
+    syncMachineStateToCurrentProfile();
     emit targetWeightChanged();
 }
 
@@ -2140,8 +2133,8 @@ void ProfileManager::uploadProfile(const QVariantMap& profileData) {
     if (profileData.contains("espresso_temperature")) {
         double newTemp = profileData["espresso_temperature"].toDouble();
         m_currentProfile.setEspressoTemperature(newTemp);
-        // The edited temperature IS the new profile default — any live override
-        // is now stale, so clear it (uploadCurrentProfile must not re-delta it).
+        // Any live override is now stale, so clear it (uploadCurrentProfile
+        // must not re-delta it).
         if (m_settings) {
             m_settings->brew()->clearTemperatureOverride();
             ++m_brewLoadGeneration;
@@ -2150,11 +2143,6 @@ void ProfileManager::uploadProfile(const QVariantMap& profileData) {
     if (profileData.contains("target_weight")) {
         double newWeight = profileData["target_weight"].toDouble();
         m_currentProfile.setTargetWeight(newWeight);
-        if (m_machineState) {
-            m_machineState->setTargetWeight(newWeight);
-        }
-        // The edited weight IS the new profile default — clear any live yield
-        // override so the plan follows it instead of a stale number.
         if (m_settings) {
             m_settings->brew()->setBrewYieldOverride(0);
             ++m_brewLoadGeneration;
@@ -2162,10 +2150,6 @@ void ProfileManager::uploadProfile(const QVariantMap& profileData) {
     }
     if (profileData.contains("target_volume")) {
         m_currentProfile.setTargetVolume(profileData["target_volume"].toDouble());
-        if (m_machineState) {
-            m_machineState->setTargetVolume(m_currentProfile.targetVolume());
-            m_machineState->setProfileType(m_currentProfile.profileType());
-        }
     }
     if (profileData.contains("has_recommended_dose")) {
         m_currentProfile.setHasRecommendedDose(profileData["has_recommended_dose"].toBool());
@@ -2218,6 +2202,8 @@ void ProfileManager::uploadProfile(const QVariantMap& profileData) {
         m_currentProfile.setSteps(newSteps);
     }
 
+    syncMachineStateToCurrentProfile();
+
     if (!m_profileModified) {
         m_profileModified = true;
         emit profileModifiedChanged();
@@ -2229,10 +2215,10 @@ void ProfileManager::uploadProfile(const QVariantMap& profileData) {
         DIAG_WARN(PROFILES, "ProfileManager") << "Failed to save modified profile to temp file:" << tempPath;
     }
 
-    // NOTE: BLE upload deferred to editor exit (QML calls uploadCurrentProfile() explicitly).
-    // This avoids flooding the DE1 with BLE writes on every slider tick. See #557.
+    // The caller uploads, once its edits are done (#557).
 
     emit currentProfileChanged();
+    emit targetWeightChanged();
 }
 
 bool ProfileManager::saveProfile(const QString& filename) {
@@ -2629,8 +2615,7 @@ void ProfileManager::uploadProfileFromParams(const QVariantMap& profileParams) {
             << "has" << m_currentProfile.steps().size()
             << "frames, which its editor cannot read — keeping them rather than regenerating from parameters";
 
-    // Clear overrides so uploadCurrentProfile doesn't apply a stale delta
-    // and the shot plan shows the edited profile's own values.
+    // Clear overrides so uploadCurrentProfile doesn't apply a stale delta.
     if (m_settings) {
         m_settings->brew()->clearAllBrewOverrides();
         ++m_brewLoadGeneration;
@@ -2646,7 +2631,7 @@ void ProfileManager::uploadProfileFromParams(const QVariantMap& profileParams) {
     emit currentProfileChanged();
     emit targetWeightChanged();
 
-    // BLE upload deferred to editor exit, as in uploadProfile() (#557).
+    // The caller uploads, as in uploadProfile() (#557).
 
     DIAG_DEBUG(PROFILES, "ProfileManager") << "Params profile updated with" << m_currentProfile.steps().size() << "frames (BLE upload deferred)";
 }
@@ -2747,6 +2732,7 @@ void ProfileManager::createNewProfileWithEditorType(EditorType type, const QStri
     if (m_settings) {
         m_settings->app()->setSelectedFavoriteProfile(-1);
         m_settings->brew()->clearAllBrewOverrides();
+        ++m_brewLoadGeneration;
     }
     syncMachineStateToCurrentProfile();
 
@@ -2794,6 +2780,7 @@ void ProfileManager::createNewProfile(const QString& title) {
     if (m_settings) {
         m_settings->app()->setSelectedFavoriteProfile(-1);
         m_settings->brew()->clearAllBrewOverrides();
+        ++m_brewLoadGeneration;
     }
     syncMachineStateToCurrentProfile();
 
@@ -2902,7 +2889,7 @@ void ProfileManager::setCurrentProfile(Profile profile, const QString& context) 
 }
 
 void ProfileManager::syncMachineStateToCurrentProfile() {
-    if (!m_machineState) return;
+    if (!m_machineState || m_shotLatched) return;
     m_machineState->setTargetWeight(targetWeight());
     m_machineState->setTargetVolume(m_currentProfile.targetVolume());
     m_machineState->setProfileType(m_currentProfile.profileType());

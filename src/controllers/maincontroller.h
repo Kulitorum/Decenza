@@ -251,7 +251,7 @@ public:
     EquipmentStorage* equipmentStorage() const { return m_equipmentStorage; }
     RecipeStorage* recipeStorage() const { return m_recipeStorage; }
     QVariantMap activeRecipe() const { return m_recipeWiring.activeRecipe(); }
-    double activeRecipeTempOffsetC() const { return m_recipeWiring.activeRecipe().value(QStringLiteral("tempOffsetC")).toDouble(); }
+    double activeRecipeTempOffsetC() const { return activeBrewDesign().value(QStringLiteral("tempOffsetC")).toDouble(); }
     double activeBaselineTemperatureC() const;
     double activeBaselineYieldG() const;
     double activeBaselineYieldValue() const;
@@ -764,6 +764,7 @@ private:
     // Apply the activation bundle on the main thread (recipeActivationReady).
     void applyActivatedRecipe(qint64 recipeId, const QVariantMap& recipe,
                               qint64 linkedBagId, const QVariantMap& linkedBag);
+    QVariantMap activeBrewDesign() const { return BrewBaseline::brewDesign(m_recipeWiring.activeRecipe()); }
     // The single walk of the baseline ladder (BrewBaseline::resolveYield).
     BrewBaseline::Yield resolveBaselineYield() const;
     // After a runtime profile load left no yield anchor, arm the one the recipe

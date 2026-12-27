@@ -48,6 +48,7 @@ QVariantMap brewDialogSnapshot(const MainController& controller)
     return {
         {QStringLiteral("activeRecipe"), QVariantMap{
             {QStringLiteral("name"), activeRecipe.value(QStringLiteral("name"))},
+            {QStringLiteral("profileTitle"), activeRecipe.value(QStringLiteral("profileTitle"))},
             {QStringLiteral("yieldValue"), activeRecipe.value(QStringLiteral("yieldValue"))},
             {QStringLiteral("yieldMode"), activeRecipe.value(QStringLiteral("yieldMode"))}
         }},

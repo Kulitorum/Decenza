@@ -632,9 +632,9 @@ MainController::MainController(QNetworkAccessManager* networkManager,
                 // every launch. The recipe's own load path owns re-seeding.
                 return;
             }
-            const QString recipeMode =
-                YieldSpec::normalizedMode(m_recipeWiring.activeRecipe().value("yieldMode").toString());
-            const double recipeValue = m_recipeWiring.activeRecipe().value("yieldValue").toDouble();
+            const QVariantMap design = activeBrewDesign();
+            const QString recipeMode = YieldSpec::normalizedMode(design.value("yieldMode").toString());
+            const double recipeValue = design.value("yieldValue").toDouble();
             if (YieldSpec::isSet(recipeMode) && recipeValue > 0) {
                 // Recipe outranks bag — re-arm the RECIPE's own anchor, which
                 // the bag-switch clear just wiped.
@@ -2172,9 +2172,8 @@ void MainController::applyRecipeBrewOverridesAndUpload(const QVariantMap& recipe
     // the profile's temperature" — no coincidental-default comparison.
     const double tempOffsetC = recipe.value("tempOffsetC").toDouble();
     const double profileTempC = m_profileManager->currentProfile().espressoTemperature();
-    if (qAbs(tempOffsetC) > 0.05 && profileTempC > 0) {
-        m_settings->brew()->setTemperatureOverride(profileTempC + tempOffsetC);
-    } else if (qAbs(tempOffsetC) > 0.05) {
+    m_profileManager->armBrewTemperature(BrewBaseline::temperatureC(recipe, profileTempC));
+    if (qAbs(tempOffsetC) > 0.05 && profileTempC <= 0) {
         // A real offset with no profile temperature to anchor on: the
         // shot brews at whatever the machine holds, so say so.
         DIAG_WARN(RECIPES, "MainController") << "applyActivatedRecipe: recipe" << recipe.value("name").toString()
@@ -2190,14 +2189,14 @@ void MainController::applyRecipeBrewOverridesAndUpload(const QVariantMap& recipe
 // baseline, not overrides. The ladders live in core/brewbaseline.h.
 double MainController::activeBaselineTemperatureC() const {
     return BrewBaseline::temperatureC(
-        m_recipeWiring.activeRecipe(), m_profileManager ? m_profileManager->profileTargetTemperature() : 0.0);
+        activeBrewDesign(), m_profileManager ? m_profileManager->profileTargetTemperature() : 0.0);
 }
 
 BrewBaseline::Yield MainController::resolveBaselineYield() const {
     const double profileTarget = m_profileManager ? m_profileManager->profileTargetWeight() : 0.0;
     if (!m_settings)
-        return BrewBaseline::resolveYield(m_recipeWiring.activeRecipe(), YieldSpec::modeNone(), 0.0, profileTarget);
-    return BrewBaseline::resolveYield(m_recipeWiring.activeRecipe(), m_settings->dye()->activeBagYieldMode(),
+        return BrewBaseline::resolveYield(activeBrewDesign(), YieldSpec::modeNone(), 0.0, profileTarget);
+    return BrewBaseline::resolveYield(activeBrewDesign(), m_settings->dye()->activeBagYieldMode(),
                                       m_settings->dye()->activeBagYieldValue(), profileTarget);
 }
 
@@ -2216,7 +2215,8 @@ QString MainController::activeBaselineYieldSource() const {
 QString MainController::yieldPersistTarget() const {
     if (!m_settings)
         return QString();
-    return BrewBaseline::persistTarget(resolveBaselineYield(), m_settings->dye()->activeRecipeId() >= 0,
+    return BrewBaseline::persistTarget(resolveBaselineYield(),
+                                       m_settings->dye()->activeRecipeId() >= 0 && !activeBrewDesign().isEmpty(),
                                        bagIdIsSet(m_settings->dye()->activeBagId()));
 }
 

@@ -641,11 +641,10 @@ private:
     // `context` names the path in the log.
     void setCurrentProfile(Profile profile, const QString& context);
 
-    // Through the ladder (targetWeight()), not the raw profile value: they resolve
-    // identically when idle, but mid-shot targetWeight() honours the latch while the raw
-    // read would shove a new target at the machine during the pour (reachable from MCP /
-    // the web editor, which can save a profile at any time). So settle brew overrides
-    // BEFORE calling this — the ladder reads them.
+    // Pushes the stop targets. Inert while a shot is latched: MCP and the web editor can
+    // load or save a profile at any time, and the running shot keeps the weight and volume
+    // it started with; releaseShotLatch() catches up. Settle brew overrides BEFORE calling
+    // this, since targetWeight() reads them.
     void syncMachineStateToCurrentProfile();
 
     // Rewrite a just-loaded profile in the canonical encoding, but only where that
