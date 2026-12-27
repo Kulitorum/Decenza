@@ -13,7 +13,8 @@ Rectangle {
     signal toggled(bool enabled)
 
     Layout.fillWidth: true
-    Layout.preferredHeight: Theme.scaled(48)
+    // Grows when a translated description wraps.
+    Layout.preferredHeight: Math.max(Theme.scaled(48), cardRow.implicitHeight + Theme.scaled(8))
     radius: Theme.cardRadius
     color: Theme.backgroundColor
 
@@ -21,6 +22,7 @@ Rectangle {
     Accessible.ignored: true
 
     RowLayout {
+        id: cardRow
         anchors.fill: parent
         anchors.leftMargin: Theme.spacingMedium
         anchors.rightMargin: Theme.spacingMedium

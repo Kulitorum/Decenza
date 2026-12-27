@@ -669,8 +669,8 @@ private slots:
         });
     }
 
-    // charting "Earlier Shots Behind The Live Graph": the recipe's own shots first, then
-    // the same beans, always on the profile.
+    // charting "Which Earlier Shot The Live Graph Uses": the recipe's own shots first,
+    // then the same beans, always on the profile.
     void priorShots_recipeFirstThenSameBeans()
     {
         const QString path = freshDbPath();
