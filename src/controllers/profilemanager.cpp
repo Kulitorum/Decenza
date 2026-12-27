@@ -630,10 +630,7 @@ void ProfileManager::activateBrewWithOverrides(double dose, double yieldValue,
             // gram comparison applies to absolute only); mode "none" clears.
             m_settings->brew()->setBrewYieldOverride(0);
         }
-        if (qAbs(temperature - m_currentProfile.espressoTemperature()) > 0.1)
-            m_settings->brew()->setTemperatureOverride(temperature);
-        else
-            m_settings->brew()->clearTemperatureOverride();
+        armBrewTemperature(temperature);
 
         // No bag yield write-through (add-yield-ratio-anchor): the bag's yield
         // spec changes only via "Update Bag" in Brew Settings.
@@ -653,14 +650,24 @@ void ProfileManager::activateBrewWithOverrides(double dose, double yield, double
     activateBrewWithOverrides(dose, yield, YieldSpec::modeAbsolute(), temperature, grind);
 }
 
-void ProfileManager::applyTemperatureOverride(double temperatureC) {
-    // The temperature branch of activateBrewWithOverrides, on its own.
-    if (m_settings) {
-        if (qAbs(temperatureC - m_currentProfile.espressoTemperature()) > 0.1)
-            m_settings->brew()->setTemperatureOverride(temperatureC);
-        else
-            m_settings->brew()->clearTemperatureOverride();
+bool ProfileManager::armBrewTemperature(double temperatureC) {
+    if (!m_settings)
+        return false;
+    if (temperatureC > 0 && qAbs(temperatureC - m_currentProfile.espressoTemperature()) > 0.1) {
+        m_settings->brew()->setTemperatureOverride(temperatureC);
+        return true;
     }
+    m_settings->brew()->clearTemperatureOverride();
+    return false;
+}
+
+void ProfileManager::uploadIfTemperatureChanged(double uploadedTemperatureC) {
+    if (qAbs(getGroupTemperature() - uploadedTemperatureC) > 0.1)
+        uploadCurrentProfile();
+}
+
+void ProfileManager::applyTemperatureOverride(double temperatureC) {
+    armBrewTemperature(temperatureC);
     uploadCurrentProfile();
 }
 
@@ -668,12 +675,9 @@ void ProfileManager::clearBrewOverrides(double baselineTemperatureC) {
     const double uploadedTemperatureC = getGroupTemperature();
     if (m_settings) {
         m_settings->brew()->clearAllBrewOverrides();
-        if (qAbs(baselineTemperatureC - m_currentProfile.espressoTemperature()) > 0.1)
-            m_settings->brew()->setTemperatureOverride(baselineTemperatureC);
+        armBrewTemperature(baselineTemperatureC);
     }
-    // The machine frames carry the temperature.
-    if (qAbs(getGroupTemperature() - uploadedTemperatureC) > 0.1)
-        uploadCurrentProfile();
+    uploadIfTemperatureChanged(uploadedTemperatureC);
     // MachineState sync happens via brewOverridesChanged signal connection
     DIAG_DEBUG(PROFILES, "ProfileManager") << "Brew overrides cleared, target=" << m_currentProfile.targetWeight()
              << "g, temperature=" << getGroupTemperature() << "C";
@@ -2140,6 +2144,7 @@ void ProfileManager::uploadProfile(const QVariantMap& profileData) {
         // is now stale, so clear it (uploadCurrentProfile must not re-delta it).
         if (m_settings) {
             m_settings->brew()->clearTemperatureOverride();
+            ++m_brewLoadGeneration;
         }
     }
     if (profileData.contains("target_weight")) {
@@ -2152,6 +2157,7 @@ void ProfileManager::uploadProfile(const QVariantMap& profileData) {
         // override so the plan follows it instead of a stale number.
         if (m_settings) {
             m_settings->brew()->setBrewYieldOverride(0);
+            ++m_brewLoadGeneration;
         }
     }
     if (profileData.contains("target_volume")) {
@@ -2627,6 +2633,7 @@ void ProfileManager::uploadProfileFromParams(const QVariantMap& profileParams) {
     // and the shot plan shows the edited profile's own values.
     if (m_settings) {
         m_settings->brew()->clearAllBrewOverrides();
+        ++m_brewLoadGeneration;
     }
 
     // So SAW/volume checks use the edited stop targets.

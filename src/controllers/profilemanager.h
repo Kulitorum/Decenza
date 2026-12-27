@@ -225,8 +225,10 @@ public:
     // True iff the session anchor's mode is "ratio" — read from the stored
     // mode, never inferred by comparing grams against the profile target.
     bool brewByRatioActive() const;
-    // Bumped by every runtime profile load's override reset, so a
-    // currentProfileChanged listener can tell a load from an edit.
+    // Bumped when a runtime profile load, or an edit to the loaded profile,
+    // resets the brew overrides: a currentProfileChanged listener then re-seeds
+    // what the active recipe or bag designs. A temperature saved into the
+    // profile (applyTemperatureToProfile) is the user's choice and does not bump it.
     quint64 brewLoadGeneration() const { return m_brewLoadGeneration; }
     // The canonical effective dose for ratio math and display: the latched
     // dose during a shot, else the live dyeBeanWeight. 0 = no dose known
@@ -248,6 +250,12 @@ public:
     // What the next shot brews at: the temperature override, except on a
     // cleaning/descale/calibrate profile, which never uses brew overrides.
     double getGroupTemperature() const;
+    // Arms the override, or clears it when `temperatureC` is unset or the
+    // profile's own. Returns whether one is armed. Uploads nothing.
+    bool armBrewTemperature(double temperatureC);
+    // The machine frames carry the temperature: re-send them if it is no longer
+    // the getGroupTemperature() read before the change.
+    void uploadIfTemperatureChanged(double uploadedTemperatureC);
     // Arm the session overrides from Brew Settings OK. The yield arrives as a
     // spec: value + mode ("none" | "absolute" | "ratio"); the 4-arg form
     // (tests) anchors an absolute. Ratio mode also updates the ratio chooser's

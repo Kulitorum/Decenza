@@ -1093,8 +1093,8 @@ DecenzaDialog {
         title: TranslationManager.translate("changebeans.finishTitle", "Finish an open bag?")
         cancelLabel: TranslationManager.translate("changebeans.keepOpen", "Keep all bags open")
         options: (newBag?.openedBags ?? []).map(bag => bag.roastDate
-            ? TranslationManager.translate("changebeans.finishRoast", "Finish roast %1").arg(bag.roastDate)
-            : TranslationManager.translate("changebeans.finishOpened", "Finish bag opened %1 (#%2)").arg(bag.openedDate).arg(bag.id))
+            ? TranslationManager.translate("changebeans.finishRoast", "Finish roast %1").arg(BagLifecycleLabels.formatDate(bag.roastDate))
+            : TranslationManager.translate("changebeans.finishOpened", "Finish bag opened %1 (#%2)").arg(BagLifecycleLabels.formatDate(bag.openedDate)).arg(bag.id))
         onSelected: function(index, value) { chosen = index }
         onClosed: {
             if (!newBag || !root.visible) return

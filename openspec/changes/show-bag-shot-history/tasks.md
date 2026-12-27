@@ -17,3 +17,5 @@
 - [x] 3.3 Add regression tests for finish ordering, bag corrections, stale responses and browser restoration.
 - [x] 3.4 Keep the recipe's temperature through a bag switch and a reload of its profile, and upload the change.
 - [x] 3.5 Recheck 3.4 in the running app (simulator; uploads to a real DE1 ride the next beta).
+- [x] 3.6 Keep the recipe's temperature and yield through a profile edit, send the temperature on every activation that changes it, and ignore the offset of a recipe with no profile.
+- [x] 3.7 Build and run the full suite with 3.6, and check a profile save and an activation after a cleaning run in the running app (simulator; the upload to a real DE1 rides the next beta).

@@ -42,11 +42,14 @@ inline Yield resolveYield(const QVariantMap& activeRecipe, const QString& bagMod
     return {profileTargetG, YieldSpec::modeAbsolute(), sourceProfile()};
 }
 
-// The recipe stores a signed offset against its profile's temperature.
+// The recipe stores a signed offset against its own profile's temperature; one
+// that names no profile (hot water only) says nothing about the loaded one's.
 inline double temperatureC(const QVariantMap& activeRecipe, double profileTempC)
 {
     const double offset = activeRecipe.value(QStringLiteral("tempOffsetC")).toDouble();
-    if (!activeRecipe.isEmpty() && qAbs(offset) > 0.05 && profileTempC > 0)
+    const bool namesProfile =
+        !activeRecipe.value(QStringLiteral("profileTitle")).toString().trimmed().isEmpty();
+    if (namesProfile && qAbs(offset) > 0.05 && profileTempC > 0)
         return profileTempC + offset;
     return profileTempC;
 }

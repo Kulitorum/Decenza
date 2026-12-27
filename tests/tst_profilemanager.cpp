@@ -3616,9 +3616,14 @@ private slots:
         const auto revision = draft.value("_sourceRevision").toString();
         QVERIFY(f.profileManager.duplicateProfile("draft_source", "D-Flow / Unrelated draft"));
         draft["target_weight"] = 44.0;
+        f.settings.brew()->setTemperatureOverride(90.0);
+        const quint64 generation = f.profileManager.brewLoadGeneration();
         QString reason;
         const auto saved = f.profileManager.commitEditorDraft("draft_source", draft, revision, {}, false, &reason);
         QVERIFY2(reason.isEmpty(), qPrintable(reason));
+        // The save cleared the overrides, so the active recipe's must be re-seeded.
+        QVERIFY(!f.settings.brew()->hasTemperatureOverride());
+        QVERIFY(f.profileManager.brewLoadGeneration() != generation);
         QCOMPARE(saved.value("filename").toString(), "draft_source");
         QCOMPARE(f.profileManager.getProfileByFilename("draft_source").value("target_weight").toDouble(), 44.0);
     }

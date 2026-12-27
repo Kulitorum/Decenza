@@ -604,10 +604,9 @@ MainController::MainController(QNetworkAccessManager* networkManager,
 
     // A bean switch carries the bag's yield spec; a same-bag reload, an
     // Update Bag write and a keep-fields load (historical/favorite shot,
-    // recipe activation) do not (#1960). A switch's
-    // clear-to-profile reset has already run, so a bag with a saved anchor
-    // re-establishes it (idle brew-settings widget turns yellow); a bag whose
-    // mode is "none" leaves the brew at the profile default the clear set.
+    // recipe activation) do not (#1960). A switch's reset has already run, so a
+    // bag with a saved anchor re-establishes it (idle brew-settings widget turns
+    // yellow); a bag whose mode is "none" leaves the yield the profile's.
     //
     // This walks the FULL ladder (recipe -> bag -> profile) rather than just
     // vetoing the bag while a recipe is active: the activeBagIdChanged clear
@@ -615,10 +614,10 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     // declines to arm is gone, and targetWeight() would drop to the profile
     // while every surface still renders the recipe's ratio.
     //
-    // A bean-linked recipe deactivates on the bag change before this fires,
+    // Picking another bag deactivates a bean-linked recipe before this fires,
     // so it lands in the no-recipe branch. The recipe branches serve a recipe
-    // with NO bean link, and the spec's "recipe mode none falls through to the
-    // bag" rung.
+    // with NO bean link, one that moved with its finished bag, and the spec's
+    // "recipe mode none falls through to the bag" rung.
     connect(m_settings->dye(), &SettingsDye::activeBagYieldSpecApplied, this,
             [this](double value, const QString& mode) {
         if (!m_settings || !m_settings->brew())
@@ -1262,15 +1261,11 @@ void MainController::applyLoadedShotMetadata(qint64 shotId, const ShotRecord& sh
         // A frozen historical value that matches the freshly-loaded profile's own
         // default is NOT an override (older shots saved the default here), so the
         // Shot Plan highlight can't latch on from a coincidental snapshot.
-        bool hasOverrides = false;
-        if (armTemperatureOverrideIfDiffers(shotRecord.temperatureOverride)) {
-            hasOverrides = true;
-        } else if (m_settings->brew()->hasTemperatureOverride()) {
-            // The profile load or bag switch re-armed the active recipe's; the
-            // replay brews what the shot was pulled with.
-            m_settings->brew()->clearTemperatureOverride();
-            hasOverrides = true;
-        }
+        // The profile load or bag switch may have armed the active recipe's
+        // temperature; clearing that needs an upload too.
+        const bool hadTemperature = m_settings->brew()->hasTemperatureOverride();
+        bool hasOverrides = m_profileManager->armBrewTemperature(shotRecord.temperatureOverride)
+            || hadTemperature;
 
         // Yield restore is anchor-aware (add-yield-ratio-anchor): a shot that
         // carried a RATIO restores the ratio against today's dose. Absolute
@@ -1308,7 +1303,7 @@ void MainController::applyLoadedShotMetadata(qint64 shotId, const ShotRecord& sh
                        ? QString::number(shotRecord.summary.finalWeight) + " (from actual)"
                        : "none"));
 
-        // loadProfile() already uploaded with profile defaults.
+        // The profile load uploaded its own values; send what replaced them.
         if (hasOverrides) {
             m_profileManager->uploadCurrentProfile();
         }
@@ -1331,18 +1326,6 @@ void MainController::queueDoseWrite(double grams)
     QMetaObject::invokeMethod(this, [settings, grams]() {
         if (settings) settings->dye()->setDyeBeanWeight(grams);
     }, Qt::QueuedConnection);
-}
-
-// A value matching the freshly-loaded profile's default is not an override.
-// Call AFTER loadProfile, with m_settings non-null.
-bool MainController::armTemperatureOverrideIfDiffers(double tempC)
-{
-    if (tempC > 0
-        && qAbs(tempC - m_profileManager->currentProfile().espressoTemperature()) > 0.1) {
-        m_settings->brew()->setTemperatureOverride(tempC);
-        return true;
-    }
-    return false;
 }
 
 QString MainController::communityRecipeName(const QString& coffee, const QString& profileTitle)
@@ -1667,10 +1650,10 @@ void MainController::setupRecipeConnections() {
                 m_profileManager->currentProfile().title()))
             deactivateRecipe();
         if (loaded) {
-            // Reloading the recipe's own profile keeps the recipe active but
-            // cleared its temperature with the other overrides.
+            // Reloading or editing the recipe's own profile keeps the recipe
+            // active but cleared its temperature with the other overrides.
             if (!m_settings->brew()->hasTemperatureOverride()
-                && armTemperatureOverrideIfDiffers(activeBaselineTemperatureC()))
+                && m_profileManager->armBrewTemperature(activeBaselineTemperatureC()))
                 m_profileManager->uploadCurrentProfile();
             restoreYieldAnchorAfterProfileLoad();
         }
@@ -2018,8 +2001,8 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
             });
         }
 
-        if (!profileLess && applyRecipeBrewOverrides(recipe, linkedBag))
-            m_profileManager->uploadCurrentProfile();
+        if (!profileLess)
+            applyRecipeBrewOverridesAndUpload(recipe, linkedBag);
 
         // The pitcher preset IS the steam spec: duration/flow/temperature live on it.
         const QJsonObject steam = SteamHeaterPolicy::recipeSteam(recipe);
@@ -2132,14 +2115,14 @@ void MainController::queueRecipeBrewWrite(std::function<void(Settings*)> write)
 // bag rung from the live dye cache instead (the edit refresh and the same-id
 // re-activation both do).
 //
-// Returns true when any override was armed; the caller re-uploads the profile
-// so the temperature reaches the machine frames.
-bool MainController::applyRecipeBrewOverrides(const QVariantMap& recipe,
-                                              const QVariantMap& linkedBag)
+// Uploads on a temperature CHANGE, not when one is armed: a recipe with no offset
+// arms nothing, yet replaces an override that a cleaning run or an edit left behind.
+void MainController::applyRecipeBrewOverridesAndUpload(const QVariantMap& recipe,
+                                                       const QVariantMap& linkedBag)
 {
     if (!m_settings || !m_profileManager)
-        return false;
-    bool hasOverrides = false;
+        return;
+    const double uploadedTemperatureC = m_profileManager->getGroupTemperature();
     // Activation reflects ONLY this recipe's own overrides: clear
     // whatever session anchor was armed before, unconditionally. The
     // loadProfile reset keeps a ratio anchor within a beverage group, and
@@ -2159,11 +2142,9 @@ bool MainController::applyRecipeBrewOverrides(const QVariantMap& recipe,
         queueRecipeBrewWrite([yieldValue](Settings* settings) {
             settings->brew()->setBrewRatioAnchor(yieldValue);
         });
-        hasOverrides = true;
     } else if (yieldMode == YieldSpec::modeAbsolute() && yieldValue > 0
                && qAbs(yieldValue - m_profileManager->currentProfile().targetWeight()) > 0.1) {
         m_settings->brew()->setBrewYieldOverride(yieldValue);
-        hasOverrides = true;
     } else if (!YieldSpec::isSet(yieldMode) || yieldValue <= 0) {
         // The recipe designs no yield: fall through to its linked bag's
         // spec. The keep-fields bag selection does NOT re-arm the session
@@ -2182,7 +2163,6 @@ bool MainController::applyRecipeBrewOverrides(const QVariantMap& recipe,
             queueRecipeBrewWrite([bagValue, bagMode](Settings* settings) {
                 settings->brew()->setBrewYieldAnchor(bagValue, bagMode);
             });
-            hasOverrides = true;
         }
     }
     // Temperature is a stored OFFSET against the profile
@@ -2194,7 +2174,6 @@ bool MainController::applyRecipeBrewOverrides(const QVariantMap& recipe,
     const double profileTempC = m_profileManager->currentProfile().espressoTemperature();
     if (qAbs(tempOffsetC) > 0.05 && profileTempC > 0) {
         m_settings->brew()->setTemperatureOverride(profileTempC + tempOffsetC);
-        hasOverrides = true;
     } else if (qAbs(tempOffsetC) > 0.05) {
         // A real offset with no profile temperature to anchor on: the
         // shot brews at whatever the machine holds, so say so.
@@ -2204,7 +2183,7 @@ bool MainController::applyRecipeBrewOverrides(const QVariantMap& recipe,
                    << "- skipping the temperature override";
     }
 
-    return hasOverrides;
+    m_profileManager->uploadIfTemperatureChanged(uploadedTemperatureC);
 }
 
 // Recipe-aware brew baseline (#1485): a recipe's own yield/temp are the
@@ -2424,12 +2403,7 @@ void MainController::deactivateForIngredientDivergence(qint64 recipeId, bool pit
 }
 
 void MainController::applyRecipeBrewOverridesAndUpload(const QVariantMap& recipe) {
-    // Compared, not "was one armed": an edit back to offset 0 arms nothing and
-    // still has to reach the machine.
-    const double uploadedTemperatureC = m_profileManager->getGroupTemperature();
-    applyRecipeBrewOverrides(recipe);
-    if (qAbs(m_profileManager->getGroupTemperature() - uploadedTemperatureC) > 0.1)
-        m_profileManager->uploadCurrentProfile();
+    applyRecipeBrewOverridesAndUpload(recipe, {});
 }
 
 QString MainController::currentSteamSpecJson() const {

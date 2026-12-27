@@ -1615,11 +1615,6 @@ QVector<qint64> RecipeStorage::relinkForRestockedBagStatic(QSqlDatabase& db, qin
     return moved;
 }
 
-void RecipeStorage::requestRelinkForFinishedBag(qint64 finishedBagId)
-{
-    relinkFinishedBag(finishedBagId, {});
-}
-
 void RecipeStorage::relinkFinishedBag(qint64 finishedBagId, std::function<void()> done)
 {
     if (m_dbPath.isEmpty()) {

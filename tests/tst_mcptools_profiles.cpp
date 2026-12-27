@@ -313,7 +313,10 @@ private slots:
         QJsonObject args;
         args["targetWeight"] = 40.0;
         args["pourFlow"] = 2.5;
+        const quint64 generation = f.profileManager.brewLoadGeneration();
         QJsonObject result = f.callTool("profiles_edit_params", args);
+        // The edit clears the overrides, so the active recipe's must be re-seeded.
+        QVERIFY(f.profileManager.brewLoadGeneration() != generation);
 
         QVERIFY(result["success"].toBool());
         QCOMPARE(result["editorType"].toString(), QString("dflow"));
@@ -379,7 +382,9 @@ private slots:
 
         QJsonObject args;
         args["espresso_temperature"] = 95.0;
+        const quint64 generation = f.profileManager.brewLoadGeneration();
         QJsonObject result = f.callTool("profiles_edit_params", args);
+        QVERIFY(f.profileManager.brewLoadGeneration() != generation);
 
         QVERIFY(result["success"].toBool());
         QCOMPARE(result["editorType"].toString(), QString("advanced"));
@@ -496,12 +501,15 @@ private slots:
 
         QJsonObject args;
         args["espressoTemperature"] = profileTemp - 1.0;
+        const quint64 generation = f.profileManager.brewLoadGeneration();
         const QJsonObject result = f.callTool("profiles_edit_params", args);
 
         QVERIFY2(result["success"].toBool(), qPrintable(QJsonDocument(result).toJson()));
         QVERIFY(result["saved"].toBool());
         QCOMPARE(f.profileManager.profileTargetTemperature(), profileTemp - 1.0);
         QVERIFY(!f.settings.brew()->hasTemperatureOverride());
+        // The saved temperature is the user's choice: nothing re-seeds over it.
+        QCOMPARE(f.profileManager.brewLoadGeneration(), generation);
     }
 };
 

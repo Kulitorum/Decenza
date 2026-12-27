@@ -312,12 +312,15 @@ private slots:
     // MainController.
     void brewBaselineLadderPicksOneRung()
     {
-        const QVariantMap recipe{{"yieldMode", "ratio"}, {"yieldValue", 2.2}, {"tempOffsetC", -3.0}};
+        const QVariantMap recipe{{"yieldMode", "ratio"}, {"yieldValue", 2.2}, {"tempOffsetC", -3.0},
+                                 {"profileTitle", "Test"}};
         BrewBaseline::Yield y = BrewBaseline::resolveYield(recipe, QStringLiteral("absolute"), 40.0, 36.0);
         QCOMPARE(y.source, BrewBaseline::sourceRecipe());
         QCOMPARE(y.mode, QStringLiteral("ratio"));
         QCOMPARE(y.value, 2.2);
         QCOMPARE(BrewBaseline::temperatureC(recipe, 93.0), 90.0);
+        // A hot-water recipe's leftover offset must not reach the loaded profile.
+        QCOMPARE(BrewBaseline::temperatureC({{"tempOffsetC", -3.0}, {"profileTitle", " "}}, 93.0), 93.0);
         QCOMPARE(BrewBaseline::persistTarget(y, true, true), BrewBaseline::sourceRecipe());
         QCOMPARE(BrewBaseline::anchorToRestore(y, 36.0).value, 2.2);
 

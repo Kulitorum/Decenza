@@ -21,7 +21,7 @@ Rectangle {
 
     property var bag: ({})
     property bool finishedCard: false
-    readonly property string historyLabel: [BagName.fullName(bag), bag?.roastDate].filter(Boolean).join(" · ")
+    readonly property string historyLabel: [BagName.fullName(bag), BagLifecycleLabels.formatDate(bag?.roastDate)].filter(Boolean).join(" · ")
 
     readonly property bool selected: !finishedCard && bag && bag.id !== undefined && bag.id === BagService.activeBagId
     readonly property bool hasCanonical: bag && bag.beanBaseId !== undefined && String(bag.beanBaseId).length > 0

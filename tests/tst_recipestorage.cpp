@@ -2864,7 +2864,7 @@ private slots:
             QSignalSpy relinked(&storage, &RecipeStorage::recipesRelinked);
             QSignalSpy changed(&storage, &RecipeStorage::recipesChanged);
             QSignalSpy rolled(&storage, &RecipeStorage::finishedBagRolled);
-            storage.requestRelinkForFinishedBag(finishedId);
+            storage.relinkFinishedBag(finishedId, {});
             // Drain the worker with an unrelated read so the relink job has
             // definitely completed before asserting silence.
             QSignalSpy inv(&storage, &RecipeStorage::inventoryReady);

@@ -583,7 +583,6 @@ private:
                                  qint64 equipmentId, bool sameGrinder, const QString& requestId);
     void finishShotMetadataLoad(qint64 shotId, bool success, const QString& requestId);
     void queueDoseWrite(double grams);
-    bool armTemperatureOverrideIfDiffers(double tempC);
     void applyWaterRefillLevel();
     void applyRefillKitOverride();
     void applyHeaterTweaks();
@@ -776,9 +775,9 @@ private:
     // Re-seed the SESSION yield/temperature overrides from a recipe's spec,
     // replacing whatever is armed. Shared by activation and the
     // active-recipe edit refresh. Pass an empty linkedBag to resolve the bag rung
-    // from the live dye cache. Returns true when an override was armed.
-    bool applyRecipeBrewOverrides(const QVariantMap& recipe,
-                                  const QVariantMap& linkedBag = QVariantMap());
+    // from the live dye cache. Uploads the profile if its temperature changed.
+    void applyRecipeBrewOverridesAndUpload(const QVariantMap& recipe,
+                                           const QVariantMap& linkedBag);
     // No-op when no recipe is active or activation is applying.
     void stampActiveRecipe(const QString& field, const QVariant& value);
     bool canStartHomeOperation() const;

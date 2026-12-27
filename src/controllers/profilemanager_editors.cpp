@@ -126,6 +126,7 @@ QVariantMap ProfileManager::commitEditorDraft(const QString& sourceFilename, con
     if (m_settings) {
         m_settings->brew()->clearTemperatureOverride();
         m_settings->brew()->setBrewYieldOverride(0);
+        ++m_brewLoadGeneration;
         // Startup restores _current.json against this persisted base, including
         // a Try of a named profile that was not the previously active profile.
         m_settings->app()->setCurrentProfile(m_baseProfileName);

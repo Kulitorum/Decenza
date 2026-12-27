@@ -3298,7 +3298,14 @@ void TestCustomWidgetHtml::layoutChipsMoveOnlyWhereTheyAreDropped()
         QQuickItem* chip = chips(zone).value(index);
         return chip->mapToScene({chip->width() * across, chip->height() / 2}).toPoint();
     };
+    // A chip is aimed by its centre, so hold it there; its remove button is at the right.
+    const QPoint a0 = at("a", 0, 0.5);
+    const QPoint a1 = at("a", 1, 0.5);
+    // Held still at each stop until its bar has closed up: let go sooner, and a chip that has
+    // not begun to slide reads as settled, then moves under the next press.
     const auto drag = [&](QPoint from, const QList<QPoint>& stops) {
+        const auto settled = [&] { return at("a", 0, 0.5) == a0 && at("a", 1, 0.5) == a1; };
+        if (!QTest::qWaitFor(settled)) return QStringLiteral("not settled before the press");
         page->setProperty("result", QString());
         QTest::mousePress(&view, Qt::LeftButton, {}, from);
         for (const QPoint& to : stops) {
@@ -3307,24 +3314,18 @@ void TestCustomWidgetHtml::layoutChipsMoveOnlyWhereTheyAreDropped()
                 QCoreApplication::processEvents();
             }
             from = to;
+            if (!QTest::qWaitFor(settled)) return QStringLiteral("not settled during the drag");
         }
         QTest::mouseRelease(&view, Qt::LeftButton, {}, from);
         return page->property("result").toString();
     };
-    // A chip is aimed by its centre, so hold it there; its remove button is at the right.
-    const QPoint a0 = at("a", 0, 0.5);
-    const QPoint a1 = at("a", 1, 0.5);
-
     QCOMPARE(drag(a0, {at("b", 1, 0.3)}), QStringLiteral("a0 to statusBar 1"));
     QCOMPARE(drag(a0, {at("b", 2, 1.5)}), QStringLiteral("a0 to statusBar 3"));
     // Past its neighbour, across the other bar and dropped below it: both keep their order.
     QCOMPARE(drag(a0, {a1, at("b", 1, 0.5), QPoint(a1.x(), 380)}), QString());
     QCOMPARE(order("a"), QStringLiteral("a0,a1"));
     QCOMPARE(order("b"), QStringLiteral("b0,b1,b2"));
-    // Dropped in its own bar's empty space, past its neighbour. That neighbour is still sliding
-    // back from the last drag, and a press before it settles picks it up instead.
-    QTRY_COMPARE(at("a", 0, 0.5), a0);
-    QTRY_COMPARE(at("a", 1, 0.5), a1);
+    // Dropped in its own bar's empty space, past its neighbour.
     QCOMPARE(drag(a0, {a1, QPoint(500, a1.y())}), QStringLiteral("topLeft 0>1"));
 }
 
