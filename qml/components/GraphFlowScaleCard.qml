@@ -19,29 +19,10 @@ ColumnLayout {
     Layout.fillWidth: true
     spacing: Theme.scaled(2)
 
-    Tr { id: trTitle; key: "graph.options.flowScale"; fallback: "Flow Scale"; visible: false }
-    Tr {
-        id: trDesc
-        key: "graph.options.flowScaleDesc"
-        fallback: "Magnify flow, weight flow and the flow goal. Pressure is unchanged."
-        visible: false
-    }
-
-    Text {
-        text: trTitle.text
-        color: Theme.textColor
-        font.family: Theme.bodyFont.family
-        font.pixelSize: Theme.bodyFont.pixelSize
-        Accessible.ignored: true
-    }
-
-    Text {
-        text: trDesc.text
-        color: Theme.textSecondaryColor
-        font: Theme.captionFont
-        Layout.fillWidth: true
-        wrapMode: Text.WordWrap
-        Accessible.ignored: true
+    GraphOptionHeader {
+        label: TranslationManager.translate("graph.options.flowScale", "Flow Scale")
+        description: TranslationManager.translate("graph.options.flowScaleDesc",
+            "Magnify flow, weight flow and the flow goal. Pressure is unchanged.")
     }
 
     RowLayout {

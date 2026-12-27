@@ -23,6 +23,7 @@
 #include "../core/machinecontrolpresets.h"
 #include "../core/machinecontrolstartpolicy.h"
 #include "../core/settings_dye.h"
+#include "../core/settings_graph.h"
 #include "../core/yieldspec.h"
 #include "../core/drinktypes.h"
 #include "../core/communityhelpers.h"
@@ -868,6 +869,12 @@ MainController::MainController(QNetworkAccessManager* networkManager,
             m_bagStorage, &CoffeeBagStorage::bagsChanged);
     connect(m_shotHistory, &ShotHistoryStorage::importedDatabaseChanged,
             m_equipmentStorage, &EquipmentStorage::packagesChanged);
+    connect(m_shotHistory, &ShotHistoryStorage::priorShotCurvesReady, this,
+            [this](qint64 request, const PriorShotCurves& curves) {
+        if (m_shotDataModel && request == m_priorShotRequest)
+            m_shotDataModel->setPriorShot(curves);
+    });
+    connect(m_settings->graph(), &SettingsGraph::priorShotChanged, this, &MainController::loadPriorShot);
     // Not before the startup migrations are done: ShotHistoryStorage reports ready only then.
     if (m_shotHistory->isReady())
         m_recipeStorage->requestInventory();
@@ -4119,6 +4126,8 @@ void MainController::onEspressoCycleStarted() {
     if (m_shotDataModel) {
         m_shotDataModel->clear();
     }
+    m_espressoStartedAt = QDateTime::currentSecsSinceEpoch();
+    loadPriorShot();
 
     // The dose feeds puck absorption compensation.
     if (m_flowScale) {
@@ -4474,6 +4483,21 @@ void MainController::onShotEnded() {
     // Reset extraction flag so that subsequent Steam/HotWater/Flush operations
     // don't incorrectly trigger shot metadata page or upload
     m_extractionStarted = false;
+}
+
+void MainController::loadPriorShot()
+{
+    ++m_priorShotRequest;
+    if (m_shotDataModel)
+        m_shotDataModel->setPriorShot({});
+    const QString choice = m_settings->graph()->priorShot();
+    if (!m_shotHistory || m_espressoStartedAt == 0 || choice == QLatin1String("off"))
+        return;
+    // + 1: startShot() may have just saved the last shot, in this same second.
+    m_shotHistory->requestPriorShotCurves(m_priorShotRequest,
+                                          choice == QLatin1String("best") ? PriorShot::Best : PriorShot::Previous,
+                                          m_profileManager->currentProfile(), buildShotMetadataFromSettings(),
+                                          m_espressoStartedAt + 1);
 }
 
 void MainController::generateFakeShotData() {

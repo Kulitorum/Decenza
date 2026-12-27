@@ -706,7 +706,8 @@ flow trend, then outside the expert band (nearest first, by
 `DetectorResults::expertBandMissFraction`), then anything that badges now. It gets
 the results from `ShotHistoryStorage::analyzeStoredShotStatic`, which shares
 the load path's `analyzeShot` call but writes nothing, so a stored badge can be
-stale while the ranking is not. Nothing is persisted.
+stale while the ranking is not. Nothing is persisted. The live graph's Best Prior
+Shot picks by the same rule, `ShotMerit` in `history/shotmerit.h`.
 
 ---
 

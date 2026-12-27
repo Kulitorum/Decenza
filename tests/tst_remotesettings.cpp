@@ -253,6 +253,7 @@ private slots:
         changedValues.insert(QStringLiteral("rightAxisMode"), QStringLiteral("temperature"));
         changedValues.insert(QStringLiteral("advancedMode"), true);
         changedValues.insert(QStringLiteral("showStepEndings"), true);
+        changedValues.insert(QStringLiteral("priorShot"), QStringLiteral("previous"));
         graph.setSnapshot(changedValues);
         QCOMPARE(graph.showWeight(), false);
         QCOMPARE(graph.showTemperatureMix(), true);
@@ -260,6 +261,7 @@ private slots:
         QCOMPARE(graph.rightAxisMode(), QStringLiteral("temperature"));
         QCOMPARE(graph.advancedMode(), true);
         QCOMPARE(graph.showStepEndings(), true);
+        QCOMPARE(graph.priorShot(), QStringLiteral("previous"));
         QCOMPARE(changed.count(), 2);
 
         graph.setSnapshot({});

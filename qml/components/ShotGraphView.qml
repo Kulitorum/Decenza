@@ -54,10 +54,15 @@ Item {
     property double cachedPlotWidth: 1
     property double _lastAxisMax: 5.0
 
+    // The axis starts out this long, so this shot fills in over the earlier one.
+    readonly property real priorShotEnd: chart.graphData.priorShotEnd
+    onPriorShotEndChanged: chart.recalcMax()
+
     // Ticks readable from a 5 s warm-up through a 60 s+ pour.
     function recalcMax() {
         // No snap-to-tick, so live data always reaches the right edge.
-        var raw = GraphUtils.paddedAxisEnd(chart.graphData.rawTime, cachedPlotWidth, paddingPixels)
+        var raw = GraphUtils.paddedAxisEnd(Math.max(chart.graphData.rawTime, chart.priorShotEnd),
+                                           cachedPlotWidth, paddingPixels)
         var newMax = Math.max(minTime, raw)
         var step = GraphUtils.niceTimeAxisStep(newMax)
         if (newMax !== _lastAxisMax || timeAxis.tickInterval !== step) {
@@ -81,6 +86,7 @@ Item {
                            FastLineRenderer weightFlow, FastLineRenderer resistance,
                            FastLineRenderer conductance, FastLineRenderer darcyResistance,
                            FastLineRenderer temperatureMix)
+    signal priorSeriesReady(FastLineRenderer pressure, FastLineRenderer flow, FastLineRenderer weight)
     signal rightAxisTapped()
     signal accessibilityAnnouncementRequested(string announcement)
     signal accessibilityExplorationRequested(string announcement, var item)
@@ -105,6 +111,8 @@ Item {
             traceLayer.conductanceRenderer, traceLayer.darcyResistanceRenderer,
             traceLayer.temperatureMixRenderer
         )
+        chart.priorSeriesReady(traceLayer.priorPressureRenderer, traceLayer.priorFlowRenderer,
+                               traceLayer.priorWeightRenderer)
         recalcMax()
     }
 

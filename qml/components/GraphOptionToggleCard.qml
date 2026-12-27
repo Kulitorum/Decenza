@@ -13,7 +13,8 @@ Rectangle {
     signal toggled(bool enabled)
 
     Layout.fillWidth: true
-    Layout.preferredHeight: Theme.scaled(48)
+    // Grows when a translated description wraps.
+    Layout.preferredHeight: Math.max(Theme.scaled(48), cardRow.implicitHeight + Theme.scaled(8))
     radius: Theme.cardRadius
     color: Theme.backgroundColor
 
@@ -21,31 +22,15 @@ Rectangle {
     Accessible.ignored: true
 
     RowLayout {
+        id: cardRow
         anchors.fill: parent
         anchors.leftMargin: Theme.spacingMedium
         anchors.rightMargin: Theme.spacingMedium
         spacing: Theme.spacingMedium
 
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: Theme.scaled(2)
-
-            Text {
-                text: card.label
-                color: Theme.textColor
-                font.family: Theme.bodyFont.family
-                font.pixelSize: Theme.bodyFont.pixelSize
-                Accessible.ignored: true
-            }
-            Text {
-                text: card.description
-                visible: card.description.length > 0
-                color: Theme.textSecondaryColor
-                font: Theme.captionFont
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                Accessible.ignored: true
-            }
+        GraphOptionHeader {
+            label: card.label
+            description: card.description
         }
 
         Rectangle {

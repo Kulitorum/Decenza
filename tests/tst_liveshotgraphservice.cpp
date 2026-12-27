@@ -40,7 +40,8 @@ QVariantMap makeSnapshot(const QVariantList& pressure = {})
     for (const QString& name : {
              QStringLiteral("pressure"), QStringLiteral("flow"), QStringLiteral("temperature"),
              QStringLiteral("temperatureMix"), QStringLiteral("weight"), QStringLiteral("weightFlow"),
-             QStringLiteral("resistance"), QStringLiteral("conductance"), QStringLiteral("darcyResistance")})
+             QStringLiteral("resistance"), QStringLiteral("conductance"), QStringLiteral("darcyResistance"),
+             QStringLiteral("priorPressure"), QStringLiteral("priorFlow"), QStringLiteral("priorWeight")})
         series.insert(name, name == QLatin1String("pressure") ? pressure : QVariantList{});
     return {
         {QStringLiteral("series"), series},
@@ -499,6 +500,50 @@ private slots:
         QCOMPARE(deltas.last().at(0).toMap().value(QStringLiteral("snapshot")).toMap()
                      .value(QStringLiteral("series")).toMap()
                      .value(QStringLiteral("pressure")).toList().size(), qsizetype(0));
+    }
+
+    // The plot changes height when a shot starts, after an earlier shot's curves were set.
+    void aCurveFollowsItsItemsSize()
+    {
+        struct Renderer : FastLineRenderer { using FastLineRenderer::updatePaintNode; } line;
+        line.setPoints({{0, 0}, {1, 0}});
+        QSGNode* node = nullptr;
+        for (const double height : {100.0, 50.0}) {
+            line.setSize({200, height});
+            node = line.updatePaintNode(node, nullptr);
+            const auto* vertex = static_cast<QSGGeometryNode*>(node)->geometry()->vertexDataAsPoint2D();
+            QCOMPARE((vertex[0].y + vertex[1].y) / 2, float(height));
+        }
+        delete node;
+    }
+
+    void priorShotArrivesMidShotAndGoesWithTheNext()
+    {
+        ShotDataModel model;
+        NativeLiveShotGraphSource source(model, nullptr, nullptr);
+        source.setIdentity(QStringLiteral("package-native"), QStringLiteral("host-native"));
+        QRemoteObjectHost host;
+        QVERIFY(host.setHostUrl(QUrl(QStringLiteral("tcp://127.0.0.1:0"))));
+        QVERIFY(host.enableRemoting<LiveShotGraphStateSourceAPI>(&source));
+        QRemoteObjectNode node;
+        QVERIFY(node.connectToNode(host.hostUrl()));
+        RemoteService::setPublishedNode(&node);
+        QQmlEngine engine;
+        auto* service = LiveShotGraphServiceForeign::create(&engine, &engine);
+        QTRY_VERIFY(service->ready());
+        QCOMPARE(service->priorShotEnd(), 0.0);
+
+        model.addSample(1.0, 2.0, 1.0, 90.0, 80.0, 3.0, 2.0, 92.0, 82.0);
+        const PriorShotCurves prior{{{0, 1}, {30, 9}}, {{0, 4}, {15, 2}, {30, 2}}, {{30, 36}}};
+        model.setPriorShot(prior);
+        QTRY_COMPARE(service->priorShotEnd(), 30.0);
+        QCOMPARE(service->m_series.value(QStringLiteral("priorPressure")), prior.pressure);
+        QCOMPARE(service->m_series.value(QStringLiteral("priorFlow")), prior.flow);
+        QCOMPARE(service->m_series.value(QStringLiteral("priorWeight")), prior.weight);
+        QCOMPARE(service->m_series.value(QStringLiteral("pressure")).size(), 1);
+
+        model.clear();
+        QTRY_COMPARE(service->priorShotEnd(), 0.0);
     }
 
     // The live graph names what ended each step as it ends, and the last one when the shot stops.

@@ -43,7 +43,7 @@ DecenzaDialog {
             Accessible.ignored: true  // Dialog.title announces it
         }
 
-        GraphOptionToggleCard {
+        GraphPreferenceToggleCard {
             SettingsSearch.route: "graphOptions"
             SettingsSearch.title: TranslationManager.translate("espresso.viewSelector.advancedCurves", "Advanced Curves")
             SettingsSearch.keywords: ["graph", "chart", "curves", "resistance", "conductance"]
@@ -52,10 +52,8 @@ DecenzaDialog {
             label: TranslationManager.translate("espresso.viewSelector.advancedCurves", "Advanced Curves")
             description: TranslationManager.translate("espresso.viewSelector.advancedCurvesDesc",
                                                       "Resistance, Conductance, Darcy R, Mix temp")
-            enabled: graphPreferenceWrite.ready
-            checked: graphPreferenceWrite.displayedValue("advancedMode",
-                SettingsPreferencesService.preferences["graph.advancedMode"] === true)
-            onToggled: (enabled) => graphPreferenceWrite.submit("advancedMode", enabled)
+            writer: graphPreferenceWrite
+            preference: "advancedMode"
         }
 
         GraphStepEndingsCard {

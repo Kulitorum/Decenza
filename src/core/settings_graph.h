@@ -32,6 +32,9 @@ class SettingsGraph : public QObject {
     // Shows what ended each step beside its name, on every graph that names steps.
     Q_PROPERTY(bool showStepEndings READ showStepEndings WRITE setShowStepEndings NOTIFY showStepEndingsChanged FINAL)
 
+    // One of GraphPreferences::priorShotChoices().
+    Q_PROPERTY(QString priorShot READ priorShot WRITE setPriorShot NOTIFY priorShotChanged FINAL)
+
     // Factor applied to the flow-family traces before plotting: 1, 2 or 3.
     //
     // Called "multiplier" rather than "flow scale" because Settings::useFlowScale() already
@@ -92,6 +95,9 @@ public:
     bool showStepEndings() const;
     void setShowStepEndings(bool show);
 
+    QString priorShot() const;
+    void setPriorShot(const QString& choice);
+
     int flowMultiplier() const;
     void setFlowMultiplier(int multiplier);
 
@@ -130,6 +136,7 @@ signals:
 #undef STEAM_GRAPH_SIGNAL
     void advancedModeChanged();
     void showStepEndingsChanged();
+    void priorShotChanged();
     void flowMultiplierChanged();
     void rightAxisModeChanged();
 

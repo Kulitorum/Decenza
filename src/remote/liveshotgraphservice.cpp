@@ -20,7 +20,8 @@ constexpr qsizetype kMaximumMarkers = 512;
 const QStringList kSeriesNames{
     QStringLiteral("pressure"), QStringLiteral("flow"), QStringLiteral("temperature"),
     QStringLiteral("temperatureMix"), QStringLiteral("weight"), QStringLiteral("weightFlow"),
-    QStringLiteral("resistance"), QStringLiteral("conductance"), QStringLiteral("darcyResistance")
+    QStringLiteral("resistance"), QStringLiteral("conductance"), QStringLiteral("darcyResistance"),
+    QStringLiteral("priorPressure"), QStringLiteral("priorFlow"), QStringLiteral("priorWeight")
 };
 const QStringList kSnapshotKeys{
     QStringLiteral("series"), QStringLiteral("rawTime"), QStringLiteral("maxTime"),
@@ -212,6 +213,11 @@ QVariantList LiveShotGraphService::temperatureGoalPoints() const { return m_grap
 QVariantList LiveShotGraphService::temperatureMixGoalPoints() const { return m_graph.value(QStringLiteral("temperatureMixGoalPoints")).toList(); }
 double LiveShotGraphService::profileTargetWeight() const { return m_graph.value(QStringLiteral("profileTargetWeight")).toDouble(); }
 double LiveShotGraphService::machineTargetWeight() const { return m_graph.value(QStringLiteral("machineTargetWeight")).toDouble(); }
+double LiveShotGraphService::priorShotEnd() const
+{
+    const auto pressure = m_series.constFind(QStringLiteral("priorPressure"));
+    return pressure == m_series.cend() || pressure->isEmpty() ? 0.0 : pressure->last().x();
+}
 QVariantList LiveShotGraphService::portalSamples() const { return m_portalSamples; }
 int LiveShotGraphService::portalSampleCount() const { return m_graph.value(QStringLiteral("portalSampleCount")).toInt(); }
 double LiveShotGraphService::portalEcMin() const { return m_graph.value(QStringLiteral("portalEcMin")).toDouble(); }
@@ -774,6 +780,18 @@ void LiveShotGraphService::applyRenderers()
     setRendererPoints(m_conductance, values(QStringLiteral("conductance")));
     setRendererPoints(m_darcyResistance, values(QStringLiteral("darcyResistance")));
     setRendererPoints(m_temperatureMix, values(QStringLiteral("temperatureMix")));
+    setRendererPoints(m_priorPressure, values(QStringLiteral("priorPressure")));
+    setRendererPoints(m_priorFlow, values(QStringLiteral("priorFlow")));
+    setRendererPoints(m_priorWeight, values(QStringLiteral("priorWeight")));
+}
+
+void LiveShotGraphService::registerPriorSeries(FastLineRenderer* pressure, FastLineRenderer* flow,
+                                               FastLineRenderer* weight)
+{
+    m_priorPressure = pressure;
+    m_priorFlow = flow;
+    m_priorWeight = weight;
+    applyRenderers();
 }
 
 void LiveShotGraphService::replacePortalSamples(const QVariantList& samples)

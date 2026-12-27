@@ -541,8 +541,19 @@ private slots:
         QCOMPARE(f.settings.graph()->advancedMode(), advanced);
         QTRY_COMPARE(f.service->preferences().value(QStringLiteral("graph.showStepEndings")).toBool(), endings);
 
+        const QString priorName = QStringLiteral("priorShot");
+        const QString prior = f.settings.graph()->priorShot() == QStringLiteral("previous")
+            ? QStringLiteral("best") : QStringLiteral("previous");
+        f.service->setPreference(requestId(), graphDomain, priorName, prior,
+                                 f.service->revisions().value(graphDomain).toULongLong());
+        QTRY_COMPARE(completed.count(), 5);
+        QVERIFY(completed.last().at(3).toBool());
+        QCOMPARE(f.settings.graph()->priorShot(), prior);
+        QTRY_COMPARE(f.service->preferences().value(QStringLiteral("graph.priorShot")).toString(), prior);
+
         const QList<QPair<QString, QVariant>> invalidWrites{
             {endingsName, 1}, {advancedName, 1}, {advancedName, QStringLiteral("true")},
+            {priorName, true}, {priorName, QStringLiteral("newest")},
             {multiplierName, true}, {multiplierName, QStringLiteral("2")},
             {multiplierName, 0}, {multiplierName, 4}, {multiplierName, 1.5},
             {multiplierName, std::numeric_limits<double>::quiet_NaN()},

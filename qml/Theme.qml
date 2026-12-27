@@ -516,6 +516,9 @@ QtObject {
     readonly property color _flatInsetTint: (hasBackgroundPreset ? Qt.colorEqual(_derivedOr("text", Settings.theme.customThemeColors.textColor || "#ffffff"), "#000000") : !isDarkMode)
         ? Qt.rgba(0, 0, 0, 0.06)
         : Qt.rgba(1, 1, 1, 0.10)
+    // Dropdown boxes, and headers drawn like them. The text colour, so it shows on any surface.
+    readonly property color dropdownColor: Qt.rgba(textColor.r, textColor.g, textColor.b, 0.10)
+
     // Semantic colours keep their hue but are nudged by the smallest step that clears the
     // contrast floor on the preset page: on Cortado warning measured 1.3:1, error 1.4:1 and
     // success 1.2:1 against 4.5:1 needed; dark pages (5:1 to 9:1) are untouched.

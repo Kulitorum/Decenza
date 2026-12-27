@@ -86,6 +86,7 @@ class RemoteSettingsGraph final : public QObject
 #undef GRAPH_PROPERTY
     Q_PROPERTY(bool advancedMode READ advancedMode NOTIFY changed FINAL)
     Q_PROPERTY(bool showStepEndings READ showStepEndings NOTIFY changed FINAL)
+    Q_PROPERTY(QString priorShot READ priorShot NOTIFY changed FINAL)
     Q_PROPERTY(int flowMultiplier READ flowMultiplier NOTIFY changed FINAL)
     Q_PROPERTY(QString rightAxisMode READ rightAxisMode NOTIFY changed FINAL)
 public:
@@ -95,6 +96,7 @@ public:
 #undef GRAPH_GETTER
     bool advancedMode() const { return m_values.value(QStringLiteral("advancedMode")).toBool(); }
     bool showStepEndings() const { return m_values.value(QStringLiteral("showStepEndings")).toBool(); }
+    QString priorShot() const { return m_values.value(QStringLiteral("priorShot"), QStringLiteral("off")).toString(); }
     int flowMultiplier() const { return m_values.value(QStringLiteral("flowMultiplier"), 2).toInt(); }
     QString rightAxisMode() const { return m_values.value(QStringLiteral("rightAxisMode"), QStringLiteral("weight")).toString(); }
     void setSnapshot(const QVariantMap& values);

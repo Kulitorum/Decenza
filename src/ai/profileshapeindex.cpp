@@ -42,7 +42,9 @@ QMutex s_mutex;
 // materially faster (sanitizers dominate this workload) but is not measured, so
 // treat 48 ms as the pessimistic bound. A warm lookup afterwards is a hash probe.
 //
-// The four callers:
+// The callers:
+//   - shot START (main thread, for the live graph's earlier shot; the startup
+//     catalog scan has already built the index),
 //   - shot SAVE (main thread, machine idle after the shot),
 //   - shot LOAD (background DB thread),
 //   - the profile CATALOG SCAN, ProfileManager::refreshProfiles(): main thread,

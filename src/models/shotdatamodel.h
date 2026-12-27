@@ -10,6 +10,7 @@
 #include <QVector>
 #include <optional>
 #include "portalsample.h"
+#include "priorshot.h"
 #include "profile/profileframe.h"
 
 class FastLineRenderer;
@@ -74,6 +75,10 @@ public:
                                          FastLineRenderer* darcyResistance = nullptr,
                                          FastLineRenderer* temperatureMix = nullptr);
 
+    // The earlier shot drawn behind this one, until clear(). Empty = none.
+    void setPriorShot(const PriorShotCurves& curves);
+    const PriorShotCurves& priorShot() const { return m_priorShot; }
+
     // Data export for visualizer upload
     const QVector<QPointF>& pressureData() const { return m_pressurePoints; }
     const QVector<QPointF>& flowData() const { return m_flowPoints; }
@@ -129,6 +134,7 @@ public slots:
 
 signals:
     void cleared();
+    void priorShotChanged();
     void portalSamplesChanged();
     void portalSampleAdded(double time, double ecRaw, double temperatureC, bool breakBefore);
     void maxTimeChanged();
@@ -170,6 +176,7 @@ private:
     QVector<QPointF> m_cumulativeWeightPoints;
     QVector<QPointF> m_weightFlowRatePoints;
     QVector<QPointF> m_weightFlowRateRawPoints;  // For the by_weight_raw export
+    PriorShotCurves m_priorShot;
 
     // Spike-filter burst state (addWeightSample()). Each sample is compared with the last
     // ACCEPTED point, so a rejection run measures against an ever-staler anchor; these

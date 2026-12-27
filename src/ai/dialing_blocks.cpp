@@ -6,7 +6,7 @@
 #include "../history/shothistorystorage.h"
 #include "../history/shotprojection.h"
 #include "../history/shotcomparison.h"
-#include "../history/shotbadgeprojection.h"
+#include "../history/shotmerit.h"
 #include "../history/bagid.h"
 #include "../history/bagjoin.h"
 #include "../history/equipmentstorage.h"
@@ -955,18 +955,12 @@ constexpr qsizetype kCalibMinValidatedPairs = 3;     // below this → direction
 constexpr double kCalibMaxSpreadRatio   = 0.6;   // dimensionless: IQR ≤ ratio·|key| (grinder-portable, D1a)
 constexpr double kCalibCap              = 1.5;   // UGS beyond validated range before going directional
 // The espresso filter of both "latest shot on this package" reads, spelled as
-// calibrationShotRejection's notEspresso is (lowercased, untrimmed).
+// isEspressoBeverage is (lowercased, untrimmed).
 constexpr char kEspressoShotSql[] = "AND LOWER(COALESCE(beverage_type, '')) IN ('', 'espresso') ";
 // 10+ mined pairs publish a key whatever their spread. Held out per bag on two
 // grinders (add-genius-grind-widget design): 10 ungated pairs beat keeping the same
 // grind on both (DF83V 2.40 vs 2.75, Mignon 0.52 vs 0.56); 3 and 5 did not on one.
 constexpr qsizetype kCalibMinUngatedPairs = 10;
-// Ratings are the user's taste call. 75+ is a shot to reproduce: it counts whatever
-// its badges or weight, and the highest rating wins. 1-49 is a bad shot, never used
-// even if it hit its weight. 50-74 counts as an unrated shot does, through the
-// dialed-in gate (raise-genius-grind-rating-bar).
-constexpr int kCalibReproduceRating = 75;
-constexpr int kCalibBadRatingBelow = 50;
 
 // The shot columns calibration reads, as stored. Not loadShotRecordStatic: that
 // loader re-runs the badge detectors and persists any drift, and calibration only
@@ -1008,24 +1002,17 @@ std::optional<CalibShot> loadCalibShot(QSqlDatabase& db, qint64 shotId)
     return s;
 }
 
-// The per-shot rules every calibration shot passes, mined or marked as an anchor
-// (add-grinder-ugs-calibration D4). Empty = eligible; otherwise the refusal code
-// marking an anchor reports.
-QString calibrationShotRejection(const QString& beverageType, double finalWeight, bool badged)
+bool isEspressoBeverage(const QString& beverageType)
 {
     const QString bev = beverageType.toLower();
-    if (!bev.isEmpty() && bev != QLatin1String("espresso")) return QStringLiteral("notEspresso");
-    if (finalWeight < 15.0) return QStringLiteral("tooLight");
-    if (badged) return QStringLiteral("badged");
-    return {};
+    return bev.isEmpty() || bev == QLatin1String("espresso");
 }
 
-
 // One shot as calibration reads it, after the per-shot rules.
-struct CalRow {
-    qint64 id = 0;
+struct CalRow : ShotMerit {
+    explicit CalRow(const ShotMerit& merit) : ShotMerit(merit) {}
+
     bool anchor = false;    // a counted calibration anchor; kept out of mined pairs
-    qint64 ts = 0;
     QString kbId;
     QString profileTitle;   // the shot's own profile name, as the user knows it
     double ugs = std::numeric_limits<double>::quiet_NaN();
@@ -1037,13 +1024,9 @@ struct CalRow {
     bool beanOk = false;    // bean identity non-empty (batch-knowable)
     QString batch;
     bool currentBatch = false;
-    int enjoyment = 0;      // 0 = unrated
     // Here only because it is rated 75+: it failed a per-shot rule (badge, 15 g)
     // that a rating outranks. Never mined, never clustered.
     bool ratedOnly = false;
-    // Its Shot Summary's criticisms, computed now; only for rows that can be
-    // the latest good shot (rankCandidates).
-    decenza::CriticismRank criticism;
 };
 
 // Unknown grinders fall back to a default entry (NumericWithSuffix), which accepts
@@ -1055,12 +1038,6 @@ const GrinderAliases::GrinderEntry& grinderEntryOrDefault(const QString& grinder
     return entry ? *entry : kDefaultGrinder;
 }
 
-// A shot rated 1-49 is a bad shot: it never counts, not even as the latest.
-bool isGoodRating(const CalRow& r)
-{
-    return !(r.enjoyment > 0 && r.enjoyment < kCalibBadRatingBelow);
-}
-
 // Analyze each row that can be the latest good shot, once, so every pick in
 // selectStartingShots orders them by what their Shot Summary shows now.
 // Read-only and bag-bounded. Whole calibration on an SM-X210 tablet (build 3699,
@@ -1069,9 +1046,8 @@ bool isGoodRating(const CalRow& r)
 void rankCandidates(QSqlDatabase& db, QList<CalRow>& rows)
 {
     for (CalRow& r : rows) {
-        if (std::isnan(r.ugs) || !r.currentBatch || !isGoodRating(r)) continue;
-        if (const auto d = ShotHistoryStorage::analyzeStoredShotStatic(db, r.id))
-            r.criticism = decenza::criticismRank(*d);
+        if (std::isnan(r.ugs) || !r.currentBatch || r.isRatedBad()) continue;
+        r.rank(ShotHistoryStorage::analyzeStoredShotStatic(db, r.id));
     }
 }
 
@@ -1082,24 +1058,11 @@ void selectStartingShots(const QList<CalRow>& rows, GrindCalibrationStatus& st)
 {
     // Everything in `rows` passed the dialed-in gate, is rated 75+, or is a
     // marked anchor (the user's own pick).
-    // Rated: the highest rating 75+, newest on a tie. Latest: the least-criticised
-    // good shot, newest on a tie (genius-grind-least-criticised-start).
-    enum class Pick { Rated, Latest };
-    const auto pick = [&](const auto& accept, Pick mode) -> const CalRow* {
-        const CalRow* best = nullptr;
-        for (const CalRow& r : rows) {
-            if (std::isnan(r.ugs) || !r.currentBatch || !accept(r)) continue;
-            if (mode == Pick::Latest) {
-                if (isGoodRating(r) && (!best || r.criticism < best->criticism
-                                  || (r.criticism == best->criticism && r.ts > best->ts)))
-                    best = &r;
-            } else if (r.enjoyment >= kCalibReproduceRating
-                       && (!best || r.enjoyment > best->enjoyment
-                           || (r.enjoyment == best->enjoyment && r.ts > best->ts))) {
-                best = &r;
-            }
-        }
-        return best;
+    using Pick = ShotMerit::Pick;
+    const auto pick = [&](const auto& accept, Pick mode) {
+        return ShotMerit::pick(rows, mode, [&](const CalRow& r) {
+            return !std::isnan(r.ugs) && r.currentBatch && accept(r);
+        });
     };
     const auto toStart = [](const CalRow* r) {
         GrindStartShot s;
@@ -1228,16 +1191,11 @@ QJsonObject buildGrinderCalibrationBlock(QSqlDatabase& db,
     // shots be compared", which baskets decide.
     q.prepare(
         QStringLiteral(
-        "SELECT profile_kb_id, profile_name, grinder_setting, timestamp, "
-        "       %1, %2, %3, final_weight, "
-        "       COALESCE(enjoyment,0), COALESCE(drink_tds,0), "
-        "       COALESCE(yield_override, 0), "
-        "       json_extract(profile_json,'$.target_weight'), "
-        "       COALESCE(rpm, 0), s.id, beverage_type, "
-        "       COALESCE(grind_issue_detected, 0) + COALESCE(channeling_detected, 0) "
-        "     + COALESCE(pour_truncated_detected, 0) + COALESCE(skip_first_frame_detected, 0) "
-        "FROM shots s %4 WHERE ")
-            .arg(BagJoin::col(BagJoin::Field::Roaster), BagJoin::col(BagJoin::Field::Coffee),
+        "SELECT %1, profile_kb_id, profile_name, grinder_setting, %2, %3, %4, "
+        "       COALESCE(rpm, 0), beverage_type "
+        "FROM shots s %5 WHERE ")
+            .arg(ShotMerit::columns(),
+                 BagJoin::col(BagJoin::Field::Roaster), BagJoin::col(BagJoin::Field::Coffee),
                  BagJoin::col(BagJoin::Field::RoastDate), BagJoin::joins())
         + scope.sql(QStringLiteral("s")) + QStringLiteral(
         " ORDER BY timestamp DESC"));
@@ -1249,44 +1207,28 @@ QJsonObject buildGrinderCalibrationBlock(QSqlDatabase& db,
     QList<CalRow> rows;
 
     while (q.next()) {
-        const QString rawKbId   = q.value(0).toString().trimmed();
-        const QString profName  = q.value(1).toString().trimmed();
-        const QString setStr    = q.value(2).toString().trimmed();
-        const qint64  ts        = q.value(3).toLongLong();
-        const QString bBrand    = q.value(4).toString();
-        const QString bType     = q.value(5).toString();
-        const QString roast     = q.value(6).toString().trimmed();
-        const double  finalW    = q.value(7).toDouble();
-        const int     enj       = q.value(8).toInt();
-        const double  tds       = q.value(9).toDouble();
-        // Same precedence as effectiveTargetWeightG(): yield_override wins
-        // (native SAW shots persist it there, NOT in profile_json);
-        // profile_json target_weight is the fallback for imports (#1236).
-        const double  yieldOv   = q.value(10).toDouble();
-        const QVariant twv      = q.value(11);
-        const double  jsonTw    = twv.isNull() ? 0.0 : twv.toString().toDouble();
-        const double  targetW   = yieldOv > 0.0 ? yieldOv : jsonTw;
-        const int     rpmVal    = q.value(12).toInt();
-        const qint64  shotId    = q.value(13).toLongLong();
+        const ShotMerit merit   = ShotMerit::read(q);
+        constexpr int own       = ShotMerit::kColumnCount;
+        const QString rawKbId   = q.value(own).toString().trimmed();
+        const QString profName  = q.value(own + 1).toString().trimmed();
+        const QString setStr    = q.value(own + 2).toString().trimmed();
+        const QString bBrand    = q.value(own + 3).toString();
+        const QString bType     = q.value(own + 4).toString();
+        const QString roast     = q.value(own + 5).toString().trimmed();
+        const int     rpmVal    = q.value(own + 6).toInt();
+        const qint64  shotId    = merit.id;
         const bool    isAnchor  = isAnchorId(shotId);
 
-        const QString rejection = calibrationShotRejection(q.value(14).toString(), finalW,
-                                                           q.value(15).toInt() > 0);
+        // The code marking an anchor reports when the shot does not count.
+        const bool espresso = isEspressoBeverage(q.value(own + 7).toString());
+        const QString rejection = espresso ? merit.rejection : QStringLiteral("notEspresso");
+        if (isAnchor && !rejection.isEmpty()) anchorRejection.insert(shotId, rejection);
         // A rating of 75+ outranks a badge and the 15 g floor, but never the
         // beverage type: a non-coffee drink says nothing about a coffee grind.
-        bool ratedOnly = false;
-        if (!rejection.isEmpty()) {
-            if (isAnchor) anchorRejection.insert(shotId, rejection);
-            if (enj < kCalibReproduceRating || rejection == QLatin1String("notEspresso")) continue;
-            ratedOnly = true;
-        }
-
-        // Dialed-in gate. A marked anchor is exempt: it is the user's own pick.
-        const bool ratedOk  = enj >= kCalibReproduceRating;
-        const bool onTarget = targetW > 0.0 && std::abs(finalW - targetW) <= 0.10 * targetW;
-        const bool hasTds   = tds > 0.0;
-        const bool dialedIn = ratedOk || onTarget || hasTds;
-        if (!dialedIn && !isAnchor) continue;
+        if (!espresso) continue;
+        // A marked anchor is exempt from the dialed-in gate: it is the user's own pick.
+        if (!merit.counts() && !(isAnchor && rejection.isEmpty())) continue;
+        const bool ratedOnly = !rejection.isEmpty();
 
         // Anything not numeric (incl. a "24 1400rpm" suffix) or compound "a+b"
         // on a compound-notation grinder is served by the directional path.
@@ -1301,8 +1243,7 @@ QJsonObject buildGrinderCalibrationBlock(QSqlDatabase& db,
         if (id.isEmpty())
             id = ShotSummarizer::computeProfileKbId(profName);
 
-        CalRow r;
-        r.ts = ts;
+        CalRow r(merit);
         r.kbId = id;
         r.profileTitle = profName;
         r.ugs = id.isEmpty() ? std::numeric_limits<double>::quiet_NaN()
@@ -1313,8 +1254,6 @@ QJsonObject buildGrinderCalibrationBlock(QSqlDatabase& db,
         r.roast = roast;
         r.dated = isDated(roast);
         r.beanOk = beanResolved(bBrand, bType);
-        r.id = shotId;
-        r.enjoyment = enj;
         r.ratedOnly = ratedOnly;
         if (ratedOnly) {
             if (std::isnan(r.ugs) || !r.beanOk) continue;
@@ -1325,7 +1264,7 @@ QJsonObject buildGrinderCalibrationBlock(QSqlDatabase& db,
             if (std::isnan(r.ugs)) anchorRejection.insert(shotId, QStringLiteral("noUgs"));
             else if (!r.beanOk) anchorRejection.insert(shotId, QStringLiteral("noBean"));
             else r.anchor = true;
-            if (!r.anchor && !dialedIn) continue;
+            if (!r.anchor && !merit.dialedIn) continue;
         }
         rows.append(r);
     }
