@@ -50,7 +50,8 @@ QString AIConversation::providerName() const
     return "AI";
 }
 
-void AIConversation::ask(const QString& systemPrompt, const QString& userMessage)
+void AIConversation::ask(const QString& systemPrompt, const QString& userMessage,
+                         const QJsonObject& nextShotSetup)
 {
     if (!m_aiManager) {
         AIOperationLog::begin("conversation", false, 0, m_pendingShotId)->finish("rejected", "managerUnavailable");
@@ -68,13 +69,13 @@ void AIConversation::ask(const QString& systemPrompt, const QString& userMessage
     m_systemPrompt = systemPrompt;
     m_errorMessage.clear();
 
-    addUserMessage(userMessage);
+    addUserMessage(userMessage, nextShotSetup);
     sendRequest();
 
     emit historyChanged();
 }
 
-bool AIConversation::followUp(const QString& userMessage)
+bool AIConversation::followUp(const QString& userMessage, const QJsonObject& nextShotSetup)
 {
     if (!m_aiManager) {
         AIOperationLog::begin("conversation", false, 0, m_pendingShotId)->finish("rejected", "managerUnavailable");
@@ -120,7 +121,7 @@ bool AIConversation::followUp(const QString& userMessage)
         m_aiManager->maybePersistBeanCorrectionFromReply(userMessage, priorAssistant, turnShotId);
     }
 
-    addUserMessage(userMessage);
+    addUserMessage(userMessage, nextShotSetup);
     sendRequest();
 
     emit historyChanged();
@@ -168,7 +169,7 @@ void AIConversation::setContextLabel(const QString& label)
     emit contextLabelChanged();
 }
 
-void AIConversation::addUserMessage(const QString& message)
+void AIConversation::addUserMessage(const QString& message, const QJsonObject& nextShotSetup)
 {
     QJsonObject msg;
     msg["role"] = "user";
@@ -178,6 +179,8 @@ void AIConversation::addUserMessage(const QString& message)
     if (m_pendingShotId != 0) {
         msg["shotId"] = static_cast<double>(m_pendingShotId);
     }
+    if (!nextShotSetup.isEmpty())
+        msg["nextShotSetup"] = nextShotSetup;
     m_messages.append(msg);
     m_unsyncedMessages.append(msg);
 }
@@ -777,7 +780,7 @@ QString AIConversation::multiShotSystemPrompt(const QString& beverageType, const
 
 void AIConversation::ensureSystemPrompt(const QString& beverageType, const QString& profileTitle)
 {
-    if (m_systemPrompt.isEmpty())
+    if (m_systemPrompt.isEmpty() || !profileTitle.isEmpty())
         m_systemPrompt = multiShotSystemPrompt(beverageType, profileTitle);
 }
 

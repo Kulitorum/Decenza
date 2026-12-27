@@ -6,6 +6,7 @@
 #include "core/beanbaselogging.h"
 #include "aiprovider.h"
 #include "aiconversation.h"
+#include "advisornextshot.h"
 #include "conversationkey.h"
 #include "shotsummarizer.h"
 #include "../core/settings.h"
@@ -333,14 +334,19 @@ QJsonArray AIManager::sanitizeApiMessages(const QJsonArray& messages)
 {
     // shotId (#1053 shot latching) and structuredNext must never reach a
     // provider: Anthropic answers HTTP 400 ("messages.N.shotId: Extra inputs
-    // are not permitted"). Content is copied verbatim; providers do their own
-    // cache-block wrapping.
+    // are not permitted"). Content is copied verbatim, except that a follow-up
+    // stored with a nextShotSetup becomes JSON holding both, like a shot's
+    // payload. Providers do their own cache-block wrapping.
     QJsonArray out;
     for (const QJsonValue& v : messages) {
         const QJsonObject msg = v.toObject();
         QJsonObject clean;
         clean["role"] = msg.value("role");
         clean["content"] = msg.value("content");
+        const QJsonValue setup = msg.value("nextShotSetup");
+        if (setup.isObject())
+            clean["content"] = ShotSummarizer::serializePayload(
+                {{"question", msg.value("content")}, {"nextShotSetup", setup}});
         out.append(clean);
     }
     return out;
@@ -685,7 +691,16 @@ std::optional<AIManager::UserRatingReply> AIManager::parseUserRatingReply(const 
 QJsonObject AIManager::buildUserPromptObjectForShot(const ShotProjection& shotData)
 {
     ShotSummary summary = m_summarizer->summarizeFromHistory(shotData);
-    return m_summarizer->buildUserPromptObject(summary);
+    QJsonObject payload = m_summarizer->buildUserPromptObject(summary);
+    const QJsonObject setup = nextShotSetup(conversationKey(shotData), qMax<qint64>(0, shotData.recipeId));
+    if (!setup.isEmpty()) payload["nextShotSetup"] = setup;
+    return payload;
+}
+
+QJsonObject AIManager::nextShotSetup(const QString& conversationKey, qint64 recipeId) const
+{
+    if (!m_settings || !m_profileManager) return {};
+    return AdvisorNextShot::setupFor(*m_profileManager, *m_settings, {{}, conversationKey, recipeId});
 }
 
 QString AIManager::buildShotAnalysisProseForShot(const QVariant& shotVariant)

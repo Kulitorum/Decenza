@@ -65,6 +65,30 @@ double targetGrams(const BrewSettingsValues& values, const BrewSettingsSnapshot&
                                    setup.profileTargetWeightG);
 }
 
+QString setupKey(const Settings& settings, const QString& profileTitle)
+{
+    const auto* dye = settings.dye();
+    // No equipment is -1 here and 0 on a saved shot.
+    return ConversationKey::derive(dye->dyeBeanBrand(), dye->dyeBeanType(), profileTitle,
+                                   qMax<qint64>(0, dye->activeEquipmentId()));
+}
+
+// No recipe is -1 here and on a saved shot, 0 in Advice.
+qint64 setupRecipeId(const Settings& settings) { return qMax(0, settings.dye()->activeRecipeId()); }
+
+bool isLoadedSetup(const ProfileManager& profiles, const Settings& settings,
+                   const AdvisorNextShot::Advice& about)
+{
+    return about.recipeId == setupRecipeId(settings)
+        && about.conversationKey == setupKey(settings, profiles.currentProfileTitle());
+}
+
+bool usesRpm(const Settings& settings)
+{
+    const auto* dye = settings.dye();
+    return dye->grinderRpmCapable(dye->dyeGrinderBrand(), dye->dyeGrinderModel());
+}
+
 QString changeText(const QVariantList& changes)
 {
     QStringList parts;
@@ -112,21 +136,22 @@ void AdvisorNextShot::scheduleChanged()
     }, Qt::QueuedConnection);
 }
 
-QString AdvisorNextShot::conversationKey(const QString& profileTitle) const
+QJsonObject AdvisorNextShot::setupFor(const ProfileManager& profiles, const Settings& settings,
+                                      const Advice& about)
 {
-    const auto* dye = m_settings.dye();
-    // No equipment is -1 here and 0 on a saved shot.
-    return ConversationKey::derive(dye->dyeBeanBrand(), dye->dyeBeanType(), profileTitle,
-                                   qMax<qint64>(0, dye->activeEquipmentId()));
-}
-
-// No recipe is -1 here and on a saved shot, 0 in Advice.
-qint64 AdvisorNextShot::recipeId() const { return qMax(0, m_settings.dye()->activeRecipeId()); }
-
-bool AdvisorNextShot::isAboutLoadedSetup(const Advice& advice) const
-{
-    return advice.recipeId == recipeId()
-        && advice.conversationKey == conversationKey(m_profiles.currentProfileTitle());
+    if (!isLoadedSetup(profiles, settings, about))
+        return {};
+    const BrewSettingsSnapshot setup = profiles.brewSettingsSnapshot();
+    QJsonObject values;
+    if (!setup.grindSetting.isEmpty())
+        values[QStringLiteral("grinderSetting")] = setup.grindSetting;
+    if (setup.grindRpm > 0 && usesRpm(settings))
+        values[QStringLiteral("rpm")] = setup.grindRpm;
+    if (setup.doseG > 0)
+        values[QStringLiteral("doseG")] = shownGrams(setup.doseG);
+    if (const double target = targetGrams(valuesOf(setup), setup); target > 0)
+        values[QStringLiteral("targetWeightG")] = shownGrams(target);
+    return values;
 }
 
 AdvisorNextShot::Plan AdvisorNextShot::plan(const QJsonObject& advice) const
@@ -142,24 +167,29 @@ AdvisorNextShot::Plan AdvisorNextShot::plan(const QJsonObject& advice) const
         if (ProfileManager::brewSettingsError(candidate).isEmpty())
             next = candidate;
     };
+    const auto alreadySet = [&plan](const QString& field, const QVariant& value, const QVariant& advised) {
+        const bool set = same(value, advised);
+        if (set)
+            plan.alreadySet.append(change(field, {}, value));
+        return set;
+    };
 
     QString grind;
-    if (AdvisedValue::grind(advice, grind) == Kind::Usable && !same(now.grindSetting, grind))
+    if (AdvisedValue::grind(advice, grind) == Kind::Usable && !alreadySet(kGrind, now.grindSetting, grind))
         accept([&](BrewSettingsValues& v) { v.grindSetting = grind; });
 
-    const auto* dye = m_settings.dye();
     double number = 0.0;
-    if (AdvisedValue::number(advice, "rpm", number) == Kind::Usable
-        && dye->grinderRpmCapable(dye->dyeGrinderBrand(), dye->dyeGrinderModel()))
+    if (AdvisedValue::number(advice, "rpm", number) == Kind::Usable && usesRpm(m_settings)
+        && !alreadySet(kRpm, now.grindRpm, qRound(number)))
         accept([&](BrewSettingsValues& v) { v.grindRpm = qRound(number); });
 
-    if (AdvisedValue::number(advice, "doseG", number) == Kind::Usable && !same(now.doseG, number))
+    if (AdvisedValue::number(advice, "doseG", number) == Kind::Usable && !alreadySet(kDose, now.doseG, number))
         accept([&](BrewSettingsValues& v) { v.doseG = shownGrams(number); });
 
     const double targetNow = targetGrams(now, plan.setup);
     // Set even when it equals the current target if the dose moves: a ratio alone would move it.
     if (AdvisedValue::number(advice, "targetWeightG", number) == Kind::Usable
-        && !(next.doseG == now.doseG && same(targetNow, number))) {
+        && !(next.doseG == now.doseG && alreadySet(kTarget, targetNow, number))) {
         accept([&](BrewSettingsValues& v) {
             const bool ratio = v.yieldMode == YieldSpec::modeRatio();
             v.yieldMode = ratio ? YieldSpec::modeRatio() : YieldSpec::modeAbsolute();
@@ -182,20 +212,22 @@ AdvisorNextShot::Plan AdvisorNextShot::plan(const QJsonObject& advice) const
 
 QVariantMap AdvisorNextShot::offer(const Advice& advice) const
 {
-    if ((advice.values.isEmpty() && !m_undo) || !isAboutLoadedSetup(advice))
+    if ((advice.values.isEmpty() && !m_undo) || !isLoadedSetup(m_profiles, m_settings, advice))
         return {};
     const Plan next = plan(advice.values);
     const bool canUndo = m_undo && m_undo->revision == next.setup.revision;
-    if (next.changes.isEmpty() && !canUndo)
+    const QVariantList alreadySet = next.changes.isEmpty() && !canUndo ? next.alreadySet : QVariantList();
+    if (next.changes.isEmpty() && !canUndo && alreadySet.isEmpty())
         return {};
-    return {{QStringLiteral("changes"), next.changes}, {QStringLiteral("offerId"), next.id},
+    return {{QStringLiteral("changes"), next.changes}, {QStringLiteral("alreadySet"), alreadySet},
+            {QStringLiteral("offerId"), next.id},
             {QStringLiteral("canUndo"), canUndo},
             {QStringLiteral("available"), !m_machine.isOperating()}};
 }
 
 bool AdvisorNextShot::update(const Advice& advice, const QString& offerId)
 {
-    if (m_machine.isOperating() || !isAboutLoadedSetup(advice))
+    if (m_machine.isOperating() || !isLoadedSetup(m_profiles, m_settings, advice))
         return false;
     const Plan next = plan(advice.values);
     if (next.changes.isEmpty() || next.id != offerId)
@@ -244,15 +276,16 @@ void AdvisorNextShot::remember(const QVariantList& waiting, const QVariantList& 
     if (rows.isEmpty() && waiting.isEmpty())
         return;  // nothing by hand; a saved reminder may be waiting for another setup
     m_settings.ai()->setNextShotReminder(rows.isEmpty() ? QJsonObject() : QJsonObject{
-        {QStringLiteral("setup"), conversationKey({})}, {QStringLiteral("recipeId"), recipeId()},
+        {QStringLiteral("setup"), setupKey(m_settings, {})},
+        {QStringLiteral("recipeId"), setupRecipeId(m_settings)},
         {QStringLiteral("changes"), QJsonArray::fromVariantList(rows)}});
 }
 
 QVariantList AdvisorNextShot::reminder() const
 {
     const QJsonObject saved = m_settings.ai()->nextShotReminder();
-    if (saved.isEmpty() || saved.value(QStringLiteral("setup")).toString() != conversationKey({})
-        || saved.value(QStringLiteral("recipeId")).toInteger() != recipeId())
+    if (saved.isEmpty() || saved.value(QStringLiteral("setup")).toString() != setupKey(m_settings, {})
+        || saved.value(QStringLiteral("recipeId")).toInteger() != setupRecipeId(m_settings))
         return {};
     const auto* dye = m_settings.dye();
     const QVariantMap loaded{{kGrind, dye->dyeGrinderSetting()}, {kRpm, dye->dyeGrinderRpm()},

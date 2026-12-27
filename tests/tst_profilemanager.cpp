@@ -2950,6 +2950,41 @@ private slots:
         QTEST(a.offered(values), "changes");
     }
 
+    void advisorOfferSaysWhenTheNextShotAlreadyMatches()
+    {
+        AdvisorFixture a;
+        const auto alreadySet = [&](const QJsonObject& values) {
+            return AdvisorFixture::text(a.next.offer(a.advice(values)).value(QStringLiteral("alreadySet")).toList());
+        };
+        QCOMPARE(alreadySet({{"grinderSetting", "5"}, {"targetWeightG", 36.0}}),
+                 (QStringList{"grind >5.0", "target >36"}));
+        QVERIFY(alreadySet({{"grinderSetting", "5"}, {"targetWeightG", 38.0}}).isEmpty());
+        QVERIFY(a.next.offer(a.advice({{"grinderSetting", "a touch finer"}})).isEmpty());
+        // Right after an update the window says that instead.
+        QVERIFY(a.update({{"doseG", 18.5}}));
+        QVERIFY(alreadySet({{"doseG", 18.5}}).isEmpty());
+        a.f.settings.dye()->setDyeGrinderSetting(QStringLiteral("4.75"));
+        QCOMPARE(alreadySet({{"doseG", 18.5}}), QStringList{"dose >18.5"});
+    }
+
+    void advisorIsToldTheNextShotSetup()
+    {
+        AdvisorFixture a;
+        const auto setup = [&](const AdvisorNextShot::Advice& about) {
+            return AdvisorNextShot::setupFor(a.f.profileManager, a.f.settings, about);
+        };
+        a.setBrew({18.0, QStringLiteral("5.0"), 1400, YieldSpec::modeRatio(), 2.2, 93.0});
+        QCOMPARE(setup(a.advice({})),
+                 (QJsonObject{{"grinderSetting", "5.0"}, {"doseG", 18.0}, {"targetWeightG", 39.6}}));
+        a.f.settings.dye()->setDyeGrinderBrand(QStringLiteral("Turin"));
+        a.f.settings.dye()->setDyeGrinderModel(QStringLiteral("DF83V"));
+        QCOMPARE(setup(a.advice({})).value(QStringLiteral("rpm")).toInt(), 1400);
+
+        const auto about = a.advice({});
+        a.f.settings.dye()->setDyeBeanType(QStringLiteral("Another coffee"));
+        QVERIFY(setup(about).isEmpty());
+    }
+
     void advisorOfferNeedsTheSetupTheAdviceIsAbout()
     {
         AdvisorFixture a;

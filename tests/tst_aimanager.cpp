@@ -146,6 +146,8 @@ public:
     DiagnosticTestProvider() : AIProvider(nullptr) {}
     QString selectedModel = QStringLiteral("model-at-dispatch");
     int calls = 0;
+    QString systemPrompt;
+    QJsonArray messages;
     QString name() const override { return "Fake"; }
     QString id() const override { return "openai"; }
     QString modelName() const override { return selectedModel; }
@@ -156,7 +158,12 @@ public:
     void analyze(const QString&, const QString&) override { ++calls; }
     void extract(const QString&, const QString&) override { ++extracts; }
     void analyzeUrl(const QString& s, const QString& u) override { analyze(s, u); }
-    void analyzeConversation(const QString&, const QJsonArray&) override { ++calls; }
+    void analyzeConversation(const QString& system, const QJsonArray& sent) override
+    {
+        ++calls;
+        systemPrompt = system;
+        messages = sent;
+    }
     void searchWeb(const QString& s, const QString& u) override { analyze(s, u); }
     void testConnection() override {}
 protected:
@@ -600,6 +607,7 @@ private slots:
         settings.ai()->setRemindNextShotChanges(true);
         settings.ai()->setNextShotReminder({});
         AIManager manager(&network, &settings);
+        manager.setProfileManager(&next.setup.profileManager);
         auto fake = std::make_unique<DiagnosticTestProvider>();
         auto* provider = fake.get();
         connect(provider, &AIProvider::analysisComplete, &manager, &AIManager::onAnalysisComplete);
@@ -662,6 +670,19 @@ private slots:
             emit provider->analysisComplete(QStringLiteral("Change the dose.\n```json\n{\"doseG\":%1}\n```").arg(dose));
         };
 
+        // What the provider was sent last.
+        const auto sent = [&] {
+            const QString content = provider->messages.last().toObject().value(QStringLiteral("content")).toString();
+            return QJsonDocument::fromJson(content.toUtf8()).object();
+        };
+        const auto sentDose = [&] {
+            return sent().value(QStringLiteral("nextShotSetup")).toObject().value(QStringLiteral("doseG"));
+        };
+
+        const auto asked = [&] { return conversation->m_messages.last().toObject(); };
+        const QString currentPrompt = conversation->multiShotSystemPrompt(
+            QStringLiteral("espresso"), record.summary.profileName);
+
         openShot(earlier);
         conversation->m_systemPrompt = QStringLiteral("system");
         conversation->addUserMessage(QStringLiteral("How was it?"));
@@ -697,6 +718,12 @@ private slots:
         QCOMPARE(offered(), 0);
         source.sendMessage(client, newId(), QStringLiteral("Are you sure?"));
         QCOMPARE(provider->calls, 1);
+        // The provider also gets the next shot's settings; the conversation shows only the question.
+        QCOMPARE(sent().value(QStringLiteral("question")).toString(), QStringLiteral("Are you sure?"));
+        QCOMPARE(sentDose(), QJsonValue(18.0));
+        QCOMPARE(asked().value(QStringLiteral("content")).toString(), QStringLiteral("Are you sure?"));
+        // The chat was saved with another version's prompt.
+        QCOMPARE(provider->systemPrompt, currentPrompt);
         reply(19.5);
         QCOMPARE(offered(), 1);
         settings.dye()->setActiveRecipeId(7);
@@ -710,8 +737,12 @@ private slots:
         // Asking about the latest shot must not claim that answered follow-up for it.
         openShot(latest);
         settings.dye()->setActiveRecipeId(7);
+        settings.dye()->setDyeBeanWeight(18.2);
         source.sendMessage(client, newId(), QStringLiteral("And this one?"));
         QCOMPARE(provider->calls, 2);
+        QVERIFY(sent().contains(QStringLiteral("currentBean")));
+        QCOMPARE(sentDose(), QJsonValue(18.2));
+        settings.dye()->setDyeBeanWeight(18.0);
         QCOMPARE(offered(), 0);
         reply(17.5);
         QCOMPARE(offered(), 1);
@@ -722,7 +753,6 @@ private slots:
         QTRY_VERIFY(source.m_pendingShotLoads.isEmpty());
         QCOMPARE(offered(), 1);
 
-        const auto asked = [&] { return conversation->m_messages.last().toObject(); };
         const auto askedWithShot = [&] {
             return asked().value(QStringLiteral("content")).toString().startsWith(QLatin1Char('{'));
         };
@@ -784,6 +814,14 @@ private slots:
         reply(17.0);
         QCOMPARE(conversation->messageCount(), 4);
         QCOMPARE(manager.conversationIndex().value(0).key, conversation->storageKey());
+
+        // A first question without the shot's data still carries the next shot's settings.
+        source.clear(client, newId());
+        QTRY_VERIFY(!session->contextLoading);
+        source.dismissShot(client, newId());
+        source.sendMessage(client, newId(), QStringLiteral("What is a ristretto?"));
+        QCOMPARE(sentDose(), QJsonValue(18.0));
+        reply(17.0);
         settings.dye()->setActiveRecipeId(-1);
         QTRY_VERIFY(history.isDbWorkIdle());
     }

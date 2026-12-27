@@ -14,6 +14,7 @@ Rectangle {
     readonly property var offer: ConversationSession.state.nextShot ?? ({})
     readonly property var changes: offer.changes ?? []
     readonly property int changeCount: changes.length
+    readonly property var alreadySet: offer.alreadySet ?? []
     readonly property bool canUndo: offer.canUndo ?? false
     readonly property bool available: offer.available ?? false
 
@@ -44,7 +45,13 @@ Rectangle {
         return TranslationManager.translate("nextShot.stopAt", "Stop at")
     }
 
-    visible: changeCount > 0 || canUndo
+    // Non-breaking within a value, so a narrow window wraps between values.
+    function describe(values: var): string {
+        return values.map(row => (label(row.field) + " " + ValueText.nextShotChange(row)).replace(/ /g, "\u00a0"))
+                   .join(" · ")
+    }
+
+    visible: changeCount > 0 || canUndo || alreadySet.length > 0
     implicitHeight: rows.implicitHeight + 2 * Theme.scaled(4)
     radius: Theme.scaled(4)
     color: Qt.rgba(Theme.primaryColor.r, Theme.primaryColor.g, Theme.primaryColor.b, 0.15)
@@ -59,6 +66,19 @@ Rectangle {
         anchors.leftMargin: Theme.scaled(8)
         anchors.rightMargin: Theme.scaled(8)
         spacing: 0
+
+        Text {
+            Layout.fillWidth: true
+            visible: strip.alreadySet.length > 0
+            text: TranslationManager.translate("nextShot.alreadySet", "Your next shot is already set to this:")
+                + " " + strip.describe(strip.alreadySet)
+            textFormat: Text.PlainText
+            font: Theme.bodyFont
+            color: Theme.textColor
+            wrapMode: Text.WordWrap
+            Accessible.role: Accessible.StaticText
+            Accessible.name: text
+        }
 
         RowLayout {
             visible: strip.canUndo
@@ -88,9 +108,7 @@ Rectangle {
 
             Text {
                 Layout.fillWidth: true
-                // Non-breaking within a change, so a narrow window wraps between changes.
-                text: strip.changes.map(change => (strip.label(change.field) + " " + ValueText.nextShotChange(change))
-                                        .replace(/ /g, "\u00a0")).join(" · ")
+                text: strip.describe(strip.changes)
                 textFormat: Text.PlainText
                 font: Theme.bodyFont
                 color: Theme.textColor

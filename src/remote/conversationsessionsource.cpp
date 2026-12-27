@@ -290,7 +290,6 @@ void ConversationSessionSource::loadMostRecent(QString clientId, QString request
     session->shot.clear();
     session->shotId = 0;
     session->shotLabel.clear();
-    session->beverageType = QStringLiteral("espresso");
     session->pendingShotSummary.clear();
     session->isMistakeShot = false;
     session->tasteIntakeEnabled = false;
@@ -402,7 +401,6 @@ void ConversationSessionSource::prepareShotConversation(const QString& clientId,
     session.shot = shot;
     session.shotId = shotId;
     session.shotLabel = std::move(shotLabel);
-    session.beverageType = beverageType;
     session.isMistakeShot = m_manager.isMistakeShot(shot);
     includeShot(session);
     session.tasteIntakeEnabled = tasteIntakeEnabled && !session.isMistakeShot && shotId > 0
@@ -453,14 +451,17 @@ void ConversationSessionSource::sendMessage(QString clientId, QString requestId,
     }
 
     QString message = text;
+    QJsonObject nextShotSetup;
     if (!session->pendingShotSummary.isEmpty()) {
         message = m_manager.buildConversationUserPromptFor(session->conversation,
             session->shot, text, session->shotLabel);
+    } else {
+        const auto about = adviceFor(*session);
+        nextShotSetup = m_manager.nextShotSetup(about.conversationKey, about.recipeId);
     }
     session->conversation->setShotIdForCurrentTurn(session->shotId);
 
     const QString beverageType = session->beverageType.toLower();
-    const QString profileName = session->shot.value(QStringLiteral("profileName")).toString();
     bool accepted = false;
     if (!session->conversation->hasHistory()) {
         if (session->shot.isEmpty()) {
@@ -468,11 +469,12 @@ void ConversationSessionSource::sendMessage(QString clientId, QString requestId,
             return;
         }
         session->conversation->ask(
-            session->conversation->multiShotSystemPrompt(beverageType, profileName), message);
+            session->conversation->multiShotSystemPrompt(beverageType, session->setupProfile),
+            message, nextShotSetup);
         accepted = session->conversation->isBusy();
     } else {
-        session->conversation->ensureSystemPrompt(beverageType, profileName);
-        accepted = session->conversation->followUp(message);
+        session->conversation->ensureSystemPrompt(beverageType, session->setupProfile);
+        accepted = session->conversation->followUp(message, nextShotSetup);
     }
     if (!accepted) {
         fail(clientId, requestId, QStringLiteral("sendMessage"), QStringLiteral("notAccepted"));
@@ -735,6 +737,9 @@ void ConversationSessionSource::setSetupShot(Session& session, const QVariantMap
     const ShotProjection projection = ShotProjection::fromVariantMap(shot);
     session.setupKey = shot.isEmpty() ? QString() : AIManager::conversationKey(projection);
     session.setupRecipeId = qMax<qint64>(0, projection.recipeId);
+    session.setupProfile = projection.profileName;
+    session.beverageType = projection.beverageType.isEmpty() ? QStringLiteral("espresso")
+                                                             : projection.beverageType;
 }
 
 void ConversationSessionSource::storedShotReady(const QString& internalRequestId, qint64 shotId,
