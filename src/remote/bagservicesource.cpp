@@ -138,6 +138,31 @@ bool normalizeExpectedEditable(const QVariantMap& expected, QVariantMap* normali
     return true;
 }
 
+QVariantList openedBagsForCoffee(const QVariantMap& created, const QVariantList& inventory)
+{
+    const CoffeeBag fresh = CoffeeBag::fromVariantMap(created);
+    if (created.value("reused").toBool() || !fresh.inInventory || fresh.isTea()
+        || !fresh.frozenDate.isEmpty())
+        return {};
+
+    QVariantList matches;
+    for (const QVariant& row : inventory) {
+        const CoffeeBag old = CoffeeBag::fromVariantMap(row.toMap());
+        if (old.id == fresh.id || !old.inInventory || old.openedDate.isEmpty()
+            || !old.frozenDate.isEmpty())
+            continue;
+        const int match = CoffeeBagStorage::sameBeanMatch(fresh, old);
+        if (!match || (match == 1 && fresh.coffeeName.trimmed().isEmpty()))
+            continue;
+        // Only the identity and lifecycle fields the finish action must recheck.
+        matches.append(QVariantMap{{"id", old.id}, {"roasterName", old.roasterName},
+                                   {"coffeeName", old.coffeeName}, {"beanBaseId", old.beanBaseId},
+                                   {"roastDate", old.roastDate}, {"openedDate", old.openedDate},
+                                   {"frozenDate", old.frozenDate}, {"inInventory", true}});
+    }
+    return matches;
+}
+
 QString operationError(const QString& reason)
 {
     if (reason == QLatin1String("validationFailed"))
@@ -392,7 +417,13 @@ void NativeBagServiceSource::execute(QString requestId, QString operation, qint6
         m_storage.requestCreateBagWithCompletion(fields, this,
             [this, requestId, operation](qint64 resultId, bool success,
                                          const QVariantMap& bag, const QString& reason) {
-                finishOperation(requestId, operation, resultId, success, bag, reason);
+                QVariantMap result = bag;
+                if (success) {
+                    const auto matches = openedBagsForCoffee(bag, m_inventory);
+                    if (!matches.isEmpty())
+                        result.insert(QStringLiteral("openedBags"), matches);
+                }
+                finishOperation(requestId, operation, resultId, success, result, reason);
             });
         return;
     }

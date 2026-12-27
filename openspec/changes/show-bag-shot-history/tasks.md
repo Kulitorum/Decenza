@@ -1,0 +1,12 @@
+## 1. Bag actions
+- [x] 1.1 Offer a dated choice of matching opened bags on new coffee creation and protect against stale edits.
+- [x] 1.2 Open exact History on active and finished cards.
+- [x] 1.3 Supply same-bag navigation for automatic review without replacing History lists.
+
+## 2. Verification
+- [x] 2.1 Cover matching and exact shot IDs in tests and run them with Qt Creator.
+- [x] 2.2 Update the wiki manual and validate the change.
+- [x] 2.3 Verify both choices in the browser with disposable bags. Keep all retained both roasts, adding the same roast again reused it without prompting, and Finish moved only the selected older roast to finished inventory. Removed the test bags and restored the original recipe. The web client needed a refresh after the reuse toast.
+- [ ] 2.6 Check dismissal without a button and activation of a recipe linked to the replaced bag with disposable data.
+- [x] 2.4 Verify card History and Older/Newer in the web app. Two Hometown Blend bags returned 50 and 62 shots and a finished Sublunar bag returned four. The active setup differed after the first review. Repeating History, review and both navigation buttons preserved the restored original selection.
+- [ ] 2.5 Verify automatic review after a newly saved shot in a test session.

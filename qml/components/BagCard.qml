@@ -21,6 +21,7 @@ Rectangle {
 
     property var bag: ({})
     property bool finishedCard: false
+    readonly property string historyLabel: [BagName.fullName(bag), bag?.roastDate].filter(Boolean).join(" · ")
 
     readonly property bool selected: !finishedCard && bag && bag.id !== undefined && bag.id === BagService.activeBagId
     readonly property bool hasCanonical: bag && bag.beanBaseId !== undefined && String(bag.beanBaseId).length > 0
@@ -312,6 +313,16 @@ Rectangle {
             enabled: BagService.ready && !BagService.busy
             Layout.fillWidth: true
             spacing: Theme.scaled(6)
+
+            ActionButton {
+                text: TranslationManager.translate("bagcard.history", "History")
+                accessibleName: TranslationManager.translate("bagcard.historyAccessible", "Shot history for %1")
+                    .arg(card.historyLabel)
+                enabled: card.bag.id > 0
+                onClicked: AppShell.shotHistoryRequested({
+                    initialFilter: {bagId: card.bag.id, bagLabel: card.historyLabel}
+                })
+            }
 
             ActionButton {
                 primary: card.finishedCard

@@ -29,8 +29,8 @@ Size: S is a small change, M a normal feature, L a large one. Status is **Open**
 | 1 | Previous shot behind the live graph | Beanie | M | [show-previous-shot-live](../archive/2026-12-26-show-previous-shot-live/proposal.md) |
 | 2 | "Ready in 2:10" while heating | Streamline, NSX, Nova, partly Passione | S-M | [warmup-countdown](../archive/2026-12-26-warmup-countdown/proposal.md) |
 | 3 | "Use for next shot" on AI advice | Beanie | S-M | [apply-ai-advice-to-next-shot](../archive/2026-12-27-apply-ai-advice-to-next-shot/proposal.md) |
-| 4 | "Finish the old bag?" when a new one is opened | Nova | S | Open |
-| 5 | A bag's shots within reach | WorkFlow, NSX, Nova | S | Open |
+| 4 | "Finish the old bag?" when a new one is opened | Nova | S | [show-bag-shot-history](../show-bag-shot-history/proposal.md) |
+| 5 | A bag's shots within reach | WorkFlow, NSX, Nova | S | [show-bag-shot-history](../show-bag-shot-history/proposal.md) |
 | 6 | "Brew this one without the scale" | WorkFlow | S-M | Open |
 | 7 | Look around without waking the machine | Beanie, WorkFlow | S-M | Open |
 | 8 | Backflush reminder and guide | Beanie, NSX, Nova | M | Open |
@@ -66,7 +66,7 @@ Numbers 4 and 5 are both small bag changes and would fit in one pull request.
 - **What the user gets:** shots logged to the bag they are actually brewing from.
 - **In the skin:** after a new bag of the same coffee is opened, Nova asks once whether to mark the older open ones done. It asks because two open bags can be deliberate, such as one in the freezer. `packages/nova/src/composables/useBeanActions.js:134-172`.
 - **Decenza today:** **Restock** is offered on open bags too, and by design it leaves the original in inventory. Saving the new bag moves over only the recipes whose old bag is finished (`src/history/recipestorage.cpp:1581-1595`), and activating a recipe selects the bag it is linked to (`src/controllers/maincontroller.cpp:1965-1966`). So with the old bag still open, the next recipe tap goes back to it and shots are logged to the wrong roast date. The manual avoids this by telling people to tap **Bag finished** first.
-- **Not yet confirmed:** this comes from reading the code and has not been reproduced in the app. Task 2.4 starts there.
+- **Decision:** Keep multiple bags open by default. Offer to finish a specific already-open bag of the same coffee only when saving a new one. The recipe behavior above comes from code inspection. Live reproduction is tracked in the implementation change.
 - **Specs it touches:** `bag-inventory-view` says Restock leaves the original bag unchanged, and has a scenario for a bag still in use. `recipe-bag-lifecycle` covers which recipes move.
 - **Catch:** ask, never assume, and leave frozen bags out of the question.
 

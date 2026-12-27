@@ -472,6 +472,8 @@ T.Page {
     // The list the page was opened from, newest first (ShotHistoryPage.getNavigableShotIds);
     // empty when opened for one shot.
     property var shotIds: []
+    property string _bagShotsRequest: ""
+    property int _reviewBagId: -1
     readonly property var navigationContext: ({editShotId: editShotId, shotIds: shotIds, autoClose: autoClose})
     readonly property int currentIndex: shotIds.indexOf(editShotId)
     readonly property bool canGoNewer: currentIndex > 0
@@ -799,6 +801,10 @@ T.Page {
             if (_pendingStepShotId > 0) _acceptSteppedShot(targetId)
             _pendingStepShotId = 0
             _applyLoadedShot(targetId, shot)
+            if (autoClose && shotIds.length === 0 && shot.bagId > 0) {
+                _reviewBagId = shot.bagId
+                _bagShotsRequest = HistoryService.requestPage({bagId: _reviewBagId, idsOnly: true}, 0, 5000)
+            }
             return
         }
         _pendingStepShotId = 0
@@ -911,6 +917,14 @@ T.Page {
         }
         function onDecentUploadStateUpdated(shotId, success) {
             if (shotId === postShotReviewPage.editShotId) HistoryService.requestDecentUploadState(shotId)
+        }
+        function onPageReady(requestId, offset, results, totalCount, reason) {
+            if (!postShotReviewPage._bagShotsRequest || requestId !== postShotReviewPage._bagShotsRequest) return
+            postShotReviewPage._bagShotsRequest = ""
+            if (!reason && postShotReviewPage.shotIds.length === 0
+                    && postShotReviewPage.editShotData.bagId === postShotReviewPage._reviewBagId
+                    && results.length > 1 && results.indexOf(postShotReviewPage.editShotId) >= 0)
+                postShotReviewPage.shotIds = results
         }
         function onShotWaterResultUpdated(shotId, result) {
             if (shotId !== postShotReviewPage.editShotId) return

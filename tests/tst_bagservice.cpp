@@ -295,6 +295,70 @@ private slots:
         QCOMPARE(failed.last().at(2).toString(), QStringLiteral("invalidRequest"));
     }
 
+    void newCoffeeOffersOnlyMatchingOpenedBags()
+    {
+        QTemporaryDir directory;
+        const QString path = directory.filePath("opened.sqlite");
+        QVERIFY(prepareBagDatabase(path, nullptr));
+        clearDyeSettings();
+        CoffeeBagStorage storage;
+        storage.initialize(path);
+        SettingsDye dye;
+        dye.setBagStorage(&storage);
+        NativeBagServiceSource source(storage, dye);
+        QTRY_VERIFY(source.inventoryReady());
+        QSignalSpy done(&source, &BagStateSimpleSource::operationCompleted);
+        int serial = 0;
+        auto create = [&](const QString& date, QVariantMap extra = {}) {
+            extra.insert("roasterName", "Fixture");
+            if (!extra.contains("coffeeName")) extra.insert("coffeeName", "Guji");
+            extra.insert("roastDate", date);
+            source.execute(QString::number(++serial), "create", -1, extra, {}, -1);
+        };
+        create("2025-01-01", {{"openedDate", "2025-01-02"}});
+        QTRY_COMPARE(source.inventory().size(), 1);
+        const auto firstId = done.last().at(2).toLongLong();
+        create("2025-01-03");
+        QTRY_COMPARE(source.inventory().size(), 2);
+        create("2025-01-04", {{"frozenDate", "2025-01-05"}, {"openedDate", "2025-01-05"}});
+        QTRY_COMPARE(source.inventory().size(), 3);
+        QVERIFY(!done.last().at(4).toMap().contains("openedBags"));
+        create("2025-01-06");
+        QTRY_COMPARE(source.inventory().size(), 4);
+        const auto choices = done.last().at(4).toMap().value("openedBags").toList();
+        QCOMPARE(choices.size(), 1);
+        const auto old = choices.first().toMap();
+        QCOMPARE(old.value("id").toLongLong(), firstId);
+        create("2025-01-06");
+        QTRY_COMPARE(done.size(), 5);
+        QVERIFY(done.last().at(4).toMap().value("reused").toBool());
+        QVERIFY(!done.last().at(4).toMap().contains("openedBags"));
+        create("2025-01-07", {{"coffeeName", "Other"}, {"openedDate", "2025-01-08"}});
+        QTRY_COMPARE(source.inventory().size(), 5);
+        QVERIFY(!done.last().at(4).toMap().contains("openedBags"));
+        create("2025-01-09", {{"openedDate", "2025-01-10"}});
+        QTRY_COMPARE(source.inventory().size(), 6);
+        const auto secondId = done.last().at(2).toLongLong();
+        create("2025-01-11");
+        QTRY_COMPARE(source.inventory().size(), 7);
+        const auto both = done.last().at(4).toMap().value("openedBags").toList();
+        QCOMPARE(both.size(), 2);
+        QVERIFY(both.contains(old));
+        const auto second = both.at(both.first().toMap() == old ? 1 : 0).toMap();
+        QCOMPARE(second.value("id").toLongLong(), secondId);
+
+        // A second client changes one bag while the choice is on screen.
+        source.execute("rename", "update", secondId, {{"coffeeName", "Changed"}}, {}, -1);
+        QTRY_COMPARE(done.size(), 9);
+        QVERIFY(done.last().at(3).toBool());
+        source.execute("stale", "update", secondId, {{"inInventory", false}}, second, -1);
+        QTRY_COMPARE(done.size(), 10);
+        QVERIFY(!done.last().at(3).toBool());
+        source.execute("finish", "update", firstId, {{"inInventory", false}}, old, -1);
+        QTRY_COMPARE(source.inventory().size(), 6);
+        QVERIFY(done.last().at(3).toBool());
+    }
+
     void nativeSourceGuardsYieldUpdateByActiveBagAndStoredFields()
     {
         QTemporaryDir directory;
