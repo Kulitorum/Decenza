@@ -554,11 +554,6 @@ for anyone changing this:
 - It clamps to `[0, 100]`, replacing the bound that `ProfileParams::clamp()` used to provide.
   `Profile::setRecommendedDose` is a bare assignment. A clamped value is reported back in
   `adjustedFields` / `adjustedNote` rather than echoed as if it had been stored verbatim.
-- **`dose` must be a JSON number.** It is the one key read straight as a double instead of going
-  through `toVariant()`, and `QJsonValue::toDouble()` answers `0` for anything else — which
-  `setCurrentProfileRecommendedDose` reads as "clear the recommendation". A stringified `"18"`
-  would therefore have silently deleted the profile's dose, so a non-number is now rejected with
-  `success: false` instead of coerced.
 - **`0` clears the recommendation** (sets `has_recommended_dose` false); it does not store a
   recommendation of zero grams.
 

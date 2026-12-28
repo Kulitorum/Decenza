@@ -640,9 +640,6 @@ void ProfileManager::activateBrewWithOverrides(double dose, double yield, double
 bool ProfileManager::armBrewTemperature(double temperatureC) {
     if (!m_settings)
         return false;
-    // A recipe stores an offset, so its sum with the profile's temperature is first known here.
-    if (temperatureC > 0)
-        temperatureC = std::clamp(temperatureC, BrewTemperature::kMinC, BrewTemperature::kMaxC);
     if (temperatureC > 0 && qAbs(temperatureC - m_currentProfile.espressoTemperature()) > 0.1) {
         m_settings->brew()->setTemperatureOverride(temperatureC);
         return true;

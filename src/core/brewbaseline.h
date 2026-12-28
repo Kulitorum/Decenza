@@ -1,10 +1,13 @@
 #pragma once
 
 #include "yieldspec.h"
+#include "../profile/brewtemperature.h"
 
 #include <QString>
 #include <QVariantMap>
 #include <QtGlobal>
+
+#include <algorithm>
 
 // The brew baseline Brew Settings measures overrides against: the active recipe,
 // else the active bag, else the profile. One definition for MainController (and
@@ -51,12 +54,13 @@ inline Yield resolveYield(const QVariantMap& design, const QString& bagMode,
     return {profileTargetG, YieldSpec::modeAbsolute(), sourceProfile()};
 }
 
-// The recipe stores a signed offset against its profile's temperature.
+// The recipe stores a signed offset against its profile's temperature, so their sum is
+// first known, and limited, here.
 inline double temperatureC(const QVariantMap& design, double profileTempC)
 {
     const double offset = design.value(QStringLiteral("tempOffsetC")).toDouble();
     if (qAbs(offset) > 0.05 && profileTempC > 0)
-        return profileTempC + offset;
+        return std::clamp(profileTempC + offset, BrewTemperature::kMinC, BrewTemperature::kMaxC);
     return profileTempC;
 }
 

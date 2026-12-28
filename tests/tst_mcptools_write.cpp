@@ -327,6 +327,7 @@ private slots:
         QCOMPARE(y.mode, QStringLiteral("ratio"));
         QCOMPARE(y.value, 2.2);
         QCOMPARE(BrewBaseline::temperatureC(recipe, 93.0), 90.0);
+        QCOMPARE(BrewBaseline::temperatureC({{"tempOffsetC", 40.0}}, 84.0), 105.0);
         // A hot-water recipe's leftover yield and offset must not reach the loaded profile.
         QCOMPARE(BrewBaseline::brewDesign(recipe), recipe);
         QVariantMap hotWater = recipe;
@@ -568,11 +569,14 @@ private slots:
     // only place `ok` was set for a rename — so a call carrying just a name
     // committed the rename and then answered "Package not found or update
     // failed". Nothing else in the suite inspects this tool's response shape.
-    void equipmentUpdateNameOnlyReportsSuccess()
+    void equipmentUpdateReportsWhatChangedAndTellsTheApp()
     {
         McpTestFixture f;
         ShotHistoryStorage storage;
         QVERIFY(storage.initialize(f.tempDir.filePath("equpd.db")));
+        EquipmentStorage equipment;
+        equipment.initialize(storage.databasePath());
+        f.settings.dye()->setEquipmentStorage(&equipment);
         registerWriteTools(&f.registry, &f.profileManager, &storage, &f.settings,
                           nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
 
@@ -603,6 +607,25 @@ private slots:
             stored = EquipmentStorage::loadPackageStatic(db, packageId).name;
         });
         QCOMPARE(stored, QString("Bench Grinder (renamed)"));
+
+        // New burrs on a grinder with shots make a new package, and the app follows it.
+        withTempDb(storage.databasePath(), "equpd_shot", [&](QSqlDatabase& db) {
+            QSqlQuery q(db);
+            q.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, equipment_id) "
+                      "VALUES ('equpd-shot-1', 1000, 'P', 25.0, ?)");
+            q.addBindValue(packageId);
+            QVERIFY2(q.exec(), qPrintable(q.lastError().text()));
+        });
+        f.settings.dye()->setActiveEquipmentId(packageId);
+        QSignalSpy changed(&equipment, &EquipmentStorage::packagesChanged);
+        result = f.callAsyncTool("equipment", withAction("update",
+            QJsonObject{{"packageId", packageId}, {"grinderBurrs", "71mm flat"}}));
+        const qint64 newId = result["package"].toObject()["id"].toInteger();
+        QVERIFY2(newId > 0 && newId != packageId, qPrintable(QJsonDocument(result).toJson()));
+        QVERIFY(result["package"].toObject()["isActive"].toBool());
+        QCOMPARE(f.settings.dye()->activeEquipmentId(), newId);
+        QCOMPARE(changed.count(), 1);
+        QTRY_VERIFY(equipment.isDbWorkIdle());
 
         // Drain BEFORE close(). close() calls QSqlDatabase::removeDatabase(), which
         // qWarns "connection is still in use" if background work still holds one —
@@ -701,8 +724,7 @@ private slots:
         QVERIFY(shotId > 0);
 
         const QJsonObject entry{{"id", "canon-guji"}, {"roasterName", "Onyx"}, {"roastName", "Guji"}};
-        // Anything but a bool (the registry coerces "true"/"false") would read as
-        // false: a finished bag nobody asked for.
+        // Would read as false: a finished bag nobody asked for.
         const QJsonObject notBool = f.callAsyncTool("bag", withAction("create",
             QJsonObject{{"beanBase", entry}, {"inInventory", 1}}));
         QVERIFY(!notBool["success"].toBool());
@@ -842,8 +864,26 @@ private slots:
     {
         for (const QJsonValue& offset : {QJsonValue(-3.5), QJsonValue(0)})
             QCOMPARE(McpRecipeJson::recipeArgsError({{"tempOffsetC", offset}}), QString());
-        for (const QJsonValue& offset : {QJsonValue(90), QJsonValue("3"), QJsonValue()})
-            QVERIFY(McpRecipeJson::recipeArgsError({{"tempOffsetC", offset}}).contains("signed change"));
+        QVERIFY(McpRecipeJson::recipeArgsError({{"tempOffsetC", 90}}).contains("signed change"));
+    }
+
+    // toDouble() reads null or "heavy" as 0, and toString() reads 8.25 as "": both mean "clear".
+    void toolArgumentsHaveTheirSchemaTypeOrAreRefused()
+    {
+        McpTestFixture f;
+        QJsonObject properties;
+        for (const char* type : {"number", "integer", "boolean", "string"})
+            properties[QLatin1String(type)] = QJsonObject{{"type", type}};
+        f.registry.registerTool("echo", "", QJsonObject{{"type", "object"}, {"properties", properties}},
+                                [](const QJsonObject& args) { return args; }, "read");
+
+        QCOMPARE(f.callTool("echo", {{"number", "18.5"}, {"integer", "3"}, {"boolean", "TRUE"}, {"string", 8.25}}),
+                 QJsonObject({{"number", 18.5}, {"integer", 3}, {"boolean", true}, {"string", "8.25"}}));
+        const QList<std::pair<QString, QJsonValue>> wrong{
+            {"number", "heavy"}, {"number", QJsonValue()}, {"integer", 2.5}, {"integer", QJsonValue()},
+            {"boolean", 1}, {"string", QJsonValue()}, {"string", QJsonObject()}};
+        for (const auto& [key, value] : wrong)
+            QVERIFY2(f.callTool("echo", {{key, value}})["error"].toString().contains(key), qPrintable(key));
     }
 
     // recipe_create, recipe_create_from_shot and recipe_clone all answer through

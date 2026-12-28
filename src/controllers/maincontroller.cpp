@@ -1152,9 +1152,7 @@ void MainController::applyLoadedShotMetadata(qint64 shotId, const ShotRecord& sh
     }
 
     const QString profileTitle = shotRecord.summary.profileName;
-    if (m_profileManager->findProfileByTitle(profileTitle).isEmpty() && shotRecord.profileJson.isEmpty()) {
-        DIAG_WARN(STORAGE, "MainController") << "applyLoadedShotMetadata: No profile data available for shot";
-    } else if (!m_profileManager->loadProfileByTitleOrJson(profileTitle, shotRecord.profileJson)) {
+    if (!m_profileManager->loadProfileByTitleOrJson(profileTitle, shotRecord.profileJson)) {
         // Before anything else changes: this shot's dose and yield on another profile
         // would be neither setup.
         finishShotMetadataLoad(shotId, false, requestId);

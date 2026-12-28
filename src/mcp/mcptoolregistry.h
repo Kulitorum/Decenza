@@ -381,9 +381,6 @@ public:
         return result;
     }
 
-    // Arguments are normalized against the input schema: MCP clients may send
-    // integers as strings, especially after the confirmation round-trip where
-    // args are serialized to JSON text and re-parsed.
     QJsonObject callTool(const QString& name, const QJsonObject& arguments,
                          int accessLevel, QString& errorOut,
                          McpRegistryFailure* failureOut = nullptr) const
@@ -407,7 +404,9 @@ public:
             if (failureOut) *failureOut = McpRegistryFailure::AccessDenied;
             return {};
         }
-        return tool.handler(normalizeArguments(arguments, tool.inputSchema));
+        QString typeError;
+        const QJsonObject typed = typedArguments(arguments, tool.inputSchema, typeError);
+        return typeError.isEmpty() ? tool.handler(typed) : QJsonObject{{"error", typeError}};
     }
 
     // Returns true if dispatched. Each handler must invoke respond() on the main
@@ -436,7 +435,12 @@ public:
             if (failureOut) *failureOut = McpRegistryFailure::AccessDenied;
             return false;
         }
-        tool.asyncHandler(normalizeArguments(arguments, tool.inputSchema), std::move(respond));
+        QString typeError;
+        const QJsonObject typed = typedArguments(arguments, tool.inputSchema, typeError);
+        if (typeError.isEmpty())
+            tool.asyncHandler(typed, std::move(respond));
+        else
+            respond(QJsonObject{{"error", typeError}});
         return true;
     }
 
@@ -447,31 +451,36 @@ public:
     }
 
 private:
-    static QJsonObject normalizeArguments(const QJsonObject& args, const QJsonObject& schema)
+    // The arguments as the types the schema declares. Clients send 18 as "18" and a grind of
+    // 8.25 unquoted. A value of another type is refused: toDouble() and toString() read it as
+    // 0 or "", which most fields take as "clear".
+    static QJsonObject typedArguments(const QJsonObject& args, const QJsonObject& schema, QString& error)
     {
-        QJsonObject properties = schema["properties"].toObject();
-        if (properties.isEmpty()) return args;
-
-        QJsonObject normalized = args;
+        const QJsonObject properties = schema["properties"].toObject();
+        QJsonObject typed = args;
         for (auto it = args.begin(); it != args.end(); ++it) {
-            if (!it.value().isString()) continue;
-            QJsonObject prop = properties[it.key()].toObject();
-            QString type = prop["type"].toString();
+            const QString type = properties[it.key()].toObject()["type"].toString();
+            QJsonValue value = it.value();
+            bool ok = true;
             if (type == "integer") {
-                bool ok;
-                qint64 v = it.value().toString().toLongLong(&ok);
-                if (ok) normalized[it.key()] = v;
+                if (value.isString()) value = value.toString().toLongLong(&ok);
+                ok = ok && value.isDouble() && value.toDouble() == double(value.toInteger());
             } else if (type == "number") {
-                bool ok;
-                double v = it.value().toString().toDouble(&ok);
-                if (ok) normalized[it.key()] = v;
+                if (value.isString()) value = value.toString().toDouble(&ok);
+                ok = ok && value.isDouble();
             } else if (type == "boolean") {
-                QString s = it.value().toString().toLower();
-                if (s == "true") normalized[it.key()] = true;
-                else if (s == "false") normalized[it.key()] = false;
+                const QString text = value.toString().toLower();
+                if (text == "true" || text == "false") value = text == "true";
+                ok = value.isBool();
+            } else if (type == "string") {
+                if (value.isDouble()) value = value.toVariant().toString();
+                ok = value.isString();
             }
+            if (!ok)
+                error = QStringLiteral("'%1' must be of type %2; nothing was changed.").arg(it.key(), type);
+            typed[it.key()] = value;
         }
-        return normalized;
+        return typed;
     }
 
     static int categoryMinLevel(const QString& category)

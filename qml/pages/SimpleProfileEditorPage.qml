@@ -60,12 +60,11 @@ ParamsProfileEditorPage {
     }
 
     function updateProfileTemp(newTemp) {
-        var newParams = Object.assign({}, params)
-        newParams.pourTemperature = newTemp
-        newParams.tempStart = newTemp
-        newParams.tempPreinfuse = newTemp
-        newParams.tempHold = newTemp
-        newParams.tempDecline = newTemp
+        // As de1app's change_espresso_temperature: every step moves by the same amount.
+        const shift = newTemp - stepTemp("tempStart")
+        const newParams = Object.assign({}, params, { pourTemperature: newTemp })
+        for (const key of ["tempStart", "tempPreinfuse", "tempHold", "tempDecline"])
+            newParams[key] = stepTemp(key) + shift
         setParams(newParams)
     }
 

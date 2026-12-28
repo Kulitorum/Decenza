@@ -789,19 +789,13 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 respond(QJsonObject{{"error", "clearBrewOverrides restores the baseline; send it without targetWeight, yieldRatio or espressoTemperature."}});
                 return;
             }
-            // toDouble() answers 0 for "heavy", null or an object, and 0 means
-            // "clear" here (or a 0 °C override): refuse instead of coercing.
             for (const char* key : {"targetWeight", "yieldRatio", "espressoTemperature", "ratioPreset1",
                                     "ratioPreset2", "ratioPreset3", "doseCupTareWeight"}) {
                 const QString k = QLatin1String(key);
-                if (args.contains(k) && (!args.value(k).isDouble() || args.value(k).toDouble() < 0)) {
+                if (args.value(k).toDouble() < 0) {
                     respond(QJsonObject{{"error", QStringLiteral("'%1' must be a non-negative number.").arg(k)}});
                     return;
                 }
-            }
-            if (args.contains("clearBrewOverrides") && !args.value("clearBrewOverrides").isBool()) {
-                respond(QJsonObject{{"error", "'clearBrewOverrides' must be true or false."}});
-                return;
             }
             if (setBrewTemp && !BrewTemperature::isInRange(args.value("espressoTemperature").toDouble())) {
                 respond(QJsonObject{{"error", QStringLiteral("'espressoTemperature' must be between %1 and %2 °C, the Brew Settings range.")
@@ -1455,15 +1449,7 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                     respond(QJsonObject{{"error", "No DE1 device object - no settings were changed."}});
                     return;
                 }
-                // Serials are numbers, so clients often send one unquoted.
-                const QJsonValue raw = args["simulatorSerialNumber"];
-                const bool wholeNumber = raw.isDouble() && raw.toDouble() == double(raw.toInteger());
-                if (!raw.isString() && !wholeNumber) {
-                    respond(QJsonObject{{"error", "simulatorSerialNumber must be a string or a whole number - "
-                                                  "no settings were changed."}});
-                    return;
-                }
-                const QString v = raw.isString() ? raw.toString() : QString::number(raw.toInteger());
+                const QString v = args["simulatorSerialNumber"].toString();
                 addSetter([device, v]() { device->setSimulatedSerialNumber(v); });
                 updated << "simulatorSerialNumber";
             }
@@ -1994,11 +1980,6 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             for (const QString& key : CoffeeBagFields::legacyDialKeys())
                 if (args.contains(key)) bag.insert(key, args[key].toVariant());
             if (args.contains("doseWeightG")) bag.insert("doseWeightG", args["doseWeightG"].toDouble());
-            // toBool() reads anything but a JSON bool as false: a finished bag.
-            if (args.contains("inInventory") && !args["inInventory"].isBool()) {
-                respond(QJsonObject{{"error", "inInventory must be true or false"}});
-                return;
-            }
             bag.insert("inInventory", args.contains("inInventory") ? args["inInventory"].toBool() : true);
             if (!entry.isEmpty()) {
                 bag.insert("beanBaseId", entry.value("id").toVariant().toString());
@@ -2604,98 +2585,50 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             }
             const qint64 packageId = args["packageId"].toInteger();
             if (packageId <= 0) { respond(QJsonObject{{"error", "Valid packageId is required"}}); return; }
-            const bool touchesGrinder = args.contains("grinderBrand") || args.contains("grinderModel")
-                || args.contains("grinderBurrs");
-            const bool touchesBasket = args.contains("basketBrand") || args.contains("basketModel");
-            QVariantMap pkgFields;
-            if (args.contains("name")) pkgFields.insert("name", args["name"].toString());
-            const QString brand = args["grinderBrand"].toString();
-            const QString model = args["grinderModel"].toString();
-            const QString burrs = args["grinderBurrs"].toString();
-            const bool haveBrand = args.contains("grinderBrand");
-            const bool haveModel = args.contains("grinderModel");
-            const bool haveBurrs = args.contains("grinderBurrs");
-            const QString basketBrand = args["basketBrand"].toString();
-            const QString basketModel = args["basketModel"].toString();
-            const bool haveBasketBrand = args.contains("basketBrand");
-            const bool haveBasketModel = args.contains("basketModel");
-            const bool touchesPuckPrep = args.contains("puckPrep");
-            QVariantMap puckOverrides;
-            if (touchesPuckPrep) {
-                const QJsonObject pp = args["puckPrep"].toObject();
-                for (const QString& k : PuckPrep::flagKeys())
-                    if (pp.contains(k))
-                        puckOverrides.insert(QStringLiteral("puckPrep_") + k, pp.value(k).toBool());
+            const QPointer<SettingsDye> dye = settings ? settings->dye() : nullptr;
+            if (!dye || !dye->equipmentStorage()) {
+                respond(QJsonObject{{"error", "Equipment storage not available"}});
+                return;
             }
-            const qint64 activeId = settings ? settings->dye()->activeEquipmentId() : -1;
+            QVariantMap fields;
+            for (const char* key : {"name", "grinderBrand", "grinderModel", "grinderBurrs",
+                                    "basketBrand", "basketModel"})
+                if (args.contains(QLatin1String(key)))
+                    fields.insert(QLatin1String(key), args[QLatin1String(key)].toString());
+            const QJsonObject puckPrep = args["puckPrep"].toObject();
+            for (const QString& flag : PuckPrep::flagKeys())
+                if (puckPrep.contains(flag))
+                    fields.insert(QStringLiteral("puckPrep_") + flag, puckPrep.value(flag).toBool());
             const QString dbPath = shotHistory->databasePath();
-            QThread* thread = QThread::create([=]() {
-                bool ok = false;
-                qint64 resultId = packageId;
-                EquipmentPackageView view;
-                // Active-name uniqueness (block-duplicate-active-names), repeated
-                // here because this path never reaches
-                // EquipmentStorage::requestUpdatePackage. Only an actual RENAME can
-                // collide, and it is checked before anything is written.
-                bool nameInUse = false;
-                withTempDb(dbPath, "mcp_equip_upd", [&](QSqlDatabase& db) {
-                    if (pkgFields.contains(QStringLiteral("name"))) {
-                        const QString newName = pkgFields.value(QStringLiteral("name")).toString().trimmed();
-                        const QString oldName = EquipmentStorage::loadPackageStatic(db, packageId).name.trimmed();
-                        if (QString::compare(newName, oldName, Qt::CaseInsensitive) != 0
-                            && EquipmentStorage::findPackageByNameStatic(db, newName, packageId) > 0) {
-                            nameInUse = true;
-                            return;
-                        }
-                    }
-                    if (touchesGrinder || touchesBasket || touchesPuckPrep) {
-                        // Copy-on-write over the full identity; may yield a new id.
-                        const EquipmentItem cur = EquipmentStorage::loadGrinderItemStatic(db, packageId);
-                        const EquipmentItem curBasket = EquipmentStorage::loadBasketItemStatic(db, packageId);
-                        const EquipmentItem curPuck = EquipmentStorage::loadPuckPrepItemStatic(db, packageId);
-                        resultId = EquipmentStorage::supersedeOrEditStatic(db, packageId,
-                                haveBrand ? brand : cur.brand,
-                                haveModel ? model : cur.model,
-                                haveBurrs ? burrs : cur.burrs,
-                                haveBasketBrand ? basketBrand : curBasket.brand,
-                                haveBasketModel ? basketModel : curBasket.model,
-                                PuckPrep::canonicalMerged(curPuck.model, puckOverrides));
-                        // -1 = the identity edit rolled back; stop rather than
-                        // apply the rest against a sentinel id (see supersedeOrEditStatic).
-                        if (resultId <= 0) {
-                            ok = false;
-                            return;
-                        }
-                        ok = true;
-                    }
-                    if (!pkgFields.isEmpty()) {
-                        // A failed rename must not hide behind a successful
-                        // identity edit, and a name-only update must still set ok.
-                        if (!EquipmentStorage::updatePackageFieldsStatic(db, resultId, pkgFields)) {
-                            ok = false;
-                            return;
-                        }
-                        ok = true;
-                    }
-                    view = EquipmentStorage::loadPackageViewStatic(db, resultId);
-                    fillShotCount(db, resultId, view);
+            dye->equipmentStorage()->requestUpdatePackageWithCompletion(packageId, fields, dye,
+                [=](qint64, qint64 resultId, bool success, const QString& reason) {
+                if (!success) {
+                    respond(QJsonObject{{"error", reason == QLatin1String("nameInUse")
+                        ? QStringLiteral("That name is already in use by another equipment "
+                                         "package — choose a different name")
+                        : QStringLiteral("Package not found or update failed: %1").arg(packageId)}});
+                    return;
+                }
+                // An identity edit can move the package to a new id.
+                if (dye->activeEquipmentId() == packageId)
+                    dye->setActiveEquipmentId(resultId);
+                const qint64 activeId = dye->activeEquipmentId();
+                QThread* thread = QThread::create([=]() {
+                    EquipmentPackageView view;
+                    withTempDb(dbPath, "mcp_equip_upd", [&](QSqlDatabase& db) {
+                        view = EquipmentStorage::loadPackageViewStatic(db, resultId);
+                        fillShotCount(db, resultId, view);
+                    });
+                    QMetaObject::invokeMethod(qApp, [=]() {
+                        respond(view.package.isValid()
+                            ? QJsonObject{{"success", true}, {"package", packageToJson(view, activeId)}}
+                            : QJsonObject{{"error", QStringLiteral("Package %1 was updated but could not be read back")
+                                                        .arg(resultId)}});
+                    }, Qt::QueuedConnection);
                 });
-                QMetaObject::invokeMethod(qApp, [ok, nameInUse, view, activeId, packageId, packageToJson, respond]() {
-                    if (nameInUse) {
-                        respond(QJsonObject{{"error", "That name is already in use by another equipment "
-                                                      "package — choose a different name"}});
-                        return;
-                    }
-                    if (!ok || !view.package.isValid()) {
-                        respond(QJsonObject{{"error", "Package not found or update failed: "
-                                                      + QString::number(packageId)}});
-                        return;
-                    }
-                    respond(QJsonObject{{"success", true}, {"package", packageToJson(view, activeId)}});
-                }, Qt::QueuedConnection);
+                QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+                thread->start();
             });
-            QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);
-            thread->start();
         }),
         McpRegistryHelpers::asyncAction("merge", "settings",
 [shotHistory, settings, packageToJson, fillShotCount](const QJsonObject& args, std::function<void(QJsonObject)> respond) {

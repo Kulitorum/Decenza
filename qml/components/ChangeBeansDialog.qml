@@ -7,6 +7,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Decenza
+import "ValueText.js" as ValueText
 import "BagName.js" as BagName
 import "DateUtils.js" as DateUtils
 
@@ -97,12 +98,12 @@ DecenzaDialog {
     property string fYieldRatio: ""   // text form; "" = unset
     property string fYieldAnchor: "none"   // "none" | "absolute" | "ratio"
     function syncDerivedBagYield() {
-        var d = parseFloat(fDose) || 0
+        var d = ValueText.typedNumber(fDose)
         if (fYieldAnchor === "ratio") {
-            let r = parseFloat(fYieldRatio) || 0
+            let r = ValueText.typedNumber(fYieldRatio)
             fYield = (d > 0 && r > 0) ? (d * r).toFixed(1) : ""
         } else if (fYieldAnchor === "absolute") {
-            let y = parseFloat(fYield) || 0
+            let y = ValueText.typedNumber(fYield)
             fYieldRatio = (d > 0 && y > 0) ? (y / d).toFixed(1) : ""
         }
     }
@@ -887,11 +888,6 @@ DecenzaDialog {
         }
     }
 
-    function parseWeight(text) {
-        var v = parseFloat(String(text).replace(",", "."))
-        return (isNaN(v) || v < 0) ? 0 : v
-    }
-
     function confirmForm() {
         Keyboard.commit()
         for (const field of [roastDateField, frozenDateField, defrostDateField, openedDateField])
@@ -940,14 +936,14 @@ DecenzaDialog {
             "roastLevel": isTea ? "" : fRoastLevel,
             "beanBaseId": fBeanBaseId,
             "beanBaseData": mergedBlob,
-            "doseWeightG": parseWeight(fDose),
+            "doseWeightG": ValueText.typedNumber(fDose),
             // Only the anchor is stored.
             "yieldValue": fYieldAnchor === "ratio"
-                ? ((parseFloat(fYieldRatio) || 0) > 0
-                   ? Math.max(RecipeContext.preferences.minRatio, Math.min(RecipeContext.preferences.maxRatio, parseFloat(fYieldRatio))) : 0)
-                : parseWeight(fYield),
-            "yieldMode": (fYieldAnchor === "ratio" && (parseFloat(fYieldRatio) || 0) > 0) ? "ratio"
-                       : (fYieldAnchor === "absolute" && parseWeight(fYield) > 0) ? "absolute"
+                ? (ValueText.typedNumber(fYieldRatio) > 0
+                   ? Math.max(RecipeContext.preferences.minRatio, Math.min(RecipeContext.preferences.maxRatio, ValueText.typedNumber(fYieldRatio))) : 0)
+                : ValueText.typedNumber(fYield),
+            "yieldMode": (fYieldAnchor === "ratio" && ValueText.typedNumber(fYieldRatio) > 0) ? "ratio"
+                       : (fYieldAnchor === "absolute" && ValueText.typedNumber(fYield) > 0) ? "absolute"
                        : "none",
             "notes": fNotes,
             "frozenDate": fFreeze ? (fFrozenDate.length === 10 ? fFrozenDate : DateUtils.toIso()) : "",
@@ -2532,7 +2528,7 @@ DecenzaDialog {
                             inputMethodHints: Qt.ImhFormattedNumbersOnly
                             onTextEdited: {
                                 root.fYield = text
-                                root.fYieldAnchor = (parseFloat(text) || 0) > 0 ? "absolute" : "none"
+                                root.fYieldAnchor = ValueText.typedNumber(text) > 0 ? "absolute" : "none"
                                 if (root.fYieldAnchor === "none")
                                     root.fYieldRatio = ""
                                 root.syncDerivedBagYield()
@@ -2557,7 +2553,7 @@ DecenzaDialog {
                             inputMethodHints: Qt.ImhFormattedNumbersOnly
                             onTextEdited: {
                                 root.fYieldRatio = text
-                                root.fYieldAnchor = (parseFloat(text) || 0) > 0 ? "ratio" : "none"
+                                root.fYieldAnchor = ValueText.typedNumber(text) > 0 ? "ratio" : "none"
                                 if (root.fYieldAnchor === "none")
                                     root.fYield = ""
                                 root.syncDerivedBagYield()

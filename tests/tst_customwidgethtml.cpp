@@ -124,6 +124,8 @@ private slots:
     void recipeWaterPreviewPassesSelectedProfileRecommendation();
     void brewDialogAdoptsItsOwnSaveAndKeepsTheDraft();
     void stepEditorExitStartsFromAUsableValue();
+    void frameListEditsKeepTypedTextOnItsFrame();
+    void typedNumbersAcceptADecimalComma();
     void hotWaterAndFlushInputsStayBoundToSharedDrafts();
     void grindDialInUsesOneCombinedPreferenceRequest();
     void profileEditorsRetainDraftsAcrossActivation();
@@ -1619,6 +1621,9 @@ void TestCustomWidgetHtml::recipeWaterPreviewPassesSelectedProfileRecommendation
     const auto resolve = liftFunction(source, QStringLiteral("function resolveProfileObj("));
     QVERIFY(!resolve.isEmpty());
     QJSEngine engine;
+    engine.evaluate(liftFunction(readSource(QStringLiteral("/qml/components/ValueText.js")),
+                                 QStringLiteral("function typedNumber("))
+                    + QStringLiteral("\nvar ValueText = {typedNumber: typedNumber};"));
     const auto result = engine.evaluate(QStringLiteral(R"JS(
         var fProfileTitle = "Selected profile", fProfileYieldG = 0;
         var fProfileJson = '{"has_recommended_dose":true,"recommended_dose":19}';
@@ -2272,6 +2277,51 @@ void TestCustomWidgetHtml::stepEditorExitStartsFromAUsableValue()
     QVERIFY2(!result.isError(), qPrintable(result.toString()));
     QCOMPARE(result.toString(), QStringLiteral(
         R"([[true,"pressure_over",4],[true,"pressure_over",2.5],[true,"flow_over",6],[true,"flow_under",0]])"));
+}
+
+// A phone's keyboard holds the last typed word until Keyboard.commit().
+void TestCustomWidgetHtml::frameListEditsKeepTypedTextOnItsFrame()
+{
+    const QString page = readSource(SrcPath::kProfileEditorPage);
+    QString functions;
+    for (const char* name : {"changeSteps", "duplicateStep", "deleteStep", "moveStep"}) {
+        const QString function = liftFunction(page, QStringLiteral("function %1(").arg(QLatin1String(name)));
+        QVERIFY2(!function.isEmpty(), name);
+        functions += function + QLatin1Char('\n');
+    }
+    QJSEngine engine;
+    const auto result = engine.evaluate(functions + QStringLiteral(R"JS(
+        var typed, selectedStepIndex, profile;
+        var Keyboard = {commit: () => { if (typed) profile.steps[selectedStepIndex].name = typed; typed = ""; }};
+        var editorSession = {uploadProfile: () => Keyboard.commit()};
+        var AccessibilityManager = {enabled: false};
+        var TranslationManager = {translate: (key, fallback) => fallback};
+        function run(index, edit) {
+            typed = "typed";
+            selectedStepIndex = index;
+            profile = {steps: [{name: "A"}, {name: "B"}, {name: "C"}]};
+            edit();
+            return profile.steps.map(step => step.name).join() + " " + selectedStepIndex;
+        }
+        [run(1, () => moveStep(1)), run(1, () => moveStep(-1)), run(1, duplicateStep),
+         run(1, deleteStep), run(2, deleteStep)].join("; ");
+    )JS"));
+    QVERIFY2(!result.isError(), qPrintable(result.toString()));
+    QCOMPARE(result.toString(), QStringLiteral(
+        "A,C,typed 2; typed,A,C 0; A,typed,typed (copy),C 2; A,C 1; A,B 1"));
+}
+
+void TestCustomWidgetHtml::typedNumbersAcceptADecimalComma()
+{
+    QJSEngine engine;
+    const auto result = engine.evaluate(
+        liftFunction(readSource(QStringLiteral("/qml/components/ValueText.js")), QStringLiteral("function typedNumber("))
+        + QStringLiteral("; ['18,5', '18.5', '', '-2', undefined].map(typedNumber).join()"));
+    QCOMPARE(result.toString(), QStringLiteral("18.5,18.5,0,0,0"));
+    // The recipe and bag forms read every number field through it.
+    static const QRegularExpression bare(QStringLiteral(R"(parseFloat\((\w+Field\.text|newText|text|f[A-Z]\w+)\))"));
+    for (const char* form : {"/qml/pages/RecipeWizardPage.qml", "/qml/components/ChangeBeansDialog.qml"})
+        QVERIFY2(!readSource(QLatin1String(form)).contains(bare), form);
 }
 
 void TestCustomWidgetHtml::hotWaterAndFlushInputsStayBoundToSharedDrafts()

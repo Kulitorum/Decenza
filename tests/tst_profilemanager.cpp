@@ -727,21 +727,25 @@ private slots:
     // Files already on disk whose presets were left behind.
     void aPressureEditorEditKeepsTheTemperatureOfAProfileWithOldPresets_data() {
         QTest::addColumn<bool>("stepping");
+        QTest::addColumn<double>("laterC");
         QTest::addColumn<double>("lastFrameC");
-        QTest::newRow("saved over by Update Profile, up to 2.2.3") << true << 90.0;
-        QTest::newRow("de1app, temperature steps off") << false << 92.0;
+        QTest::newRow("saved over by Update Profile, up to 2.2.3") << true << 88.0 << 90.0;
+        QTest::newRow("de1app, temperature steps off") << false << 88.0 << 92.0;
+        // The switch also adds the 2 s first step (E61 espresso machine).
+        QTest::newRow("de1app, temperature steps on but equal") << true << 90.0 << 92.0;
     }
     void aPressureEditorEditKeepsTheTemperatureOfAProfileWithOldPresets() {
         QFETCH(bool, stepping);
+        QFETCH(double, laterC);
         QFETCH(double, lastFrameC);
         McpTestFixture f;
         QJsonObject obj{{"title", "Presets"}, {"legacy_profile_type", "settings_2a"},
                         {"espresso_temperature", 90.0}, {"target_weight", 36.0},
                         {"temp_steps_enabled", stepping},
-                        {"temperature_presets", QJsonArray{90.0, 88.0, 88.0, 88.0}}};
+                        {"temperature_presets", QJsonArray{90.0, laterC, laterC, laterC}}};
         Profile saved = Profile::fromJson(QJsonDocument(obj));
         saved.shiftTemperatureTo(92.0);
-        saved.setTemperaturePresets({90.0, 88.0, 88.0, 88.0});
+        saved.setTemperaturePresets({90.0, laterC, laterC, laterC});
         f.profileManager.loadProfileFromJson(saved.toJsonString());
         const auto frameTemperatures = [&] {
             const auto& steps = f.profileManager.currentProfile().steps();
@@ -753,6 +757,7 @@ private slots:
         params["targetWeight"] = 40.0;
         f.profileManager.uploadProfileFromParams(params);
         QCOMPARE(frameTemperatures(), QList<double>({92.0, lastFrameC}));
+        QCOMPARE(f.profileManager.currentProfile().steps().size(), saved.steps().size());
     }
 
     // === Signal emission ===
@@ -3182,9 +3187,6 @@ private slots:
             values.temperatureC = temperatureC;
             QCOMPARE(status(), BrewSettingsApplyStatus::Invalid);
         }
-        // A recipe's offset is added to whatever profile it names.
-        f.profileManager.armBrewTemperature(150.0);
-        QCOMPARE(f.settings.brew()->temperatureOverride(), 105.0);
         // A steam-only profile has no temperature: OK sends the 0 it opened with.
         loadDFlowProfile(f, "Steam only", 36.0, 0.0);
         values.temperatureC = 0.0;

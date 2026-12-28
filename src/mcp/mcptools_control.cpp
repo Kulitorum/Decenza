@@ -440,8 +440,8 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
                 result["error"] = "Settings not available";
                 return result;
             }
-            if (!args.contains("multiplier") || !args["multiplier"].isDouble()) {
-                result["error"] = "multiplier is required and must be a number";
+            if (!args.contains("multiplier")) {
+                result["error"] = "multiplier is required";
                 return result;
             }
             const double multiplier = args["multiplier"].toDouble();

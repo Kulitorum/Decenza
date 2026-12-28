@@ -206,7 +206,7 @@ T.Page {
                                 accessibleName: TranslationManager.translate("profileEditor.deleteFrameAccessible", "Delete selected frame")
                                 destructive: true
                                 enabled: profileEditorPage.selectedStepIndex >= 0 && profileEditorPage.profile && profileEditorPage.profile.steps.length > 1
-                                onClicked: profileEditorPage.deleteStep(profileEditorPage.selectedStepIndex)
+                                onClicked: profileEditorPage.deleteStep()
                             }
 
                             AccessibleButton {
@@ -214,7 +214,7 @@ T.Page {
                                 text: TranslationManager.translate("profileEditor.copyFrame", "Copy")
                                 accessibleName: TranslationManager.translate("profileEditor.duplicateFrameAccessible", "Duplicate selected frame")
                                 enabled: profileEditorPage.selectedStepIndex >= 0 && profileEditorPage.profile && profileEditorPage.profile.steps.length < 20
-                                onClicked: profileEditorPage.duplicateStep(profileEditorPage.selectedStepIndex)
+                                onClicked: profileEditorPage.duplicateStep()
                             }
 
                             StyledIconButton {
@@ -226,7 +226,7 @@ T.Page {
                                     return ""
                                 }
                                 enabled: profileEditorPage.selectedStepIndex > 0
-                                onClicked: profileEditorPage.moveStep(profileEditorPage.selectedStepIndex, profileEditorPage.selectedStepIndex - 1)
+                                onClicked: profileEditorPage.moveStep(-1)
                             }
 
                             StyledIconButton {
@@ -238,7 +238,7 @@ T.Page {
                                     return ""
                                 }
                                 enabled: profileEditorPage.selectedStepIndex >= 0 && profileEditorPage.selectedStepIndex < (profileEditorPage.profile ? profileEditorPage.profile.steps.length - 1 : 0)
-                                onClicked: profileEditorPage.moveStep(profileEditorPage.selectedStepIndex, profileEditorPage.selectedStepIndex + 1)
+                                onClicked: profileEditorPage.moveStep(1)
                             }
                         }
                     }
@@ -1057,98 +1057,6 @@ T.Page {
         }
     }
 
-    DecenzaDialog {
-        id: profileNameDialog
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        width: Theme.scaled(400)
-        modal: true
-        padding: 0
-
-        background: Rectangle {
-            color: Theme.surfaceColor
-            radius: Theme.cardRadius
-            border.width: 1
-            border.color: Theme.borderColor
-        }
-
-        contentItem: ColumnLayout {
-            spacing: 0
-
-            Text {
-                text: TranslationManager.translate("profileEditor.editProfileName", "Edit Profile Name")
-                font: Theme.titleFont
-                color: Theme.textColor
-                Accessible.ignored: true
-                Layout.fillWidth: true
-                Layout.topMargin: Theme.scaled(20)
-                Layout.leftMargin: Theme.scaled(20)
-                Layout.rightMargin: Theme.scaled(20)
-            }
-
-            StyledTextField {
-                id: nameField
-                Accessible.name: TranslationManager.translate("profileEditor.profileName", "Profile name")
-                Layout.fillWidth: true
-                Layout.leftMargin: Theme.scaled(20)
-                Layout.rightMargin: Theme.scaled(20)
-                Layout.topMargin: Theme.scaled(10)
-                text: profileEditorPage.profile ? profileEditorPage.profile.title : ""
-                font: Theme.bodyFont
-                color: Theme.textColor
-                leftPadding: Theme.scaled(12)
-                rightPadding: Theme.scaled(12)
-                topPadding: Theme.scaled(12)
-                bottomPadding: Theme.scaled(12)
-                background: Rectangle {
-                    color: Theme.backgroundColor
-                    radius: Theme.scaled(4)
-                    border.color: nameField.activeFocus ? Theme.primaryColor : Theme.textSecondaryColor
-                    border.width: 1
-                }
-                onAccepted: profileNameDialog.doSave()
-            }
-
-            RowLayout {
-                spacing: Theme.scaled(10)
-                Layout.fillWidth: true
-                Layout.leftMargin: Theme.scaled(20)
-                Layout.rightMargin: Theme.scaled(20)
-                Layout.topMargin: Theme.scaled(20)
-                Layout.bottomMargin: Theme.scaled(20)
-
-                AccessibleButton {
-                    text: TranslationManager.translate("profileEditor.cancel", "Cancel")
-                    accessibleName: TranslationManager.translate("profileEditor.cancelRename", "Cancel rename")
-                    Layout.fillWidth: true
-                    onClicked: profileNameDialog.close()
-                }
-
-                AccessibleButton {
-                    text: TranslationManager.translate("profileEditor.ok", "OK")
-                    accessibleName: TranslationManager.translate("profileEditor.confirmRename", "Confirm rename")
-                    Layout.fillWidth: true
-                    onClicked: profileNameDialog.doSave()
-                }
-            }
-        }
-
-        function doSave() {
-            Keyboard.commit()
-            if (profileEditorPage.profile && nameField.text.length > 0) {
-                profileEditorPage.profile.title = nameField.text
-                editorSession.uploadProfile()
-            }
-            profileNameDialog.close()
-        }
-
-        onOpened: {
-            nameField.text = profileEditorPage.profile ? profileEditorPage.profile.title : ""
-            nameField.selectAll()
-            nameField.forceActiveFocus()
-        }
-    }
-
     // Apply limit ranges to all steps (de1app apply_range_to_all_steps behavior)
     // Pressure-pump steps get the flow range limit; flow-pump steps get the pressure range limit
     function applyRangeToAllSteps() {
@@ -1201,49 +1109,41 @@ T.Page {
             popup: ""
         }
 
-        var insertIndex = selectedStepIndex >= 0 ? selectedStepIndex + 1 : profile.steps.length
-        profile.steps.splice(insertIndex, 0, newStep)
-        editorSession.uploadProfile()
-        selectedStepIndex = insertIndex
+        const at = selectedStepIndex >= 0 ? selectedStepIndex + 1 : profile.steps.length
+        changeSteps(at, () => profile.steps.splice(at, 0, newStep))
     }
 
-    function duplicateStep(index) {
-        if (!profile || index < 0 || index >= profile.steps.length) return
-        if (profile.steps.length >= 20) return  // DE1 max frames limit
-
-        var original = profile.steps[index]
-        var copy = JSON.parse(JSON.stringify(original))
-        copy.name = original.name + " " + TranslationManager.translate("visualizerImport.copySuffix", "(copy)")
-
-        profile.steps.splice(index + 1, 0, copy)
-        editorSession.uploadProfile()
-        selectedStepIndex = index + 1
-    }
-
-    function deleteStep(index) {
-        if (!profile || index < 0 || index >= profile.steps.length) return
-
-        profile.steps.splice(index, 1)
-
-        if (selectedStepIndex >= profile.steps.length) {
-            selectedStepIndex = profile.steps.length - 1
-        }
+    // Every change to the frame list. Typed text is written to profile.steps[selectedStepIndex],
+    // so take it in before the list moves under that index.
+    function changeSteps(selected, change) {
+        Keyboard.commit()
+        change()
+        selectedStepIndex = selected
         editorSession.uploadProfile()
     }
 
-    function moveStep(fromIndex, toIndex) {
-        if (!profile || fromIndex < 0 || fromIndex >= profile.steps.length) return
-        if (toIndex < 0 || toIndex >= profile.steps.length) return
+    function duplicateStep() {
+        const at = selectedStepIndex
+        changeSteps(at + 1, () => {
+            const copy = JSON.parse(JSON.stringify(profile.steps[at]))
+            copy.name += " " + TranslationManager.translate("visualizerImport.copySuffix", "(copy)")
+            profile.steps.splice(at + 1, 0, copy)
+        })
+    }
 
-        var step = profile.steps.splice(fromIndex, 1)[0]
-        profile.steps.splice(toIndex, 0, step)
-        editorSession.uploadProfile()
-        selectedStepIndex = toIndex
+    function deleteStep() {
+        const at = selectedStepIndex
+        changeSteps(Math.min(at, profile.steps.length - 2), () => profile.steps.splice(at, 1))
+    }
+
+    function moveStep(offset) {
+        const from = selectedStepIndex, to = from + offset
+        changeSteps(to, () => profile.steps.splice(to, 0, profile.steps.splice(from, 1)[0]))
 
         if (typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled) {
-            let name = step.name || TranslationManager.translate("profileEditor.unnamed", "unnamed")
-            let direction = toIndex < fromIndex ? TranslationManager.translate("profileEditor.left", "left") : TranslationManager.translate("profileEditor.right", "right")
-            AccessibilityManager.announce(TranslationManager.translate("profileEditor.movedFrame", "Moved %1 %2 to position %3 of %4").arg(name).arg(direction).arg(toIndex + 1).arg(profile.steps.length))
+            const name = profile.steps[to].name || TranslationManager.translate("profileEditor.unnamed", "unnamed")
+            const direction = offset < 0 ? TranslationManager.translate("profileEditor.left", "left") : TranslationManager.translate("profileEditor.right", "right")
+            AccessibilityManager.announce(TranslationManager.translate("profileEditor.movedFrame", "Moved %1 %2 to position %3 of %4").arg(name).arg(direction).arg(to + 1).arg(profile.steps.length))
         }
     }
 

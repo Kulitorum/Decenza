@@ -177,8 +177,7 @@ QString recipeArgsError(const QJsonObject& args)
         return "temperatureOverrideC was replaced by tempOffsetC — a SIGNED DELTA in Celsius against the recipe's profile (recipe-relative-temp-offset). Rejected rather than silently dropped: an absolute written into the delta field would corrupt the recipe's temperature.";
     // No real offset is this large, and every likely brew temperature is larger.
     constexpr double kMaxOffsetC = 50.0;
-    if (const QJsonValue offset = args.value("tempOffsetC");
-        !offset.isUndefined() && (!offset.isDouble() || qAbs(offset.toDouble()) > kMaxOffsetC))
+    if (qAbs(args.value("tempOffsetC").toDouble()) > kMaxOffsetC)
         return "tempOffsetC is a signed change in Celsius against the recipe's profile, such as -3, not an absolute temperature.";
     if (const QString retired = RecipeEditFields::retiredBeanKeyError(args.toVariantMap()); !retired.isEmpty())
         return retired;

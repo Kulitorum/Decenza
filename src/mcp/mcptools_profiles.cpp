@@ -510,27 +510,15 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
             // and is not a ProfileParams key, so the params path would report it
             // IGNORED. Clamped because Profile::setRecommendedDose is a bare
             // assignment.
-            //
-            // VALIDATED, not coerced: toDouble() answers 0 for a non-number, which
-            // clears the recommendation. normalizeArguments already coerces "18";
-            // what survives it ("heavy", null, an object) would silently delete
-            // the dose and report success.
             bool doseApplied = false;
             if (remaining.contains(QStringLiteral("dose"))) {
-                const QJsonValue raw = remaining.take(QStringLiteral("dose"));
-                if (!raw.isDouble()) {
-                    result["success"] = false;
-                    result["error"] = QStringLiteral(
-                        "'dose' must be a number in grams (0-100); 0 clears the "
-                        "recommendation. Received a value that is not numeric.");
-                    return result;
-                }
-                const double d = qBound(0.0, raw.toDouble(), 100.0);
-                if (!qFuzzyCompare(1.0 + d, 1.0 + raw.toDouble())) {
+                const double raw = remaining.take(QStringLiteral("dose")).toDouble();
+                const double d = qBound(0.0, raw, 100.0);
+                if (!qFuzzyCompare(1.0 + d, 1.0 + raw)) {
                     result["adjustedFields"] = QJsonArray{QStringLiteral("dose")};
                     result["adjustedNote"] =
                         QStringLiteral("dose %1 is outside 0-100 g and was clamped to %2.")
-                            .arg(raw.toDouble()).arg(d);
+                            .arg(raw).arg(d);
                 }
                 profileManager->setCurrentProfileRecommendedDose(d);
                 doseApplied = true;

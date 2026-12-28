@@ -124,13 +124,7 @@ private slots:
                  "the retired spelling was reported only in a sibling key");
     }
 
-    // `dose` is the one key read straight as a double rather than through
-    // toVariant(), and QJsonValue::toDouble() answers 0 for anything that is not
-    // a number — which setCurrentProfileRecommendedDose reads as "clear the
-    // recommendation". A stringified number is safe (normalizeArguments coerces
-    // "18" off the schema type, asserted below so the two layers stay honest
-    // about which one is doing the work); an unparseable one is not, and used to
-    // delete the profile's dose and report success.
+    // Read as 0, it would clear the recommendation and report success.
     void aNonNumericDoseIsRejectedRatherThanClearingTheRecommendation() {
         McpTestFixture f;
         registerProfileTools(&f.registry, &f.profileManager);
@@ -145,7 +139,6 @@ private slots:
         QCOMPARE(f.profileManager.profileRecommendedDose(), 19.0);
         QVERIFY(f.profileManager.profileHasRecommendedDose());
 
-        // A numeric string still works — the registry normalises it first.
         const QJsonObject ok = f.callTool(
             "profiles_edit_params",
             QJsonObject{{"dose", QStringLiteral("18")}, {"confirmed", true}});

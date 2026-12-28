@@ -218,7 +218,8 @@ bool ProfileEditModel::applyParams(Profile& profile, const QVariantMap& values,
         const bool tempsDiffer = !qFuzzyCompare(params.tempStart, params.tempPreinfuse)
             || !qFuzzyCompare(params.tempStart, params.tempHold)
             || !qFuzzyCompare(params.tempStart, params.tempDecline);
-        profile.setTempStepsEnabled(tempsDiffer);
+        // Equal temperatures leave it on, as in de1app: it also adds the 2 s first step.
+        profile.setTempStepsEnabled(profile.tempStepsEnabled() || tempsDiffer);
         profile.setEspressoHoldTime(params.holdTime);
         profile.setEspressoDeclineTime(params.simpleDeclineTime);
         if (type == QLatin1String("settings_2a")) {

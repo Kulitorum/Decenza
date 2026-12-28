@@ -56,3 +56,5 @@
 - [x] 3.42 Build, run the full suite, and check 3.40 in the running app (simulator).
 - [x] 3.43 Fix the audit findings on `d082fd959`: flow calibration sent with the profile, one name instead of two members for an interrupted drink profile, typed editor text kept, and recipe offsets refused or limited.
 - [x] 3.44 Build, run the full suite, and check 3.43 in the running app (simulator).
+- [x] 3.45 Fix the audit findings on `959b3ccbc`: one function for frame list edits, a shot replay without its profile refused, temperature steps kept as in de1app, tool argument types checked in the registry, a decimal comma read in the recipe and bag forms, the equipment tool on the app's own update, and the recipe baseline limited to the temperature range.
+- [x] 3.46 Build, run the full suite, and check 3.45 in the running app (simulator).

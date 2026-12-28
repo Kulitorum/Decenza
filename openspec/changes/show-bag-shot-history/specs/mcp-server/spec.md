@@ -55,3 +55,23 @@
 #### Scenario: Mixed with other parameters
 - **WHEN** a client sends `espressoTemperature` together with `pourFlow`
 - **THEN** the call returns an error and the profile is unchanged
+
+## ADDED Requirements
+
+### Requirement: Tool arguments have the type their schema declares
+Every tool SHALL accept a number sent as text and text sent as a number, and SHALL refuse any other value that is not of the declared number, integer, boolean or string type, with nothing written.
+
+#### Scenario: An empty dose
+- **WHEN** a client calls `recipe_update` with `doseG: null`
+- **THEN** the call returns an error naming `doseG` and the recipe keeps its dose
+
+#### Scenario: A grind sent as a number
+- **WHEN** a client sends the grind as `8.25` without quotes
+- **THEN** the grind is `8.25`
+
+### Requirement: An equipment edit over MCP reaches the app
+`equipment` action `update` SHALL use the app's own package update. When the edit moves the active package to a new id, that package SHALL become the active one.
+
+#### Scenario: New burrs on the active grinder
+- **WHEN** a client changes the burrs of the active package, which has shots
+- **THEN** the new package is active and the Equipment page shows it
