@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import Decenza
+import "TapFocus.js" as TapFocus
 
 // The search field shared by list pages and pickers: the field and its clear
 // button. The clear (×) sits inside the field; in accessibility mode
@@ -26,7 +27,7 @@ RowLayout {
     // Empties the field, IME preedit included, and reports the empty query.
     function clear() {
         input.clear()
-        input.focus = false
+        TapFocus.leaveField(function() { input.focus = false })
     }
 
     property string _lastQuery: ""

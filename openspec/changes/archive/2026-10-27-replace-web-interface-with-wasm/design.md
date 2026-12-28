@@ -626,6 +626,7 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/components/SuggestionField.qml` | 26 | native + Wasm | presentation; `PostShotReviewPage.qml` (26.3) |
 | `qml/components/SwipeableArea.qml` | 26 | native + Wasm | presentation; `PostShotReviewPage.qml` (26.3) |
 | `qml/components/SwitchEquipmentDialog.qml` | 26 | native + Wasm | presentation; `EquipmentPage.qml` (26.2) |
+| `qml/components/TapFocus.js` | 26 | native + Wasm | policy; `SearchField.qml`, `SharedSuggestionField.qml`, `BeanBaseSearchBar.qml`, `HideKeyboardButton.qml` (26), `main.qml` |
 | `qml/components/TastePicker.qml` | 26 | native + Wasm | presentation; `PostShotReviewPage.qml` (26.3) |
 | `qml/components/TempPickerDialog.qml` | 17 | native + Wasm | presentation; `TempQuickSelectItem.qml` (22.3) |
 | `qml/components/ThemeViewport.qml` | 26 | native + Wasm | state/style/interaction producer; `qml/main.qml` (16/24) |

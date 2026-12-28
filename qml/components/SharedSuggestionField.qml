@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
+import "TapFocus.js" as TapFocus
 
 // Host-specific buttons and the browse-all dialog come from a wrapper, via the signals below.
 Item {
@@ -75,10 +76,8 @@ Item {
         root.textEdited(selectedText)
         root.suggestionSelected(selectedText)
 
-        // QTBUG-146020: the iOS tap recognizer queues a focus-view read after dispatch
-        // (Qt 6.10.3 qtbase/src/plugins/platforms/ios/qiostextinputoverlay.mm:982).
-        // Defer focus to the non-input container so traversal can't pick another field.
-        Qt.callLater(function() {
+        // Focus the non-input container so traversal can't pick another field.
+        TapFocus.leaveField(function() {
             root.forceActiveFocus()
             root.keyboardHideRequested()
         })
@@ -87,7 +86,7 @@ Item {
     function openSuggestionsDialog() {
         root.isActivelyTyping = false
         suggestionPopup.close()
-        Qt.callLater(function() {
+        TapFocus.leaveField(function() {
             root.forceActiveFocus()
             root.keyboardHideRequested()
             root.browseRequested()

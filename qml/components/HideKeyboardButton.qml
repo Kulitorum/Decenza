@@ -1,5 +1,6 @@
 import QtQuick
 import Decenza
+import "TapFocus.js" as TapFocus
 
 // Circular button to dismiss the soft keyboard inside modal dialogs.
 // The global hide-keyboard button in main.qml is behind the modal overlay
@@ -39,10 +40,12 @@ Rectangle {
         onAccessibleClicked: {
             // Must clear focus BEFORE hiding keyboard, otherwise
             // KeyboardAwareContainer sees focus + no keyboard and reopens it
-            var window = root.Window.window
-            if (window && window.activeFocusItem)
-                window.activeFocusItem.focus = false
-            Keyboard.hide()
+            TapFocus.leaveField(function() {
+                var window = root.Window.window
+                if (window && window.activeFocusItem)
+                    window.activeFocusItem.focus = false
+                Keyboard.hide()
+            })
         }
     }
 }
