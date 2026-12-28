@@ -4,7 +4,7 @@ The warm-up countdown shows nothing when no recorded warm-up started within 10 �
 
 ## What Changes
 
-- With no similar warm-up, the countdown uses the coldest recorded one: the time it still needed when it passed the current temperature. Each warm-up saves a reading every 10 °C for this, so one cold start is enough to count down any warmer one.
+- With no similar warm-up, the countdown uses the latest colder one: the time it still needed when it passed the current temperature. Each warm-up saves a reading every 10 °C for this, so one cold start is enough to count down any warmer one.
 - A start more than 10 °C colder than every recorded one still shows no time. So does a wake with only warm-ups recorded before this change to go by, since those have no readings.
 
 ## Capabilities

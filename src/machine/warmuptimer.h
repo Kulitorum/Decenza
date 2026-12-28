@@ -8,7 +8,7 @@
 #include <optional>
 
 // Times each warm-up from waking to Ready, and counts down the next one from those that
-// started about as warm, or else from when the coldest one passed that temperature.
+// started about as warm, or else from when the latest colder one passed that temperature.
 class WarmupTimer : public QObject
 {
     Q_OBJECT

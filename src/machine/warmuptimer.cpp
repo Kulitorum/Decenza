@@ -24,9 +24,11 @@ std::optional<int> secondsFrom(double startC, const QVariantList& readings)
         const double toC = to["groupC"].toDouble();
         if (startC >= toC)
             continue;
+        if (startC < fromC)
+            return std::nullopt;  // the samples began too late to say
         const double fromSec = from["seconds"].toDouble();
         const double reachedSec = fromSec
-            + (to["seconds"].toDouble() - fromSec) * qMax(0.0, startC - fromC) / (toC - fromC);
+            + (to["seconds"].toDouble() - fromSec) * (startC - fromC) / (toC - fromC);
         return qRound(readings.first().toMap()["seconds"].toDouble()
                       + readings.last().toMap()["seconds"].toDouble() - reachedSec);
     }
@@ -37,19 +39,18 @@ std::optional<int> secondsFrom(double startC, const QVariantList& readings)
 std::optional<int> WarmupTimer::typicalSec(std::optional<double> startC)
 {
     QList<int> seconds;
-    QVariantMap coldest;
+    QVariantList colder;  // the latest colder warm-up's readings
     const QVariantList history = AppSettings().value(kHistoryKey).toList();
     for (const QVariant& entry : history) {
         const QVariantMap warmup = entry.toMap();
         const double pastStartC = warmup["startC"].toDouble();
         if (!startC || std::abs(pastStartC - *startC) <= kSimilarStartC)
             seconds.append(warmup["seconds"].toInt());
-        else if (pastStartC < *startC && warmup.contains("readings")
-                 && (coldest.isEmpty() || pastStartC < coldest["startC"].toDouble()))
-            coldest = warmup;
+        else if (pastStartC < *startC)
+            colder = warmup["readings"].toList();
     }
     if (seconds.isEmpty())
-        return startC ? secondsFrom(*startC, coldest["readings"].toList()) : std::nullopt;
+        return startC ? secondsFrom(*startC, colder) : std::nullopt;
     std::sort(seconds.begin(), seconds.end());
     return seconds.at(seconds.size() / 2);
 }

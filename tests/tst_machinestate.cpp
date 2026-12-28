@@ -1388,6 +1388,18 @@ private slots:
         }
         QCOMPARE(WarmupTimer::typicalSec(20.0), std::optional<int>(120));
         QVERIFY(!WarmupTimer::typicalSec(5.0));  // colder than any
+        QVERIFY(!WarmupTimer::typicalSec(50.0));  // the colder ones have no reading below 80 C
+
+        // Of two colder ones, the latest counts, though the other started colder.
+        for (const int readySec : {200, 100}) {
+            wake();
+            remainingAt(0, readySec == 200 ? 20.0 : 25.0);
+            remainingAt(10, 30.0);
+            remainingAt(50, 60.0);
+            remainingAt(readySec, 80.0);
+            ready();
+        }
+        QCOMPARE(WarmupTimer::typicalSec(60.0), std::optional<int>(60));
     }
 
     void controlContextChangesOnRawOperationAndConnectionBoundaries()
