@@ -30,6 +30,9 @@ src/mcp/
   mcptools_shots.cpp        — Shot history + feedback tools
   mcptools_profiles.cpp     — Profile management tools
   mcptools_settings.cpp     — Settings read/write tools
+  mcptools_bags.cpp         — Bag tools, over the bag and bean services
+  mcptools_equipment.cpp    — Equipment tool, over the equipment service
+  mcptools_recipes.cpp      — Recipe tools, over the recipe service
   mcptools_dialing.cpp      — Dial-in conversation tools (context bundle, suggest/apply changes)
 ```
 
@@ -391,7 +394,7 @@ by request), and the shared node through `ShotServerSettingsService`.
 | `bag` action=`list` | List coffee bags (inventory by default; `includeEmpty=true` adds bags marked empty). Each bag carries identity, `kind` ("coffee"/"tea", creation-time), freeze lifecycle, dose, a parsed `beanBase` snapshot, `isActive`, and — tea bags — the structured brewing fields (teaType, brewTemperatureC, leafGramsPer100Ml, steepTime). | read |
 | `bag` action=`select` | Set the active bag — what the next shot is pulled with (applies bean identity and available dose/yield defaults). `bagId: 0` clears the selection. | control |
 | `bag_extract_details` | Run the "Get info from page" AI extraction for a bag's URL and return the fields WITHOUT writing (`bag` action=update applies them). Reports stage (1 local fetch / 2 provider web-fetch fallback) + provider/model. Consumes provider tokens. Stays a separate tool: parsing a photographed label is a different job that happens to share the noun. | control |
-| `bag` action=`create` | Create an inventory bag; `kind` = coffee (default) \| tea, stamped at creation and immutable — the MCP counterpart of Add Coffee / Add Tea. Tea vocabulary only on tea bags; roastLevel only on coffee; non-empty obsolete bag equipment/grind fields are rejected. Accepts `beanBase` and every storage date; `inInventory:false` creates a finished bag, for a past shot's bean. NOT auto-activated (use action=select). | settings |
+| `bag` action=`create` | Create an inventory bag; `kind` = coffee (default) \| tea, stamped at creation and immutable — the MCP counterpart of Add Coffee / Add Tea. Tea vocabulary only on tea bags; roastLevel only on coffee; Accepts `beanBase` and every storage date; `inInventory:false` creates a finished bag, for a past shot's bean. NOT auto-activated (use action=select). | settings |
 | `bag` action=`update` | Update bag fields (metadata + freeze lifecycle + bean/tea details). Partial: only provided keys change; `""` clears a text/date field, `0` a number. `inInventory=false` = "Bag finished"; `beanBase` links a `bean_search` result (`{}` unlinks); setting `defrostDate` records a thaw; clearing `frozenDate` clears it. Dates are YYYY-MM-DD and never in the future (`CoffeeBag::lifecycleFieldError`). `kind` is NOT editable; tea vocabulary is rejected on coffee bags; grinder identity belongs to the equipment package. | settings |
 
 ### Equipment Packages (add-equipment-packages)
@@ -399,7 +402,7 @@ The grinder is a first-class, switchable **equipment package**. Its last grind a
 | Tool | Description | Category |
 |------|-------------|----------|
 | `equipment` action=`list` | List equipment packages. Each carries `id`, `name`, `grinderBrand/Model/Burrs`, `rpmAdjustable`, `inInventory`, last dial (`lastGrindSetting`/`lastRpm`), `shotCount`, and `isActive`. | read |
-| `equipment` action=`create` | Add a package from a grinder and/or basket identity (+ optional `name`, `puckPrep`) through `EquipmentStorage::createPackageStatic`, the Switch Equipment dialog's rule: identical gear returns the existing package with `created:false`, a taken name is refused. Not auto-selected. | settings |
+| `equipment` action=`create` | Add a package from a grinder and/or basket identity (+ optional `name`, `puckPrep`) through the equipment service, as the Switch Equipment dialog does: identical gear returns the existing package with `created:false`, a taken name is refused. Not auto-selected. | settings |
 | `equipment` action=`select` | Set the active equipment package — the grinder the next shot is ground on. Applies the package's grinder identity and last grind/RPM. | control |
 | `equipment` action=`update` | Edit a package's grinder identity (`grinderBrand/Model/Burrs`) and/or `name`. Partial; re-derives `rpmAdjustable`. Reference semantics (applies to referencing recipes). CHANGING a component on a package that has shots forks a new package (returned `package.id` differs) — recipes move to it, the shots stay on the old identity; filling in a component that was EMPTY is enrichment and edits in place. | settings |
 | `equipment` action=`merge` | Fold `sourcePackageId` into `targetPackageId`: shots and recipes move to the target, the target returns to inventory, the source is deleted. The repair for a grinder wrongly split in two. Destructive and not undoable — the user names both packages. | settings |
@@ -1375,7 +1378,7 @@ After this proposal landed, additional phases added scale tools, device tools, M
 
 ## Bean Base tools and fields
 
-- `bean_search` (read): searches the community coffee database via Visualizer's open canonical autocomplete (keyless, substring matching). Returns canonical entries (UUID shared with visualizer.coffee) enriched with origin/variety/process/roast level/tasting notes. `action=community` (with `roaster` + `coffee`) instead summarises Visualizer community shots for the bean through `CommunitySettingsClient` + `CommunityAggregator`: shot/user counts and the top liked profiles with `doseG`/`yieldG`/`ratio`/`timeSec` medians.
+- `bean_search` (read): the app's bean picker search: the user's bags (with a `bagId`), Visualizer's community database (keyless, substring), then past shots. `beanBase` on a row is the entry the `bag` tool takes. `action=community` (with `roaster` + `coffee`) instead summarises Visualizer community shots for the bean through the bean service: shot/user counts and the top liked profiles with `doseG`/`yieldG`/`ratio`/`timeSec` medians.
 - `shots_get_detail` / `shots_compare` emit a parsed `beanBase` object (the one in the bean values the shot recorded) when the shot's bean was linked; omitted otherwise.
 - `bag` action=create/update accepts a `beanBase` object (`{}` unlinks); a shot takes it by `bagId`.
 - The Bean Base API key is a sensitive credential and is NOT exposed via settings_get/settings_set.

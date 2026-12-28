@@ -151,9 +151,8 @@ public:
     // Archived = removed by the user (inInventory 0, no supersededBy); forks are not listed.
     void requestArchivedWithCompletion(QObject* context, InventoryCompletion completion);
 
-    // For writers that bypass the async methods: the MCP equipment tools write on
-    // their own withTempDb connection, and without this the Equipment page keeps
-    // offering a package a merge deleted. GUI thread, after the write commits.
+    // For a writer that bypasses the async methods on its own connection (the shot
+    // page's combined save). GUI thread, after the write commits.
     void notifyPackagesChangedExternally() { emit packagesChanged(); }
 
     // Async writes — all emit packagesChanged() on success.
@@ -172,6 +171,9 @@ public:
     // Back into inventory. Refused for a forked package ("notArchived").
     void requestRestorePackageWithCompletion(qint64 packageId, QObject* context,
                                              PackageUpdateCompletion completion);
+    // mergePackagesStatic, followed by the app: the completion's id is the survivor.
+    void requestMergePackagesWithCompletion(qint64 sourceId, qint64 targetId, QObject* context,
+                                            PackageUpdateCompletion completion);
     Q_INVOKABLE void requestTouchLastUsed(qint64 packageId);              // bump MRU (no signal)
     // Deletes only when no shot, recipe or superseded_by references the package;
     // the completion's success is false when references exist.

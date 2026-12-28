@@ -2022,7 +2022,8 @@ int main(int argc, char *argv[])
 #ifdef DECENZA_SIMULATOR
     NativeGHCSimulatorServiceSource ghcServiceSource(de1Device, nullptr);
 #endif
-    mcpServer.registerAllTools({&bagServiceSource, &recipeServiceSource, &recipeContextSource});
+    mcpServer.registerAllTools({&bagServiceSource, &recipeServiceSource, &recipeContextSource,
+                                &equipmentServiceSource, &beanUiServiceSource, &beanSearchServiceSource});
     mcpServer.registerAllResources();
     mcpServer.connectSseNotifications();
 

@@ -34,6 +34,6 @@ dedup/fork rules as grinder edits.
 ## merge
 
 Folds `sourcePackageId` into `targetPackageId`: the source's shots and recipes move across
-(`shotsMoved`, `recipesMoved`) and the source package is deleted. This is the repair for a package that was wrongly forked into two — the
+and the source package is deleted. This is the repair for a package that was wrongly forked into two — the
 `#1713` symptom, where an edit that only ADDED information created a second grinder identity.
 Irreversible, so it confirms first.

@@ -85,6 +85,9 @@ src/
 │   ├── mcptools_scale.*    # Scale tools
 │   ├── mcptools_settings.* # Settings tools
 │   ├── mcptools_dialing.*  # Dialing assistant tools
+│   ├── mcptools_bags.*     # Bag tools
+│   ├── mcptools_equipment.* # Equipment tool
+│   ├── mcptools_recipes.*  # Recipe tools
 │   ├── mcptools_write.*    # Write/update tools
 │   └── mcptools_agent.*    # Agent coordination tools
 ├── models/

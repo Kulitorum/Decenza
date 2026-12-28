@@ -254,15 +254,11 @@ public:
                 respond(a.handler(args));
                 return;
             }
+            // The argument check has already refused a word outside the list.
             QStringList valid;
             for (const McpToolAction& a : actions) valid << a.name;
-            QJsonObject err;
-            err["error"] = requested.isEmpty()
-                ? QStringLiteral("%1 requires an `action`. Valid actions: %2")
-                      .arg(name, valid.join(QStringLiteral(", ")))
-                : QStringLiteral("Unknown action \"%1\" for %2. Valid actions: %3")
-                      .arg(requested, name, valid.join(QStringLiteral(", ")));
-            respond(err);
+            respond(QJsonObject{{"error", QStringLiteral("%1 requires an `action`. Valid actions: %2")
+                                              .arg(name, valid.join(QStringLiteral(", ")))}});
         };
         m_tools[name] = tool;
     }
@@ -405,7 +401,7 @@ public:
             return {};
         }
         QString typeError;
-        const QJsonObject typed = typedArguments(arguments, tool.inputSchema, typeError);
+        const QJsonObject typed = checkedArguments(tool, arguments, typeError);
         return typeError.isEmpty() ? tool.handler(typed) : QJsonObject{{"error", typeError}};
     }
 
@@ -436,7 +432,7 @@ public:
             return false;
         }
         QString typeError;
-        const QJsonObject typed = typedArguments(arguments, tool.inputSchema, typeError);
+        const QJsonObject typed = checkedArguments(tool, arguments, typeError);
         if (typeError.isEmpty())
             tool.asyncHandler(typed, std::move(respond));
         else
@@ -451,6 +447,26 @@ public:
     }
 
 private:
+    // An argument the tool does not declare is refused: ignored, a misspelt or retired one would
+    // read as a change that was made.
+    static QJsonObject checkedArguments(const McpToolDefinition& tool, const QJsonObject& args, QString& error)
+    {
+        const QJsonObject properties = tool.inputSchema["properties"].toObject();
+        if (!properties.isEmpty() && !tool.inputSchema["additionalProperties"].toBool()) {
+            QStringList unknown;
+            for (const QString& key : args.keys())
+                if (!properties.contains(key))
+                    unknown << QLatin1Char('\'') + key + QLatin1Char('\'');
+            if (!unknown.isEmpty()) {
+                error = QStringLiteral("%1 does not take %2; nothing was changed. It takes: %3")
+                            .arg(tool.name, unknown.join(QStringLiteral(", ")),
+                                 properties.keys().join(QStringLiteral(", ")));
+                return {};
+            }
+        }
+        return typedArguments(args, tool.inputSchema, error);
+    }
+
     // The arguments as the types the schema declares. Clients send 18 as "18" and a grind of
     // 8.25 unquoted. A value of another type is refused: toDouble(), toString() and toObject()
     // read it as 0, "" or {}, which most fields take as "clear". So is a number outside the
@@ -491,8 +507,8 @@ private:
             if (const QStringList words = property["enum"].toVariant().toStringList(); ok && !words.isEmpty()) {
                 const qsizetype word = words.indexOf(value.toString(), 0, Qt::CaseInsensitive);
                 if (word < 0)
-                    error = QStringLiteral("'%1' must be one of: %2; nothing was changed.")
-                                .arg(it.key(), words.join(QStringLiteral(", ")));
+                    error = QStringLiteral("'%1' must be one of: %2; not \"%3\", so nothing was changed.")
+                                .arg(it.key(), words.join(QStringLiteral(", ")), value.toString());
                 else
                     value = words.at(word);
             }

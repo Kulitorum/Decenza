@@ -414,9 +414,13 @@ void NativeBagServiceSource::execute(QString requestId, QString operation, qint6
         return;
     }
     if (operation == QLatin1String("create")) {
-        if (bagId > 0 || !expectedEditable.isEmpty() || !validPatch(fields, true)
-            || !CoffeeBag::writeError({}, fields, QDate::currentDate()).isEmpty()) {
+        if (bagId > 0 || !expectedEditable.isEmpty() || !validPatch(fields, true)) {
             reject(QStringLiteral("invalidFields"));
+            return;
+        }
+        if (const QString refusal = CoffeeBag::writeError({}, fields, QDate::currentDate()); !refusal.isEmpty()) {
+            finishOperation(requestId, operation, bagId, false, {{QStringLiteral("refusal"), refusal}},
+                            QStringLiteral("invalidFields"));
             return;
         }
         m_storage.requestCreateBagWithCompletion(fields, this,

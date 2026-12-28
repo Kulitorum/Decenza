@@ -375,6 +375,7 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
         "Call profiles_get_params first to see which fields are available for the current editor type.",
         QJsonObject{
             {"type", "object"},
+            {"additionalProperties", true},  // unknown fields are listed in the reply
             {"properties", QJsonObject{
                 {"targetWeight", QJsonObject{{"type", "number"}, {"description", "Stop at weight (grams)"}}},
                 {"espressoTemperature", QJsonObject{{"type", "number"}, {"minimum", BrewTemperature::kMinC}, {"maximum", BrewTemperature::kMaxC},

@@ -145,7 +145,10 @@ private slots:
         const Profile p = Profile::loadFromFile(filePath);
         QVERIFY(p.isValid());
 
-        // Every key and value in the shipped file must survive load -> serialize.
+        // Every key and value in the shipped file must survive load -> serialize, but the
+        // brew temperature: de1app's may differ from the first step's, which is the one used.
+        onDisk[QStringLiteral("espresso_temperature")] = onDisk.value(QStringLiteral("steps"))
+            .toArray().first().toObject().value(QStringLiteral("temperature"));
         const QStringList lost = Profile::jsonParityErrors(onDisk, p.toJsonObject());
         QVERIFY2(lost.isEmpty(),
                  qPrintable(QFileInfo(filePath).fileName() + ": " + lost.join("; ")));
@@ -246,6 +249,18 @@ private slots:
                          "a default dose of 18 was promoted into a real recommendation");
             }
             legacyCmp.remove(QStringLiteral("recipe"));
+        }
+
+        // Transformation 3 — a stored brew temperature that disagrees with the steps gives
+        // way to the first step's, and so do the presets of a profile without stepping.
+        const QJsonValue firstC = produced.value(QStringLiteral("steps")).toArray().first()
+                                      .toObject().value(QStringLiteral("temperature"));
+        QCOMPARE(produced.value(QStringLiteral("espresso_temperature")), firstC);
+        legacyCmp.remove(QStringLiteral("espresso_temperature"));
+        if (simpleEditor && !profileJsonToBool(legacy.value(QStringLiteral("temp_steps_enabled")), false)) {
+            QCOMPARE(produced.value(QStringLiteral("temperature_presets")).toArray(),
+                     QJsonArray({firstC, firstC, firstC, firstC}));
+            legacyCmp.remove(QStringLiteral("temperature_presets"));
         }
 
         const QStringList lost = Profile::jsonParityErrors(legacyCmp, producedCmp);

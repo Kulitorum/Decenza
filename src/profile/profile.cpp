@@ -517,10 +517,10 @@ double Profile::espressoTemperature() const {
     return m_steps.isEmpty() ? m_temperaturePresets.first() : m_steps.first().temperature;
 }
 
-void Profile::setStoredPresets(QList<double> presets, double espressoTemperatureC) {
+void Profile::setStoredPresets(QList<double> presets, double temperatureC) {
     if (!m_tempStepsEnabled && isSimple())
         presets.clear();
-    presets.resize(4, espressoTemperatureC);
+    presets.resize(4, temperatureC);
     m_temperaturePresets = presets;
 }
 
@@ -843,11 +843,6 @@ Profile Profile::fromJson(const QJsonDocument& doc) {
     QString modeStr = obj["mode"].toString("frame_based");
     profile.m_mode = (modeStr == "direct") ? Mode::DirectControl : Mode::FrameBased;
 
-    QList<double> presets;
-    for (const auto& temp : obj["temperature_presets"].toArray())
-        presets.append(jsonToDouble(temp));
-    profile.setStoredPresets(presets, jsonToDouble(obj["espresso_temperature"], kDefaultTemperatureC));
-
     QJsonArray stepsArray = obj["steps"].toArray();
     for (const auto& stepVal : stepsArray) {
         const QJsonObject stepObj = stepVal.toObject();
@@ -859,6 +854,13 @@ Profile Profile::fromJson(const QJsonDocument& doc) {
         }
         profile.m_steps.append(ProfileFrame::fromJson(stepObj));
     }
+
+    // Steps in the file are what it brews, so its espresso_temperature counts only without them.
+    QList<double> presets;
+    for (const auto& temp : obj["temperature_presets"].toArray())
+        presets.append(jsonToDouble(temp));
+    profile.setStoredPresets(presets, profile.m_steps.isEmpty()
+        ? jsonToDouble(obj["espresso_temperature"], kDefaultTemperatureC) : profile.m_steps.first().temperature);
 
     // Built-in and legacy simple profiles store scalars, not frames. Through
     // regenerateSimpleFrames() so this cannot drift from activation.

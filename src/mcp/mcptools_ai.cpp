@@ -6,12 +6,8 @@
 #include "../ai/shotsummarizer.h"
 #include "../ai/aiprovider.h"
 #include "../controllers/maincontroller.h"
-#include "../network/beanbaseclient.h"
-#include "../network/beanbase_blob.h"
-#include "../core/pagefetchfailure.h"
 #include "../core/dbutils.h"
 #include "../history/shothistorystorage.h"
-#include "../history/coffeebagstorage.h"
 #include "../history/shotprojection.h"
 #include "../profile/profile.h"
 
@@ -33,15 +29,12 @@
 // OllamaProvider at 120s (LOCAL_ANALYSIS_TIMEOUT_MS); 135s adds a buffer.
 static constexpr int kAdvisorMcpTimeoutMs = 135 * 1000;
 
-class CommunitySettingsClient;
-void registerBeanSearchTool(McpToolRegistry* registry, BeanBaseClient* client,
-                            CommunitySettingsClient* community = nullptr);
 void registerAIConversationTools(McpToolRegistry* registry, AIManager* aiManager);
 
 namespace {
-void rejectAiEntry(const QString& kind, bool bag, const QString& reason, qint64 id = 0)
+void rejectAdvisor(const QString& reason, qint64 shotId = 0)
 {
-    AIOperationLog::begin(kind, bag, bag ? id : 0, bag ? 0 : id)->finish("rejected", reason);
+    AIOperationLog::begin("advisor", false, 0, shotId)->finish("rejected", reason);
 }
 }
 
@@ -72,7 +65,7 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
         },
         [mainController](const QJsonObject& args, std::function<void(QJsonObject)> respond) {
             if (!mainController || !mainController->aiManager()) {
-                if (!args.value("dryRun").toBool()) rejectAiEntry("advisor", false, "dependenciesUnavailable", args.value("shot_id").toInteger());
+                if (!args.value("dryRun").toBool()) rejectAdvisor("dependenciesUnavailable", args.value("shot_id").toInteger());
                 respond(QJsonObject{{"error", "AI advisor not available"}});
                 return;
             }
@@ -81,12 +74,12 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
 
             if (!dryRun) {
                 if (!ai->isConfigured()) {
-                    rejectAiEntry("advisor", false, "notConfigured", args.value("shot_id").toInteger());
+                    rejectAdvisor("notConfigured", args.value("shot_id").toInteger());
                     respond(QJsonObject{{"error", "AI provider not configured. Set provider + API key in app settings first."}});
                     return;
                 }
                 if (ai->isAnalyzing()) {
-                    rejectAiEntry("advisor", false, "busy", args.value("shot_id").toInteger());
+                    rejectAdvisor("busy", args.value("shot_id").toInteger());
                     respond(QJsonObject{{"error", "AI advisor busy with another request — try again in a moment."}});
                     return;
                 }
@@ -94,7 +87,7 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
 
             ShotHistoryStorage* shotHistory = mainController->shotHistory();
             if (!shotHistory || !shotHistory->isReady()) {
-                if (!dryRun) rejectAiEntry("advisor", false, "historyUnavailable", args.value("shot_id").toInteger());
+                if (!dryRun) rejectAdvisor("historyUnavailable", args.value("shot_id").toInteger());
                 respond(QJsonObject{{"error", "Shot history not available"}});
                 return;
             }
@@ -128,7 +121,7 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
                 }
 
                 if (resolvedShotId <= 0) {
-                    if (!dryRun) rejectAiEntry("advisor", false, "noShots");
+                    if (!dryRun) rejectAdvisor("noShots");
                     QMetaObject::invokeMethod(qApp, [respond]() {
                         respond(QJsonObject{{"error", "No shots available — record a shot before invoking the advisor."}});
                     }, Qt::QueuedConnection);
@@ -159,12 +152,12 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
                     [aiPtr, shot, dryRun, userPromptOverride, systemPromptOverride,
                      resolvedShotId, blocks, respond]() {
                     if (!aiPtr) {
-                        if (!dryRun) rejectAiEntry("advisor", false, "managerDestroyed", resolvedShotId);
+                        if (!dryRun) rejectAdvisor("managerDestroyed", resolvedShotId);
                         respond(QJsonObject{{"error", "App shut down before advisor call could start"}});
                         return;
                     }
                     if (!shot.isValid()) {
-                        if (!dryRun) rejectAiEntry("advisor", false, "shotUnavailable", resolvedShotId);
+                        if (!dryRun) rejectAdvisor("shotUnavailable", resolvedShotId);
                         respond(QJsonObject{{"error", QString("Shot not found: %1").arg(resolvedShotId)}});
                         return;
                     }
@@ -174,7 +167,7 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
 
                     // The user may have started an in-app advisor call meanwhile.
                     if (!dryRun && aiLive->isAnalyzing()) {
-                        rejectAiEntry("advisor", false, "busy", resolvedShotId);
+                        rejectAdvisor("busy", resolvedShotId);
                         respond(QJsonObject{{"error", "AI advisor busy with another request — try again in a moment."}});
                         return;
                     }
@@ -202,7 +195,7 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
                         // is built here on the main thread.
                         QJsonObject userPromptObj = aiLive->buildUserPromptObjectForShot(shot);
                         if (userPromptObj.isEmpty()) {
-                            if (!dryRun) rejectAiEntry("advisor", false, "contextUnavailable", resolvedShotId);
+                            if (!dryRun) rejectAdvisor("contextUnavailable", resolvedShotId);
                             respond(QJsonObject{{"error", "Failed to assemble shot summary for shot " + QString::number(resolvedShotId)}});
                             return;
                         }
@@ -336,242 +329,8 @@ void registerAITools(McpToolRegistry* registry, MainController* mainController)
         },
         "control");
 
-    // The "Get info from page" pipeline (add-recipe-wizard-tea). Stage 2 is the
-    // provider fetching the URL itself (JS-rendered shops). Lives here, not in
-    // mcptools_write.cpp, so the write-tools test binary needs no
-    // AIManager/BeanBaseClient moc symbols.
-    registry->registerAsyncTool(
-        "bag_extract_details",
-        "Run the AI page extraction for a bag's product URL and return the extracted fields "
-        "WITHOUT writing them (use bag_update to apply). Response reports the stage that ran "
-        "(1 = local fetch, 2 = provider-side fetch), the provider/model, and applied/corrections. "
-        "A bag with no usable link (absent or known dead) gets a product-page search instead, "
-        "returned as suggestedUrl and never stored. Consumes provider tokens.",
-        QJsonObject{
-            {"type", "object"},
-            {"properties", QJsonObject{
-                {"bagId", QJsonObject{{"type", "integer"}, {"description", "Bag ID (from bag_list); its link is the page"}}},
-                {"url", QJsonObject{{"type", "string"}, {"description", "Override URL (defaults to the bag's link)"}}}
-            }},
-            {"required", QJsonArray{"bagId"}}
-        },
-        [mainController](const QJsonObject& args, std::function<void(QJsonObject)> respond) {
-            AIManager* aiManager = mainController ? mainController->aiManager() : nullptr;
-            BeanBaseClient* beanbase = mainController ? mainController->beanbase() : nullptr;
-            CoffeeBagStorage* bagStorage = mainController ? mainController->bagStorage() : nullptr;
-            if (!bagStorage || !aiManager || !beanbase) {
-                rejectAiEntry("bagExtraction", true, "dependenciesUnavailable", args.value("bagId").toInteger());
-                respond(QJsonObject{{"error", "Extraction dependencies not available"}});
-                return;
-            }
-            if (!aiManager->isConfigured()) {
-                rejectAiEntry("bagExtraction", true, "notConfigured", args.value("bagId").toInteger());
-                respond(QJsonObject{{"error", "No AI provider configured"}});
-                return;
-            }
-            const qint64 bagId = args["bagId"].toInteger();
-            if (bagId <= 0) {
-                rejectAiEntry("bagExtraction", true, "invalidBagId", bagId);
-                respond(QJsonObject{{"error", "Valid bagId is required"}});
-                return;
-            }
-            const QString urlOverride = args["url"].toString().trimmed();
-
-            // Each STEP disarms after its first accept, and finish() severs all
-            // connections: the page-fetch signals are broadcast, so a concurrent
-            // fetch for the same key would otherwise re-fire a step.
-            struct ExtractState {
-                QString operationId;
-                QList<QMetaObject::Connection> conns;
-                QString url;
-                QString kind;
-                int stage = 1;
-                QString stage1Error;
-                qsizetype textChars = 0;
-                bool fetchArmed = false;    // pageTextReady/Failed accepted once
-                bool done = false;
-                // Bag context: what the apply rule WOULD write, and what the
-                // last rung searches for. Never written back.
-                QString blob;
-                QString roaster;
-                QString coffee;
-                AIManager* aiManager = nullptr;
-                bool searchingForPage = false;
-            };
-            auto st = std::make_shared<ExtractState>();
-            auto finish = [st](std::function<void()> reply) {
-                if (st->done) return;
-                st->done = true;
-                if (const auto operation = AIOperationLog::find(st->operationId))
-                    operation->finish(QStringLiteral("superseded"), QStringLiteral("consumerStoppedWaiting"));
-                for (const auto& c : st->conns)
-                    QObject::disconnect(c);
-                reply();
-            };
-
-            // Step 2a: local fetch succeeded -> stage-1 extraction. One-shot:
-            // disarm so a concurrent fetch of the same URL can't re-enter.
-            st->conns << QObject::connect(beanbase, &BeanBaseClient::pageTextReady, qApp,
-                [st, aiManager](const QString& url, const QString& text, const QString& operationId) {
-                    if (st->done || st->fetchArmed || url != st->url) return;
-                    st->fetchArmed = true;
-                    st->textChars = text.size();
-                    aiManager->extractCoffeeBagDetails(st->url, text, st->kind, operationId);
-                });
-
-            // Step 2b: local fetch failed -> provider-side web fetch, but only
-            // where PageFetchFailure says the provider may still read it (the
-            // in-app dialog's rule). Otherwise surface the stage-1 error.
-            st->conns << QObject::connect(beanbase, &BeanBaseClient::pageTextFailed, qApp,
-                [st, aiManager, finish, respond](const QString& url, const QString& error, const QString& operationId) {
-                    if (st->done || st->fetchArmed || url != st->url) return;
-                    st->fetchArmed = true;
-                    st->stage1Error = error;
-                    if (PageFetchFailure::providerFetchMayRead(error) && aiManager->supportsUrlExtraction()) {
-                        st->stage = 2;
-                        aiManager->extractCoffeeBagDetailsFromUrl(st->url, st->url, st->kind, operationId);
-                    } else if (PageFetchFailure::providerFetchMayRead(error)) {
-                        finish([respond, error]() { respond(QJsonObject{{"error",
-                            QString("Page fetch failed (%1: empty, or the site refused the request) and "
-                                    "the configured provider has no web-fetch tool for the stage-2 fallback").arg(error)}}); });
-                    } else {
-                        finish([respond, error]() { respond(QJsonObject{{"error",
-                            QString("Page fetch failed: %1").arg(error)}}); });
-                    }
-                });
-
-            // Terminal: extraction completed / failed (token = the URL).
-            st->aiManager = aiManager;
-            // The last rung's terminal: hand the URL back, never store it.
-            st->conns << QObject::connect(aiManager, &AIManager::productPageFound, qApp,
-                [st, finish, respond](const QString& token, const QString& url) {
-                    if (st->done || !st->searchingForPage || token != st->url) return;
-                    finish([respond, url]() {
-                        respond(QJsonObject{
-                            {"suggestedUrl", url},
-                            {"hint", "Not stored. Re-run with url=<that URL> to extract from it, "
-                                     "or bag action=update link=<that URL> to keep it."}});
-                    });
-                });
-            st->conns << QObject::connect(aiManager, &AIManager::productPageSearchFailed, qApp,
-                [st, finish, respond](const QString& token, const QString& error) {
-                    if (st->done || !st->searchingForPage || token != st->url) return;
-                    finish([respond, error]() {
-                        respond(QJsonObject{{"error", error == QLatin1String("notFound")
-                            ? QString("No product page found for that coffee")
-                            : QString("Product-page search failed: %1").arg(error)}});
-                    });
-                });
-            st->conns << QObject::connect(aiManager, &AIManager::bagDetailsExtracted, qApp,
-                [st, aiManager, finish, respond](const QString& token, const QVariantMap& fields) {
-                    if (st->done || token != st->url) return;
-                    const auto outcome = BeanBaseBlob::applyExtraction(st->blob, fields);
-                    const QJsonObject result{
-                        {"stage", st->stage},
-                        {"provider", aiManager->selectedProvider()},
-                        {"model", aiManager->currentModelName()},
-                        {"kind", st->kind},
-                        {"url", st->url},
-                        // Advisory: what the shared apply rule would write to THIS bag.
-                        {"applied", QJsonObject::fromVariantMap(outcome.applied)},
-                        {"corrections", QJsonArray::fromVariantList(outcome.corrections)},
-                        {"stage1Error", st->stage1Error.isEmpty() ? QJsonValue() : QJsonValue(st->stage1Error)},
-                        {"pageTextChars", static_cast<qint64>(st->textChars)},
-                        {"fields", QJsonObject::fromVariantMap(fields)}};
-                    finish([respond, result]() { respond(result); });
-                });
-            st->conns << QObject::connect(aiManager, &AIManager::bagDetailsExtractionFailed, qApp,
-                [st, finish, respond](const QString& token, const QString& error) {
-                    if (st->done || token != st->url) return;
-                    const int stage = st->stage;
-                    // The stage-1 reason is the root cause of a stage-2 failure.
-                    QString msg = QString("Extraction failed at stage %1: %2").arg(stage).arg(error);
-                    if (stage == 2 && !st->stage1Error.isEmpty())
-                        msg += QString(" (stage 1: %1)").arg(st->stage1Error);
-                    finish([respond, msg]() { respond(QJsonObject{{"error", msg}}); });
-                });
-
-            // Step 1: resolve the bag on a background thread, NOT via bagReady:
-            // requestBag has two no-emit paths (uninitialized storage, DB open
-            // failure) that would hang the caller and leak the armed connections.
-            const QString dbPath = bagStorage->databasePath();
-            QThread* loadThread = QThread::create(
-                [st, beanbase, dbPath, bagId, urlOverride, finish, respond]() {
-                    CoffeeBag bag;
-                    const bool opened = withTempDb(dbPath, "mcp_extract_bag", [&](QSqlDatabase& db) {
-                        bag = CoffeeBagStorage::loadBagStatic(db, bagId);
-                    });
-                    QString link = urlOverride;
-                    QString deadLink;
-                    bool tea = false;
-                    if (opened && bag.isValid()) {
-                        tea = bag.isTea();
-                        if (link.isEmpty())
-                            link = QJsonDocument::fromJson(bag.beanBaseData.toUtf8())
-                                       .object().value(QStringLiteral("link")).toString();
-                        // A link known dead takes the search's route; an
-                        // explicit urlOverride is never second-guessed.
-                        if (urlOverride.isEmpty() && !link.isEmpty()
-                            && !BeanBaseBlob::linkIsUsable(bag.beanBaseData, link)) {
-                            deadLink = link;
-                            link.clear();
-                        }
-                    }
-                    QMetaObject::invokeMethod(qApp, [st, beanbase, opened, valid = bag.isValid(),
-                                                     tea, link, deadLink, finish, respond, bagId,
-                                                     blob = bag.beanBaseData,
-                                                     roaster = bag.roasterName,
-                                                     coffee = bag.coffeeName]() {
-                        st->blob = blob;
-                        st->roaster = roaster;
-                        st->coffee = coffee;
-                        if (!opened) {
-                            rejectAiEntry("bagExtraction", true, "databaseUnavailable", bagId);
-                            finish([respond]() { respond(QJsonObject{{"error", "Could not open bag database"}}); });
-                            return;
-                        }
-                        if (!valid) {
-                            rejectAiEntry("bagExtraction", true, "bagUnavailable", bagId);
-                            finish([respond]() { respond(QJsonObject{{"error", "Bag not found"}}); });
-                            return;
-                        }
-                        if (link.isEmpty()) {
-                            // The last rung: the provider FINDS the page and the
-                            // URL is handed back, never stored — a model's guess
-                            // becomes a bag's link only when a person says so.
-                            AIManager* ai = st->aiManager;
-                            if (ai && ai->isConfigured() && ai->supportsProductPageSearch()
-                                && !st->roaster.isEmpty() && !st->coffee.isEmpty()) {
-                                st->searchingForPage = true;
-                                st->operationId = ai->findProductPage(st->url = QStringLiteral("mcpfind:%1").arg(bagId),
-                                                    st->roaster, st->coffee,
-                                                    tea ? QStringLiteral("tea") : QStringLiteral("coffee"), bagId);
-                                return;
-                            }
-                            // Name which state: "no product URL" for a dead one
-                            // prescribes setting the URL already there.
-                            rejectAiEntry("bagExtraction", true, "noUsableLinkOrSearch", bagId);
-                            finish([respond, deadLink]() { respond(QJsonObject{{"error",
-                                deadLink.isEmpty()
-                                    ? QStringLiteral("Bag has no product URL (set one with bag_update link=...)")
-                                    : QStringLiteral("Bag's product URL is dead and no archived copy was found: %1 "
-                                                     "(replace it with bag_update link=...)").arg(deadLink)}}); });
-                            return;
-                        }
-                        st->url = link;
-                        st->kind = tea ? QStringLiteral("tea") : QStringLiteral("coffee");
-                        st->operationId = beanbase->fetchPageText(st->url, bagId);
-                    }, Qt::QueuedConnection);
-                });
-            QObject::connect(loadThread, &QThread::finished, loadThread, &QObject::deleteLater);
-            loadThread->start();
-        },
-        "control", McpTierNiche);
-
-    // Own translation units so tests can link them without this file's
+    // Its own translation unit so tests can link it without this file's
     // MainController/ShotHistoryStorage dependencies.
     registerAIConversationTools(registry, mainController ? mainController->aiManager() : nullptr);
 
-    registerBeanSearchTool(registry, mainController ? mainController->beanbase() : nullptr,
-                           mainController ? mainController->communitySettings() : nullptr);
 }

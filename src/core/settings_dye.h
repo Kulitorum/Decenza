@@ -100,9 +100,6 @@ public:
 
     // Non-owning; attached by MainController after storage init.
     void setEquipmentStorage(EquipmentStorage* storage);
-    // For a caller that wrote on its own connection and must notify the app
-    // (notifyPackagesChangedExternally). Null until setEquipmentStorage runs.
-    EquipmentStorage* equipmentStorage() const { return m_equipmentStorage; }
 
     QString dyeBeanBrand() const;
     void setDyeBeanBrand(const QString& value);

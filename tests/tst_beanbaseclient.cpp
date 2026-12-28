@@ -17,14 +17,7 @@
 #include "network/beanbaseclient.h"
 #include "helpers/diagnosticcapture.h"
 #include "network/beanbase_blob.h"
-#include "mcp/mcptoolregistry.h"
 
-
-// Registered standalone (mcptools_ai.cpp) precisely so this suite can drive
-// the bean_search gather bridge without a MainController.
-class CommunitySettingsClient;
-void registerBeanSearchTool(McpToolRegistry* registry, BeanBaseClient* client,
-                            CommunitySettingsClient* community = nullptr);
 
 // A body the image pipeline will accept as a picture: PNG magic plus whatever
 // the test wants to recognise on the way out. downloadBagImage refuses bytes
@@ -1611,7 +1604,7 @@ private slots:
         QVERIFY(!attrs.contains("link"));
         QCOMPARE(server.requestCount(), 0);  // no enrichment round-trip
 
-        // An entry with no descriptive values emits nothing (gather grace covers).
+        // An entry with no descriptive values emits nothing .
         QVariantMap bare;
         bare["id"] = "bare-1";
         bare["canonicalRoasterId"] = "roaster-uuid-1";
@@ -1619,87 +1612,6 @@ private slots:
         client.fetchCanonicalDetails(bare);
         QCoreApplication::sendPostedEvents(&client, QEvent::MetaCall);
         QCOMPARE(spy.count(), 1);  // still just the first emit
-    }
-
-    void beanSearchToolRespondsViaGraceWhenEnrichmentStalls() {
-        // A canonical result with NO descriptive fields means enrichment emits
-        // nothing — the tool must still respond, via the 4 s enrichment grace
-        // window, with identity-only results. Worst failure mode (hang) pinned
-        // to "responds with identity-only results".
-        FakeBeanBaseServer server;
-        server.respondWith("200 OK",
-            "{\"data\":[{\"id\":\"abc-123\",\"canonical_roaster_id\":\"r1\","
-            "\"canonical_roaster_name\":\"Prodigal Coffee\",\"name\":\"Milk Blend\"}]}");
-        BeanBaseClient client(&m_nam);
-        client.m_visualizerBaseUrl = server.baseUrl();
-
-        McpToolRegistry registry;
-        registerBeanSearchTool(&registry, &client);
-
-        QString error;
-        QJsonObject result;
-        bool responded = false;
-        registry.callAsyncTool("bean_search", QJsonObject{{"query", "milk blend"}}, 2, error,
-            [&](const QJsonObject& r) { result = r; responded = true; });
-        QVERIFY2(error.isEmpty(), qPrintable(error));
-
-        QElapsedTimer timer; timer.start();
-        while (!responded && timer.elapsed() < 8000)
-            QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-        QVERIFY(responded);
-        QCOMPARE(result["count"].toInt(), 1);
-        QCOMPARE(result["results"].toArray().first().toObject()["id"].toString(),
-                 QString("abc-123"));
-    }
-
-    void beanSearchToolReportsSupersededInsteadOfHanging() {
-        FakeBeanBaseServer server;
-        server.respondWith("200 OK", "{\"data\":[]}");
-        BeanBaseClient client(&m_nam);
-        client.m_visualizerBaseUrl = server.baseUrl();
-
-        McpToolRegistry registry;
-        registerBeanSearchTool(&registry, &client);
-
-        QString error;
-        QJsonObject result;
-        bool responded = false;
-        registry.callAsyncTool("bean_search", QJsonObject{{"query", "ethiopia"}}, 2, error,
-            [&](const QJsonObject& r) { result = r; responded = true; });
-        QVERIFY2(error.isEmpty(), qPrintable(error));
-
-        // A concurrent consumer (the Beans-page bar) displaces the debounced
-        // query before it is ever sent — the tool must NOT hang.
-        client.search("colombia");
-
-        QElapsedTimer timer; timer.start();
-        while (!responded && timer.elapsed() < 8000)
-            QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-        QVERIFY(responded);
-        QCOMPARE(result["status"].toString(), QString("superseded"));
-    }
-
-    void beanSearchCommunityActionWithoutClientReportsUnavailable() {
-        // Registered with no CommunitySettingsClient (the standalone/test wiring) →
-        // the community action degrades honestly; the default search action is
-        // unaffected (back-compat: {query} still searches, covered by the tests above).
-        BeanBaseClient client(&m_nam);
-        McpToolRegistry registry;
-        registerBeanSearchTool(&registry, &client);  // 2-arg → community == nullptr
-
-        QString error;
-        QJsonObject result;
-        bool responded = false;
-        registry.callAsyncTool("bean_search",
-            QJsonObject{{"action", "community"}, {"roaster", "Ritual"}, {"coffee", "Ethiopia"}},
-            2, error, [&](const QJsonObject& r) { result = r; responded = true; });
-        QVERIFY2(error.isEmpty(), qPrintable(error));
-
-        QElapsedTimer timer; timer.start();
-        while (!responded && timer.elapsed() < 2000)
-            QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-        QVERIFY(responded);
-        QCOMPARE(result["error"].toString(), QString("Community data not available"));
     }
 
     void blobHelpersDefineLinkedAndCanonicalId() {

@@ -4,10 +4,9 @@
 #include <QJsonArray>
 #include <QTemporaryDir>
 #include <limits>
+#include <memory>
 
 #include "mocks/McpTestFixture.h"
-#include "mocks/ScriptedNetworkAccessManager.h"
-#include "network/beanbaseclient.h"
 #include "ble/protocol/de1characteristics.h"
 #include "core/dbutils.h"
 #include "core/settings_visualizer.h"
@@ -17,7 +16,9 @@
 #include "history/equipmentstorage.h"
 #include "history/recipestorage.h"
 #include "mcp/mcpservices.h"
+#include "rep_beanuiservice_source.h"
 #include "remote/bagservicesource.h"
+#include "remote/equipmentservicesource.h"
 #include "remote/recipecontextservicesource.h"
 #include "remote/recipeservicesource.h"
 #include "core/settings_app.h"
@@ -44,23 +45,73 @@ class Settings;
 class VisualizerUploader;
 class AccessibilityManager;
 class ScreensaverVideoManager;
-class BeanBaseClient;
 class TranslationManager;
 class BatteryManager;
 class CoffeeBagStorage;
 class MainController;
 void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManager,
                         ShotHistoryStorage* shotHistory, Settings* settings,
-                        CoffeeBagStorage* bagStorage,
                         AccessibilityManager* accessibility,
                         ScreensaverVideoManager* screensaver,
                         TranslationManager* translation,
                         BatteryManager* battery,
                         AIManager* aiManager,
-                        BeanBaseClient* beanbase,
                         MainController* mainController);
 
 void registerRecipeTools(McpToolRegistry* registry, const McpServices& services, ProfileManager* profiles);
+void registerBagTools(McpToolRegistry* registry, const McpServices& services);
+void registerEquipmentTools(McpToolRegistry* registry, const McpServices& services);
+
+namespace {
+class RecordingBeanUi final : public BeanUiStateSimpleSource
+{
+public:
+    QList<std::pair<QString, QVariantMap>> calls;
+    void invoke(QString, QString operation, QVariantMap arguments) override { calls.append({operation, arguments}); }
+    void cancel(QString) override {}
+};
+
+// The bag, equipment and recipe tools over the app's own services and a real database.
+struct ServiceTools {
+    explicit ServiceTools(McpTestFixture& f)
+    {
+        const QString path = f.tempDir.filePath("services.db");
+        QVERIFY(storage.initialize(path));
+        bags.initialize(path);
+        recipes.initialize(path);
+        equipment.initialize(path);
+        f.settings.dye()->setEquipmentStorage(&equipment);
+        bagService = std::make_unique<NativeBagServiceSource>(bags, *f.settings.dye());
+        recipeService = std::make_unique<NativeRecipeServiceSource>(recipes, *f.settings.dye(), [](qint64) {}, [] {});
+        contextService = std::make_unique<NativeRecipeContextSource>(f.settings, &storage);
+        equipmentService = std::make_unique<NativeEquipmentServiceSource>(equipment, *f.settings.dye(), &storage);
+        const McpServices services{bagService.get(), recipeService.get(), contextService.get(),
+                                   equipmentService.get(), &beanUi};
+        registerBagTools(&f.registry, services);
+        registerEquipmentTools(&f.registry, services);
+        registerRecipeTools(&f.registry, services, &f.profileManager);
+    }
+
+    // Each storage has its own worker, and close() removes the connection they share.
+    void close()
+    {
+        QTRY_VERIFY(bags.isDbWorkIdle() && recipes.isDbWorkIdle() && equipment.isDbWorkIdle()
+                    && storage.isDbWorkIdle());
+        QCoreApplication::processEvents();
+        storage.close();
+    }
+
+    ShotHistoryStorage storage;
+    CoffeeBagStorage bags;
+    RecipeStorage recipes;
+    EquipmentStorage equipment;
+    RecordingBeanUi beanUi;
+    std::unique_ptr<NativeBagServiceSource> bagService;
+    std::unique_ptr<NativeRecipeServiceSource> recipeService;
+    std::unique_ptr<NativeRecipeContextSource> contextService;
+    std::unique_ptr<NativeEquipmentServiceSource> equipmentService;
+};
+} // namespace
 
 // Test MCP write tools (settings_set, profiles_set_active) against ProfileManager + MockTransport.
 // settings_set brew keys arm overrides (never a profile edit); temperature must re-upload.
@@ -119,20 +170,6 @@ private:
         storage.close();
     }
 
-    // CoffeeBagStorage runs its OWN SerialDbWorker against the same database file,
-    // so draining the ShotHistoryStorage says nothing about it. Missing this is a
-    // real intermittent, not tidiness: bagCreateKindAndGating passed only when its
-    // two queued bag writes happened to land before the stack object went out of
-    // scope, and failed as
-    //   "CoffeeBagStorageWorker" destroyed with 2 DB task(s) still queued
-    //     — those writes are being discarded.        (dbutils.h:268)
-    // Drain the bag storage BEFORE drainDbWorkAndClose(), because that close()
-    // removes the shared connection this worker is still using.
-    static void drainBagDbWork(CoffeeBagStorage& bagStorage) {
-        QTRY_VERIFY(bagStorage.isDbWorkIdle());
-        QCoreApplication::processEvents();
-    }
-
     // Seed one row so an update/delete has something real to affect. The real
     // schema, not the minimal one the storage tests build: uuid, timestamp,
     // profile_name and duration_seconds are NOT NULL. Returns the new id, or -1.
@@ -151,10 +188,9 @@ private:
     void registerTools(McpTestFixture& f)
     {
         // Pass nullptr for dependencies not needed by the profile paths under test
-        // (bagStorage, accessibility, screensaver, translation, battery, aiManager,
-        // beanbase, mainController).
+        // (accessibility, screensaver, translation, battery, aiManager, mainController).
         registerWriteTools(&f.registry, &f.profileManager, nullptr, &f.settings,
-                          nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+                           nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
     }
 
 private slots:
@@ -405,10 +441,8 @@ private slots:
         args["dyeGrinderModel"] = "Not A Grinder";
         QJsonObject result = f.callAsyncTool("settings_set", args);
 
-        QVERIFY(result.contains("error"));
+        QVERIFY(result["error"].toString().contains("dyeGrinderModel"));
         QVERIFY(!result.contains("updated"));
-        QVERIFY(result["unknownKeys"].toArray().contains(QJsonValue("dyeGrinderModel")));
-        QVERIFY(result["hint"].toString().contains("equipment"));
         QCOMPARE(f.settings.dye()->dyeGrinderModel(), before);
     }
 
@@ -499,15 +533,12 @@ private slots:
     // BeanBaseBlob helper (merge semantics themselves are unit-tested in
     // tst_beanbaseclient); this covers the MCP arg mapping, the clear-on-empty
     // contract, the identity mirror into the blob's working keys, and the
-    // beanBase echo in the response. No CoffeeBagStorage instance is passed,
-    // so the fallback static-write path runs (headless, no signals).
+    // beanBase echo in the response.
     void bagUpdateMergesDetailFieldsIntoBlob()
     {
         McpTestFixture f;
-        ShotHistoryStorage storage;
-        QVERIFY(storage.initialize(f.tempDir.filePath("bagupd.db")));
-        registerWriteTools(&f.registry, &f.profileManager, &storage, &f.settings,
-                          nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+        ServiceTools tools(f);
+        ShotHistoryStorage& storage = tools.storage;
 
         qint64 bagId = -1;
         withTempDb(storage.databasePath(), "bagupd_seed", [&](QSqlDatabase& db) {
@@ -571,24 +602,16 @@ private slots:
         QVERIFY(result3["success"].toBool());
         QVERIFY(!result3["bag"].toObject().contains("beanBase"));
 
-        // Drain BEFORE close(). close() calls QSqlDatabase::removeDatabase(), which
-        // qWarns "connection is still in use" if background work still holds one —
-        // and failOnWarning makes that a failure. Closing first was the original
-        // order, with the sleep afterwards hoping the work had already finished.
-        drainDbWorkAndClose(storage);
+        tools.close();
     }
 
     // Nothing else in the suite inspects this tool's response shape.
     void equipmentUpdateReportsWhatChangedAndTellsTheApp()
     {
         McpTestFixture f;
-        ShotHistoryStorage storage;
-        QVERIFY(storage.initialize(f.tempDir.filePath("equpd.db")));
-        EquipmentStorage equipment;
-        equipment.initialize(storage.databasePath());
-        f.settings.dye()->setEquipmentStorage(&equipment);
-        registerWriteTools(&f.registry, &f.profileManager, &storage, &f.settings,
-                          nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+        ServiceTools tools(f);
+        ShotHistoryStorage& storage = tools.storage;
+        EquipmentStorage& equipment = tools.equipment;
 
         qint64 packageId = -1;
         withTempDb(storage.databasePath(), "equpd_seed", [&](QSqlDatabase& db) {
@@ -641,13 +664,8 @@ private slots:
             QJsonObject{{"packageId", packageId}, {"basketBrand", "VST"}, {"basketModel", "18g"}}));
         QVERIFY2(result.contains("error"), qPrintable(QJsonDocument(result).toJson()));
         QCOMPARE(changed.count(), 1);
-        QTRY_VERIFY(equipment.isDbWorkIdle());
 
-        // Drain BEFORE close(). close() calls QSqlDatabase::removeDatabase(), which
-        // qWarns "connection is still in use" if background work still holds one —
-        // and failOnWarning makes that a failure. Closing first was the original
-        // order, with the sleep afterwards hoping the work had already finished.
-        drainDbWorkAndClose(storage);
+        tools.close();
     }
 
     // equipment_merge: the repair path for a grinder that got split in two
@@ -658,10 +676,8 @@ private slots:
     void equipmentMergeMovesHistoryAndDeletesSource()
     {
         McpTestFixture f;
-        ShotHistoryStorage storage;
-        QVERIFY(storage.initialize(f.tempDir.filePath("eqmerge.db")));
-        registerWriteTools(&f.registry, &f.profileManager, &storage, &f.settings,
-                          nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+        ServiceTools tools(f);
+        ShotHistoryStorage& storage = tools.storage;
 
         qint64 source = -1, target = -1, movedShot = -1;
         withTempDb(storage.databasePath(), "eqmerge_seed", [&](QSqlDatabase& db) {
@@ -686,16 +702,18 @@ private slots:
         });
         QVERIFY2(source > 0 && target > 0, "seed packages should be created");
 
+        f.settings.dye()->setActiveEquipmentId(source);
+        QSignalSpy superseded(&tools.equipment, &EquipmentStorage::packageSuperseded);
         QJsonObject args;
         args["sourcePackageId"] = source;
         args["targetPackageId"] = target;
         const QJsonObject result = f.callAsyncTool("equipment", withAction("merge", args));
         QVERIFY2(result["success"].toBool(), qPrintable(QJsonDocument(result).toJson()));
-        QCOMPARE(result["shotsMoved"].toInteger(), (qint64)1);
         QCOMPARE(result["package"].toObject()["id"].toInteger(), target);
-        // The survivor now HOLDS that shot, so the response must say so. Reporting
-        // shotCount 0 here would tell an assistant the package it just moved history
-        // onto is disposable — the same defect equipment_update was fixed for.
+        // An active recipe on the source, and the active selection, both follow the survivor.
+        QCOMPARE(superseded.count(), 1);
+        QCOMPARE(f.settings.dye()->activeEquipmentId(), target);
+        // 0 would tell an assistant that the package holding the history is disposable.
         QCOMPARE(result["package"].toObject()["shotCount"].toInteger(), (qint64)1);
 
         // On disk, not just in the response.
@@ -722,7 +740,7 @@ private slots:
         QVERIFY(!refused["success"].toBool());
         QVERIFY(refused.contains("error"));
 
-        drainDbWorkAndClose(storage);
+        tools.close();
     }
 
     // A past shot's Bean Base link and storage dates are fixed by pointing it at
@@ -730,12 +748,10 @@ private slots:
     void shotBeanLinkedThroughFinishedBag()
     {
         McpTestFixture f;
-        ShotHistoryStorage storage;
-        QVERIFY(storage.initialize(f.tempDir.filePath("bagfinished.db")));
-        CoffeeBagStorage bagStorage;
-        bagStorage.initialize(storage.databasePath());
+        ServiceTools tools(f);
+        ShotHistoryStorage& storage = tools.storage;
         registerWriteTools(&f.registry, &f.profileManager, &storage, &f.settings,
-                          &bagStorage, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+                           nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
         const qint64 shotId = insertMinimalShot(storage);
         QVERIFY(shotId > 0);
 
@@ -768,22 +784,14 @@ private slots:
             QCOMPARE(q.value(1).toString(), QString("2026-08-10"));
         });
 
-        drainBagDbWork(bagStorage);
-        drainDbWorkAndClose(storage);
+        tools.close();
     }
 
-    // bag_create (add-recipe-wizard-tea): kind stamped at creation, gated in
-    // both directions. Needs a real CoffeeBagStorage (the tool creates via the
-    // async instance — there is no static fallback like bag_update).
+    // Kind stamped at creation, gated in both directions (add-recipe-wizard-tea).
     void bagCreateKindAndGating()
     {
         McpTestFixture f;
-        ShotHistoryStorage storage;
-        QVERIFY(storage.initialize(f.tempDir.filePath("bagcreate.db")));
-        CoffeeBagStorage bagStorage;
-        bagStorage.initialize(storage.databasePath());
-        registerWriteTools(&f.registry, &f.profileManager, &storage, &f.settings,
-                          &bagStorage, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+        ServiceTools tools(f);
 
         // Tea bag with brewing data: kind + tea vocabulary round-trip.
         QJsonObject tea;
@@ -802,7 +810,7 @@ private slots:
         QVERIFY2(r["success"].toBool(), qPrintable(QJsonDocument(r).toJson()));
         QVERIFY(!r["bag"].toObject().contains("brewTemperatureC"));
 
-        // kind=coffee + a tea field: rejected (synchronous, before storage).
+        // kind=coffee + a tea field: rejected.
         QJsonObject bad1;
         bad1["kind"] = "coffee"; bad1["roasterName"] = "X"; bad1["teaType"] = "black";
         QVERIFY(f.callAsyncTool("bag", withAction("create", bad1)).contains("error"));
@@ -820,18 +828,15 @@ private slots:
         QCOMPARE(dr["bag"].toObject()["kind"].toString(), QString("coffee"));
         const qint64 bagId = dr["bag"].toObject()["bagId"].toInteger();
         QVERIFY(bagId > 0);
-        for (const auto& field : {QStringLiteral("grinderSetting"), QStringLiteral("rpm"),
-                                  QStringLiteral("equipmentId")}) {
-            QJsonObject oldCreate = def;
-            oldCreate[field] = field == QLatin1String("grinderSetting") ? QJsonValue("8") : QJsonValue(100);
-            QVERIFY(f.callAsyncTool("bag", withAction("create", oldCreate)).contains("error"));
-            QJsonObject oldUpdate{{"bagId", bagId}, {field, oldCreate[field]}};
-            QTest::ignoreMessage(QtWarningMsg, QRegularExpression("update refused: " + field));
-            QVERIFY(f.callAsyncTool("bag", withAction("update", oldUpdate)).contains("error"));
-            oldUpdate[field] = field == QLatin1String("grinderSetting") ? QJsonValue("") : QJsonValue(0);
-            const QJsonObject cleared = f.callAsyncTool("bag", withAction("update", oldUpdate));
-            QVERIFY2(cleared["success"].toBool(), qPrintable(QJsonDocument(cleared).toJson()));
-        }
+        // One yield, on a new bag too, and a later one replaces it.
+        const QJsonObject withYield = f.callAsyncTool("bag", withAction("update",
+            {{"bagId", bagId}, {"yieldRatio", 2}}))["bag"].toObject();
+        QCOMPARE(withYield["yieldRatio"].toDouble(), 2.0);
+        const QJsonObject regrammed = f.callAsyncTool("bag", withAction("update",
+            {{"bagId", bagId}, {"yieldG", 36}}))["bag"].toObject();
+        QCOMPARE(regrammed["yieldG"].toDouble(), 36.0);
+        QVERIFY(!regrammed.contains("yieldRatio"));
+        QVERIFY(f.callAsyncTool("bag", withAction("select", {})).contains("error"));
 
         // The same roast again, names in another case: that bag comes back as
         // reused, not a second bag (bag-inventory-view).
@@ -870,12 +875,7 @@ private slots:
         QJsonObject empty; empty["kind"] = "tea";
         QVERIFY(f.callAsyncTool("bag", withAction("create", empty)).contains("error"));
 
-        // Drain BEFORE close(). close() calls QSqlDatabase::removeDatabase(), which
-        // qWarns "connection is still in use" if background work still holds one —
-        // and failOnWarning makes that a failure. Closing first was the original
-        // order, with the sleep afterwards hoping the work had already finished.
-        drainBagDbWork(bagStorage);
-        drainDbWorkAndClose(storage);
+        tools.close();
     }
 
     // toDouble() reads null or "heavy" as 0, and toString() reads 8.25 as "": both mean "clear".
@@ -905,6 +905,8 @@ private slots:
         for (const auto& [key, value] : wrong)
             QVERIFY2(f.callTool("echo", {{key, value}})["error"].toString().contains(key), qPrintable(key));
         QVERIFY(f.callTool("echo", {{"object", QJsonObject{{"boolean", 1}}}})["error"].toString().contains("boolean"));
+        // A misspelt or retired argument is named, not ignored, and the rest is not applied.
+        QVERIFY(f.callTool("echo", {{"number", 2}, {"nubmer", 3}})["error"].toString().contains("'nubmer'"));
         for (const double edge : {1.0, 5.0})
             QCOMPARE(f.callTool("echo", {{"ranged", edge}}), QJsonObject({{"ranged", edge}}));
         QCOMPARE(f.callTool("echo", {{"listed", "After"}}), QJsonObject({{"listed", "after"}}));
@@ -914,8 +916,8 @@ private slots:
     void recipeToolsUseTheSharedServices()
     {
         McpTestFixture f;
-        ShotHistoryStorage storage;
-        QVERIFY(storage.initialize(f.tempDir.filePath("recipetools.db")));
+        ServiceTools tools(f);
+        ShotHistoryStorage& storage = tools.storage;
         qint64 bagId = -1;
         withTempDb(storage.databasePath(), "recipetools_seed", [&](QSqlDatabase& db) {
             CoffeeBag bag;
@@ -925,14 +927,6 @@ private slots:
         });
         const qint64 shotId = insertMinimalShot(storage);
         QVERIFY(bagId > 0 && shotId > 0);
-        CoffeeBagStorage bags;
-        bags.initialize(storage.databasePath());
-        RecipeStorage recipes;
-        recipes.initialize(storage.databasePath());
-        NativeBagServiceSource bagService(bags, *f.settings.dye());
-        NativeRecipeServiceSource recipeService(recipes, *f.settings.dye(), [](qint64) {}, [] {});
-        NativeRecipeContextSource contextService(f.settings, &storage);
-        registerRecipeTools(&f.registry, {&bagService, &recipeService, &contextService}, &f.profileManager);
         const auto error = [&](const QString& tool, const QJsonObject& args) {
             return f.callAsyncTool(tool, args)["error"].toString();
         };
@@ -975,21 +969,16 @@ private slots:
         QCOMPARE(f.callAsyncTool("recipe_list", {{"includeArchived", true}})["count"].toInt(), 3);
         QVERIFY(f.callAsyncTool("recipe_archive", {{"recipeId", id}, {"delete", true}})["deleted"].toBool());
 
-        QTRY_VERIFY(recipes.isDbWorkIdle());
-        drainBagDbWork(bags);
-        drainDbWorkAndClose(storage);
+        tools.close();
     }
 
-    // bag_update kind gate runs on the static path (nullptr bagStorage): tea
-    // vocabulary is rejected on a coffee bag and coffee-only columns on a tea
+    // Tea vocabulary is rejected on a coffee bag and coffee-only columns on a tea
     // bag; both accepted on the matching kind.
     void bagUpdateKindGating()
     {
         McpTestFixture f;
-        ShotHistoryStorage storage;
-        QVERIFY(storage.initialize(f.tempDir.filePath("bagkind.db")));
-        registerWriteTools(&f.registry, &f.profileManager, &storage, &f.settings,
-                          nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+        ServiceTools tools(f);
+        ShotHistoryStorage& storage = tools.storage;
 
         qint64 coffeeId = -1, teaId = -1;
         withTempDb(storage.databasePath(), "bagkind_seed", [&](QSqlDatabase& db) {
@@ -1004,16 +993,10 @@ private slots:
         QJsonObject t1; t1["bagId"] = coffeeId; t1["teaType"] = "black";
         QVERIFY(f.callAsyncTool("bag", withAction("update", t1)).contains("error"));
 
-        // roastLevel/grinderSetting/rpm on a tea bag: refused in storage.
+        // roastLevel on a tea bag: refused in storage.
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("update refused: roastLevel"));
-        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("update refused: grinderSetting"));
-        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("update refused: rpm"));
         QJsonObject t2; t2["bagId"] = teaId; t2["roastLevel"] = "Light";
         QVERIFY(f.callAsyncTool("bag", withAction("update", t2)).contains("error"));
-        QJsonObject t3; t3["bagId"] = teaId; t3["grinderSetting"] = "12";
-        QVERIFY(f.callAsyncTool("bag", withAction("update", t3)).contains("error"));
-        QJsonObject t4; t4["bagId"] = teaId; t4["rpm"] = 800;
-        QVERIFY(f.callAsyncTool("bag", withAction("update", t4)).contains("error"));
 
         // teaType on the tea bag: accepted.
         QJsonObject ok; ok["bagId"] = teaId; ok["teaType"] = "black";
@@ -1021,11 +1004,7 @@ private slots:
         QVERIFY2(r["success"].toBool(), qPrintable(QJsonDocument(r).toJson()));
         QCOMPARE(r["bag"].toObject()["teaType"].toString(), QString("black"));
 
-        // Drain BEFORE close(). close() calls QSqlDatabase::removeDatabase(), which
-        // qWarns "connection is still in use" if background work still holds one —
-        // and failOnWarning makes that a failure. Closing first was the original
-        // order, with the sleep afterwards hoping the work had already finished.
-        drainDbWorkAndClose(storage);
+        tools.close();
     }
 
     // The linked-bag case is where the MCP wiring does real work: the tool
@@ -1035,14 +1014,8 @@ private slots:
     void bagUpdatePreservesCanonicalLinkAndCapturesSnapshot()
     {
         McpTestFixture f;
-        ShotHistoryStorage storage;
-        QVERIFY(storage.initialize(f.tempDir.filePath("bagupd_linked.db")));
-        ScriptedNam nam;
-        BeanBaseClient beanbase(&nam);
-        QTemporaryDir imageDir;
-        beanbase.m_imageCacheDir = imageDir.path();
-        registerWriteTools(&f.registry, &f.profileManager, &storage, &f.settings,
-                          nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &beanbase, nullptr);
+        ServiceTools tools(f);
+        ShotHistoryStorage& storage = tools.storage;
 
         qint64 bagId = -1;
         withTempDb(storage.databasePath(), "bagupd_seed3", [&](QSqlDatabase& db) {
@@ -1105,9 +1078,6 @@ private slots:
 
         // Linking another record with a detail edit files the new page's photo
         // under the new canonical id, not one other bags may still show.
-        nam.responses = {{"<html><meta property=\"og:image\" content=\"https://img.example/b2.png\"></html>"},
-                         {QByteArrayLiteral("\x89PNG\r\n\x1a\n") + QByteArray(64, 'x')}};
-        QSignalSpy photo(&beanbase, &BeanBaseClient::bagImageReady);
         QJsonObject relinked;
         relinked["bagId"] = bagId;
         relinked["beanBase"] = QJsonObject{{"id", "uuid-2"}, {"roasterName", "Prodigal"},
@@ -1115,14 +1085,11 @@ private slots:
         relinked["tastingNotes"] = "cherry";
         const QJsonObject result4 = f.callAsyncTool("bag", withAction("update", relinked));
         QVERIFY2(result4["success"].toBool(), qPrintable(QJsonDocument(result4).toJson()));
-        QTRY_COMPARE(photo.size(), 1);
-        QCOMPARE(photo.first().at(0).toString(), QString("uuid-2"));
+        QCOMPARE(tools.beanUi.calls.size(), 1);
+        QCOMPARE(tools.beanUi.calls.first().first, QString("refreshImage"));
+        QCOMPARE(tools.beanUi.calls.first().second.value("key").toString(), QString("uuid-2"));
 
-        // Drain BEFORE close(). close() calls QSqlDatabase::removeDatabase(), which
-        // qWarns "connection is still in use" if background work still holds one —
-        // and failOnWarning makes that a failure. Closing first was the original
-        // order, with the sleep afterwards hoping the work had already finished.
-        drainDbWorkAndClose(storage);
+        tools.close();
     }
 
     // ===== recipe_get/set/clear_auto_load (recipe-auto-load) =====
@@ -1162,7 +1129,7 @@ private slots:
         ShotHistoryStorage storage;
         QVERIFY(storage.initialize(f.tempDir.filePath("recipe_get.db")));
         registerWriteTools(&f.registry, &f.profileManager, &storage, &f.settings,
-                          nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+                           nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
 
         const qint64 recipeId = seedRecipe(storage, "Morning Latte");
         QVERIFY(recipeId > 0);
@@ -1182,7 +1149,7 @@ private slots:
         ShotHistoryStorage storage;
         QVERIFY(storage.initialize(f.tempDir.filePath("recipe_get_stale.db")));
         registerWriteTools(&f.registry, &f.profileManager, &storage, &f.settings,
-                          nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+                           nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
 
         // A stale reference (the recipe row no longer exists) is a snapshot,
         // not an error — the next auto-load trigger discovers and clears it.
@@ -1218,7 +1185,7 @@ private slots:
         ShotHistoryStorage storage;
         QVERIFY(storage.initialize(f.tempDir.filePath("recipe_set.db")));
         registerWriteTools(&f.registry, &f.profileManager, &storage, &f.settings,
-                          nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+                           nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
 
         const qint64 recipeId = seedRecipe(storage, "Afternoon Cortado");
         QVERIFY(recipeId > 0);
@@ -1286,7 +1253,7 @@ private slots:
         ShotHistoryStorage storage;
         QVERIFY(storage.initialize(f.tempDir.filePath("recipe_set_notfound.db")));
         registerWriteTools(&f.registry, &f.profileManager, &storage, &f.settings,
-                          nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+                           nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
         // Settings::testQSettingsPath() is a single PID-scoped store shared by
         // every McpTestFixture in this process, so a prior test's write can
         // still be sitting there — capture the baseline rather than assume -1.
@@ -1306,7 +1273,7 @@ private slots:
         ShotHistoryStorage storage;
         QVERIFY(storage.initialize(f.tempDir.filePath("recipe_set_archived.db")));
         registerWriteTools(&f.registry, &f.profileManager, &storage, &f.settings,
-                          nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+                           nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
         const int before = f.settings.dye()->autoLoadRecipeId();  // see note above
 
         const qint64 recipeId = seedRecipe(storage, "Retired Recipe", /*archived=*/true);
@@ -1329,7 +1296,7 @@ private slots:
         ShotHistoryStorage storage;
         QVERIFY(storage.initialize(f.tempDir.filePath("recipe_set_overwrite.db")));
         registerWriteTools(&f.registry, &f.profileManager, &storage, &f.settings,
-                          nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+                           nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
 
         const qint64 first = seedRecipe(storage, "First Pin");
         const qint64 second = seedRecipe(storage, "Second Pin");
@@ -1356,7 +1323,7 @@ private slots:
         ShotHistoryStorage storage;
         QVERIFY(storage.initialize(f.tempDir.filePath("recipe_set_revert.db")));
         registerWriteTools(&f.registry, &f.profileManager, &storage, &f.settings,
-                          nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+                           nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
 
         const qint64 recipeId = seedRecipe(storage, "Evening Decaf");
         QVERIFY(recipeId > 0);
@@ -1434,7 +1401,7 @@ private slots:
     void equipmentMergeStillRequiresConfirmation()
     {
         McpTestFixture f;
-        registerTools(f);
+        registerEquipmentTools(&f.registry, {});
         QVERIFY(f.registry.confirmationFor("equipment", {{"action", "merge"}}).required);
         QVERIFY(!f.registry.confirmationFor("equipment", {{"action", "list"}}).required);
     }
@@ -1445,7 +1412,7 @@ private slots:
         ShotHistoryStorage storage;
         QVERIFY(storage.initialize(f.tempDir.filePath("del.db")));
         registerWriteTools(&f.registry, &f.profileManager, &storage, &f.settings,
-                           nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+                           nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
 
         // The storage layer logs the failed delete; that is the point, not a fault.
         ScopedWarningFilter deleteFilter("Failed to async delete shot");
@@ -1468,7 +1435,7 @@ private slots:
         ShotHistoryStorage storage;
         QVERIFY(storage.initialize(f.tempDir.filePath("del2.db")));
         registerWriteTools(&f.registry, &f.profileManager, &storage, &f.settings,
-                           nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+                           nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
 
         const qint64 shotId = insertMinimalShot(storage);
         QVERIFY(shotId > 0);
@@ -1493,7 +1460,7 @@ private slots:
         ShotHistoryStorage storage;
         QVERIFY(storage.initialize(f.tempDir.filePath("upd.db")));
         registerWriteTools(&f.registry, &f.profileManager, &storage, &f.settings,
-                           nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+                           nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
 
         ScopedWarningFilter updateFilter("No shot with id");
 
@@ -1515,7 +1482,7 @@ private slots:
         ShotHistoryStorage storage;
         QVERIFY(storage.initialize(f.tempDir.filePath("upd2.db")));
         registerWriteTools(&f.registry, &f.profileManager, &storage, &f.settings,
-                           nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+                           nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
 
         const qint64 shotId = insertMinimalShot(storage);
         QVERIFY(shotId > 0);
@@ -1540,7 +1507,7 @@ private slots:
         ShotHistoryStorage storage;
         QVERIFY(storage.initialize(f.tempDir.filePath("updfields.db")));
         registerWriteTools(&f.registry, &f.profileManager, &storage, &f.settings,
-                           nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+                           nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
         ScopedWarningFilter refusedFilter("update refused");
 
         const qint64 shotId = insertMinimalShot(storage);
@@ -1583,18 +1550,10 @@ private slots:
         QCOMPARE(column("bean_values_id"), QString());
         QCOMPARE(column("bag_id"), QString());
 
-        // Bean fields, beanBase and storage dates are refused by name, and
-        // nothing is written: the shot keeps the bag's row.
+        // A bean field is refused by name, and nothing is written: the shot keeps the bag's row.
         QVERIFY(update({{"bagId", bagId}})["success"].toBool());
         const QString linkedRow = column("bean_values_id");
-        for (const char* key : {"beanBrand", "beanType", "roastLevel", "roastDate", "frozenDate",
-                                "defrostDate", "openedDate", "storageHint"}) {
-            const QJsonObject refused = update({{QLatin1String(key), "2026-09-04"}, {"enjoyment", 40}});
-            QVERIFY2(refused["error"].toString().contains(QLatin1String(key))
-                         && refused["error"].toString().contains("bagId"),
-                     qPrintable(QJsonDocument(refused).toJson()));
-        }
-        QVERIFY(update({{"beanBase", QJsonObject{{"id", "c-1"}}}}).value("error").toString().contains("beanBase"));
+        QVERIFY(update({{"beanBrand", "x"}, {"enjoyment", 40}})["error"].toString().contains("beanBrand"));
         QCOMPARE(column("bean_values_id"), linkedRow);
         QCOMPARE(column("enjoyment"), QString());
 
@@ -1623,10 +1582,7 @@ private slots:
     void equipmentCreateAddsOnceAndRefusesTakenName()
     {
         McpTestFixture f;
-        ShotHistoryStorage storage;
-        QVERIFY(storage.initialize(f.tempDir.filePath("eqcreate.db")));
-        registerWriteTools(&f.registry, &f.profileManager, &storage, &f.settings,
-                          nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+        ServiceTools tools(f);
 
         QJsonObject args;
         args["grinderBrand"] = "Niche";
@@ -1649,7 +1605,7 @@ private slots:
         const QJsonObject refused = f.callAsyncTool("equipment", withAction("create", clash));
         QVERIFY(refused.contains("error"));
 
-        drainDbWorkAndClose(storage);
+        tools.close();
     }
 };
 

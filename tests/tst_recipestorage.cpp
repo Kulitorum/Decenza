@@ -3142,6 +3142,7 @@ private slots:
         const QString path = freshDbPath();
         qint64 usedId = 0;
         withRawDb(path, "life_setup", [&](QSqlDatabase& db) {
+            createMinimalShots(db);
             QVERIFY(RecipeStorage::ensureTableStatic(db));
             QVERIFY(ShotRowFixtures::createBagTables(db));
             Recipe used = sampleRecipe(); used.name = "Used";

@@ -1,11 +1,11 @@
 // MCP tools for recipes: thin calls to the recipe service the app's screens use.
 
+#include "mcpbagjson.h"
 #include "mcprecipejson.h"
 #include "mcpservices.h"
 #include "mcptoolregistry.h"
 #include "../controllers/profilemanager.h"
 #include "../core/recipeeditfields.h"
-#include "../core/yieldspec.h"
 #include "../history/recipestorage.h"
 #include "../profile/temperatureranges.h"
 #include "rep_bagservice_source.h"
@@ -19,7 +19,6 @@
 namespace {
 
 using McpRecipeJson::recipeToJson;
-using Respond = std::function<void(QJsonObject)>;
 
 QString compactJson(const QJsonObject& block)
 {
@@ -28,7 +27,7 @@ QString compactJson(const QJsonObject& block)
 
 // Runs one recipe service operation; `done` gets the result of a successful one.
 void runRecipeOperation(RecipeStateSource* recipes, const QString& operation, qint64 recipeId,
-                        const QVariantMap& fields, const QVariantMap& expected, const Respond& respond,
+                        const QVariantMap& fields, const QVariantMap& expected, const McpRespond& respond,
                         const std::function<QJsonObject(qint64, const QVariantMap&)>& done)
 {
     mcpCallService(recipes, &RecipeStateSource::operationCompleted,
@@ -39,14 +38,14 @@ void runRecipeOperation(RecipeStateSource* recipes, const QString& operation, qi
 }
 
 // The stored recipe, or an error to the caller.
-void withStoredRecipe(RecipeStateSource* recipes, qint64 recipeId, const Respond& respond,
+void withStoredRecipe(RecipeStateSource* recipes, qint64 recipeId, const McpRespond& respond,
                       const std::function<void(const QVariantMap&)>& done)
 {
     mcpCallService(recipes, &RecipeStateSource::recipeResult,
         [=](const QString& requestId) { recipes->requestRecipe(requestId, recipeId); },
         [=](qint64, const QVariantMap& recipe, const QString& reason) {
             if (recipe.isEmpty())
-                respond(QJsonObject{{"error", reason.isEmpty() ? QString("Recipe %1 not found").arg(recipeId)
+                respond(QJsonObject{{"error", reason == QLatin1String("notFound") ? QString("Recipe %1 not found").arg(recipeId)
                     : QString("Recipe %1 could not be read: %2").arg(recipeId).arg(reason)}});
             else
                 done(recipe);
@@ -55,7 +54,7 @@ void withStoredRecipe(RecipeStateSource* recipes, qint64 recipeId, const Respond
 
 // Storage drops an unknown bag and saves the rest, but here the bag is the only way to name
 // the bean, so say so instead.
-void withKnownBag(BagStateSource* bags, qint64 bagId, const Respond& respond, const std::function<void()>& done)
+void withKnownBag(BagStateSource* bags, qint64 bagId, const McpRespond& respond, const std::function<void()>& done)
 {
     if (bagId <= 0) {
         done();
@@ -90,7 +89,7 @@ QVariantMap recipeFieldsOver(const QVariantMap& stored, QVariantMap fields, Prof
 }
 
 void createRecipe(const McpServices& services, ProfileManager* profiles, const QVariantMap& fields,
-                  const Respond& respond)
+                  const McpRespond& respond)
 {
     QVariantMap blank = Recipe().editableSnapshot();
     blank.remove("archived");
@@ -102,17 +101,18 @@ void createRecipe(const McpServices& services, ProfileManager* profiles, const Q
     });
 }
 
-// Only keys present in `args` land in the map.
-QVariantMap recipeFieldsFromArgs(const QJsonObject& args)
+// Only keys present in `args` land in the map. False after answering the caller why not.
+bool recipeFieldsFromArgs(const QJsonObject& args, QVariantMap& fields, const McpRespond& respond)
 {
-    QVariantMap fields;
+    if (const QString error = McpBagJson::addYield(args, &fields); !error.isEmpty()) {
+        respond(QJsonObject{{"error", error}});
+        return false;
+    }
     if (args.contains("name"))
         fields.insert("name", args["name"].toString().trimmed());
-    // The retired bean keys go along so the service can say what replaced them.
-    for (const QString& key : QStringList{"profileTitle", "grindPinned", "drinkType"}
-                                  + RecipeEditFields::retiredBeanKeys()) {
-        if (args.contains(key))
-            fields.insert(key, args[key].toString());
+    for (const char* key : {"profileTitle", "grindPinned", "drinkType"}) {
+        if (args.contains(QLatin1String(key)))
+            fields.insert(QLatin1String(key), args[QLatin1String(key)].toString());
     }
     if (args.contains("bagId"))
         fields.insert("bagId", args["bagId"].toInteger());
@@ -122,31 +122,12 @@ QVariantMap recipeFieldsFromArgs(const QJsonObject& args)
         fields.insert("rpmPinned", args["rpmPinned"].toInteger());
     if (args.contains("doseG"))
         fields.insert("doseG", args["doseG"].toDouble());
-    // One value and its mode, so writing either key replaces the other. 0 clears it.
-    if (args.contains("yieldG")) {
-        const double g = args["yieldG"].toDouble();
-        fields.insert("yieldValue", g > 0 ? g : 0.0);
-        fields.insert("yieldMode", g > 0 ? QStringLiteral("absolute") : QStringLiteral("none"));
-    } else if (args.contains("yieldRatio")) {
-        const double ratio = args["yieldRatio"].toDouble();
-        fields.insert("yieldValue", ratio > 0 ? YieldSpec::clampRatio(ratio) : 0.0);
-        fields.insert("yieldMode", ratio > 0 ? QStringLiteral("ratio") : QStringLiteral("none"));
-    }
     if (args.contains("tempOffsetC"))
         fields.insert("tempOffsetC", args["tempOffsetC"].toDouble());
     if (args.contains("steam"))
         fields.insert("steamJson", compactJson(args["steam"].toObject()));
     if (args.contains("hotWater"))
         fields.insert("hotWaterJson", compactJson(McpRecipeJson::hotWaterBlockFromMcp(args["hotWater"].toObject())));
-    return fields;
-}
-
-// Refuses arguments that carry both yields, of which a recipe holds one.
-bool twoYields(const QJsonObject& args, const Respond& respond)
-{
-    if (!args.contains("yieldG") || !args.contains("yieldRatio"))
-        return false;
-    respond(QJsonObject{{"error", "Send yieldG or yieldRatio, not both: a recipe holds one of them"}});
     return true;
 }
 
@@ -221,7 +202,7 @@ void registerRecipeTools(McpToolRegistry* registry, const McpServices& services,
                 {"includeArchived", QJsonObject{{"type", "boolean"}}}
             }}
         },
-        [recipes, profiles](const QJsonObject& args, Respond respond) {
+        [recipes, profiles](const QJsonObject& args, McpRespond respond) {
             const bool includeArchived = args["includeArchived"].toBool();
             const auto answer = [=] {
                 if (!recipes->inventoryReady()) {
@@ -253,7 +234,7 @@ void registerRecipeTools(McpToolRegistry* registry, const McpServices& services,
             }},
             {"required", QJsonArray{"recipeId"}}
         },
-        [recipes, profiles](const QJsonObject& args, Respond respond) {
+        [recipes, profiles](const QJsonObject& args, McpRespond respond) {
             withStoredRecipe(recipes, args["recipeId"].toInteger(), respond, [=](const QVariantMap& recipe) {
                 respond(recipeToJson(recipe, recipes->activeRecipeId(), profiles));
             });
@@ -297,9 +278,10 @@ void registerRecipeTools(McpToolRegistry* registry, const McpServices& services,
             }},
             {"required", QJsonArray{"name"}}
         },
-        [services, profiles](const QJsonObject& args, Respond respond) {
-            if (!twoYields(args, respond))
-                createRecipe(services, profiles, recipeFieldsFromArgs(args), respond);
+        [services, profiles](const QJsonObject& args, McpRespond respond) {
+            QVariantMap fields;
+            if (recipeFieldsFromArgs(args, fields, respond))
+                createRecipe(services, profiles, fields, respond);
         },
         "settings", McpTierCore);
 
@@ -338,10 +320,10 @@ void registerRecipeTools(McpToolRegistry* registry, const McpServices& services,
             }},
             {"required", QJsonArray{"recipeId"}}
         },
-        [services, recipes, profiles](const QJsonObject& args, Respond respond) {
-            if (twoYields(args, respond))
+        [services, recipes, profiles](const QJsonObject& args, McpRespond respond) {
+            QVariantMap fields;
+            if (!recipeFieldsFromArgs(args, fields, respond))
                 return;
-            const QVariantMap fields = recipeFieldsFromArgs(args);
             withKnownBag(services.bags, fields.value("bagId").toLongLong(), respond, [=] {
                 withStoredRecipe(recipes, args["recipeId"].toInteger(), respond, [=](const QVariantMap& stored) {
                     runRecipeOperation(recipes, "update", stored.value("id").toLongLong(),
@@ -372,7 +354,7 @@ void registerRecipeTools(McpToolRegistry* registry, const McpServices& services,
             }},
             {"required", QJsonArray{"shotId", "name"}}
         },
-        [services, profiles](const QJsonObject& args, Respond respond) {
+        [services, profiles](const QJsonObject& args, McpRespond respond) {
             RecipeContextStateSource* context = services.recipeContext;
             mcpCallService(context, &RecipeContextStateSource::historyCompleted,
                 [=](const QString& requestId) {
@@ -410,7 +392,7 @@ void registerRecipeTools(McpToolRegistry* registry, const McpServices& services,
             }},
             {"required", QJsonArray{"recipeId", "name"}}
         },
-        [recipes, profiles](const QJsonObject& args, Respond respond) {
+        [recipes, profiles](const QJsonObject& args, McpRespond respond) {
             runRecipeOperation(recipes, "clone", args["recipeId"].toInteger(),
                 {{"name", args["name"].toString().trimmed()}}, {}, respond,
                 [=](qint64, const QVariantMap& clone) { return recipeToJson(clone, 0, profiles); });
@@ -433,7 +415,7 @@ void registerRecipeTools(McpToolRegistry* registry, const McpServices& services,
             }},
             {"required", QJsonArray{"recipeId"}}
         },
-        [recipes](const QJsonObject& args, Respond respond) {
+        [recipes](const QJsonObject& args, McpRespond respond) {
             const qint64 recipeId = args["recipeId"].toInteger();
             const auto done = [](const char* key) {
                 return [key](qint64 id, const QVariantMap&) { return QJsonObject{{key, true}, {"recipeId", id}}; };
@@ -465,7 +447,7 @@ void registerRecipeTools(McpToolRegistry* registry, const McpServices& services,
             }},
             {"required", QJsonArray{"recipeId"}}
         },
-        [recipes](const QJsonObject& args, Respond respond) {
+        [recipes](const QJsonObject& args, McpRespond respond) {
             runRecipeOperation(recipes, "activate", args["recipeId"].toInteger(), {}, {}, respond,
                 [](qint64 id, const QVariantMap&) { return QJsonObject{{"activated", true}, {"recipeId", id}}; });
         },

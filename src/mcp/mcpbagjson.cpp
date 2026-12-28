@@ -1,14 +1,13 @@
 #include "mcpbagjson.h"
 
-#include "../core/settings.h"
-#include "../core/settings_dye.h"
+#include "../core/yieldspec.h"
 #include "../history/coffeebagstorage.h"
 
 #include <QJsonDocument>
 
 namespace McpBagJson {
 
-QJsonObject bagToJson(const CoffeeBag& bag, Settings* settings)
+QJsonObject bagToJson(const CoffeeBag& bag, qint64 activeBagId)
 {
     QJsonObject obj;
     obj["bagId"] = bag.id;
@@ -47,8 +46,22 @@ QJsonObject bagToJson(const CoffeeBag& bag, Settings* settings)
         if (doc.isObject())
             obj["beanBase"] = doc.object();
     }
-    obj["isActive"] = settings && settings->dye()->activeBagId() == bag.id;
+    obj["isActive"] = bag.id == activeBagId;
     return obj;
+}
+
+QString addYield(const QJsonObject& args, QVariantMap* fields)
+{
+    const bool ratio = args.contains("yieldRatio");
+    if (!ratio && !args.contains("yieldG"))
+        return {};
+    if (ratio && args.contains("yieldG"))
+        return QStringLiteral("Send yieldG or yieldRatio, not both: only one of them is kept");
+    const double value = args[ratio ? "yieldRatio" : "yieldG"].toDouble();
+    const QString mode = value <= 0 ? YieldSpec::modeNone() : ratio ? YieldSpec::modeRatio() : YieldSpec::modeAbsolute();
+    fields->insert("yieldValue", YieldSpec::clampValue(mode, value));
+    fields->insert("yieldMode", mode);
+    return {};
 }
 
 } // namespace McpBagJson

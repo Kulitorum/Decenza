@@ -96,7 +96,7 @@ QJsonObject recipeToJson(const QVariantMap& row, qint64 activeRecipeId, const Pr
             grind["rpm"] = r.rpmPinned;
     }
     if (!r.bag.isEmpty()) {
-        const QJsonObject full = McpBagJson::bagToJson(CoffeeBag::fromVariantMap(r.bag), nullptr);
+        const QJsonObject full = McpBagJson::bagToJson(CoffeeBag::fromVariantMap(r.bag), 0);
         QJsonObject bagO;
         for (const char* key : {"bagId", "kind", "roasterName", "coffeeName", "beanBaseId",
                                 "roastDate", "inInventory"}) {

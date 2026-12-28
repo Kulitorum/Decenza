@@ -412,18 +412,30 @@ target_include_directories(decenza_shotlib PUBLIC ${CMAKE_BINARY_DIR})
 
 # The host services that the MCP tool tests and the service tests share.
 find_package(Qt6 REQUIRED COMPONENTS RemoteObjects)
-set(DECENZA_SERVICELIB_NAMES recipe bag recipecontext)
-add_library(decenza_servicelib STATIC ${CMAKE_SOURCE_DIR}/src/history/recipepromotion.cpp)
-foreach(_service IN LISTS DECENZA_SERVICELIB_NAMES)
-    target_sources(decenza_servicelib PRIVATE
-        ${CMAKE_SOURCE_DIR}/src/remote/${_service}servicesource.h
-        ${CMAKE_SOURCE_DIR}/src/remote/${_service}servicesource.cpp)
-    qt6_add_repc_sources(decenza_servicelib ${CMAKE_SOURCE_DIR}/src/remote/${_service}service.rep)
-endforeach()
-unset(_service)
+add_library(decenza_servicelib STATIC
+    ${CMAKE_SOURCE_DIR}/src/history/recipepromotion.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/equipmentuioperations.h
+    ${CMAKE_SOURCE_DIR}/src/core/equipmentuioperations.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/equipmentuisnapshot.h
+    ${CMAKE_SOURCE_DIR}/src/core/equipmentuisnapshot.cpp
+    ${CMAKE_SOURCE_DIR}/src/remote/recipeservicesource.h
+    ${CMAKE_SOURCE_DIR}/src/remote/recipeservicesource.cpp
+    ${CMAKE_SOURCE_DIR}/src/remote/bagservicesource.h
+    ${CMAKE_SOURCE_DIR}/src/remote/bagservicesource.cpp
+    ${CMAKE_SOURCE_DIR}/src/remote/recipecontextservicesource.h
+    ${CMAKE_SOURCE_DIR}/src/remote/recipecontextservicesource.cpp
+    ${CMAKE_SOURCE_DIR}/src/remote/equipmentservicesource.h
+    ${CMAKE_SOURCE_DIR}/src/remote/equipmentservicesource.cpp
+)
+qt6_add_repc_sources(decenza_servicelib
+    ${CMAKE_SOURCE_DIR}/src/remote/recipeservice.rep
+    ${CMAKE_SOURCE_DIR}/src/remote/bagservice.rep
+    ${CMAKE_SOURCE_DIR}/src/remote/recipecontextservice.rep
+    ${CMAKE_SOURCE_DIR}/src/remote/equipmentservice.rep
+)
 set_target_properties(decenza_servicelib PROPERTIES AUTOMOC ON AUTOMOC_PATH_PREFIX OFF)
-target_include_directories(decenza_servicelib PUBLIC ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_SOURCE_DIR}/src/remote)
-target_link_libraries(decenza_servicelib PUBLIC decenza_shotlib decenza_serviceoperationtestlib Qt6::RemoteObjects)
+target_include_directories(decenza_servicelib PUBLIC ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_SOURCE_DIR}/src/remote ${CMAKE_SOURCE_DIR}/src/core)
+target_link_libraries(decenza_servicelib PUBLIC decenza_dialingblockslib decenza_shotlib decenza_serviceoperationtestlib Qt6::RemoteObjects)
 
 # The production resources.qrc, compiled ONCE for the three targets that need
 # :/icons/* and :/backgrounds/* to resolve (tst_backgroundpresets,
@@ -908,8 +920,6 @@ target_link_libraries(tst_recipesearch PRIVATE Qt6::Qml)
 # --- tst_beanbaseclient: Bean Base API client (debounce, rate limit, cache, parse) ---
 add_decenza_test(tst_beanbaseclient
     tst_beanbaseclient.cpp
-    ${CMAKE_SOURCE_DIR}/src/mcp/mcptools_beansearch.cpp
-    ${CMAKE_SOURCE_DIR}/src/mcp/mcptoolregistry.h
 )
 target_link_libraries(tst_beanbaseclient PRIVATE decenza_beanbaselib decenza_communitysettingslib)
 
@@ -1919,8 +1929,7 @@ target_include_directories(tst_mcptools_profiles PRIVATE ${CMAKE_BINARY_DIR})
 target_sources(tst_mcptools_profiles PRIVATE ${PROFILES_QRC})
 
 # --- tst_mcptools_write: Write MCP tools (settings_set temp/weight BLE upload) ---
-# mcptools_write.cpp includes all write tools, pulling in Accessibility/Screensaver/Translation/Battery,
-# and BeanBaseClient since bag_update re-resolves the bag photo when the product URL changes.
+# mcptools_write.cpp includes all write tools, pulling in Accessibility/Screensaver/Translation/Battery.
 find_package(Qt6 REQUIRED COMPONENTS TextToSpeech Multimedia)
 add_decenza_test(tst_mcptools_write
     tst_mcptools_write.cpp
@@ -1928,10 +1937,12 @@ add_decenza_test(tst_mcptools_write
     ${CMAKE_SOURCE_DIR}/src/mcp/mcptools_write.cpp
     ${CMAKE_SOURCE_DIR}/src/mcp/mcprecipejson.cpp
     ${CMAKE_SOURCE_DIR}/src/mcp/mcptools_recipes.cpp
+    ${CMAKE_SOURCE_DIR}/src/mcp/mcptools_bags.cpp
+    ${CMAKE_SOURCE_DIR}/src/mcp/mcptools_equipment.cpp
     ${CMAKE_SOURCE_DIR}/src/mcp/mcpbagjson.cpp
     ${CMAKE_BINARY_DIR}/version_code.cpp
 )
-target_link_libraries(tst_mcptools_write PRIVATE decenza_beanbaselib decenza_a11ylib decenza_appserviceslib decenza_profilelib decenza_servicelib Qt6::TextToSpeech Qt6::Multimedia)
+target_link_libraries(tst_mcptools_write PRIVATE decenza_beanuicontracttestlib decenza_a11ylib decenza_appserviceslib decenza_profilelib decenza_servicelib Qt6::TextToSpeech Qt6::Multimedia)
 target_include_directories(tst_mcptools_write PRIVATE ${CMAKE_BINARY_DIR})
 # Same missing built-in profiles QRC as tst_mcptools_profiles above.
 target_sources(tst_mcptools_write PRIVATE ${PROFILES_QRC})
@@ -2532,16 +2543,8 @@ target_link_libraries(tst_remotesessionbackend PRIVATE decenza_qtrowebsockettest
 add_decenza_test(tst_equipmentservice
     tst_equipmentservice.cpp
     ${CMAKE_BINARY_DIR}/version_code.cpp
-    ${CMAKE_SOURCE_DIR}/src/remote/equipmentservicesource.h
-    ${CMAKE_SOURCE_DIR}/src/remote/equipmentservicesource.cpp
-    ${CMAKE_SOURCE_DIR}/src/core/equipmentuisnapshot.h
-    ${CMAKE_SOURCE_DIR}/src/core/equipmentuisnapshot.cpp
-    ${CMAKE_SOURCE_DIR}/src/core/equipmentuioperations.h
-    ${CMAKE_SOURCE_DIR}/src/core/equipmentuioperations.cpp
 )
-qt6_add_repc_sources(tst_equipmentservice ${CMAKE_SOURCE_DIR}/src/remote/equipmentservice.rep)
-target_include_directories(tst_equipmentservice PRIVATE ${CMAKE_SOURCE_DIR}/src/remote ${CMAKE_SOURCE_DIR}/src/core)
-target_link_libraries(tst_equipmentservice PRIVATE decenza_dialingblockslib decenza_servicelib decenza_webclienttestlib Qt6::Qml Qt6::RemoteObjects)
+target_link_libraries(tst_equipmentservice PRIVATE decenza_servicelib decenza_webclienttestlib Qt6::Qml Qt6::RemoteObjects)
 
 add_decenza_test(tst_steameditrequest tst_steameditrequest.cpp)
 target_link_libraries(tst_steameditrequest PRIVATE decenza_webclienttestlib)
@@ -2816,9 +2819,11 @@ target_link_libraries(tst_beanuiservice PRIVATE decenza_webclienttestlib decenza
 
 add_decenza_test(tst_beansearchservice tst_beansearchservice.cpp
     ${CMAKE_SOURCE_DIR}/src/remote/beansearchservicesource.h
-    ${CMAKE_SOURCE_DIR}/src/remote/beansearchservicesource.cpp)
+    ${CMAKE_SOURCE_DIR}/src/remote/beansearchservicesource.cpp
+    ${CMAKE_SOURCE_DIR}/src/mcp/mcptools_beansearch.cpp
+    ${CMAKE_SOURCE_DIR}/src/mcp/mcptoolregistry.h)
 qt6_add_repc_sources(tst_beansearchservice ${CMAKE_SOURCE_DIR}/src/remote/beansearchservice.rep)
-target_link_libraries(tst_beansearchservice PRIVATE decenza_webclienttestlib decenza_beanbaselib decenza_shotlib)
+target_link_libraries(tst_beansearchservice PRIVATE decenza_beanuicontracttestlib decenza_webclienttestlib decenza_beanbaselib decenza_shotlib)
 
 add_decenza_test(tst_bagservice tst_bagservice.cpp)
 target_link_libraries(tst_bagservice PRIVATE decenza_webclienttestlib decenza_servicelib)

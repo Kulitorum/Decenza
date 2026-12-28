@@ -34,12 +34,14 @@ void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistor
 class ProfileManager;
 void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileManager);
 void registerPresetsTools(McpToolRegistry* registry, Settings* settings, MainController* mainController);
+void registerBagTools(McpToolRegistry* registry, const McpServices& services);
+void registerEquipmentTools(McpToolRegistry* registry, const McpServices& services);
+void registerBeanSearchTool(McpToolRegistry* registry, const McpServices& services);
 void registerRecipeTools(McpToolRegistry* registry, const McpServices& services, ProfileManager* profiles);
 class AccessibilityManager;
 class ScreensaverVideoManager;
 class TranslationManager;
 class BatteryManager;
-class CoffeeBagStorage;
 class AIManager;
 void registerSettingsReadTools(McpToolRegistry* registry, Settings* settings,
                                AccessibilityManager* accessibility,
@@ -56,13 +58,11 @@ void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineS
                           Settings* settings);
 void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManager,
                         ShotHistoryStorage* shotHistory, Settings* settings,
-                        CoffeeBagStorage* bagStorage,
                         AccessibilityManager* accessibility,
                         ScreensaverVideoManager* screensaver,
                         TranslationManager* translation,
                         BatteryManager* battery,
                         AIManager* aiManager,
-                        BeanBaseClient* beanbase,
                         MainController* mainController);
 void registerScaleTools(McpToolRegistry* registry, MachineState* machineState);
 void registerDeviceTools(McpToolRegistry* registry, BLEManager* bleManager, DE1Device* device);
@@ -194,6 +194,9 @@ void McpServer::registerAllTools(const McpServices& services)
     registerShotTools(m_toolRegistry, m_shotHistory);
     registerProfileTools(m_toolRegistry, m_profileManager);
     registerPresetsTools(m_toolRegistry, m_settings, m_mainController);
+    registerBagTools(m_toolRegistry, services);
+    registerEquipmentTools(m_toolRegistry, services);
+    registerBeanSearchTool(m_toolRegistry, services);
     registerRecipeTools(m_toolRegistry, services, m_profileManager);
     registerSettingsReadTools(m_toolRegistry, m_settings, m_accessibilityManager,
                               m_screensaverManager, m_translationManager, m_batteryManager,
@@ -203,11 +206,9 @@ void McpServer::registerAllTools(const McpServices& services)
     registerControlTools(m_toolRegistry, m_device, m_machineState, m_profileManager,
                          m_mainController, m_settings);
     registerWriteTools(m_toolRegistry, m_profileManager, m_shotHistory, m_settings,
-                       m_mainController ? m_mainController->bagStorage() : nullptr,
                        m_accessibilityManager, m_screensaverManager,
                        m_translationManager, m_batteryManager,
                        m_mainController ? m_mainController->aiManager() : nullptr,
-                       m_mainController ? m_mainController->beanbase() : nullptr,
                        m_mainController);
     registerScaleTools(m_toolRegistry, m_machineState);
     registerDeviceTools(m_toolRegistry, m_bleManager, m_device);

@@ -393,9 +393,7 @@ inline ExtractionApplication applyExtraction(const QString& blob, const QVariant
     if (isCorruptBlob(blob)) {
         return {refuseCorruptBlob(blob, "extraction into"), {}, {}};
     }
-    // The extraction prompt's one name that is not a blob key. The MCP
-    // bag-update path maps the same pair for its own arguments
-    // (mcptools_write.cpp) and does not come through here.
+    // The extraction prompt's one name that is not a blob key.
     QVariantMap extracted = raw;
     if (raw.contains(QStringLiteral("roastLevel")) && !raw.contains(QStringLiteral("degree")))
         extracted.insert(QStringLiteral("degree"), raw.value(QStringLiteral("roastLevel")));

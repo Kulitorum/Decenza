@@ -479,9 +479,9 @@ private:
 #endif
     static constexpr double kDefaultTemperatureC = 93.0;
 
-    // A file's four presets, completed and overridden by its espresso_temperature as de1app
+    // A file's four presets, completed and overridden by the one temperature given as de1app
     // does when it generates the steps (profile.tcl:28-33).
-    void setStoredPresets(QList<double> presets, double espressoTemperatureC);
+    void setStoredPresets(QList<double> presets, double temperatureC);
 
     // Frames for serialization, materializing simple (settings_2a/2b) profiles
     // that carry their frames implicitly. const-safe (no mutation of m_steps).

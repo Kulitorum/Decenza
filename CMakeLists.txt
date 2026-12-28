@@ -1027,7 +1027,9 @@ set(SOURCES
     src/mcp/mcptools_recipes.cpp
     src/mcp/mcprecipejson.cpp
     src/mcp/mcpbagjson.cpp
+    src/mcp/mcptools_bags.cpp
     src/mcp/mcptools_beansearch.cpp
+    src/mcp/mcptools_equipment.cpp
     src/mcp/mcptools_dialing.cpp
     src/ai/dialing_blocks.cpp
     src/mcp/mcptools_control.cpp

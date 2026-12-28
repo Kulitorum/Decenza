@@ -57,6 +57,22 @@ void EquipmentUiOperations::activatePackage(qint64 id, bool makeActive, const QS
         });
 }
 
+void EquipmentUiOperations::mergePackages(qint64 sourceId, qint64 targetId, const QString& requestId)
+{
+    if (!m_storage) {
+        emit operationCompleted(requestId, false, sourceId, QStringLiteral("unavailable"));
+        return;
+    }
+    const bool wasActive = m_dye && m_dye->activeEquipmentId() == sourceId;
+    m_storage->requestMergePackagesWithCompletion(sourceId, targetId, this,
+        [this, wasActive, requestId](qint64, qint64 resultId, bool success, const QString& reason) {
+            if (success && wasActive)
+                activatePackage(resultId, true, requestId);
+            else
+                emit operationCompleted(requestId, success, resultId, reason);
+        });
+}
+
 void EquipmentUiOperations::removePackage(qint64 id, const QString& requestId)
 {
     if (!m_storage) {
