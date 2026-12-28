@@ -82,21 +82,6 @@ static bool affected(const ShotUploadDestination* destination, ShotUploadChange 
         || (change == ShotUploadChange::DecentOnly && destination->name() == QLatin1String("decent"));
 }
 
-QStringList ShotUploads::destinationsHolding(QSqlDatabase& db, qint64 shotId, ShotUploadChange change) const {
-    QStringList names;
-    for (const ShotUploadDestination* destination : m_destinations)
-        if (affected(destination, change) && destination->holdsShot(db, shotId)) names << destination->name();
-    return names;
-}
-
-QStringList ShotUploads::autoUpdateDestinations(const QStringList& holding) const {
-    QStringList names;
-    if (!m_settings->autoUpdate()) return names;
-    for (const QString& name : activeDestinations())
-        if (holding.contains(name)) names << name;
-    return names;
-}
-
 void ShotUploads::holdUpdates(qint64 shotId) {
     if (shotId <= 0) return;
     auto& held = m_held[shotId];

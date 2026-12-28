@@ -464,15 +464,15 @@ private slots:
         registers.remove(Bengle::MMR::CUP_WARMER_TEMPERATURE);
         BengleWith<CupWarmer> f(registers);
         QVERIFY(f.feature.state().fault);
-        QVERIFY(!f.feature.plateReadSecondsAgo());
+        QVERIFY(!f.feature.snapshot().contains("plateReadAt"));
         f.transport.answerRegister(Bengle::MMR::CUP_WARMER_TEMPERATURE, 615);
-        QVERIFY(f.feature.plateReadSecondsAgo());
+        QVERIFY(f.feature.snapshot().contains("plateReadAt"));
 
         const ScopedWarningFilter expected(QStringLiteral("after retries"));
         f.feature.refresh();
         while (!f.device.m_pendingMMRReads.isEmpty()) expireAndSweep(f.device);
         QVERIFY(!f.feature.state().plateC);
-        QVERIFY(!f.feature.plateReadSecondsAgo());
+        QVERIFY(!f.feature.snapshot().contains("plateReadAt"));
     }
 
     void pollingTheCupWarmerLogsOnlyWhatChanged() {

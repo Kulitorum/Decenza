@@ -820,7 +820,7 @@ bool MqttClient::stopAllowedInCurrentPhase() const
     if (!m_device || !m_device->isConnected() || !m_machineState)
         return false;
     // Beverage and rinse operations only. Descale and clean are unattended maintenance
-    // cycles a dashboard tap must not interrupt (narrower than MCP machine_stop).
+    // cycles a dashboard tap must not interrupt (narrower than MCP machine action=stop).
     using Phase = MachineState::Phase;
     switch (m_machineState->phase()) {
     case Phase::EspressoPreheating:

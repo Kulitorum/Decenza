@@ -11,7 +11,7 @@
 // Mock transport that captures BLE writes instead of sending them. Shared
 // across the BLE-facing test suite: tst_shotsettings (wire format),
 // tst_profileupload (frame-ACK verification), tst_profilemanager (upload
-// retry state machine), tst_mcptools_* (MCP tool integration). Tests that
+// retry state machine), tst_mcptools (MCP tool integration). Tests that
 // need to simulate ACKs can either call ackAllWritesInOrder() or emit
 // writeComplete() directly.
 

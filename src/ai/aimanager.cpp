@@ -807,7 +807,7 @@ void AIManager::requestRecentShotContext(AIConversation* conversation,
     // QPointer is NOT thread-safe: the worker captures `self` but MUST NOT
     // dereference it; only the queued callback on the main thread does.
     // `shot` is NOT captured: the worker re-reads it whole from the database,
-    // the same record ai_advisor_invoke resolves, so both surfaces feed the
+    // the same record ai_advisor action=invoke resolves, so both surfaces feed the
     // assembler identical input.
     QThread* thread = QThread::create([self, owner, dbPath, contextShotId, serial]() {
         DialingBlocks::AdvisorContextBlocks blocks;
@@ -872,7 +872,7 @@ QString AIManager::buildConversationUserPromptFor(AIConversation* conversation,
     const ShotProjection shot = coerceShot(shotData);
     if (!shot.isValid()) return question;
 
-    // The shot's own payload, from the same builder ai_advisor_invoke uses.
+    // The shot's own payload, from the same builder ai_advisor action=invoke uses.
     QJsonObject payload = buildUserPromptObjectForShot(shot);
 
     // Context blocks only when resolved for THIS shot: another shot's history
@@ -1676,7 +1676,7 @@ QString AIManager::switchConversationFor(AIConversation* conversation, const QVa
     conversation->resetInMemory();
 
     // Load from disk whether or not the thread is indexed: the index lists only threads answered
-    // in the app, while ai_advisor_invoke's appendAssistantTurnForKey writes turns straight to
+    // in the app, while ai_advisor action=invoke's appendAssistantTurnForKey writes turns straight to
     // QSettings. Otherwise hasHistory() reads false, ConversationSessionSource::sendMessage calls
     // ask() instead of followUp(), and the next saveToStorage() destroys those turns
     // (fix-multishot-advice-tracking).

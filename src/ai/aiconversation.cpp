@@ -949,7 +949,7 @@ void AIConversation::saveToStorage()
     AppSettings settings;
     QString prefix = "ai/conversations/" + m_storageKey + "/";
 
-    // appendAssistantTurnForKey (MCP ai_advisor_invoke) may have appended to
+    // appendAssistantTurnForKey (MCP ai_advisor action=invoke) may have appended to
     // this key since we last synced. Disk should hold m_messages minus our
     // unsynced additions; if it holds MORE, splice our pending messages onto
     // the disk copy instead of erasing the other writer's turns

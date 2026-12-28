@@ -289,7 +289,7 @@ Per-profile persistence (`Settings::setProfileFlowCalibration`) and the settings
 - **Toast notification**: Brief notification when a calibration update occurs (e.g., "Flow cal updated for Filter 3: 1.00 → 1.08")
 - **Profile Info**: Shows the effective multiplier with "(global)" or "(auto)" label
 - **Manual override disabled**: When auto-cal is on, the Calibrate button is greyed out
-- **Setting a known value by hand (MCP)**: `set_flow_calibration` writes the per-profile multiplier directly, for a user who already knows the right number for a profile. It takes effect immediately, but it is a *starting point*, not a pin: with auto-cal on, later batches keep moving it. Pinning an exact number still means turning auto-cal off and setting the **global** multiplier — with auto-cal off, per-profile values are ignored entirely (`effectiveFlowCalibration`), so a per-profile write alone is stored but inert. The tool reports that case in a `warning` field rather than silently doing nothing. `get_flow_calibration` describes the resulting state (stored vs. effective value, which source is in use, batch progress).
+- **Setting a known value by hand (MCP)**: `calibration` action=set_profile_flow writes the per-profile multiplier directly, for a user who already knows the right number for a profile. It takes effect immediately, but it is a *starting point*, not a pin: with auto-cal on, later batches keep moving it. Pinning an exact number still means turning auto-cal off and setting the **global** multiplier — with auto-cal off, per-profile values are ignored entirely (`effectiveFlowCalibration`), so a per-profile write alone is stored but inert. The reply says so with `storedIsInEffect: false`. `calibration` action=get_profile_flow describes the resulting state (stored vs. effective value, which source is in use, batch progress).
 - **Migration**: Existing users were migrated to default-on via a one-time settings migration that clears the old key
 
 ## Technical Details
@@ -337,7 +337,7 @@ NULL means **not recorded** — a shot saved before the column existed, an impor
 
 ## Diagnosing It From a Log
 
-Every line carries the registered `[Calibration]` marker, so `debug_get_log` with
+Every line carries the registered `[Calibration]` marker, so `app` action=log with
 `filter: "[Calibration]"` returns the whole story. Tier follows audience: **INFO** for outcomes (the
 multiplier changed; a batch completed inside the 3% deadband; a profile's windows are being rejected
 run after run), **DEBUG** for mechanics (which window was chosen, one shot's ideal), **WARN** for
@@ -346,10 +346,10 @@ faults. The connections views default to `minLevel INFO`, so the outcomes are th
 **Consecutive rejections are counted per profile** in `calibration/flowCalRejections`, alongside the
 reason for the most recent one, and reset by the first shot that produces an ideal. Without it
 `pendingAutoCalShots == 0` is the same answer for "this profile is new" and "every shot on this
-profile is rejected and always will be" — and the MCP `flow_calibration` tool rendered both as
+profile is rejected and always will be" — and the MCP tool rendered both as
 "0 of 5 shots collected toward the first update", which reads as *keep pulling shots* to precisely
-the user for whom that will never work. The count and reason are surfaced in that tool's
-`rejectedShotsSinceLastIdeal` / `lastRejectionReason` fields (only while auto calibration is on) and
+the user for whom that will never work. The count and reason are surfaced in `calibration` action=get_profile_flow's
+`shotsWithNoUsableMeasurement` / `whyNotUsable` fields (only while auto calibration is on) and
 logged at INFO once per batch-worth of failures.
 
 The permanent cases worth recognising: a profile whose pours never reach the frame's target flow, a

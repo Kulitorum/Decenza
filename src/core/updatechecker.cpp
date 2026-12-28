@@ -10,6 +10,7 @@
 #include "version.h"
 
 #include <algorithm>
+#include <utility>
 
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -215,6 +216,7 @@ QString UpdateChecker::tr_(const char* key, const char* fallback) const {
 UpdateChecker::~UpdateChecker()
 {
     if (m_currentReply) {
+        m_currentReply->disconnect(this);  // abort() emits finished() at once, whose slots clear m_currentReply
         m_currentReply->abort();
         m_currentReply->deleteLater();
     }
@@ -260,26 +262,19 @@ void UpdateChecker::checkForUpdates()
 
 void UpdateChecker::onReleaseInfoReceived()
 {
-    m_checking = false;
-    emit checkingChanged();
-
-    if (!m_currentReply) return;
-
-    if (m_currentReply->error() != QNetworkReply::NoError) {
-        m_errorMessage = tr_("update.error.checkFailed", "Failed to check for updates: %1").arg(m_currentReply->errorString());
-        emit errorMessageChanged();
-        APP_WARN_STREAM("Update") << m_errorMessage;
-        m_checkFailureLogged = true;
-        m_currentReply->deleteLater();
-        m_currentReply = nullptr;
-        return;
+    if (QNetworkReply* reply = std::exchange(m_currentReply, nullptr)) {
+        reply->deleteLater();
+        if (reply->error() == QNetworkReply::NoError) {
+            parseReleaseInfo(reply->readAll());
+        } else {
+            m_errorMessage = tr_("update.error.checkFailed", "Failed to check for updates: %1").arg(reply->errorString());
+            emit errorMessageChanged();
+            APP_WARN_STREAM("Update") << m_errorMessage;
+            m_checkFailureLogged = true;
+        }
     }
-
-    QByteArray data = m_currentReply->readAll();
-    m_currentReply->deleteLater();
-    m_currentReply = nullptr;
-
-    parseReleaseInfo(data);
+    m_checking = false;  // last: whoever waits for the end reads the result
+    emit checkingChanged();
 }
 
 void UpdateChecker::parseReleaseInfo(const QByteArray& data)
@@ -889,21 +884,18 @@ void UpdateChecker::onPeriodicCheck()
 
     QNetworkReply* reply = m_network->get(releaseInfoRequest());
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        m_checking = false;
-        emit checkingChanged();
-
-        if (reply->error() == QNetworkReply::NoError) {
-            QByteArray data = reply->readAll();
-            parseReleaseInfo(data);
-
-            if (m_updateAvailable && !m_updatePromptShown) {
-                m_updatePromptShown = true;
-                emit updatePromptRequested();
-            }
-        } else {
-            APP_DBG_STREAM("Update") << "Periodic check failed:" << reply->errorString();
-        }
         reply->deleteLater();
+        const bool received = reply->error() == QNetworkReply::NoError;
+        if (received)
+            parseReleaseInfo(reply->readAll());
+        else
+            APP_DBG_STREAM("Update") << "Periodic check failed:" << reply->errorString();
+        m_checking = false;  // last, as in onReleaseInfoReceived()
+        emit checkingChanged();
+        if (received && m_updateAvailable && !m_updatePromptShown) {
+            m_updatePromptShown = true;
+            emit updatePromptRequested();
+        }
     });
 }
 

@@ -593,7 +593,9 @@ T.Page {
         if (!editShotData.profileJson) return ({ yield: 0, temp: 0 })
         try {
             let p = JSON.parse(editShotData.profileJson)
-            return { yield: p.target_weight || 0, temp: p.espresso_temperature || 0 }
+            // As Profile::snapshotTemperatureC.
+            return { yield: p.target_weight || 0,
+                     temp: p.espresso_temperature ?? p.steps?.[0]?.temperature ?? 0 }
         } catch (e) { return ({ yield: 0, temp: 0 }) }
     }
     readonly property real _shotProfileYield: _shotProfileDefaults.yield

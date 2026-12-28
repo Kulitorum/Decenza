@@ -310,18 +310,8 @@ void SteamHealthTracker::checkTrend(QList<SteamSessionSummary>& history,
 
     // --- Compute progress toward thresholds ---
     double pressureWarnLevel = qMin(baselinePressure * PRESSURE_WARN_MULTIPLIER, PRESSURE_HARD_LIMIT);
-    double pressureRange = pressureWarnLevel - baselinePressure;
-    double tempRange = TEMPERATURE_THRESHOLD - baselineTemp;
-
-    double progressP = 0;
-    if (pressureRange > 0 && currentPressure > baselinePressure) {
-        progressP = (currentPressure - baselinePressure) / pressureRange;
-    }
-
-    double progressT = 0;
-    if (tempRange > 0 && currentTemp > baselineTemp) {
-        progressT = (currentTemp - baselineTemp) / tempRange;
-    }
+    const double progressP = progress(baselinePressure, currentPressure, pressureWarnLevel);
+    const double progressT = progress(baselineTemp, currentTemp, TEMPERATURE_THRESHOLD);
 
     DIAG_DEBUG(STEAM, "SteamHealthTracker") << "SteamHealth [trend]"
              << "sessions:" << n

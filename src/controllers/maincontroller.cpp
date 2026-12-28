@@ -1324,11 +1324,8 @@ void MainController::applyCommunitySuggestion(const QVariantMap& s)
                                             ? s.value(QStringLiteral("grind")).toString() : QString()},
         {QStringLiteral("numberNameIfTaken"), true},
     };
-    const Recipe shaped = Recipe::fromVariantMap(fields);
-    QString bev = profileJson.isEmpty()
-        ? m_profileManager->beverageTypeForTitle(title)
-        : QJsonDocument::fromJson(profileJson.toUtf8()).object().value(QStringLiteral("beverage_type")).toString();
-    fields.insert(QStringLiteral("drinkType"), Recipe::deriveDrinkType(shaped, bev));
+    fields.insert(QStringLiteral("drinkType"),
+                  RecipeEditFields::drinkType(fields, m_profileManager->beverageTypeForTitle(title)));
 
     // A new bag going into the freezer keeps the current bag; so does its recipe.
     const bool select = s.value(QStringLiteral("select"), true).toBool();
@@ -1365,7 +1362,7 @@ void MainController::applyCommunitySuggestion(const QVariantMap& s)
 // ---------------------------------------------------------------------------
 // Recipes (add-recipes)
 //
-// The SINGLE activation path — QML, MCP recipe_activate and the web /activate
+// The SINGLE activation path — QML, MCP recipe action=activate and the web /activate
 // route all land here, so activation semantics cannot drift between surfaces.
 // ---------------------------------------------------------------------------
 
@@ -2252,36 +2249,15 @@ void MainController::resetBrewToBaseline(bool temperature, bool yield) { m_brewB
 QString MainController::currentSteamSpecJson() const {
     if (!m_settings)
         return QString();
-    auto* brew = m_settings->brew();
-    QJsonObject o;
-    bool waitForShot = false;
-    // hasMilk is declared intent (a recipe field), not derivable from live
-    // settings — carry it over from the active recipe when one is set.
+    QJsonObject o = m_settings->brew()->selectedSteamBlock();
+    // Recipe fields, not derivable from live settings.
     if (!m_recipeWiring.activeRecipe().isEmpty()) {
         const QJsonObject active = SteamHeaterPolicy::recipeSteam(m_recipeWiring.activeRecipe());
-        waitForShot = active.value("waitForShot").toBool();
         if (active.contains("hasMilk"))
             o.insert("hasMilk", active.value("hasMilk"));
-    }
-    const QVariantMap pitcher = brew->getSteamPitcherPreset(brew->selectedSteamPitcher());
-    if (SettingsBrew::isHeaterOffPitcher(pitcher)) {
-        // "Heater off" is a CHOICE and has to be recorded as one, or it reads
-        // back as a recipe that names no pitcher.
-        o.insert("heaterOff", true);
-    } else if (!pitcher.isEmpty()) {
-        if (waitForShot)
+        if (active.value("waitForShot").toBool() && o.contains("pitcherName"))
             o.insert("waitForShot", true);
-        o.insert("pitcherName", pitcher.value("name").toString());
-        o.insert("durationSec", pitcher.value("duration").toInt());
-        o.insert("flow", pitcher.value("flow").toInt());
-        o.insert("temperatureC", pitcher.value("temperature").toDouble());
-        if (pitcher.value("pitcherWeightG").toDouble() > 0)
-            o.insert("pitcherWeightG", pitcher.value("pitcherWeightG").toDouble());
-        if (pitcher.value("secondsPerGram").toDouble() > 0)
-            o.insert("secondsPerGram", pitcher.value("secondsPerGram").toDouble());
     }
-    if (brew->lastSteamMilkG() > 0)
-        o.insert("milkWeightG", brew->lastSteamMilkG());
     return compactJson(o);
 }
 
@@ -3365,7 +3341,7 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
     //
     // pouredMultiplier is the shot-start latch rather than a live read:
     // reportedFlow carries the multiplier in effect DURING the pour, and the MCP
-    // flow_calibration tool can write one mid-shot. A shot that never latched is
+    // calibration tool can write one mid-shot. A shot that never latched is
     // SKIPPED: a guessed multiplier would contaminate a median whose premise is
     // that every member was measured under the same one, and that shot saves
     // flow_calibration as NULL anyway.

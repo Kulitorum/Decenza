@@ -40,9 +40,7 @@ private:
         obj["minimum_pressure"] = 0.0;
         obj["number_of_preinfuse_frames"] = 1;
 
-        // One simple frame with nested exit. Frame temp matches top-level so the
-        // round-trip test asserts genuine preservation; mismatch behavior is
-        // covered by espressoTempNotSyncedFromFirstFrame.
+        // One simple frame with nested exit.
         QJsonObject frame;
         frame["name"] = "preinfusion";
         frame["temperature"] = 93.0;
@@ -247,49 +245,18 @@ private slots:
         QCOMPARE(p.steps()[0].pressure, 9.0);
     }
 
-    // ===== espresso_temperature reconciliation against frames =====
-
-    // Build an advanced (settings_2c) profile JSON with the given top-level
-    // espresso_temperature handling and frame temps. If includeScalar is false the
-    // top-level key is omitted entirely (mirrors Visualizer's /profile?format=json).
-    static QJsonObject makeTempProfileJson(bool includeScalar, double scalar,
-                                           const QList<double>& frameTemps) {
-        QJsonObject obj;
-        obj["title"] = "Temp Profile";
-        obj["legacy_profile_type"] = "settings_2c";
-        if (includeScalar)
-            obj["espresso_temperature"] = scalar;
-        QJsonArray steps;
-        for (double t : frameTemps) {
-            QJsonObject frame;
-            frame["name"] = "f";
-            frame["temperature"] = t;
-            frame["pump"] = "flow";
-            frame["flow"] = 2.0;
-            frame["seconds"] = 10.0;
-            steps.append(frame);
-        }
+    void theTemperatureIsTheFirstSteps() {
+        QJsonObject obj = makeAdvancedProfileJson();
+        QJsonArray steps = obj["steps"].toArray();
+        QJsonObject frame = steps[0].toObject();
+        frame["temperature"] = 88.0;
+        steps.replace(0, frame);
         obj["steps"] = steps;
-        return obj;
-    }
+        obj["espresso_temperature"] = 90.0;
 
-    void espressoTemperatureAbsentDerivesFromFirstFrame() {
-        // Visualizer's /profile?format=json omits the top-level espresso_temperature
-        // entirely — the scalar must come from the first frame, never the bare 93.0
-        // default. (Regression guard: the obj[...] insertion side-effect previously
-        // defeated the absent-key path, so the 93.0 default leaked through.)
-        Profile p = Profile::fromJson(QJsonDocument(
-            makeTempProfileJson(/*includeScalar=*/false, 0.0, {84.0, 79.0, 52.0})));
-        QCOMPARE(p.espressoTemperature(), 84.0);
-        QVERIFY(p.espressoTemperatureDerived());
-    }
-
-    void aStoredEspressoTemperatureIsAuthoritative() {
-        // Away from every frame, and equal to the 93.0 default of a missing one.
-        Profile p = Profile::fromJson(QJsonDocument(
-            makeTempProfileJson(/*includeScalar=*/true, 93.0, {88.0, 88.0})));
-        QCOMPARE(p.espressoTemperature(), 93.0);
-        QVERIFY(!p.espressoTemperatureDerived());
+        const Profile p = Profile::fromJson(QJsonDocument(obj));
+        QCOMPARE(p.espressoTemperature(), 88.0);
+        QVERIFY(!p.toJsonObject().contains("espresso_temperature"));
     }
 
     // ===== Nested exit conditions (de1app v2 format) =====
@@ -632,7 +599,7 @@ private slots:
         // regenerateFromParams(), which fromJson never calls — so those comparisons
         // hold on main and under any regression short of restoring block->params->
         // frames. They read as coverage and are not. What actually protects the simple
-        // path is that getOrConvertProfileParams builds its params from the de1app
+        // path is that ProfileEditModel::paramsForProfile builds its params from the de1app
         // scalars, which tst_profileeditorapppath covers.
         QCOMPARE(with.espressoPressure(), 7.8);   // the scalar, never the block's 6.0
         QVERIFY(!with.steps().isEmpty());         // frames still generated from scalars
@@ -679,7 +646,6 @@ private slots:
 
         // Numeric values are string-encoded.
         QVERIFY(out["target_weight"].isString());
-        QVERIFY(out["espresso_temperature"].isString());
         QVERIFY(out["steps"].toArray()[0].toObject()["pressure"].isString());
 
         // Ecosystem-required aliases present and equal to their source keys.
@@ -952,26 +918,7 @@ private slots:
 
     // ===== Espresso temperature sync =====
 
-    void espressoTempNotSyncedFromFirstFrame() {
-        // Regression guard for #968 / PR Kulitorum/Decenza#961: fromJson must NOT rewrite the
-        // top-level espresso_temperature from steps[0].temperature when both
-        // are present. The mismatch is intentional on D-Flow/A-Flow profiles
-        // (cooler group preheat target paired with a hotter preinfusion ramp).
-        QJsonObject obj = makeAdvancedProfileJson();
-        obj["espresso_temperature"] = 90.0;
-        QJsonArray steps = obj["steps"].toArray();
-        QJsonObject frame = steps[0].toObject();
-        frame["temperature"] = 88.0;
-        steps.replace(0, frame);
-        obj["steps"] = steps;
-
-        Profile p = Profile::fromJson(QJsonDocument(obj));
-        QCOMPARE(p.espressoTemperature(), 90.0);  // top-level preserved
-        QCOMPARE(p.steps()[0].temperature, 88.0); // frame preserved
-    }
-
-    void espressoTempNoSyncForSimple() {
-        // For simple profiles (settings_2a/2b), espresso_temperature stays authoritative
+    void aSimpleProfileBrewsAtItsStoredTemperature() {
         QJsonObject obj;
         obj["title"] = "Simple";
         obj["legacy_profile_type"] = "settings_2a";
@@ -985,7 +932,8 @@ private slots:
         obj["pressure_end"] = 4.0;
 
         Profile p = Profile::fromJson(QJsonDocument(obj));
-        QCOMPARE(p.espressoTemperature(), 90.0);  // NOT synced from frames
+        QCOMPARE(p.espressoTemperature(), 90.0);
+        QCOMPARE(p.steps().last().temperature, 90.0);
     }
 
     // ==========================================
@@ -2298,42 +2246,6 @@ private slots:
         QCOMPARE(rows.first().kind, QStringLiteral("flow"));
     }
 
-    // The espresso temperature is AUTHORED, not derived from the frames — the
-    // top-level scalar stays authoritative and may legitimately differ from
-    // steps[0] (PR Kulitorum/Decenza#961, the D-Flow/A-Flow built-ins). Omitting it made a copy
-    // whose only change was the group preheat render as "unchanged".
-    void dialInDeltas_theAuthoredBrewTemperatureIsItsOwnRow()
-    {
-        const Profile base = makeShapeProfile();
-        Profile user = makeShapeProfile();
-        user.setEspressoTemperature(base.espressoTemperature() - 3.0);
-
-        const QVector<ProfileFieldDelta> rows = Profile::dialInDeltas(base, user);
-        QCOMPARE(rows.size(), 1);
-        QCOMPARE(rows.first().kind, QStringLiteral("espressoTemperature"));
-        QCOMPARE(rows.first().unit, QStringLiteral("celsius"));
-        QCOMPARE(rows.first().frameIndex, -1);
-    }
-
-    // fromJson takes a missing brew temperature from the first frame, so a difference
-    // against it is not an edit the user made.
-    void dialInDeltas_aDerivedBrewTemperatureIsNotReportedAsAnEdit()
-    {
-        QJsonObject o = makeShapeProfile().toJson().object();
-        o.remove(QStringLiteral("espresso_temperature"));
-        const Profile derived = Profile::fromJson(QJsonDocument(o));
-        QVERIFY(derived.espressoTemperatureDerived());
-        QCOMPARE(derived.espressoTemperature(), 92.0);
-
-        Profile authored = makeShapeProfile();
-        authored.setEspressoTemperature(85.0);
-        QVERIFY(!authored.espressoTemperatureDerived());
-
-        // 7 °C apart, and silent — because one side of the comparison is ours.
-        QVERIFY(Profile::dialInDeltas(derived, authored).isEmpty());
-        QVERIFY(Profile::dialInDeltas(authored, derived).isEmpty());
-    }
-
     // The limiter is a max FLOW on a pressure-driven frame and a max PRESSURE on
     // a flow-driven one. The fixture is mixed-pump (frame 0 flow, frame 1
     // pressure), as are 69 of the 100 bundled profiles, so collapsing on `kind`
@@ -2383,8 +2295,6 @@ private slots:
             << tweak([](Profile& p) { p.setMaximumPressure(p.maximumPressure() + 1); });
         QTest::newRow("maximumFlow") << "maximumFlow" << "mlPerSec"
             << tweak([](Profile& p) { p.setMaximumFlow(p.maximumFlow() + 1); });
-        QTest::newRow("brewTemperature") << "espressoTemperature" << "celsius"
-            << tweak([](Profile& p) { p.setEspressoTemperature(p.espressoTemperature() - 2); });
         QTest::newRow("tankTemperature") << "tankTemperature" << "celsiusTank"
             << tweak([](Profile& p) {
                    p.setTankDesiredWaterTemperature(p.tankDesiredWaterTemperature() + 5);

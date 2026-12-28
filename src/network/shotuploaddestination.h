@@ -7,7 +7,6 @@
 #include <functional>
 
 class QObject;
-class QSqlDatabase;
 
 // A place saved shots are uploaded to (Visualizer, the Decent account).
 // ShotUploads decides when, makes the attempts and records failures and
@@ -64,9 +63,6 @@ public:
     virtual QString name() const = 0;
     // Switched on, with an account that can be used now.
     virtual bool isActive() const = 0;
-    // Whether the shot is already uploaded here. Reads only `db`, so it runs on a
-    // worker thread.
-    virtual bool holdsShot(QSqlDatabase& db, qint64 shotId) const = 0;
     // SQL conditions on `shots`, for Upload missing shots (D14): the shot is
     // uploaded here, and it has an edit this destination has not received.
     virtual QString heldCondition() const = 0;

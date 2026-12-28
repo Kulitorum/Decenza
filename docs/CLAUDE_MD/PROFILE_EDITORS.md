@@ -89,7 +89,7 @@ class of bug, so they are named here together.
 
 1. **Frames are the source of truth. There is no longer a stored `recipe` block at all.**
    `ProfileAnalyzer::prepDFlow` / `prepAFlow` are direct transcriptions of the plugins' `prep`, and
-   they are what `getOrConvertProfileParams` uses — on every read, for every D-Flow/A-Flow profile.
+   they are what `ProfileEditModel::paramsForProfile` uses — on every read, for every D-Flow/A-Flow profile.
 
    The block used to be a cache of exactly those derived values, written when parameters had been
    "established". That rule was not enough: the five A-Flow built-ins complied with it and still
@@ -127,10 +127,10 @@ its pressure and pressure-over exit from the soak pressure. Decenza carried all 
 into the frames, and overwrote fields the plugins preserve. "No soak" is `infuseTime` 0 — which is
 how the plugins express a disabled step everywhere else.
 
-**The brew temperature differs too.** Every `update_D-Flow` sets `espresso_temperature` to the fill
-temperature (`plugin.tcl:334`); `update_A-Flow` never writes it. `regenerateFromParams()` does the same.
-de1app's step editor sets it to the first step's on any step edit (`vars.tcl:2696`), as does
-`ProfileEditModel::applyFields()`, which the step editor and MCP share.
+**A profile's brew temperature is its first step's** (`Profile::espressoTemperature()`). Saved
+profiles carry no `espresso_temperature`; one in a file is ignored on read, except that a Pressure
+or Flow profile without steps gets them from it. The built-ins keep the number their de1app file
+declares, and `tst_tclimport` compares it.
 
 ### The gates
 
@@ -603,8 +603,8 @@ being compared for de-duplication) must read back exactly what it says. Not call
 save either — de1app caps at load only, so its plugins write uncapped frames on save;
 `tst_profileeditorapppath` compares against those plugins and enforces it.
 
-Loading a profile never writes its file: the cap, a promoted dose, a derived brew temperature and
-backfilled notes stay in memory until the user saves. `loadingAProfileNeverChangesItsFile` holds this.
+Loading a profile never writes its file: the cap, a promoted dose and backfilled
+notes stay in memory until the user saves. `loadingAProfileNeverChangesItsFile` holds this.
 
 de1app dropped "without limit" from the forced-rise frame name once it started limiting it. Both
 spellings are live — see `ProfileFrame::isForcedRiseName()`.
@@ -781,8 +781,8 @@ src/profile/
 └── profile.cpp             # regenerateFromParams() with passthrough preservation
 
 src/controllers/
-└── profilemanager.cpp      # uploadProfileFromParams() with metadata-only optimization
-                            # currentEditorType() with title-first detection
+├── profilemanager.cpp         # currentEditorType() with title-first detection
+└── profilemanager_editors.cpp # commitEditorDraft(): save, Save As and Try
 
 qml/pages/
 ├── DFlowEditorPage.qml        # D-Flow + A-Flow profile editor
@@ -1003,7 +1003,7 @@ State lives on two `SettingsApp` properties:
 - A `Set Auto-Load` / `Disable Auto-Load` entry in the card's ⋮ actions dialog, visible only when the card's profile is a favorite.
 - A compact status strip above the picker's search/chip rows showing the pinned title, the revert-minutes `ValueInput` (0..60, where `0` renders as "off"), and a clear button. `ProfileSelectorPage` is the only host that shows it (`ProfilePicker.showAutoLoadStrip`) — it is the only place `autoLoadRevertMinutes` can be tuned.
 
-**MCP**: three tools — `profiles_get_auto_load` (read), `profiles_set_auto_load` (settings), `profiles_clear_auto_load` (settings). See `docs/CLAUDE_MD/MCP_SERVER.md`.
+**MCP**: `profile` action=auto_load sets it (`""` clears); action=list marks the pinned row `autoLoad`.
 
 ## The shared profile picker
 

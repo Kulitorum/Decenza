@@ -1,14 +1,15 @@
 #pragma once
 
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QList>
 #include <QRegularExpression>
 #include <QSet>
 #include <QString>
 #include <QStringList>
 
-// Shared filter/tail helpers for the debug_get_log and shots_get_debug_log MCP
-// tools and CrashHandler's crash narrative, unit-testable without the persisted
+// Shared filter/tail helpers for the AI log tools and CrashHandler's crash narrative, unit-testable without the persisted
 // log file or a shot database.
 
 namespace McpLogFilter {
@@ -88,8 +89,7 @@ inline bool lineMatches(const QString& line, const QStringList& markers,
 
 // The prefix a line carries, and which of the four grammars it is written in.
 //
-// `debug_get_log`'s description names only the registered subsystems; reporting
-// the other three kinds turns "this subsystem does not exist" into "this
+// log_census lists the registered subsystems; reporting the other three kinds turns "this subsystem does not exist" into "this
 // subsystem is not searchable by marker".
 enum class PrefixKind { RegisteredMarker, UnregisteredBracket, ClassPrefix, None };
 
@@ -194,6 +194,46 @@ inline QList<LineMatch> paginate(const QList<LineMatch>& matches, qsizetype offs
     // Clamp here, not only at the callers: QList::mid() treats a NEGATIVE length
     // as "to the end", so limit < 0 would return the whole log from `offset`.
     return matches.mid(offset, qMax(qsizetype(0), limit));
+}
+
+// Filters, collapses and pages `lines` by an AI tool's log arguments. `startLine` is the
+// first line's absolute number.
+inline QJsonObject pageJson(const QStringList& lines, qsizetype startLine, const QJsonObject& args)
+{
+    const qsizetype offset = qMax(0, args["offset"].toInt()), tail = qMax(0, args["tail"].toInt());
+    const qsizetype limit = qBound(1, args["limit"].toInt(500), 2000);
+    const bool dedupe = args["dedupe"].toBool();
+    QString error;
+    QList<LineMatch> matches = filterLines(lines, startLine, args["filter"].toString(), args["regex"].toBool(),
+                                           args["minLevel"].toString(), &error);
+    if (!error.isEmpty())
+        return {{"error", error}};
+    if (dedupe)
+        matches = dedupeConsecutive(matches);
+    const QList<LineMatch> page = paginate(matches, offset, limit, tail);
+    QJsonArray rows;
+    for (const LineMatch& match : page) {
+        QJsonObject row{{"line", qint64(match.line)}, {"text", match.text}};
+        if (dedupe) {
+            row["count"] = qint64(match.count);
+            row["lastLine"] = qint64(match.lastLine);
+        }
+        rows.append(row);
+    }
+    return {{"lines", rows}, {"offsetLines", qint64(offset)}, {"returnedLines", qint64(page.size())},
+            {"qualifyingLines", qint64(matches.size())}, {"totalLines", qint64(lines.size())},
+            {"hasMore", tail == 0 && offset + page.size() < matches.size()}};
+}
+
+// The arguments pageJson() reads.
+inline QJsonObject pageProperties()
+{
+    return {{"offset", QJsonObject{{"type", "integer"}, {"description", "First line to return, from 0 (list: first row)"}}},
+            {"limit", QJsonObject{{"type", "integer"}, {"description", "Most lines to return: default 500, up to 2000 (list: rows, default 20, up to 100)"}}},
+            {"filter", QJsonObject{{"type", "string"}, {"description", "Only log lines containing this text, ignoring case"}}},
+            {"regex", QJsonObject{{"type", "boolean"}, {"description", "filter is a regular expression"}}},
+            {"tail", QJsonObject{{"type", "integer"}, {"description", "Only the last N matching lines, whatever offset says"}}},
+            {"dedupe", QJsonObject{{"type", "boolean"}, {"description", "Collapse consecutive lines that differ only in time"}}}};
 }
 
 } // namespace McpLogFilter

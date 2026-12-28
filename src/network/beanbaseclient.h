@@ -256,7 +256,6 @@ private:
 #ifdef DECENZA_TESTING
     friend class tst_BeanSearchService;
     friend class tst_BeanBaseClient;
-    friend class tst_McpToolsWrite;
     friend struct ArchiveStub;
 #endif
     // Static because the archive helpers above are. Tests, as friends, point

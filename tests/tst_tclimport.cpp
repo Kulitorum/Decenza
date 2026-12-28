@@ -820,6 +820,9 @@ private slots:
         if (!tcl.m_hasProfileParams)
             lost.removeAll(QStringLiteral("recipe"));
 
+        // profile_sync writes this one from the .tcl itself; a saved profile never carries it.
+        lost.removeAll(QStringLiteral("espresso_temperature"));
+
         QVERIFY2(lost.isEmpty(),
                  qPrintable(tcl.title() + " would lose: " + lost.join(", ")));
     }

@@ -313,7 +313,7 @@ public:
     // --- Recipes (add-recipes) ---
     // Applies its profile, linked bag (even out of inventory — stale recipes
     // activate fully), equipment, dose/yield/temp, grind and steam block. The
-    // single activation path for QML, MCP recipe_activate and the web /activate
+    // single activation path for QML, MCP recipe action=activate and the web /activate
     // route. Async; terminal status via recipeActivated().
     Q_INVOKABLE void activateRecipe(qint64 recipeId);
     // Correlated Home start. A deferred request is revalidated at the exact
@@ -597,7 +597,7 @@ private:
     /// `pouredMultiplier` is the multiplier the shot actually POURED under,
     /// from the shot-start latch; pass 0 when the shot never latched and a live
     /// read is the only option. The ideal divides reported flow by it, so a
-    /// value written mid-shot (the MCP flow_calibration tool does this) must not
+    /// value written mid-shot (the MCP calibration tool does this) must not
     /// be paired with samples recorded under the old one.
     void computeAutoFlowCalibration(double pouredMultiplier);
     void updateGlobalFromPerProfileMedian();

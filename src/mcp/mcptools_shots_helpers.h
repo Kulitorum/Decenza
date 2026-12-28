@@ -1,10 +1,14 @@
 #pragma once
 
+#include "mcptoolregistry.h"
+
+#include <QDateTime>
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <QVariantMap>
 
 // Helpers extracted from mcptools_shots.cpp so the pure-JSON-shape pieces
 // can be unit-tested without spinning up the full MCP / DB / thread stack.
@@ -40,6 +44,12 @@ inline void reshapeDetectorEnvelopes(QJsonObject& obj)
         return;
     QJsonObject d = obj.value("detectorResults").toObject();
 
+    // Its thresholds would be read as dialing targets.
+    QJsonObject grind = d.value("grind").toObject();
+    grind.remove("gates");
+    if (d.contains("grind"))
+        d["grind"] = grind;
+
     QJsonObject pour;
     pour["truncated"] = d.value("pourTruncated").toBool();
     pour["startSec"] = d.value("pourStartSec").toDouble();
@@ -65,6 +75,47 @@ inline void reshapeDetectorEnvelopes(QJsonObject& obj)
     d.remove(QStringLiteral("verdictCategory"));
 
     obj["detectorResults"] = d;
+}
+
+// Unrated and unmeasured are null, so they are not read as a zero.
+inline QJsonValue measured(double value)
+{
+    return value > 0 ? QJsonValue(value) : QJsonValue();
+}
+
+// A row of the history screen's list.
+inline QJsonObject shotRow(const QVariantMap& shot)
+{
+    QJsonObject o{
+        {"id", shot.value("id").toLongLong()},
+        {"timestamp", mcpLocalTime(QDateTime::fromSecsSinceEpoch(shot.value("timestamp").toLongLong()))},
+        {"profileName", shot.value("profileName").toString()},
+        {"beanBrand", shot.value("beanBrand").toString()}, {"beanType", shot.value("beanType").toString()},
+        {"doseG", shot.value("doseWeightG").toDouble()}, {"yieldG", shot.value("finalWeightG").toDouble()},
+        {"durationSec", shot.value("durationSec").toDouble()},
+        {"enjoyment0to100", measured(shot.value("enjoyment0to100").toDouble())},
+        {"drinkTdsPct", measured(shot.value("drinkTdsPct").toDouble())},
+        {"drinkEyPct", measured(shot.value("drinkEyPct").toDouble())},
+        {"grinderModel", shot.value("grinderModel").toString()},
+        {"grinderSetting", shot.value("grinderSetting").toString()},
+        {"notes", shot.value("espressoNotes").toString()}};
+    if (const double target = shot.value("targetWeightG").toDouble(); target > 0)
+        o["targetWeightG"] = target;
+    if (const qint64 rpm = shot.value("rpm").toLongLong(); rpm > 0)
+        o["rpm"] = rpm;
+    // No name: that recipe has been deleted.
+    if (const QString recipeName = shot.value("recipeName").toString(); !recipeName.isEmpty()) {
+        o["recipeId"] = shot.value("recipeId").toLongLong();
+        o["recipeName"] = recipeName;
+    }
+    // Absent means it ran to the profile's end, or that nothing recorded why.
+    const QString stoppedBy = shot.value("stoppedBy").toString();
+    if (QStringList{"manual", "weight", "volume"}.contains(stoppedBy))
+        o["stoppedBy"] = stoppedBy;
+    for (const char* key : {"channelingDetected", "grindIssueDetected", "skipFirstFrameDetected", "pourTruncatedDetected"})
+        if (shot.value(QLatin1String(key)).toBool())
+            o[QLatin1String(key)] = true;
+    return o;
 }
 
 } // namespace McpShotsHelpers

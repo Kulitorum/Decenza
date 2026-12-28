@@ -212,10 +212,6 @@ public:
     bool profileHasRecommendedDose() const { return m_currentProfile.hasRecommendedDose(); }
     double profileRecommendedDose() const { return m_currentProfile.recommendedDose(); }
 
-    // Sets the per-profile dose and enables it in one step: a dose stored without
-    // enabling it is a number nothing reads. Passing 0 CLEARS the recommendation.
-    Q_INVOKABLE void setCurrentProfileRecommendedDose(double doseG);
-
     // === Target weight / brew-by-ratio ===
     // The yield ladder's single evaluation point: the session anchor {value, mode}
     // against the effective dose, else the profile's target_weight. Always
@@ -438,14 +434,8 @@ public:
     // The KB id the catalog resolved for this title (title, editor type, then shape),
     // else the title alone. Empty when neither resolves or the shape is ambiguous.
     QString kbIdForTitle(const QString& profileTitle) const;
-    // Installed-catalog lookup: profile title → normalized beverage_type
-    // ("" when the title isn't installed). MCP/web recipe surfaces derive drink
-    // type through this: a recipe referencing an INSTALLED profile carries no
-    // profile JSON, so a tea profile would otherwise derive as espresso. The
-    // snapshot is for background-thread closures: capture on the main thread,
-    // pass by value (ProfileManager is main-thread-only).
+    // The installed profile's beverage_type ("" when the title isn't installed).
     QString beverageTypeForTitle(const QString& profileTitle) const;
-    QHash<QString, QString> beverageTypeByTitleSnapshot() const;
     // Exact-title snapshot used by ShotServer's recipe shot-plan projection.
     // Profile frames were already read during refreshProfiles(); request
     // handlers must not reopen profile files on the UI thread.
@@ -455,12 +445,6 @@ public:
     // === Read-only protection ===
     Q_INVOKABLE bool isCurrentProfileReadOnly() const;
     Q_INVOKABLE bool isBuiltInFilename(const QString& filename) const;
-
-    // === Profile editing ===
-    Q_INVOKABLE void uploadProfileFromParams(const QVariantMap& profileParams);
-    Q_INVOKABLE QVariantMap getOrConvertProfileParams();
-    // `editorType` as currentEditorType() spells it.
-    Q_INVOKABLE void createNewProfile(const QString& editorType, const QString& title);
 
     // === Flow calibration ===
     void applyFlowCalibration();
@@ -495,11 +479,7 @@ public slots:
     // the connect sequence wakes the machine and would otherwise upload into
     // the wake transition. See the definition for the failure it prevents.
     void uploadCurrentProfileOnConnect();
-    Q_INVOKABLE void uploadProfile(const QVariantMap& profileData);
     Q_INVOKABLE bool saveProfile(const QString& filename);
-    // Save As may replace the loaded profile's own file, and no other.
-    bool canSaveAs(const QString& filename) const;
-    Q_INVOKABLE bool saveProfileAs(const QString& filename, const QString& title);
     QVariantMap editorProfileDetail(const QString& sourceFilename) const;
     QVariantMap commitEditorDraft(const QString& sourceFilename, const QVariantMap& draft,
                                  const QString& expectedRevision, const QString& saveAsTitle,
@@ -695,8 +675,6 @@ private:
 
 #ifdef DECENZA_TESTING
     friend class tst_ProfileManager;
-    friend class tst_McpToolsProfiles;
-    friend class tst_McpToolsWrite;
 #endif
 };
 

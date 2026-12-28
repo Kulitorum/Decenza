@@ -1122,8 +1122,7 @@ void CoffeeBagStorage::updateBag(qint64 bagId, const QVariantMap& fields,
                                  QVariantMap expectedEditable)
 {
     QPointer<QObject> contextGuard(context);
-    // A terminal bagUpdated even when uninitialized (runAsync would drop the
-    // job): the MCP bag_update tool waits on it for its response.
+    // A terminal bagUpdated even when uninitialized: runAsync would drop the job.
     if (m_dbPath.isEmpty()) {
         DIAG_WARN(BEANBASE, "CoffeeBagStorage") << "requestUpdateBag on uninitialized storage, bag" << bagId;
         emit bagUpdateFinished(bagId, false);

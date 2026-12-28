@@ -12,9 +12,7 @@
 //   - access-level enforcement is identical for remote sessions
 //   - token rotation drops live connections and kills the old URL
 //
-// Drives a real RemoteAccess listener over a loopback TCP socket. The
-// McpServer is linked with stub tool-registration functions (same pattern as
-// tst_mcpserver_protocol.cpp) so no full tool graph is required.
+// Drives a real RemoteAccess listener over a loopback TCP socket.
 
 #include <QtTest>
 #include "core/settings.h"
@@ -43,41 +41,6 @@
 #include "network/powerstatus.h"
 #include <QNetworkInterface>
 #include <QUuid>
-
-// ─── Stub register functions so McpServer links without the full tool graph ──
-class DE1Device;
-class MachineState;
-class MainController;
-class ProfileManager;
-class ShotHistoryStorage;
-class Settings;
-class AccessibilityManager;
-class ScreensaverVideoManager;
-class BeanBaseClient;
-class TranslationManager;
-class BatteryManager;
-class CoffeeBagStorage;
-class BLEManager;
-class MemoryMonitor;
-class AIManager;
-class VisualizerUploader;
-class RecipeStorage;
-class CupWarmer;
-void registerMachineTools(McpToolRegistry*, DE1Device*, MachineState*, MainController*, ProfileManager*, CupWarmer*) {}
-void registerShotTools(McpToolRegistry*, ShotHistoryStorage*) {}
-void registerProfileTools(McpToolRegistry*, ProfileManager*) {}
-void registerPresetsTools(McpToolRegistry*, Settings*, MainController*) {}
-void registerRecipeTools(McpToolRegistry*, ShotHistoryStorage*, RecipeStorage*, MainController*, Settings*) {}
-void registerSettingsReadTools(McpToolRegistry*, Settings*, AccessibilityManager*, ScreensaverVideoManager*, TranslationManager*, BatteryManager*, AIManager*, MainController*) {}
-void registerDialingTools(McpToolRegistry*, MainController*, ProfileManager*, ShotHistoryStorage*, Settings*) {}
-void registerControlTools(McpToolRegistry*, DE1Device*, MachineState*, ProfileManager*, MainController*, Settings*) {}
-void registerWriteTools(McpToolRegistry*, ProfileManager*, ShotHistoryStorage*, Settings*, CoffeeBagStorage*, AccessibilityManager*, ScreensaverVideoManager*, TranslationManager*, BatteryManager*, AIManager*, BeanBaseClient*, MainController*) {}
-void registerScaleTools(McpToolRegistry*, MachineState*) {}
-void registerDeviceTools(McpToolRegistry*, BLEManager*, DE1Device*) {}
-void registerDebugTools(McpToolRegistry*, MemoryMonitor*) {}
-void registerMcpResources(McpResourceRegistry*, DE1Device*, MachineState*, ProfileManager*, ShotHistoryStorage*, MemoryMonitor*, Settings*) {}
-void registerAgentTools(McpToolRegistry*) {}
-void registerAITools(McpToolRegistry*, MainController*) {}
 
 // Counts the connector's unauthorized-request warnings while installed. A
 // handler rather than QTest::ignoreMessage because the assertion is on HOW MANY

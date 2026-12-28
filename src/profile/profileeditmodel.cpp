@@ -114,7 +114,7 @@ QVariantMap ProfileEditModel::toVariantMap(const Profile& profile)
     // whose historical ProfileManager contract exposed these as numbers.
     static const QStringList numericFields{
         QStringLiteral("target_weight"), QStringLiteral("target_volume"),
-        QStringLiteral("espresso_temperature"), QStringLiteral("maximum_pressure"),
+        QStringLiteral("maximum_pressure"),
         QStringLiteral("maximum_flow"), QStringLiteral("minimum_pressure"),
         QStringLiteral("tank_desired_water_temperature"), QStringLiteral("tank_temperature"),
         QStringLiteral("maximum_flow_range_advanced"), QStringLiteral("maximum_pressure_range_advanced"),
@@ -139,6 +139,7 @@ QVariantMap ProfileEditModel::toVariantMap(const Profile& profile)
             presets.append(profileJsonToDouble(value));
         result.insert(QStringLiteral("temperature_presets"), presets);
     }
+    result.insert(QStringLiteral("espresso_temperature"), profile.espressoTemperature());
     result.insert(QStringLiteral("profile_type"), profile.profileType());
     result.insert(QStringLiteral("beverage_type"), profile.beverageType());
     result.insert(QStringLiteral("editorType"), profile.editorType());
@@ -182,21 +183,14 @@ Profile ProfileEditModel::fromVariantMap(const QVariantMap& values, bool* ok)
 void ProfileEditModel::applyFields(Profile& profile, const QVariantMap& values)
 {
     const QString stepsKey = QStringLiteral("steps");
-    const QString temperatureKey = QStringLiteral("espresso_temperature");
+    const double wasC = profile.espressoTemperature();
+    const double nowC = values.value(QStringLiteral("espresso_temperature"), wasC).toDouble();
     const QJsonObject before = profile.toJsonObject();
     const QJsonObject after = withFields(before, values);
     profile = Profile::fromJson(QJsonDocument(after));
-    if (after.value(stepsKey) != before.value(stepsKey)) {
-        if (!profile.steps().isEmpty())
-            profile.setEspressoTemperature(profile.steps().first().temperature);
-        return;
-    }
-    const double wasC = profileJsonToDouble(before.value(temperatureKey));
-    const double nowC = profile.espressoTemperature();
-    if (qAbs(nowC - wasC) > 0.001) {
-        profile.setEspressoTemperature(wasC);
+    // Steps are stored to two decimals.
+    if (after.value(stepsKey) == before.value(stepsKey) && qAbs(nowC - wasC) > 0.01)
         profile.shiftTemperatureTo(nowC);
-    }
 }
 
 bool ProfileEditModel::applyParams(Profile& profile, const QVariantMap& values,
@@ -206,9 +200,7 @@ bool ProfileEditModel::applyParams(Profile& profile, const QVariantMap& values,
     const QStringList issues = params.validate();
     if (validationIssues) *validationIssues = issues;
     params.clamp();
-    const QString& type = profile.profileType();
-    const bool simple = type == QLatin1String("settings_2a") || type == QLatin1String("settings_2b");
-    if (simple) {
+    if (profile.isSimple()) {
         profile.setPreinfusionTime(params.preinfusionTime);
         profile.setPreinfusionFlowRate(params.preinfusionFlowRate);
         profile.setPreinfusionStopPressure(params.preinfusionStopPressure);
@@ -219,7 +211,7 @@ bool ProfileEditModel::applyParams(Profile& profile, const QVariantMap& values,
         profile.setTempStepsEnabled(params.tempStepsEnabled);
         profile.setEspressoHoldTime(params.holdTime);
         profile.setEspressoDeclineTime(params.simpleDeclineTime);
-        if (type == QLatin1String("settings_2a")) {
+        if (profile.profileType() == QLatin1String("settings_2a")) {
             profile.setEspressoPressure(params.espressoPressure);
             profile.setPressureEnd(params.pressureEnd);
             profile.setMaximumFlow(params.limiterValue);
@@ -232,7 +224,6 @@ bool ProfileEditModel::applyParams(Profile& profile, const QVariantMap& values,
             profile.setMaximumPressure(params.limiterValue);
             profile.setMaximumPressureRangeDefault(params.limiterRange);
         }
-        profile.setEspressoTemperature(params.tempStart);
         profile.regenerateSimpleFrames();
         profile.setTargetWeight(params.targetWeight);
         profile.setTargetVolume(params.targetVolume);
@@ -272,8 +263,7 @@ QVariantMap ProfileEditModel::paramsForProfile(const Profile& profile)
         }
         return out;
     }
-    const QString& type = profile.profileType();
-    if (type == QLatin1String("settings_2a") || type == QLatin1String("settings_2b")) {
+    if (profile.isSimple()) {
         ProfileParams params;
         params.targetWeight = profile.targetWeight();
         params.targetVolume = profile.targetVolume();
@@ -281,7 +271,7 @@ QVariantMap ProfileEditModel::paramsForProfile(const Profile& profile)
         params.pourTemperature = profile.espressoTemperature();
         // Up to 2.2.3, Update Profile saved a new brew temperature and frames over the old
         // presets, so read them from the brew temperature, which the first one always is.
-        const QList<double> temps = profile.stepTemperatures();
+        const QList<double> temps = profile.temperaturePresets();
         const double lagC = profile.espressoTemperature() - temps[0];
         params.tempStepsEnabled = profile.tempStepsEnabled();
         params.tempStart = temps[0] + lagC;
@@ -293,7 +283,7 @@ QVariantMap ProfileEditModel::paramsForProfile(const Profile& profile)
         params.preinfusionStopPressure = profile.preinfusionStopPressure();
         params.holdTime = profile.espressoHoldTime();
         params.simpleDeclineTime = profile.espressoDeclineTime();
-        if (type == QLatin1String("settings_2a")) {
+        if (profile.profileType() == QLatin1String("settings_2a")) {
             params.editorType = EditorType::Pressure;
             params.espressoPressure = profile.espressoPressure();
             params.pressureEnd = profile.pressureEnd();
@@ -322,7 +312,6 @@ Profile ProfileEditModel::newEditorProfile(const QString& editorType, const QStr
         profile.setProfileType(QStringLiteral("settings_2c"));
         profile.setTargetWeight(36.0);
         profile.setTargetVolume(0.0);
-        profile.setEspressoTemperature(93.0);
         ProfileFrame frame;
         frame.name = QStringLiteral("Extraction");
         frame.temperature = 93.0;

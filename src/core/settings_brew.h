@@ -16,7 +16,6 @@ class SettingsBrew : public QObject {
     Q_OBJECT
 
     // Espresso
-    Q_PROPERTY(double espressoTemperature READ espressoTemperature WRITE setEspressoTemperature NOTIFY espressoTemperatureChanged FINAL)
     Q_PROPERTY(double targetWeight READ targetWeight WRITE setTargetWeight NOTIFY targetWeightChanged FINAL)
     Q_PROPERTY(double lastUsedRatio READ lastUsedRatio WRITE setLastUsedRatio NOTIFY lastUsedRatioChanged FINAL)
     // Ristretto / Normale / Lungo, for the ratioQuickSelect layout widget.
@@ -111,9 +110,6 @@ public:
     explicit SettingsBrew(QObject* parent = nullptr);
 
     // Espresso
-    double espressoTemperature() const;
-    void setEspressoTemperature(double temp);
-
     double targetWeight() const;
     void setTargetWeight(double weight);
 
@@ -245,6 +241,8 @@ public:
     // Keep selections on the same preset when the array changes.
     static int shiftedForRemoval(int index, int removedIndex);
     static int shiftedForMove(int index, int from, int to);
+    // For lists with no "Heater off": a deleted selection passes to the preset that took its place.
+    static int selectionAfterRemoval(int index, int removedIndex, qsizetype remaining);
 
     // A recipe with no pitcher leaves the current selection unchanged.
     int resolveRecipePitcherOverride(int recipeIndex);
@@ -269,6 +267,8 @@ public:
     Q_INVOKABLE void updateSteamPitcherPreset(int index, const QString& name, int duration, int flow, double temperature = 160.0);
     Q_INVOKABLE void removeSteamPitcherPreset(int index);
     Q_INVOKABLE QVariantMap getSteamPitcherPreset(int index) const;
+    // The selected pitcher and last milk weight as a recipe or shot stores them.
+    QJsonObject selectedSteamBlock() const;
     // As waterVesselNameTaken: for a dialog to check before it calls a setter.
     Q_INVOKABLE bool steamPitcherNameTaken(const QString& name, int ignoreIndex = -1) const;
     Q_INVOKABLE void setSteamPitcherWeight(int index, double weightG);
@@ -363,7 +363,6 @@ public:
     void setIgnoreVolumeWithScale(bool enabled);
 
 signals:
-    void espressoTemperatureChanged();
     void targetWeightChanged();
     void lastUsedRatioChanged();
     void ratioPreset1Changed();

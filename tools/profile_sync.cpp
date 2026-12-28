@@ -30,6 +30,7 @@
 #include "profile/de1apptclfields.h"
 #include "profile/profile.h"
 #include "profile/profileframe.h"
+#include "profile/profilejson.h"
 
 // Notes that Decenza owns rather than inherits.
 //
@@ -86,12 +87,38 @@ static bool applyNoteOverride(const QString& stem, QJsonObject& obj)
     return true;
 }
 
+// A built-in keeps the brew temperature its de1app file declares, which the app itself
+// neither saves nor reads (a profile's temperature is its first step's).
+static QJsonObject builtinJson(const Profile& profile, const QJsonValue& declaredTemperature)
+{
+    QJsonObject obj = profile.toJsonObject();
+    obj.insert(QStringLiteral("espresso_temperature"),
+               ProfileJson::enc(profileJsonToDouble(declaredTemperature), ProfileJson::Temperature));
+    return obj;
+}
+
+static QString declaredTemperature(const QString& tclContent)
+{
+    return De1AppTcl::extractValue(tclContent, QStringLiteral("espresso_temperature"));
+}
+
+static bool writeBuiltin(const QString& path, const QJsonObject& obj, QTextStream& cerr)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        cerr << "  → REFUSED: cannot write " << path << " (" << file.errorString() << ")\n";
+        return false;
+    }
+    return file.write(QJsonDocument(obj).toJson(QJsonDocument::Indented)) != -1;
+}
+
 // Replace a built-in with its de1app source. The rewrite is deliberately a
 // REPLACEMENT, not a merge: a shipped built-in is supposed to be its de1app
 // profile, so keeping anything extra is how the two drift apart again. Any key
 // the rewrite would drop is reported first — the audit is the check on that
 // claim, and it is expected to stay silent.
-static bool syncOverBuiltin(const Profile& tcl, const QString& outPath, QTextStream& cerr)
+static bool syncOverBuiltin(const Profile& tcl, const QString& tclContent, const QString& outPath,
+                            QTextStream& cerr)
 {
     QFile f(outPath);
     if (!f.open(QIODevice::ReadOnly)) {
@@ -110,7 +137,8 @@ static bool syncOverBuiltin(const Profile& tcl, const QString& outPath, QTextStr
         return false;
     }
 
-    const QStringList lost = De1AppTcl::keysLostByRewrite(existing, tcl.toJsonObject());
+    QJsonObject out = builtinJson(tcl, declaredTemperature(tclContent));
+    const QStringList lost = De1AppTcl::keysLostByRewrite(existing, out);
     if (!lost.isEmpty()) {
         // The header for keysLostByRewrite() says a non-empty result "is a stop,
         // not something to merge around". This used to warn and write anyway,
@@ -126,19 +154,13 @@ static bool syncOverBuiltin(const Profile& tcl, const QString& outPath, QTextStr
         return false;
     }
 
-    QJsonObject out = tcl.toJsonObject();
     if (applyNoteOverride(QFileInfo(outPath).completeBaseName(), out)) {
         // Said out loud. A sync that silently re-wrote the user-facing prose is
         // exactly the drift this table exists to prevent.
         cerr << "  → notes: kept Decenza's wording (de1app's navigates its own UI)\n";
     }
 
-    QFile outFile(outPath);
-    if (!outFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        cerr << "  → REFUSED: cannot write " << outPath << " (" << outFile.errorString() << ")\n";
-        return false;
-    }
-    return outFile.write(QJsonDocument(out).toJson(QJsonDocument::Indented)) != -1;
+    return writeBuiltin(outPath, out, cerr);
 }
 
 // Read a whole file as text, empty on failure.
@@ -279,7 +301,7 @@ int main(int argc, char* argv[])
             // compares frames and the preinfuse count only, and reported
             // "content-identical" while this pass was stripping recipe blocks and
             // de1app's simple-editor keys from dozens of built-ins.
-            const QJsonObject candidate = before.toJsonObject();
+            const QJsonObject candidate = builtinJson(before, original.value(QStringLiteral("espresso_temperature")));
             const QStringList parity = Profile::jsonParityErrors(original, candidate);
             if (!parity.isEmpty()) {
                 cerr << "DATA LOSS (file left untouched): " << fileName << "\n";
@@ -297,7 +319,7 @@ int main(int argc, char* argv[])
                 continue;
             }
 
-            if (!before.saveToFile(path)) {
+            if (!writeBuiltin(path, candidate, cerr)) {
                 cerr << "ERROR (write failed): " << fileName << "\n";
                 ++writeFailed;
                 continue;
@@ -486,7 +508,7 @@ int main(int argc, char* argv[])
                 if (!(doSync && doForce))
                     continue;
                 cout << "FORCE: " << tcl.title() << " (" << outName << ")\n";
-                if (syncOverBuiltin(tcl, outPath, cerr))
+                if (syncOverBuiltin(tcl, s.tclContent, outPath, cerr))
                     cout << "  → rewritten\n";
                 else
                     ++writeRefused;
@@ -499,7 +521,7 @@ int main(int argc, char* argv[])
             ++different;
 
             if (doSync) {
-                if (syncOverBuiltin(tcl, outPath, cerr))
+                if (syncOverBuiltin(tcl, s.tclContent, outPath, cerr))
                     cout << "  → updated\n";
                 else
                     ++writeRefused;
@@ -510,7 +532,7 @@ int main(int argc, char* argv[])
             ++created;
 
             if (doSync) {
-                if (tcl.saveToFile(outPath)) {
+                if (writeBuiltin(outPath, builtinJson(tcl, declaredTemperature(s.tclContent)), cerr)) {
                     cout << "  → created\n";
                 } else {
                     cerr << "  → ERROR: failed to write " << outPath << "\n";

@@ -200,24 +200,23 @@ private slots:
         QCOMPARE(original.steps().last().flow, originalPourFlow);
     }
 
-    // The step editor edits the map in place. D-Flow / default ships at 86 °C over an 88 °C fill.
+    // The step editor edits the map in place.
     void editedStepsSetTheBrewTemperature()
     {
-        Profile source = dflowProfile();
+        const Profile source = dflowProfile();
         const double fillC = source.steps().first().temperature;
-        source.setEspressoTemperature(fillC - 2.0);
         ProfileEditorDraft draft;
         QVERIFY(draft.load(ProfileEditModel::toVariantMap(source), QStringLiteral("d"), QStringLiteral("r")));
         const auto brewC = [&draft] {
             return draft.profile().value(QStringLiteral("espresso_temperature")).toDouble();
         };
-        QCOMPARE(brewC(), fillC - 2.0);
+        QCOMPARE(brewC(), fillC);
 
         QVariantMap edited = draft.profile();
         edited.insert(QStringLiteral("profile_notes"), QStringLiteral("typed"));
         QVERIFY(draft.setProfile(edited));
         QCOMPARE(draft.profile().value(QStringLiteral("profile_notes")).toString(), QStringLiteral("typed"));
-        QCOMPARE(brewC(), fillC - 2.0);
+        QCOMPARE(brewC(), fillC);
 
         edited = draft.profile();
         QVariantList steps = edited.value(QStringLiteral("steps")).toList();

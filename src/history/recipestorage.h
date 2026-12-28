@@ -47,9 +47,9 @@ struct Recipe {
                            // for a hot-water-only recipe (hasWater in the block)
     QString profileJson;   // fallback when the titled profile is not installed
 
-    // Drink type (add-recipe-wizard-tea), see isKnownDrinkType. Presentation
+    // Drink type (add-recipe-wizard-tea), one of drinkTypes(). Presentation
     // only: activation and machine behavior read the blocks, never this.
-    // Empty (legacy rows) = derive via deriveDrinkType.
+    // Empty (legacy rows) = derive via RecipeEditFields::drinkType.
     QString drinkType;
 
     // The SPECIFIC bag this recipe is made with, and its only bean data
@@ -73,7 +73,7 @@ struct Recipe {
     // migration 34.
     double yieldValue = 0;    // 0 = unset (grams when absolute, multiplier when ratio)
     QString yieldMode = QStringLiteral("none");
-    // Temperature as a SIGNED DELTA against the profile's espresso_temperature
+    // Temperature as a SIGNED DELTA against the profile's first step
     // (recipe-relative-temp-offset); 0 = brew at the profile's own temperature.
     // The effective brew temperature is always computed profileTemp + offset at
     // use time, so editing the profile's temperature moves the recipe with it.
@@ -111,18 +111,14 @@ struct Recipe {
     // condition under which a recipe may be profile-less.
     static bool hotWaterActive(const QString& hotWaterJson);
 
-    // The drink-type vocabulary. MCP schema enums are advisory (the registry
-    // doesn't enforce them) and the web API accepts free text, so write
-    // surfaces MUST gate on this — a stored "Tea" looks valid everywhere but
-    // misses every exact-match consumer (wizard template lookup, equipment
-    // default query, the stored-tea protection in the update re-derivation).
-    static bool isKnownDrinkType(const QString& drinkType) {
+    // Exact words: the wizard's templates and the equipment default query match them.
+    static const QStringList& drinkTypes() {
         static const QStringList kDrinkTypes = {
             QStringLiteral("espresso"), QStringLiteral("filter"),
             QStringLiteral("americano"), QStringLiteral("long_black"),
             QStringLiteral("latte"), QStringLiteral("latte_hotwater"),
             QStringLiteral("tea"), QStringLiteral("tea_hotwater")};
-        return kDrinkTypes.contains(drinkType);
+        return kDrinkTypes;
     }
 
     // The one save-validation rule every surface enforces: a name, and a
@@ -183,13 +179,6 @@ struct Recipe {
     // RecipeEditFields::waterVesselDiverged over the stored block.
     static bool waterVesselDiverged(const QString& hotWaterJson,
                                     const QString& liveVesselName);
-
-    // profileBeverageType: the profile's beverage_type, empty when unknown.
-    // Precedence: profile-less + hot water → tea_hotwater; tea_portafilter →
-    // tea; milk AND hot water → latte_hotwater (a latte with an added water
-    // pour); milk alone → latte; hot water alone by order →
-    // americano/long_black; filter/pourover → filter; else espresso.
-    static QString deriveDrinkType(const Recipe& recipe, const QString& profileBeverageType);
 };
 
 // shotCount is a per-query aggregate (subquery on shots.recipe_id) computed
@@ -328,21 +317,12 @@ public:
                                            RecipeUpdateCompletion completion,
                                            std::optional<QString> expectedName = std::nullopt,
                                            std::optional<QVariantMap> expectedEditable = std::nullopt);
-    // Clone: copies every field except id, provenance (clonedFromRecipeId =
-    // source id, createdFromShotId cleared) and lastUsed; the copy is named
-    // by the caller. Emits recipeCreated() with the new row. requestToken
-    // (optional) is echoed in the emitted map — see recipeCreated.
-    Q_INVOKABLE void requestCloneRecipe(qint64 sourceId, const QString& newName,
-                                        const QString& requestToken = QString());
-    void requestCloneRecipeWithCompletion(qint64 sourceId, const QString& newName,
-                                          const QString& requestToken, QObject* context,
+    // Copies every field except id, provenance (clonedFromRecipeId = source id,
+    // createdFromShotId cleared) and lastUsed.
+    void requestCloneRecipeWithCompletion(qint64 sourceId, const QString& newName, QObject* context,
                                           RecipeCreateCompletion completion);
-    Q_INVOKABLE void requestArchiveRecipe(qint64 recipeId);                 // recipeUpdated()
-    Q_INVOKABLE void requestUnarchiveRecipe(qint64 recipeId);               // recipeUpdated()
     Q_INVOKABLE void requestTouchLastUsed(qint64 recipeId);                 // bump MRU (no signal)
-    // Deletes only when no shot references the recipe; recipeDeleted's
-    // success is false when shots exist.
-    Q_INVOKABLE void requestDeleteRecipe(qint64 recipeId);
+    // Deletes only when no shot references the recipe ("hasShots" otherwise).
     void requestDeleteRecipeWithCompletion(qint64 recipeId, QObject* context,
                                            RecipeDeleteCompletion completion);
 
@@ -392,9 +372,9 @@ public:
     // rows whose temp_offset_c is NULL (the unconverted marker migration 31's
     // ADD COLUMN leaves behind, and the marker unconverted-source imports
     // set), so it is idempotent and safe to run every launch until no NULLs
-    // remain. offset = legacy absolute − the profile's espresso_temperature,
+    // remain. offset = legacy absolute − the profile's first-step temperature,
     // resolved from profileTempsByTitle (the caller's snapshot of the profile
-    // catalog) with the recipe's embedded profile_json as fallback;
+    // catalog) with the embedded profile_json's espresso_temperature as fallback;
     // unresolvable → 0 (logged), |offset| < 0.05 → 0. Returns false when the pass could not run
     // to completion; outConvertedCount (optional) reports how many rows were
     // converted before any failure.
@@ -454,7 +434,7 @@ signals:
                                qint64 linkedBagId, const QVariantMap& linkedBag);
     // recipeId -1 on failure. recipeCreated is a BROADCAST — creates arrive
     // from four surfaces concurrently, so one-shot listeners MUST correlate:
-    // pass a unique "requestToken" in the create map (or clone arg) and
+    // pass a unique "requestToken" in the create map and
     // filter on recipe["requestToken"]; the token is echoed on failure too
     // (transient — never stored on the row).
     void recipeCreated(qint64 recipeId, const QVariantMap& recipe);
@@ -468,9 +448,7 @@ signals:
     // Actionable failure before recipeUpdated(id, false): a cause code or
     // WaterAmount::validationFailure containing the validation message.
     void recipeUpdateFailed(qint64 recipeId, const QString& reason);
-    void recipeDeleted(qint64 recipeId, bool success);
-    // Domain event emitted after every committed deletion, including requests
-    // completed through request-scoped callbacks that suppress recipeDeleted.
+    // Emitted after every committed deletion.
     void recipeRemoved(qint64 recipeId);
     // Roll-on-finish or wake-on-restock; only emitted when at least one recipe moved.
     void recipesRelinked(const QVariantList& movedRecipeIds, qint64 targetBagId,
@@ -498,11 +476,6 @@ private:
                            RecipeReadCompletion completion, bool emitLegacyCompletionSignals);
     void requestCreateRecipeImpl(const QVariantMap& recipe, QObject* completionContext,
                                  RecipeCreateCompletion completion, bool emitLegacyCompletionSignals);
-    void requestCloneRecipeImpl(qint64 sourceId, const QString& newName,
-                                const QString& requestToken, QObject* completionContext,
-                                RecipeCreateCompletion completion, bool emitLegacyCompletionSignals);
-    void requestDeleteRecipeImpl(qint64 recipeId, QObject* completionContext,
-                                 RecipeDeleteCompletion completion, bool emitLegacyCompletionSignals);
 
     // Run `work(db)` on a background thread, then `done(dbOpened)` on the main
     // thread. Read callers must skip their "Ready" emission when dbOpened is

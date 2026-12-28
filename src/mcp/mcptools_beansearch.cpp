@@ -1,15 +1,12 @@
-// bean_search MCP tool. Lives in its own translation unit (not
-// mcptools_ai.cpp) so tests can link it against a fake-server-backed
-// BeanBaseClient without dragging in MainController/AIManager.
+// MCP tool for looking beans up: thin calls to the searches the app's bean pickers use.
+
 #include "mcptoolregistry.h"
-#include "../network/beanbaseclient.h"
-#include "../network/communitysettingsclient.h"
+#include "mcptools.h"
+#include "rep_beansearchservice_source.h"
+#include "rep_beanuiservice_source.h"
 
 #include <QJsonArray>
-#include <QJsonObject>
-#include <QTimer>
-#include <QVariantList>
-#include <QVariantMap>
+#include <QJsonDocument>
 
 namespace {
 
@@ -36,7 +33,7 @@ QJsonObject communitySummaryToJson(const QVariantMap& s)
         };
         if (p.value(QStringLiteral("grinderMatched")).toBool()
             && !p.value(QStringLiteral("grindRepresentative")).toString().isEmpty()) {
-            po.insert("grind", p.value(QStringLiteral("grindRepresentative")).toString());
+            po.insert("grinderSetting", p.value(QStringLiteral("grindRepresentative")).toString());
             po.insert("grinder", p.value(QStringLiteral("grinderDisplayName")).toString());
         }
         profs.append(po);
@@ -54,209 +51,91 @@ QJsonObject communitySummaryToJson(const QVariantMap& s)
     };
 }
 
+void searchBeans(BeanSearchStateSource* search, const QString& query, const McpRespond& respond)
+{
+    constexpr qsizetype kMaxResults = 15;
+    auto id = std::make_shared<QString>();
+    // The first answer has every row; later ones only reorder them as product pages are checked.
+    mcpCallService(search, &BeanSearchStateSource::resultsReady,
+        [=](const QString& requestId) { *id = requestId; search->search(requestId, {}, query, {}); },
+        [=](const QVariantList& rows, bool, bool complete, const QString& error) {
+            if (!complete)
+                search->cancelSearch(*id);
+            if (rows.isEmpty() && !error.isEmpty()) {
+                respond(QJsonObject{{"error", QString("The bean search failed: %1").arg(error)}});
+                return;
+            }
+            QJsonArray results;
+            for (const QVariant& value : rows.first(qMin(rows.size(), kMaxResults))) {
+                const QVariantMap row = value.toMap();
+                QJsonObject result{{"roasterName", row.value("roasterName").toString()},
+                                   {"coffeeName", row.value("coffeeName").toString()},
+                                   {"source", row.value("sources").toString()}};
+                if (const qint64 bagId = row.value("bagId").toLongLong(); bagId > 0)
+                    result["bagId"] = bagId;
+                if (!row.value("beanBaseId").toString().isEmpty())
+                    result["beanBase"] = QJsonDocument::fromJson(row.value("beanBaseData").toString().toUtf8()).object();
+                results.append(result);
+            }
+            QJsonObject reply{{"count", rows.size()}, {"results", results},
+                {"hint", rows.isEmpty()
+                    ? "No matches — the bean may not be in the community database yet."
+                    : "A row with a bagId is a bag the user has. To link a bag, pass a row's beanBase as the bag "
+                      "tool's beanBase (action=create or update), then point shots at that bag with the shot tool's bagId (action=update)."}};
+            if (!error.isEmpty())
+                reply["warning"] = QString("Part of the search failed: %1").arg(error);
+            respond(reply);
+        });
+}
+
+void searchCommunity(BeanUiStateSource* beanUi, const QJsonObject& args, const McpRespond& respond)
+{
+    mcpCallService(beanUi, &BeanUiStateSource::result,
+        [=](const QString& requestId) {
+            beanUi->invoke(requestId, "communitySearch", {{"roaster", args["roaster"].toString().trimmed()},
+                {"coffee", args["coffee"].toString().trimmed()}, {"canonicalId", args["canonicalId"].toString().trimmed()}});
+        },
+        [=](const QString&, const QVariantMap& summary, const QString& reason) {
+            static const QHash<QString, QString> kWhy{
+                {"superseded", "Community search superseded by a concurrent search — retry"},
+                {"unsupported", "Community endpoint not available on this server"}};
+            respond(reason.isEmpty() ? communitySummaryToJson(summary)
+                : QJsonObject{{"error", kWhy.value(reason, "Could not reach community data")}, {"status", reason}});
+        });
+}
+
 } // namespace
 
-void registerBeanSearchTool(McpToolRegistry* registry, BeanBaseClient* client,
-                            CommunitySettingsClient* community)
+void registerBeanSearchTool(McpToolRegistry* registry, const McpServices& services)
 {
-    registry->registerAsyncTool(
+    const QVector<McpToolAction> beanSearchActions{
+        McpRegistryHelpers::asyncAction("search", "read", [services](const QJsonObject& args, McpRespond respond) {
+            if (args["query"].toString().trimmed().size() < 2)
+                respond(QJsonObject{{"error", "query must be at least 2 characters"}});
+            else
+                searchBeans(services.beanSearch, args["query"].toString(), respond);
+        }).needs({"query"}),
+        McpRegistryHelpers::asyncAction("community", "read", [services](const QJsonObject& args, McpRespond respond) {
+            searchCommunity(services.beanUi, args, respond);
+        }).needs({"roaster", "coffee"}),
+    };
+
+    registry->registerActionTool(
         "bean_search",
-        "Community coffee lookup. action=search (default): find Visualizer canonical beans by "
-        "roaster/bean name (substring, keyless); returns id (canonical UUID shared with "
-        "visualizer.coffee), roasterName, roastName, attributes, linkState — pass a result as "
-        "the bag tool's beanBase arg to link a bag (shots take it by bagId). action=community: summarise community shots "
-        "for a bean (needs roaster+coffee, optional canonicalId); returns top profiles ranked by "
-        "rating with dose/yield/ratio/time medians.",
+        "Coffee lookup. search: beans by roaster and/or name, as the app's bean picker finds them: the "
+        "user's bags (with a bagId), Visualizer's community database, then past shots. beanBase is the "
+        "database entry; pass it as the bag tool's beanBase to link a bag. community: what others brew "
+        "a bean with, as top profiles by rating with dose/yield/ratio/time medians.",
         QJsonObject{
             {"type", "object"},
             {"properties", QJsonObject{
-                {"action", QJsonObject{{"type", "string"},
-                    {"enum", QJsonArray{"search", "community"}},
-                    {"description", "search (default): canonical beans. community: community-shot summary for a bean"}}},
                 {"query", QJsonObject{{"type", "string"},
-                    {"description", "search action: roaster and/or bean name; partial words OK"}}},
-                {"roaster", QJsonObject{{"type", "string"},
-                    {"description", "community action: roaster (bean_brand)"}}},
-                {"coffee", QJsonObject{{"type", "string"},
-                    {"description", "community action: bean/coffee name (bean_type)"}}},
+                    {"description", "search: roaster and/or bean name; partial words OK"}}},
+                {"roaster", QJsonObject{{"type", "string"}, {"description", "community: roaster"}}},
+                {"coffee", QJsonObject{{"type", "string"}, {"description", "community: bean name"}}},
                 {"canonicalId", QJsonObject{{"type", "string"},
-                    {"description", "community action: canonical bag UUID (optional; narrows the match)"}}}
+                    {"description", "community: canonical bag UUID (optional; narrows the match)"}}}
             }}
-            // No top-level required: `search` needs query, `community` needs roaster+coffee —
-            // validated per-action in the handler, so existing {query} callers keep working.
         },
-        [client, community](const QJsonObject& args, std::function<void(QJsonObject)> respond) {
-            const QString action = args.value("action").toString().isEmpty()
-                ? QStringLiteral("search") : args["action"].toString();
-
-            if (action == QStringLiteral("community")) {
-                if (!community) {
-                    respond(QJsonObject{{"error", "Community data not available"}});
-                    return;
-                }
-                const QString roaster = args["roaster"].toString().trimmed();
-                const QString coffee = args["coffee"].toString().trimmed();
-                const QString canonicalId = args["canonicalId"].toString().trimmed();
-                if (roaster.isEmpty() || coffee.isEmpty()) {
-                    respond(QJsonObject{{"error", "community action needs roaster and coffee"}});
-                    return;
-                }
-                const QString key = CommunitySettingsClient::searchKey(roaster, coffee, canonicalId);
-                // Bridge: respond once on the matching reply or the deadline (the client is
-                // shared, and a superseded/aborted query may emit nothing).
-                class CGather : public QObject {
-                public:
-                    std::function<void(QJsonObject)> respond;
-                    QString key;
-                    bool responded = false;
-                    QTimer grace;
-                };
-                auto* g = new CGather;
-                g->setParent(community);
-                g->respond = respond;
-                g->key = key;
-                g->grace.setSingleShot(true);
-                QObject::connect(&g->grace, &QTimer::timeout, g, [g]() {
-                    if (g->responded) return;
-                    g->responded = true;
-                    g->respond(QJsonObject{{"error", "Community search timed out"}});
-                    g->deleteLater();
-                });
-                QObject::connect(community, &CommunitySettingsClient::resultsReady, g,
-                    [g](const QString& k, const QVariantMap& summary) {
-                        if (g->responded || k != g->key) return;
-                        g->responded = true;
-                        g->respond(communitySummaryToJson(summary));
-                        g->deleteLater();
-                    });
-                QObject::connect(community, &CommunitySettingsClient::searchFailed, g,
-                    [g](const QString& k, const QString& status) {
-                        if (g->responded || k != g->key) return;
-                        g->responded = true;
-                        QString msg;
-                        if (status == QStringLiteral("superseded"))
-                            msg = QStringLiteral("Community search superseded by a concurrent search — retry");
-                        else if (status == QStringLiteral("unsupported"))
-                            msg = QStringLiteral("Community endpoint not available on this server");
-                        else
-                            msg = QStringLiteral("Could not reach community data");
-                        g->respond(QJsonObject{{"error", msg}, {"status", status}});
-                        g->deleteLater();
-                    });
-                g->grace.start(20000);
-                community->search(roaster, coffee, canonicalId);
-                return;
-            }
-
-            // action=search (default)
-            if (!client) {
-                respond(QJsonObject{{"error", "Bean search client not available"}});
-                return;
-            }
-            const QString query = args["query"].toString().trimmed();
-            if (query.length() < 2) {
-                respond(QJsonObject{{"error", "query must be at least 2 characters"}});
-                return;
-            }
-
-            // Responds once: when every enrichment reported or the grace timer
-            // fires. Parented to the client so app teardown cleans it up.
-            class Gather : public QObject {
-            public:
-                std::function<void(QJsonObject)> respond;
-                QString query;
-                QVariantList entries;
-                int pendingDetails = 0;
-                bool responded = false;
-                QTimer grace;
-
-                BeanBaseClient* client = nullptr;
-
-                void finish() {
-                    if (responded) return;
-                    responded = true;
-                    // linkState: "live", "archived" (an Internet Archive capture
-                    // only), "none" or "unknown" (not resolved in time). Often the
-                    // only difference between near-duplicate entries.
-                    QVariantList annotated = entries;
-                    for (QVariant& v : annotated) {
-                        QVariantMap m = v.toMap();
-                        const QString link = m.value(QStringLiteral("link")).toString().trimmed();
-                        m.insert(QStringLiteral("linkState"),
-                                 (client && !link.isEmpty()) ? client->linkState(link)
-                                                             : QStringLiteral("none"));
-                        v = m;
-                    }
-                    respond(QJsonObject{
-                        {"query", query},
-                        {"count", annotated.size()},
-                        {"results", QJsonArray::fromVariantList(annotated)},
-                        {"hint", entries.isEmpty()
-                            ? "No matches — the bean may not be in the community database yet."
-                            : "To link a bean, pass the chosen result object as the bag tool's beanBase (action=create or update), then point shots at that bag with shots_update's bagId."}
-                    });
-                    deleteLater();
-                }
-            };
-            auto* gather = new Gather;
-            gather->setParent(client);
-            gather->respond = respond;
-            gather->query = query;
-            gather->client = client;
-            gather->grace.setSingleShot(true);
-            QObject::connect(&gather->grace, &QTimer::timeout, gather, [gather]() { gather->finish(); });
-
-            QObject::connect(client, &BeanBaseClient::searchResults, gather,
-                [client, gather](const QString& q, const QVariantList& entries) {
-                    if (gather->responded || q.compare(gather->query, Qt::CaseInsensitive) != 0) return;
-                    // Cap for the LLM. Attribute fetches are keyless, roaster UUID cached.
-                    gather->entries = entries.mid(0, 5);
-                    if (gather->entries.isEmpty()) { gather->finish(); return; }
-                    gather->pendingDetails = static_cast<int>(gather->entries.size());
-                    gather->grace.start(4000);  // Shorter window for enrichment only.
-                    for (const QVariant& v : std::as_const(gather->entries)) {
-                        client->fetchCanonicalDetails(v.toMap());
-                        // Probes are session-cached, so linkState is best-effort
-                        // on a first search and accurate afterwards.
-                        const QString link =
-                            v.toMap().value(QStringLiteral("link")).toString().trimmed();
-                        if (!link.isEmpty())
-                            client->probeLinkState(link);
-                    }
-                });
-            QObject::connect(client, &BeanBaseClient::canonicalDetails, gather,
-                [gather](const QString& canonicalId, const QVariantMap& attrs) {
-                    if (gather->responded) return;
-                    bool matched = false;
-                    for (QVariant& v : gather->entries) {
-                        QVariantMap m = v.toMap();
-                        if (m.value(QStringLiteral("id")).toString() == canonicalId) {
-                            for (auto it = attrs.constBegin(); it != attrs.constEnd(); ++it)
-                                m.insert(it.key(), it.value());
-                            v = m;
-                            matched = true;
-                            break;
-                        }
-                    }
-                    // Only count OUR entries down — the signal is shared with
-                    // the Beans-page consumer. Silent enrichment failures are
-                    // covered by the grace timer.
-                    if (matched && --gather->pendingDetails <= 0) gather->finish();
-                });
-            QObject::connect(client, &BeanBaseClient::searchFailed, gather,
-                [gather](const QString& q, const QString& status) {
-                    if (gather->responded || q.compare(gather->query, Qt::CaseInsensitive) != 0) return;
-                    gather->responded = true;
-                    const QString msg = status == QStringLiteral("superseded")
-                        ? QStringLiteral("Search superseded by a concurrent search — retry")
-                        : QStringLiteral("Could not reach the bean database");
-                    gather->respond(QJsonObject{{"error", msg}, {"status", status}});
-                    gather->deleteLater();
-                });
-            // Deadline armed BEFORE the search: the client is shared with the
-            // Beans-page bar, and a superseded/aborted query may emit nothing.
-            gather->grace.start(20000);
-            client->search(query);
-        },
-        "read", McpTierNiche);
+        beanSearchActions, McpTierNiche);
 }

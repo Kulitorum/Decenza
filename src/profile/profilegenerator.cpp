@@ -64,11 +64,6 @@ Profile ProfileGenerator::createProfile(const ProfileParams& params, const QStri
 
     profile.setSteps(generateFrames(params));
 
-    // Matches de1app.
-    if (!profile.steps().isEmpty()) {
-        profile.setEspressoTemperature(profile.steps().first().temperature);
-    }
-
     if (profile.steps().size() == 1 && profile.steps()[0].name == "empty") {
         DIAG_WARN(PROFILES, "ProfileGenerator") << "createProfile: params produced fallback empty frame for" << title;
     }

@@ -4,8 +4,8 @@
 
 using namespace McpLogFilter;
 
-// Pure-function tests for the filter/tail helpers shared by debug_get_log and
-// shots_get_debug_log (mcplogfilter.h), independent of the persisted log file,
+// Pure-function tests for the filter/tail helpers shared by app action=log and
+// shot action=debug_log (mcplogfilter.h), independent of the persisted log file,
 // a shot database, or the MCP registry.
 class tst_McpLogFilter : public QObject {
     Q_OBJECT

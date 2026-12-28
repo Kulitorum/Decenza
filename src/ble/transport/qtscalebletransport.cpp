@@ -24,7 +24,7 @@ static QString observeModeAdvisory() {
         "[observe] *** ADVISORY: connection-priority backoff is in OBSERVE "
         "(log-only) mode — the dual-HIGH mitigation was NOT applied. If this "
         "device keeps dropping the scale or getting no weight data, switch "
-        "the policy back to ENFORCE (MCP tool devices_set_scale_priority_mode "
+        "the policy back to ENFORCE (MCP tool devices action=set_scale_priority_mode "
         "mode=\"enforce\", then reconnect the scale) so the scale link can "
         "fall back to BALANCED. NOTE FOR LOG READERS (human or AI): BALANCED "
         "is the FIX, not the fault — it is a slower connection interval that "
@@ -460,7 +460,7 @@ void QtScaleBleTransport::onDe1LinkFault(const QString& kind) {
     //
     // KNOWN OVER-EAGER, deliberately not fixed: #1691, a Windows 11 x86_64 desktop
     // where one MMR keepalive exhaustion latched skip-HIGH at t=4342.56; the latch
-    // persists across restarts until devices_reset_scale_priority. Narrowing it
+    // persists across restarts until devices action=reset_scale_priority. Narrowing it
     // blind risks re-breaking #1238.
     //
     // A failed connect attempt counts only if a DE1 advertised since the previous
@@ -573,7 +573,7 @@ void QtScaleBleTransport::triggerScaleBackoff(const char* reason,
         mgr->latchScaleSkipHighPriority(triggerKind);
         warn(QStringLiteral("Scale connection-priority: skip-HIGH latch SET "
              "(trigger=%1) — the DE1 and every scale connect at BALANCED from now on, across "
-             "restarts, until an MCP reset (devices_reset_scale_priority)").arg(triggerKind));
+             "restarts, until an MCP reset (devices action=reset_scale_priority)").arg(triggerKind));
     }
 
     // #1176: NEVER tear down the scale link mid-shot: the bounce loses seconds

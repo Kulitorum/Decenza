@@ -107,45 +107,28 @@ bool SteamPageEditor::dispatch(const SteamEditRequest::Command& command,
         message = mutationError(status);
         return applied(status);
     };
-    const auto currentPresetMatches = [this](int index, const QString& expectedName) {
-        const QVariantMap preset = m_brew->getSteamPitcherPreset(index);
-        return !preset.isEmpty() && !preset.value(QStringLiteral("disabled")).toBool()
-            && preset.value(QStringLiteral("name")).toString() == expectedName;
-    };
-    // The tuning edits act on the pitcher the user is looking at, and only on it.
-    const auto commandTargetsSelectedPitcher = [&] {
-        if (command.index == m_brew->selectedSteamPitcher()
-            && currentPresetMatches(command.index, command.expectedName))
-            return true;
-        message = QStringLiteral("The selected steam pitcher changed. Review it and try again.");
-        return false;
-    };
+    // Only the selected pitcher's values are also the ones in use.
+    const bool inUse = command.index == m_brew->selectedSteamPitcher();
 
     switch (command.operation) {
     case SteamEditRequest::Operation::SetPresetDuration:
-        if (!commandTargetsSelectedPitcher())
-            break;
         success = failMutation(m_brew->trySetSteamPitcherDuration(
             command.index, command.expectedName, command.durationSec));
-        if (success)
+        if (success && inUse)
             m_brew->setSteamTimeout(command.durationSec);
         break;
     case SteamEditRequest::Operation::SetPresetFlow:
-        if (!commandTargetsSelectedPitcher())
-            break;
         success = failMutation(m_brew->trySetSteamPitcherFlow(
             command.index, command.expectedName, command.flow));
-        if (success) {
+        if (success && inUse) {
             m_brew->setSteamFlow(command.flow);
             emit steamFlowCommitRequested(command.flow);
         }
         break;
     case SteamEditRequest::Operation::SetPresetTemperature:
-        if (!commandTargetsSelectedPitcher())
-            break;
         success = failMutation(m_brew->trySetSteamPitcherTemperature(
             command.index, command.expectedName, command.temperatureC));
-        if (success)
+        if (success && inUse)
             emit steamTemperatureCommitRequested(command.temperatureC);
         break;
     case SteamEditRequest::Operation::RenamePreset:
@@ -204,8 +187,6 @@ bool SteamPageEditor::dispatch(const SteamEditRequest::Command& command,
         success = true;
         break;
     case SteamEditRequest::Operation::SetPresetSecondsPerGram:
-        if (!commandTargetsSelectedPitcher())
-            break;
         success = failMutation(m_brew->trySetSteamPitcherSecondsPerGram(
             command.index, command.expectedName, command.value));
         break;

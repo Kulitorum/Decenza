@@ -255,13 +255,13 @@ void BeanBaseClient::fetchCanonicalDetails(const QVariantMap& entry) {
             attrs.insert(QLatin1String(m.blobKey), v);
     }
     if (attrs.isEmpty())
-        return;  // Nothing to enrich; the MCP gather's grace timer covers it.
+        return;
 
     const QString roasterId = entry.value(QStringLiteral("canonicalRoasterId")).toString();
     if (!roasterId.isEmpty())
         attrs.insert(QStringLiteral("canonicalRoasterId"), roasterId);
 
-    // Deferred: consumers (the MCP gather, QML Connections) may connect
+    // Deferred: a consumer may connect
     // canonicalDetails right after invoking this.
     QPointer<BeanBaseClient> self(this);
     QMetaObject::invokeMethod(this, [self, canonicalId, attrs]() {

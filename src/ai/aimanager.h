@@ -134,7 +134,7 @@ public:
     // describe one equipment set for its whole life.
     static QString conversationKey(const ShotProjection& shot);
 
-    // An object so `ai_advisor_invoke`'s bg-thread closure can append the
+    // An object so `ai_advisor` action=invoke's bg-thread closure can append the
     // dialing-context blocks before serializing. Empty when summarization fails.
     QJsonObject buildUserPromptObjectForShot(const ShotProjection& shotData);
 
@@ -252,7 +252,7 @@ public:
     // shot-analysis prompt asks for) from an assistant message; std::nullopt
     // when absent or unparseable. Only a block whose closing ``` is the last
     // non-whitespace content qualifies. Static so callers without an AIManager
-    // (tests, ai_advisor_invoke before the provider hop) can use it.
+    // (tests, ai_advisor action=invoke before the provider hop) can use it.
     static std::optional<QJsonObject> parseStructuredNext(const QString& assistantMessage);
 
     // Strip Decenza-internal per-turn keys (shotId, structuredNext), leaving

@@ -19,13 +19,17 @@
 #include "history/coffeebagstorage.h"
 #include "history/equipmentstorage.h"
 #include "history/unifiedbeansearchmodel.h"
+#include "mcp/mcptools.h"
+#include "mcp/mcptoolregistry.h"
 #include "network/beanbaseclient.h"
 #include "remote/beansearchservice_qml.h"
 #include "remote/beansearchservicesource.h"
 #include "rep_beansearchservice_replica.h"
+#include "rep_beanuiservice_source.h"
 #include "shotrowfixtures.h"
 
 using ShotRowFixtures::withRawDb;
+
 
 namespace {
 void createSearchTables(QSqlDatabase& db)
@@ -72,6 +76,18 @@ public:
     {
         emit resultsReady(requestId, rows, false, true, {});
     }
+};
+
+class ScriptedBeanUi final : public BeanUiStateSimpleSource
+{
+public:
+    QVariantMap values;
+    QString reason;
+    void invoke(QString requestId, QString operation, QVariantMap) override
+    {
+        emit result(requestId, operation, values, reason);
+    }
+    void cancel(QString) override {}
 };
 }
 
@@ -283,6 +299,52 @@ private slots:
         service->setBagKind({});
         service->refresh();
         QTRY_COMPARE_WITH_TIMEOUT(service->results().size(), 2, 10000);
+    }
+
+    // The AI's bean_search: the picker's rows as soon as there are any, with the Bean Base
+    // entry the bag tool takes back.
+    void beanSearchToolAnswersFromTheSharedServices()
+    {
+        DelayedBeanSearchSource search;
+        ScriptedBeanUi beanUi;
+        McpServices services;
+        services.beanSearch = &search;
+        services.beanUi = &beanUi;
+        McpToolRegistry registry;
+        registerBeanSearchTool(&registry, services);
+        QList<QJsonObject> replies;
+        const auto call = [&](const QJsonObject& args) {
+            QString error;
+            registry.callAsyncTool("bean_search", args, 2, error, [&](const QJsonObject& r) { replies << r; });
+        };
+
+        call({{"action", "search"}, {"query", "monarch"}});
+        QCOMPARE(search.calls.size(), 1);
+        const QString id = search.calls.first().requestId;
+        emit search.resultsReady(id, {
+            QVariantMap{{"roasterName", "Onyx"}, {"coffeeName", "Monarch"}, {"sources", "inventory"}, {"bagId", 7}},
+            QVariantMap{{"roasterName", "Onyx"}, {"coffeeName", "Monarch Decaf"}, {"bagId", -1},
+                        {"beanBaseId", "uuid-1"}, {"beanBaseData", R"({"id":"uuid-1","origin":"Colombia"})"}}},
+            true, false, {});
+        QCOMPARE(replies.size(), 1);
+        QCOMPARE(search.cancelled, QStringList{id});
+        const QJsonArray rows = replies.first()["results"].toArray();
+        QCOMPARE(rows.at(0)["bagId"].toInt(), 7);
+        QVERIFY(!rows.at(1).toObject().contains("bagId"));
+        QCOMPARE(rows.at(1)["beanBase"]["origin"].toString(), QString("Colombia"));
+
+        call({{"action", "search"}, {"query", "geometry"}});
+        emit search.resultsReady(search.calls.last().requestId, {}, false, true, "canonicalSearchFailed");
+        QVERIFY(replies.last()["error"].toString().contains("canonicalSearchFailed"));
+
+        const QJsonObject community{{"action", "community"}, {"roaster", "Onyx"}, {"coffee", "Monarch"}};
+        beanUi.values = {{"shotCount", 12}};
+        call(community);
+        QCOMPARE(replies.last()["shotCount"].toInt(), 12);
+        beanUi.reason = "superseded";
+        call(community);
+        QVERIFY(replies.last()["error"].toString().contains("superseded"));
+        QCOMPARE(replies.size(), 4);
     }
 
     void cachedUnknownLinkCompletesOnceWithoutRetiringOtherProbes()

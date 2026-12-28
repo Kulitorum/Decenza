@@ -117,6 +117,9 @@ QVariantMap NativeCalibrationSource::capture() const
         {QStringLiteral("steamCurrentTemperature"), m_steamHealth.currentTemperature()},
         {QStringLiteral("steamPressureThreshold"), m_steamHealth.pressureThreshold()},
         {QStringLiteral("steamTemperatureThreshold"), m_steamHealth.temperatureThreshold()},
+        {QStringLiteral("steamPressureProgress"), m_steamHealth.pressureProgress()},
+        {QStringLiteral("steamTemperatureProgress"), m_steamHealth.temperatureProgress()},
+        {QStringLiteral("steamWarnProgress"), m_steamHealth.trendProgressThreshold()},
         {QStringLiteral("steamMinSessionsForTrend"), m_steamHealth.minSessionsForTrend()},
         {QStringLiteral("steamBaselineState"), static_cast<int>(m_steamHealth.baselineState())}
     };

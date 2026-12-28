@@ -94,7 +94,7 @@ cascade is enforced in exactly one place — `ShotAnalysis::analyzeShot` —
 and the boolean badge columns are a deterministic projection of the
 resulting `DetectorResults` struct (see §4 mapping table; helper at
 `src/history/shotbadgeprojection.h`). Save-time, load-time recompute, the
-dialog, the AI advisor, and MCP `shots_get_detail` all share that one
+dialog, the AI advisor, and MCP `shot` action=get all share that one
 pipeline and projection. The puck failed to build pressure, so the curves
 the other detectors read off don't mean what they normally mean
 (conductance saturates → derivative flat, flow tracks preinfusion goal →
@@ -537,7 +537,7 @@ There are two consumer paths that share a single detector pass:
   bypass `loadShotRecordStatic`. Either way the result is an
   `AnalysisResult { lines, detectors }` emitted as `summaryLines` plus a
   nested `detectorResults` JSON object on every shot record served by
-  `shots_get_detail` / `shots_compare`.
+  `shot` action=get / `shot` action=compare.
 
 Both paths run the same `analyzeShot` body. The dialog discards `detectors`;
 MCP serializes the full struct. The AI advisor's prompt builder
@@ -680,7 +680,7 @@ the AI advisor cannot drift.
 `ShotHistoryStorage::convertShotRecord` runs `ShotAnalysis::analyzeShot`
 once per shot conversion and emits both `summaryLines` (the prose list
 the dialog renders) and a nested `detectorResults` JSON object on every
-shot record served by `shots_get_detail` / `shots_compare`. The
+shot record served by `shot` action=get / `shot` action=compare. The
 `detectorResults` shape is documented in
 [`docs/CLAUDE_MD/MCP_SERVER.md`](CLAUDE_MD/MCP_SERVER.md) under "Shot
 Detector Outputs" and mirrors the `ShotAnalysis::DetectorResults` C++
@@ -799,7 +799,7 @@ reaches them, because resolution to grams happens upstream of
 `yield_anchor_value` (grams when absolute, a dose multiplier when ratio).
 They are intent alongside outcome — stored at save time, never derived at
 read time (the dose is post-shot editable, and deriving would mint a ratio
-nobody chose). Promotion (`RecipePromotion::fieldsFromShotRecord`) copies
+nobody chose). Promotion (`RecipePromotion::fieldsFromShot`) copies
 them verbatim; legacy rows were backfilled `absolute` from a >0
 `yield_override`, else `none`. The detectors, the badge pipeline, and this
 document's gate semantics are unaffected.
@@ -808,14 +808,14 @@ document's gate semantics are unaffected.
 
 `requestShotsFilteredForRequest` → `buildFilterQuery()`
 (`shothistorystorage_queries.cpp:194`) builds badge filters against the **stored
-columns**, not the recomputed values. The MCP `shots_list` tool reads the
+columns**, not the recomputed values. The MCP `shot` action=list tool reads the
 same stored columns. So a shot whose recomputed badges no longer match the
 stored values is consistent in the detail view (after one open, lazy persist
 catches up) but inconsistent in:
 
 - The history-list filter chips ("Show only channeling shots") for shots not
   yet viewed under the current detectors.
-- `shots_list` MCP responses for the same.
+- `shot` action=list MCP responses for the same.
 
 Tracked in #894. Options on the table: a one-shot bulk resweep (option 1),
 adding a manual "Re-analyze all shots" button (option 2), or both (hybrid).
@@ -883,8 +883,8 @@ require another sweep.
 
 ### MCP
 
-- `src/mcp/mcptools_shots.cpp` — `shots_list` reads stored columns;
-  `shots_get_detail` runs through `loadShotRecordStatic` and so reflects
+- `src/mcp/mcptools_shots.cpp` — `shot` action=list reads stored columns;
+  `shot` action=get runs through `loadShotRecordStatic` and so reflects
   recomputed badges.
 
 ---
@@ -932,7 +932,7 @@ To add a fixture:
 - PR Kulitorum/Decenza#893 — recompute every quality badge on shot load + lazy persist on
   view.
 - Issue #894 — residual stored-column drift (history-list filter and
-  `shots_list` MCP read stored, not recomputed values).
+  `shot` action=list MCP read stored, not recomputed values).
 - PR Kulitorum/Decenza#898 — `temperatureUnstable` gating fix (`reachedExtractionPhase`)
   — superseded; the badge has since been removed entirely (see
   `remove-temperature-unstable-badge` openspec change).
@@ -957,8 +957,8 @@ To add a fixture:
   (`detectChannelingInPhases`) they fed.
 - PR Kulitorum/Decenza#933 / Issue #931 — `convertShotRecord` runs `analyzeShot` once
   per shot conversion and emits both `summaryLines` (prose) and
-  structured `detectorResults` JSON on `shots_get_detail` /
-  `shots_compare`. Refactored `generateSummary` into a thin wrapper
+  structured `detectorResults` JSON on `shot` action=get /
+  `shot` action=compare. Refactored `generateSummary` into a thin wrapper
   over the new `analyzeShot()` entry point that returns
   `AnalysisResult { lines, detectors }`. The `DetectorResults` struct
   is the source for prose; sharing one detector pass keeps both

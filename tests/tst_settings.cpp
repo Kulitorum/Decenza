@@ -1203,6 +1203,21 @@ private slots:
         QCOMPARE(m_settings.network()->bagSortDirection(), QString("ASC"));
     }
 
+    void restoreKeepsTheSelectedVesselAndFlush() {
+        SettingsBrew* brew = m_settings.brew();
+        const QJsonObject before = SettingsSerializer::exportToJson(&m_settings, false);
+        const auto restore = qScopeGuard([&] {
+            SettingsSerializer::importFromJson(&m_settings, {{"water", before["water"]}, {"flush", before["flush"]}});
+        });
+        const QJsonArray presets{QJsonObject{{"name", "A"}}, QJsonObject{{"name", "B"}}, QJsonObject{{"name", "C"}}};
+        const QJsonObject backup{{"water", QJsonObject{{"selectedVessel", 2}, {"vesselPresets", presets}}},
+                                 {"flush", QJsonObject{{"selectedPreset", 2}, {"presets", presets}}}};
+        SettingsSerializer::importFromJson(&m_settings, backup);
+        SettingsSerializer::importFromJson(&m_settings, backup);  // over a device that has presets
+        QCOMPARE(brew->selectedWaterVessel(), 2);
+        QCOMPARE(brew->selectedFlushPreset(), 2);
+    }
+
     void waterVesselPresetTemperatureRoundTrip() {
         // Per-preset hot-water temperature must survive an export -> import cycle.
         m_settings.brew()->addWaterVesselPreset("Tea", 250, "weight", 40, 92.0);

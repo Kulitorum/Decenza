@@ -105,7 +105,7 @@ void BrewBaselineArmer::armTemperature(const QVariantMap& design)
     const double offsetC = design.value(QStringLiteral("tempOffsetC")).toDouble();
     if (profileTempC <= 0 && qAbs(offsetC) > 0.05) {
         DIAG_WARN(RECIPES, "BrewBaselineArmer") << "recipe" << design.value(QStringLiteral("name")).toString()
-            << "has temp offset" << offsetC << "but the loaded profile reports no espresso_temperature"
+            << "has temp offset" << offsetC << "but the loaded profile reports no temperature"
             << "- skipping the temperature override";
     }
 }

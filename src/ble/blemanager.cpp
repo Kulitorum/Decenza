@@ -103,7 +103,6 @@ BLEManager::BLEManager(QObject* parent)
     : QObject(parent)
 {
     s_instance = this;
-    m_appStartTime = QDateTime::currentDateTime();
 
     // Discovery agent is created lazily in ensureDiscoveryAgent() to avoid
     // initializing CoreBluetooth (and triggering TCC privacy checks) when
@@ -2343,7 +2342,7 @@ void BLEManager::ensureWifiDiscovery() {
     m_wifiDiscovery = new WifiScaleDiscovery(this);
     // Each transport finishing changes the composite `scanning` property.
     // `ran` false means it could not run at all (no backend, socket refused,
-    // Local Network denied), which devices_wifi action=results reports.
+    // Local Network denied), which devices action=wifi_results reports.
     connect(m_wifiDiscovery, &WifiScaleDiscovery::probeFinished, this,
             [this](bool ran) { m_lastWifiProbeRan = ran; emit scanningChanged(); });
     connect(m_wifiDiscovery, &WifiScaleDiscovery::browseFinished, this,

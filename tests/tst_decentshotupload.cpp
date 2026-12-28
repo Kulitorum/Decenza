@@ -59,7 +59,6 @@ struct FakeDestination : ShotUploadDestination {
     QString name() const override { return label; }
     bool isActive() const override { return active; }
     QString held = QStringLiteral("0"), unsent = QStringLiteral("0");   // SQL over shots, for Upload missing shots
-    bool holdsShot(QSqlDatabase&, qint64) const override { return false; }
     QString heldCondition() const override { return held; }
     QString unsentEditCondition() const override { return unsent; }
     void attemptSavedShot(qint64 shotId, Send how) override {

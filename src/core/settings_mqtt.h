@@ -70,10 +70,13 @@ public:
 
     // Keys in `changes` (settings-key -> new value) that would send the stored password to
     // a broker the user has not authenticated, or in the clear: a different host or port,
-    // TLS turned off, a different CA. Empty when no password is stored. The web settings
-    // page asks for the password again before applying these; MCP, which cannot supply
-    // it, refuses them.
+    // TLS turned off, a different CA. Empty when no password is stored.
     QStringList passwordExposingChanges(const QJsonObject& changes) const;
+    // Such changes need the stored password typed again; an AI client cannot give it.
+    bool allowsChanges(const QJsonObject& changes, const QString& typedPassword) const
+    {
+        return passwordExposingChanges(changes).isEmpty() || typedPassword == mqttPassword();
+    }
 
     // Home Assistant identity: builds every entity unique_id and the device identifier.
     // Unlike the client ID (the broker's session key, which must be unique per install),

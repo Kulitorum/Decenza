@@ -578,19 +578,17 @@ T.Page {
         // Loaded verbatim, never re-derived against the profile temp, so a profile
         // temperature edit cannot manufacture a phantom offset (recipe-relative-temp-offset).
         fTempDeltaC = r.tempOffsetC || 0
-        // Tea edits an ABSOLUTE temperature but stores the offset. Edit/clone/promote
-        // all load here (never via applyDetailsPrefill), so seed it or the save would
-        // discard the stored temperature. Unresolvable profile → 0; the save path
-        // then keeps fLoadedTempOffsetC.
-        fTeaTempC = (r.drinkType && String(r.drinkType).indexOf("tea") === 0
-                     && fProfileTempC > 0) ? fProfileTempC + (r.tempOffsetC || 0) : 0
         fGrind = r.grindPinned || ""
         fRpmPinned = r.rpmPinned || 0
         _grindUserEdited = true
         applySteamJson(r.steamJson || "")
         applyHotWaterJson(r.hotWaterJson || "")
-        // Stored type, else derived from the blocks (legacy pre-migration-28 recipe).
-        fDrinkType = r.drinkType || deriveDrinkType()
+        fDrinkType = DrinkType.fromRecipeMap(r)
+        // Tea edits an ABSOLUTE temperature but stores the offset. Edit/clone/promote
+        // all load here (never via applyDetailsPrefill), so seed it or the save would
+        // discard the stored temperature. Unresolvable profile → 0; the save path
+        // then keeps fLoadedTempOffsetC.
+        fTeaTempC = isTeaDrink && fProfileTempC > 0 ? fProfileTempC + fLoadedTempOffsetC : 0
         // Loading an existing recipe counts as "already filled" — a later async
         // history reply must not overwrite the saved numbers.
         _detailsUserEdited = true
@@ -598,23 +596,6 @@ T.Page {
         if (fEquipmentId > 0)
             EquipmentService.requestInventory()
         refreshBagDetails()
-    }
-
-    // QML-side mirror of Recipe::deriveDrinkType (blocks + the selected
-    // profile's beverage_type, resolvable here because ProfileService is).
-    function deriveDrinkType() {
-        var bev = ""
-        if (fProfileTitle !== "") {
-            const info = ProfileService.profileCatalogInfoForTitle(fProfileTitle)
-            bev = String(info.beverageType || "").toLowerCase()
-        }
-        if (fProfileTitle === "" && fHasWater) return "tea_hotwater"
-        if (bev === "tea_portafilter") return "tea"
-        if (fHasMilk && fHasWater) return "latte_hotwater"
-        if (fHasMilk) return "latte"
-        if (fHasWater) return fWaterOrder === "before" ? "long_black" : "americano"
-        if (bev === "filter" || bev === "pourover") return "filter"
-        return "espresso"
     }
 
     function applySteamJson(json) {
@@ -720,86 +701,12 @@ T.Page {
         return JSON.stringify(w)
     }
 
-    // Promote fallback when the shot predates steam snapshots. Mirrors
-    // currentSteamSpecJson().
-    function currentSteamSnapshot() {
-        var s = {}
-        // "Heater off" is a PITCHER, snapshotted like any other. Resolved through
-        // getSteamPitcherPreset so the sentinel and the display slot both answer.
-        var current = SteamService.getSteamPitcherPreset(SteamService.state.selectedSteamPitcher)
-        if (current && current.disabled === true) {
-            s.heaterOff = true
-        } else if (current && (current.name || "") !== "") {
-            s.pitcherName = current.name
-            s.durationSec = current.duration || 0
-            s.flow = current.flow || 0
-            s.temperatureC = current.temperature || 0
-            if ((current.pitcherWeightG || 0) > 0)
-                s.pitcherWeightG = current.pitcherWeightG
-            if ((current.secondsPerGram || 0) > 0)
-                s.secondsPerGram = current.secondsPerGram
-        }
-        if (SteamService.state.lastSteamMilkG > 0)
-            s.milkWeightG = SteamService.state.lastSteamMilkG
-        return Object.keys(s).length > 0 ? JSON.stringify(s) : ""
-    }
-
     function prefillFromShot(shot) {
         // Route through `prefill` so save() picks up the provenance fields.
-        prefill = ({
-            name: "",
-            profileTitle: shot.profileName || "",
-            profileJson: shot.profileJson || "",
-            // The shot's bag is the recipe's bean; a pre-bag shot gives none.
-            // Its names show until the bag read fills the bag's own.
-            bagId: shot.bagId > 0 ? shot.bagId : 0,
-            bag: shot.bagId > 0 ? { roasterName: shot.beanBrand || "", coffeeName: shot.beanType || "" } : undefined,
-            equipmentId: shot.equipmentId || 0,
-            doseG: shot.doseWeightG || 0,
-            // Copies the shot's recorded ANCHOR (add-yield-ratio-anchor); a legacy
-            // shot promotes its target as absolute, never a ratio from target ÷ dose
-            // (the dose is post-shot editable). Mirrors RecipePromotion::fieldsFromShotRecord.
-            yieldValue: (shot.yieldMode === "ratio" || shot.yieldMode === "absolute")
-                ? (shot.yieldAnchorValue || 0) : (shot.targetWeightG || 0),
-            yieldMode: (shot.yieldMode === "ratio" || shot.yieldMode === "absolute")
-                ? shot.yieldMode : ((shot.targetWeightG || 0) > 0 ? "absolute" : "none"),
-            // The shot's override is a frozen ABSOLUTE, converted to an offset below
-            // once applyRecipeMap has resolved the profile temperature.
-            tempOffsetC: 0,
-            // The shot's own recorded grind is the recipe's default.
-            grindPinned: shot.grinderSetting || "",
-            rpmPinned: shot.rpm || 0,
-            steamJson: shot.steamJson && shot.steamJson !== "" ? shot.steamJson
-                                                               : currentSteamSnapshot(),
-            hotWaterJson: shot.hotWaterJson || "",
-            createdFromShotId: promoteShotId
-        })
-        applyRecipeMap(prefill)
-        // Offset = the shot's absolute override − the SHOT's profile snapshot
-        // temperature, which the override was relative to (recipe-relative-temp-offset).
-        // Same anchor as RecipePromotion::fieldsFromShotRecord; the installed
-        // profile's temperature is only the fallback for a snapshot-less shot.
-        if ((shot.temperatureOverrideC || 0) > 0) {
-            let promoteAnchor = 0
-            if (shot.profileJson && String(shot.profileJson).length > 0) {
-                try {
-                    promoteAnchor = Number(JSON.parse(shot.profileJson).espresso_temperature) || 0
-                } catch (e) {
-                    WebDebugLogger.warn("Recipes", "RecipeWizardPage", ["RecipeWizard: shot profile snapshot JSON unparsable:", e].map(String).join(" "))
-                }
-            }
-            if (promoteAnchor <= 0)
-                promoteAnchor = fProfileTempC
-            if (promoteAnchor > 0) {
-                let promoteOffset = shot.temperatureOverrideC - promoteAnchor
-                if (Math.abs(promoteOffset) < 0.05)
-                    promoteOffset = 0
-                if (isTeaDrink)
-                    fTeaTempC = shot.temperatureOverrideC
-                else
-                    fTempDeltaC = promoteOffset
-            }
-        }
+        prefill = shot.recipeFields
+        // The shot's bean names show until the bag read fills the bag's own.
+        applyRecipeMap(Object.assign({}, prefill, shot.bagId > 0
+            ? { bag: { roasterName: shot.beanBrand || "", coffeeName: shot.beanType || "" } } : {}))
         var bean = BagName.shotFullName(shot)
         recipeNameEditor.text = bean !== "" ? bean : (shot.profileName || "")
         recipeNameEditor.selectAll()
@@ -828,7 +735,6 @@ T.Page {
         }
         if (!d)
             return
-        fProfileTempC = Number(d.baseTempC !== undefined ? d.baseTempC : d.espresso_temperature) || 0
         fProfileYieldG = Number(d.yieldG !== undefined ? d.yieldG : d.target_weight) || 0
         var temps = []
         if (d.stepTempsC && d.stepTempsC.length > 0)
@@ -841,9 +747,8 @@ T.Page {
                     temps.push(stTemp)
             }
         }
-        // Never empty for a resolved profile with no per-step temps, or the hero
-        // renders the loaded profile instead (see RecipesPage.refreshProfileNumbers).
-        fProfileStepTemps = temps.length > 0 ? temps : (fProfileTempC > 0 ? [fProfileTempC] : [])
+        fProfileTempC = temps[0] ?? 0
+        fProfileStepTemps = temps
     }
 
     // Re-resolve the linked bag's roast level and tea blob, for edit/clone loads
@@ -860,7 +765,7 @@ T.Page {
     function buildSaveMap() {
         var map = {
             name: recipeNameEditor.text.trim(),
-            drinkType: fDrinkType !== "" ? fDrinkType : deriveDrinkType(),
+            drinkType: fDrinkType,
             profileTitle: fProfileTitle,
             profileJson: fProfileJson,
             bagId: fBagId,
@@ -892,6 +797,7 @@ T.Page {
             steamJson: buildSteamJson(),
             hotWaterJson: buildHotWaterJson()
         }
+        map.drinkType = DrinkType.fromRecipeMap(map)
         if (prefill && prefill.createdFromShotId)
             map.createdFromShotId = prefill.createdFromShotId
         if (prefill && prefill.clonedFromRecipeId)

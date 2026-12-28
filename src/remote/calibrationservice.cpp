@@ -43,6 +43,8 @@ QVariantMap CalibrationService::snapshot() const
         {QStringLiteral("steamBaselinePressure"), 0.0}, {QStringLiteral("steamBaselineTemperature"), 0.0},
         {QStringLiteral("steamCurrentPressure"), 0.0}, {QStringLiteral("steamCurrentTemperature"), 0.0},
         {QStringLiteral("steamPressureThreshold"), 0.0}, {QStringLiteral("steamTemperatureThreshold"), 0.0},
+        {QStringLiteral("steamPressureProgress"), 0.0}, {QStringLiteral("steamTemperatureProgress"), 0.0},
+        {QStringLiteral("steamWarnProgress"), 0.6},
         {QStringLiteral("steamMinSessionsForTrend"), 5}, {QStringLiteral("steamBaselineState"), 0}
     };
 }

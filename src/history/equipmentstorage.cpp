@@ -281,6 +281,29 @@ void EquipmentStorage::requestRestorePackageWithCompletion(
         });
 }
 
+void EquipmentStorage::requestMergePackagesWithCompletion(
+    qint64 sourceId, qint64 targetId, QObject* context, PackageUpdateCompletion completion)
+{
+    const QPointer<QObject> safeContext(context);
+    auto result = std::make_shared<EquipmentMergeResult>();
+    result->error = QStringLiteral("dbUnavailable");
+    const auto finish = [this, sourceId, targetId, result, safeContext, callback = std::move(completion)](bool) {
+        if (result->ok) {
+            emit packageSuperseded(sourceId, targetId);
+            emit packagesChanged();
+        }
+        if (callback && safeContext)
+            callback(sourceId, result->ok ? targetId : sourceId, result->ok, result->error);
+    };
+    if (m_dbPath.isEmpty()) {
+        finish(false);
+        return;
+    }
+    runAsync("equip_merge",
+        [sourceId, targetId, result](QSqlDatabase& db) { *result = mergePackagesStatic(db, sourceId, targetId); },
+        finish);
+}
+
 void EquipmentStorage::requestPackage(qint64 packageId)
 {
     requestPackageInternal(packageId, nullptr, {}, true);
@@ -990,6 +1013,11 @@ EquipmentPackageView EquipmentStorage::loadPackageViewStatic(QSqlDatabase& db, q
     view.grinder = loadGrinderItemStatic(db, packageId);
     view.basket = loadBasketItemStatic(db, packageId);
     view.puckPrep = loadPuckPrepItemStatic(db, packageId);
+    QSqlQuery shots(db);
+    shots.prepare("SELECT COUNT(*) FROM shots WHERE equipment_id = ?");
+    shots.addBindValue(packageId);
+    if (shots.exec() && shots.next())
+        view.shotCount = shots.value(0).toLongLong();
     return view;
 }
 

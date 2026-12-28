@@ -111,17 +111,6 @@ SettingsBrew::SettingsBrew(QObject* parent)
 
 // Espresso
 
-double SettingsBrew::espressoTemperature() const {
-    return m_settings.value("espresso/temperature", 93.0).toDouble();
-}
-
-void SettingsBrew::setEspressoTemperature(double temp) {
-    if (espressoTemperature() != temp) {
-        m_settings.setValue("espresso/temperature", temp);
-        emit espressoTemperatureChanged();
-    }
-}
-
 double SettingsBrew::targetWeight() const {
     return m_settings.value("espresso/targetWeight", 36.0).toDouble();
 }
@@ -272,6 +261,28 @@ SettingsBrew::PresetMutationResult SettingsBrew::tryCalibrateSteamPitcher(
     if (result == PresetMutationResult::Applied || result == PresetMutationResult::NoChange)
         setMilkAutoCaptureEnabled(true);
     return result;
+}
+
+QJsonObject SettingsBrew::selectedSteamBlock() const {
+    QJsonObject o;
+    const QVariantMap pitcher = getSteamPitcherPreset(selectedSteamPitcher());
+    if (isHeaterOffPitcher(pitcher)) {
+        // "Heater off" is a CHOICE and has to be recorded as one, or it reads
+        // back as a recipe that names no pitcher.
+        o.insert("heaterOff", true);
+    } else if (!pitcher.isEmpty()) {
+        o.insert("pitcherName", pitcher.value("name").toString());
+        o.insert("durationSec", pitcher.value("duration").toInt());
+        o.insert("flow", pitcher.value("flow").toInt());
+        o.insert("temperatureC", pitcher.value("temperature").toDouble());
+        for (const char* key : {"pitcherWeightG", "secondsPerGram"}) {
+            if (const double value = pitcher.value(key).toDouble(); value > 0)
+                o.insert(QLatin1String(key), value);
+        }
+    }
+    if (lastSteamMilkG() > 0)
+        o.insert("milkWeightG", lastSteamMilkG());
+    return o;
 }
 
 double SettingsBrew::steamRateForNewPitcher() const {
@@ -539,6 +550,11 @@ int SettingsBrew::shiftedForRemoval(int index, int removedIndex) {
     if (index < 0) return index;                       // sentinel or unset
     if (index == removedIndex) return HeaterOffPitcherIndex;   // it IS what was deleted
     return index > removedIndex ? index - 1 : index;
+}
+
+int SettingsBrew::selectionAfterRemoval(int index, int removedIndex, qsizetype remaining) {
+    const int next = index > removedIndex ? index - 1 : index;
+    return qBound(0, next, qMax(0, static_cast<int>(remaining) - 1));
 }
 
 int SettingsBrew::shiftedForMove(int index, int from, int to) {
@@ -1027,14 +1043,7 @@ void SettingsBrew::removeWaterVesselPreset(int index) {
         arr.removeAt(index);
         m_settings.setValue("water/vesselPresets", QJsonDocument(arr).toJson());
 
-        // Shift, as the steam side does: clamping would leave an active recipe
-        // naming a different vessel (recipe-blocks-editor-only). Water has no
-        // "Heater off" to land on, so the sentinel for a deleted selection
-        // resolves to a surviving neighbour.
-        int next = shiftedForRemoval(selectedWaterVessel(), index);
-        if (next < 0)
-            next = arr.isEmpty() ? 0 : qMin(index, static_cast<int>(arr.size()) - 1);
-        setSelectedWaterCup(next);
+        setSelectedWaterCup(selectionAfterRemoval(selectedWaterVessel(), index, arr.size()));
 
         emit waterVesselPresetsChanged();
     }
@@ -1152,10 +1161,7 @@ void SettingsBrew::removeFlushPreset(int index) {
         arr.removeAt(index);
         m_settings.setValue("flush/presets", QJsonDocument(arr).toJson());
 
-        int selected = selectedFlushPreset();
-        if (selected >= arr.size() && arr.size() > 0) {
-            setSelectedFlushPreset(static_cast<int>(arr.size()) - 1);
-        }
+        setSelectedFlushPreset(selectionAfterRemoval(selectedFlushPreset(), index, arr.size()));
 
         emit flushPresetsChanged();
     }
@@ -1172,14 +1178,7 @@ void SettingsBrew::moveFlushPreset(int from, int to) {
         arr.insert(to, item);
         m_settings.setValue("flush/presets", QJsonDocument(arr).toJson());
 
-        int selected = selectedFlushPreset();
-        if (selected == from) {
-            setSelectedFlushPreset(to);
-        } else if (from < selected && to >= selected) {
-            setSelectedFlushPreset(selected - 1);
-        } else if (from > selected && to <= selected) {
-            setSelectedFlushPreset(selected + 1);
-        }
+        setSelectedFlushPreset(shiftedForMove(selectedFlushPreset(), from, to));
 
         emit flushPresetsChanged();
     }

@@ -2058,7 +2058,7 @@ T.ApplicationWindow {
             root.maybeShowAutoRelaunchPrompt()
         }
     }
-    // Activation is reached from the recipe pills, MCP recipe_activate, the web route
+    // Activation is reached from the recipe pills, MCP recipe action=activate, the web route
     // and auto-load, so the failure has to show whichever surface asked.
     Tr {
         id: trRecipeActivationFailedTitle

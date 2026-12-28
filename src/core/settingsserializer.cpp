@@ -63,7 +63,6 @@ QJsonObject SettingsSerializer::exportToJson(Settings* settings, bool includeSen
 
     // Espresso settings
     QJsonObject espresso;
-    espresso["temperature"] = settings->brew()->espressoTemperature();
     espresso["targetWeight"] = settings->brew()->targetWeight();
     espresso["lastUsedRatio"] = settings->brew()->lastUsedRatio();
     espresso["doseCupTareWeight"] = settings->brew()->doseCupTareWeight();
@@ -469,7 +468,6 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
     // Espresso settings
     if (json.contains("espresso") && !excludeKeys.contains("espresso")) {
         QJsonObject espresso = json["espresso"].toObject();
-        if (espresso.contains("temperature")) settings->brew()->setEspressoTemperature(espresso["temperature"].toDouble());
         if (espresso.contains("targetWeight")) settings->brew()->setTargetWeight(espresso["targetWeight"].toDouble());
         if (espresso.contains("lastUsedRatio")) settings->brew()->setLastUsedRatio(espresso["lastUsedRatio"].toDouble());
         if (espresso.contains("doseCupTareWeight")) settings->brew()->setDoseCupTareWeight(espresso["doseCupTareWeight"].toDouble());
@@ -568,7 +566,6 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
         if (water.contains("temperature")) settings->brew()->setWaterTemperature(water["temperature"].toDouble());
         if (water.contains("volume")) settings->brew()->setWaterVolume(water["volume"].toInt());
         if (water.contains("volumeMode")) settings->brew()->setWaterVolumeMode(water["volumeMode"].toString());
-        if (water.contains("selectedVessel")) settings->brew()->setSelectedWaterCup(water["selectedVessel"].toInt());
 
         if (water.contains("vesselPresets")) {
             QVariantList existingPresets = settings->brew()->waterVesselPresets();
@@ -588,6 +585,8 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
                                                presetTemp);
             }
         }
+        // After the rebuild, which moves the selection.
+        if (water.contains("selectedVessel")) settings->brew()->setSelectedWaterCup(water["selectedVessel"].toInt());
     }
 
     // Flush settings
@@ -595,7 +594,6 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
         QJsonObject flush = json["flush"].toObject();
         if (flush.contains("flow")) settings->brew()->setFlushFlow(flush["flow"].toDouble());
         if (flush.contains("seconds")) settings->brew()->setFlushSeconds(flush["seconds"].toDouble());
-        if (flush.contains("selectedPreset")) settings->brew()->setSelectedFlushPreset(flush["selectedPreset"].toInt());
 
         if (flush.contains("presets")) {
             QVariantList existingPresets = settings->brew()->flushPresets();
@@ -608,6 +606,7 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
                 settings->brew()->addFlushPreset(p["name"].toString(), p["flow"].toDouble(), p["seconds"].toDouble());
             }
         }
+        if (flush.contains("selectedPreset")) settings->brew()->setSelectedFlushPreset(flush["selectedPreset"].toInt());
     }
 
     // Profile favorites

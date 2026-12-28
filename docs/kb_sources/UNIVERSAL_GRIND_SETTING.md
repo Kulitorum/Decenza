@@ -25,7 +25,7 @@ preferred architecture.
 2. **The KB + Telemetry approach (§3) is preferred.** Instead of calibration shots, use the
    existing Profile Knowledge Base (what "dialed in" looks like per profile) combined with live
    shot telemetry to give immediate, zero-friction guidance. The infrastructure is mostly
-   already built: `dialing_get_context` MCP tool, `ShotSummarizer`, phase markers, and
+   already built: `dialing` action=context MCP tool, `ShotSummarizer`, phase markers, and
    39 KB sections covering the major profile families; all built-in profiles match by
    title/alias. The LLM interprets qualitative KB guidance in context — better than
    rigid JSON thresholds.
@@ -212,7 +212,7 @@ appropriate profiles before grind adjustment is even needed.
 
 | Component | Location | What It Provides |
 |-----------|----------|-----------------|
-| `dialing_get_context` | `src/mcp/mcptools_dialing.cpp` | Single-call aggregation: shot summary, dial-in history, grinder context, bean metadata, full KB, reference tables |
+| `dialing` action=context | `src/mcp/mcptools_dialing.cpp` | Single-call aggregation: shot summary, dial-in history, grinder context, bean metadata, full KB, reference tables |
 | `ShotSummarizer` | `src/ai/shotsummarizer.h/cpp` | Per-phase metrics (avg/max/min pressure, flow, temp, weight), channeling detection, temp stability |
 | Resistance metrics | `src/models/shotdatamodel.cpp` | `P/F`, `F²/P`, `P/F²`, and `dC/dt` (9-point Gaussian smoothed, matching Visualizer.coffee) — all computed and exposed |
 | Phase detection | `src/controllers/maincontroller.cpp:4858` | Phase markers with transition reasons stored in `shot_phases` |
@@ -220,7 +220,7 @@ appropriate profiles before grind adjustment is even needed.
 | Profile catalog | `src/ai/shotsummarizer.cpp` | `buildProfileCatalog()` — compact one-liner per KB profile in system prompt for cross-profile awareness (PR #635/#647) |
 | Cross-profile guidance | `shotAnalysisSystemPrompt()` | "When to Suggest a Different Profile" section; guards against premature switching (April 2026) |
 | Dial-in reference tables | `espresso_dial_in_reference.md` (Qt resource) | Loaded into system prompt (PR #635) |
-| `shots_compare` | MCP tool | Side-by-side comparison with deltas between consecutive shots |
+| `shot` action=compare | MCP tool | Side-by-side comparison with deltas between consecutive shots |
 
 ### What Remains to Be Built
 
@@ -252,7 +252,7 @@ KB entries but are not shipped as built-ins — entries are ready for when users
 
 For profiles with no KB match (future additions or user-imported profiles), fallback strategies:
 - **Editor type heuristic**: Profiles of the same editor type share general behavior.
-- **Frame analysis**: The AI can read profile frames (`profiles_get_detail`) and infer
+- **Frame analysis**: The AI can read profile frames (`profile` action=get) and infer
   expected behavior from pressure/flow targets directly.
 
 ---
@@ -518,7 +518,7 @@ shots), and provider-specific prompt caching.
 
 ### MCP Server
 
-`dialing_get_context` (`src/mcp/mcptools_dialing.cpp`) provides richer context than the
+`dialing` action=context (`src/mcp/mcptools_dialing.cpp`) provides richer context than the
 in-app AI in a single call: full KB + reference tables, grinder context with observed
 settings range, structured JSON for post-processing.
 

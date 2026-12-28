@@ -54,11 +54,6 @@ public:
 
     // Names of the destinations switched on and connected.
     QStringList activeDestinations() const;
-    // Names of the destinations already holding the shot. Reads only `db`, so it
-    // runs on a worker thread.
-    QStringList destinationsHolding(QSqlDatabase& db, qint64 shotId, ShotUploadChange change = ShotUploadChange::Both) const;
-    // Of `holding`, those an edit is sent to now: none while automatic update is off.
-    QStringList autoUpdateDestinations(const QStringList& holding) const;
 
     Q_INVOKABLE void holdUpdates(qint64 shotId);
     // The holding page is about to save the shot; that save waits for release.

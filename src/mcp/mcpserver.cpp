@@ -6,12 +6,6 @@
 #include "mcplogging.h"
 #include "../core/settings.h"
 #include "../core/settings_mcp.h"
-#include "../ble/de1device.h"
-#include "../machine/machinestate.h"
-#include "../controllers/maincontroller.h"
-#include "../controllers/profilemanager.h"
-#include "../history/shothistorystorage.h"
-#include "../ble/blemanager.h"
 
 #include <QJsonDocument>
 #include <QJsonArray>
@@ -24,58 +18,6 @@
 #include <QHostAddress>
 #include <QUuid>
 #include <QUrl>
-
-// Tool registration functions (implemented in mcptools_*.cpp)
-void registerMachineTools(McpToolRegistry* registry, DE1Device* device,
-                          MachineState* machineState, MainController* mainController,
-                          ProfileManager* profileManager, CupWarmer* cupWarmer);
-void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistory);
-class ProfileManager;
-void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileManager);
-void registerPresetsTools(McpToolRegistry* registry, Settings* settings, MainController* mainController);
-class RecipeStorage;
-void registerRecipeTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistory,
-                         RecipeStorage* recipeStorage, MainController* mainController,
-                         Settings* settings);
-class AccessibilityManager;
-class ScreensaverVideoManager;
-class TranslationManager;
-class BatteryManager;
-class CoffeeBagStorage;
-class AIManager;
-void registerSettingsReadTools(McpToolRegistry* registry, Settings* settings,
-                               AccessibilityManager* accessibility,
-                               ScreensaverVideoManager* screensaver,
-                               TranslationManager* translation,
-                               BatteryManager* battery,
-                               AIManager* aiManager,
-                               MainController* mainController);
-void registerDialingTools(McpToolRegistry* registry, MainController* mainController,
-                          ProfileManager* profileManager,
-                          ShotHistoryStorage* shotHistory, Settings* settings);
-void registerControlTools(McpToolRegistry* registry, DE1Device* device, MachineState* machineState,
-                          ProfileManager* profileManager, MainController* mainController,
-                          Settings* settings);
-void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManager,
-                        ShotHistoryStorage* shotHistory, Settings* settings,
-                        CoffeeBagStorage* bagStorage,
-                        AccessibilityManager* accessibility,
-                        ScreensaverVideoManager* screensaver,
-                        TranslationManager* translation,
-                        BatteryManager* battery,
-                        AIManager* aiManager,
-                        BeanBaseClient* beanbase,
-                        MainController* mainController);
-void registerScaleTools(McpToolRegistry* registry, MachineState* machineState);
-void registerDeviceTools(McpToolRegistry* registry, BLEManager* bleManager, DE1Device* device);
-class MemoryMonitor;
-void registerDebugTools(McpToolRegistry* registry, MemoryMonitor* memoryMonitor);
-void registerAgentTools(McpToolRegistry* registry);
-void registerAITools(McpToolRegistry* registry, MainController* mainController);
-void registerMcpResources(McpResourceRegistry* registry, DE1Device* device,
-                          MachineState* machineState, ProfileManager* profileManager,
-                          ShotHistoryStorage* shotHistory, MemoryMonitor* memoryMonitor,
-                          Settings* settings);
 
 McpServer::McpServer(QObject* parent)
     : QObject(parent)
@@ -187,67 +129,6 @@ bool McpServer::isOriginAllowed(const QString& origin) const
         : host;
     const QString anyPort = QStringLiteral("%1://%2:*").arg(scheme, hostBracketed);
     return m_allowedOrigins.contains(anyPort);
-}
-
-void McpServer::registerAllTools()
-{
-    registerMachineTools(m_toolRegistry, m_device, m_machineState, m_mainController, m_profileManager,
-                         m_cupWarmer);
-    registerShotTools(m_toolRegistry, m_shotHistory);
-    registerProfileTools(m_toolRegistry, m_profileManager);
-    registerPresetsTools(m_toolRegistry, m_settings, m_mainController);
-    registerRecipeTools(m_toolRegistry, m_shotHistory,
-                        m_mainController ? m_mainController->recipeStorage() : nullptr,
-                        m_mainController, m_settings);
-    registerSettingsReadTools(m_toolRegistry, m_settings, m_accessibilityManager,
-                              m_screensaverManager, m_translationManager, m_batteryManager,
-                              m_mainController ? m_mainController->aiManager() : nullptr,
-                              m_mainController);
-    registerDialingTools(m_toolRegistry, m_mainController, m_profileManager, m_shotHistory, m_settings);
-    registerControlTools(m_toolRegistry, m_device, m_machineState, m_profileManager,
-                         m_mainController, m_settings);
-    registerWriteTools(m_toolRegistry, m_profileManager, m_shotHistory, m_settings,
-                       m_mainController ? m_mainController->bagStorage() : nullptr,
-                       m_accessibilityManager, m_screensaverManager,
-                       m_translationManager, m_batteryManager,
-                       m_mainController ? m_mainController->aiManager() : nullptr,
-                       m_mainController ? m_mainController->beanbase() : nullptr,
-                       m_mainController);
-    registerScaleTools(m_toolRegistry, m_machineState);
-    registerDeviceTools(m_toolRegistry, m_bleManager, m_device);
-    registerDebugTools(m_toolRegistry, m_memoryMonitor);
-    registerAgentTools(m_toolRegistry);
-    registerAITools(m_toolRegistry, m_mainController);
-    MCP_LOG_TAGGED("Server", QStringLiteral("Registered %1 tools")
-                       .arg(m_toolRegistry->listTools(2, QStringLiteral("2025-11-25")).size()));
-}
-
-void McpServer::registerAllResources()
-{
-    registerMcpResources(m_resourceRegistry, m_device, m_machineState, m_profileManager, m_shotHistory, m_memoryMonitor, m_settings);
-    MCP_LOG_TAGGED("Server", QStringLiteral("Registered %1 resources")
-                       .arg(m_resourceRegistry->listResources(QStringLiteral("2025-11-25")).size()));
-}
-
-void McpServer::connectSseNotifications()
-{
-    if (m_machineState) {
-        connect(m_machineState, &MachineState::phaseChanged, this, [this]() {
-            notifyResourceChanged("decenza://machine/state");
-        });
-    }
-
-    if (m_profileManager) {
-        connect(m_profileManager, &ProfileManager::currentProfileChanged, this, [this]() {
-            notifyResourceChanged("decenza://profiles/active");
-        });
-    }
-
-    if (m_shotHistory) {
-        connect(m_shotHistory, &ShotHistoryStorage::shotSaved, this, [this]() {
-            notifyResourceChanged("decenza://shots/recent");
-        });
-    }
 }
 
 namespace {
@@ -1362,8 +1243,8 @@ static QString shotCitationInstructions()
         "Never cite the numeric shot `id`: it is an internal database key "
         "with no user-facing counterpart, and a user told to look at "
         "\"shot 5188\" cannot find it anywhere. Shots appear in "
-        "dialing_get_context (dialInSessions, bestRecentShot) and "
-        "shots_list, each carrying a local ISO `timestamp` — render it "
+        "dialing action=context (dialInSessions, bestRecentShot) and "
+        "shot action=list, each carrying a local ISO `timestamp` — render it "
         "the way a person reads a clock. Use the numeric `id` only as an "
         "opaque argument to other tools.");
 }
@@ -1474,7 +1355,7 @@ QJsonObject McpServer::handleInitialize(const QJsonObject& params, McpSession* s
     result["capabilities"] = serverCapabilities;
     result["serverInfo"] = serverInfo;
 
-    // MCP `instructions` (#1162): for clients that never call ai_advisor_invoke
+    // MCP `instructions` (#1162): for clients that never call ai_advisor action=invoke
     // or request includeFullKnowledge (opt-in since #1164), this is the only
     // carrier of the shot-citation rule. Unconditional: `instructions` has been
     // optional on `InitializeResult` since `schema/2024-11-05/schema.ts`.
@@ -1558,22 +1439,12 @@ QJsonObject McpServer::handleToolsCall(const QJsonObject& params, McpSession* se
     if (session && (category == "control" || category == "settings"))
         session->incrementControlCalls();
 
-    // Retired in surface 1.9.0. Refused before either confirmation, or the user
-    // would approve a start that then does not happen.
-    if (toolName == QLatin1String("machine_start")) {
-        for (const char* key : {"dose", "yield", "temperature", "grind", "rpm"}) {
-            if (arguments.contains(QLatin1String(key))) {
-                QJsonObject refused;
-                refused["error"] = QStringLiteral("machine_start no longer takes '%1'. Set dose, yield or ratio, "
-                                                  "temperature, grind and RPM with settings_set, then start.")
-                                       .arg(QLatin1String(key));
-                return buildToolCallResponse(refused, protocolVersion);
-            }
-        }
-    }
-
     // Chat-based confirmation: tool returns needs_confirmation, AI re-calls with confirmed:true
     const QString confirmed = arguments.take("confirmed").toVariant().toString();
+    if (const QString refused = m_toolRegistry->refusal(toolName, arguments); !refused.isEmpty())
+        return buildToolCallResponse(QJsonObject{{"error", refused}}, protocolVersion);
+    if (const QString refused = m_toolRegistry->accessRefusal(toolName, arguments, accessLevel); !refused.isEmpty())
+        return registryErrorResult(refused, McpRegistryFailure::AccessDenied);
     if (needsChatConfirmation(toolName, arguments) && confirmed.toLower() != QLatin1String("true")) {
         QJsonObject confirmPayload;
         confirmPayload["needs_confirmation"] = true;
@@ -2051,47 +1922,13 @@ void McpServer::sendAsyncToolResponse(QPointer<QTcpSocket> socket, const QVarian
                         requestId, sessionId, protocolVersion);
 }
 
-bool McpServer::needsInAppConfirmation(const QString& toolName, const QJsonObject&) const
+bool McpServer::needsInAppConfirmation(const QString& toolName, const QJsonObject& arguments) const
 {
     if (!m_settings) return false;
     int level = m_settings->mcp()->mcpConfirmationLevel();
     if (level == 0) return false;
-    // Every operation machine_start can start, so the arguments (even a missing
-    // `action`) do not enter into it.
-    return toolName == QLatin1String("machine_start");
+    return m_toolRegistry->confirmationFor(toolName, arguments).onMachine;
 }
-
-namespace {
-struct ChatConfirmation {
-    int level;  // the confirmation level that starts asking: 2 is All Control
-    QString description;
-};
-
-// The tools confirmed in chat, apart from merged tools' own verbs.
-const QHash<QString, ChatConfirmation>& chatConfirmations()
-{
-    static const QHash<QString, ChatConfirmation> rules = {
-        {"machine_wake", {2, "Wake the machine from sleep"}},
-        {"machine_sleep", {2, "Put the machine to sleep"}},
-        {"machine_stop", {2, "Stop the current operation"}},
-        {"machine_skip_frame", {2, "Skip to next profile frame"}},
-        {"cup_warmer", {2, "Change the cup warmer"}},
-        {"profiles_set_active", {1, "Activate a different profile"}},
-        {"profiles_edit_params", {1, "Edit profile parameters"}},
-        {"profiles_save", {1, "Save profile to disk"}},
-        {"profiles_delete", {1, "Delete a profile"}},
-        {"profiles_create", {1, "Create a new profile"}},
-        {"profiles_rename", {1, "Rename a profile"}},
-        {"shots_delete", {1, "Delete a shot permanently"}},
-        {"settings_set", {1, "Change machine settings"}},
-        {"devices_set_scale_priority_mode",
-         {1, "Change the scale connection-priority backoff policy (enforce/observe)"}},
-        {"devices_reset_scale_priority", {1, "Clear the scale connection-priority backoff latch"}},
-        {"devices_disconnect_scale", {1, "Disconnect and forget the saved scale (must be re-paired)"}},
-    };
-    return rules;
-}
-} // namespace
 
 bool McpServer::needsChatConfirmation(const QString& toolName, const QJsonObject& arguments) const
 {
@@ -2099,28 +1936,18 @@ bool McpServer::needsChatConfirmation(const QString& toolName, const QJsonObject
     int level = m_settings->mcp()->mcpConfirmationLevel();
     if (level == 0) return false;
 
-    // All non-zero levels: confirm tools that cause IRREVERSIBLE data loss or
-    // change PERSISTENT device/startup state. (Reversible/routine ops —
-    // tare, timers, scan, connect, theme, backup, mqtt — are deliberately
-    // NOT here: prompt fatigue would erode the safety net's value.) The MCP
-    // server is network-exposed, so an ungated destructive tool is remotely
-    // invocable with no operator prompt — that is the threat model here.
-    //
+    // Which actions ask is written where each is registered: those that lose data or change
+    // lasting state. Routine ones do not, since constant prompts stop being read.
     // Confirmation is enforced HERE (server-side); handlers must NEVER check
     // `confirmed` themselves — McpServer strips it before the handler runs.
     // A handler-side check is unreachable-true and was the bug shipped in PR Kulitorum/Decenza#1219.
     //
-    // Tools that raise the on-machine dialog are not ALSO confirmed in chat: a
-    // merged tool's own confirmation wording would otherwise prompt twice.
+    // One that asks on the machine does not also ask in the chat.
     if (needsInAppConfirmation(toolName, arguments))
         return false;
 
-    // A merged tool answers per verb; an unresolvable `action` fails closed.
-    if (m_toolRegistry->confirmationFor(toolName, arguments).required)
-        return true;
-
-    const auto rule = chatConfirmations().constFind(toolName);
-    return rule != chatConfirmations().cend() && level >= rule->level;
+    const auto asked = m_toolRegistry->confirmationFor(toolName, arguments);
+    return asked.required && level >= asked.level;
 }
 
 QString McpServer::confirmationActionId(const QString& toolName,
@@ -2136,10 +1963,7 @@ QString McpServer::confirmationDescription(const QString& toolName,
     // A merged tool carries its wording per verb, at the registration site, so the
     // dialog says "Delete a steam pitcher" rather than naming the whole family.
     const McpConfirmationRequirement req = m_toolRegistry->confirmationFor(toolName, arguments);
-    if (!req.description.isEmpty()) return req.description;
-
-    const auto rule = chatConfirmations().constFind(toolName);
-    return rule == chatConfirmations().cend() ? toolName : rule->description;
+    return req.description.isEmpty() ? toolName : req.description;
 }
 
 void McpServer::sendJsonRpcResponse(QTcpSocket* socket, const QJsonObject& result,

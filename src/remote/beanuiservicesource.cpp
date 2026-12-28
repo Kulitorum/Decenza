@@ -248,6 +248,7 @@ void NativeBeanUiServiceSource::completeCommunitySuggestion(
 void NativeBeanUiServiceSource::publishCapabilities() {
     setCapabilities({{"configured",m_ai.isConfigured()},
         {"provider",m_ai.selectedProvider()},
+        {"model",m_ai.currentModelName()},
         {"search",m_ai.supportsProductPageSearch()},
         {"extractUrl",m_ai.supportsUrlExtraction()},
         {"webSearch", m_ai.currentProviderSupportsWebSearch()},

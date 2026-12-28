@@ -19,6 +19,7 @@
 #include "shotuploaddestination.h"
 
 #include <QtQmlIntegration/qqmlintegration.h>
+class QSqlDatabase;
 class Profile;
 class Settings;
 class DE1Device;
@@ -109,7 +110,6 @@ public:
     // is already on Visualizer.
     QString name() const override { return QStringLiteral("visualizer"); }
     bool isActive() const override;
-    bool holdsShot(QSqlDatabase& db, qint64 shotId) const override;
     QString heldCondition() const override { return QStringLiteral("COALESCE(visualizer_id, '') != ''"); }
     QString unsentEditCondition() const override { return QStringLiteral("visualizer_dirty != 0"); }
     void checkMissing(const QHash<qint64, qint64>& starts, Checked done) override;

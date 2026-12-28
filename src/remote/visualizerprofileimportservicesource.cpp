@@ -46,8 +46,7 @@ bool isResolution(const QString& operation)
 bool isSingleImport(const QString& operation)
 {
     return operation == QLatin1String("importFromShareCode")
-        || operation == QLatin1String("importFromShotId")
-        || operation == QLatin1String("importFromShotIdWithName");
+        || operation == QLatin1String("importFromShotId");
 }
 }
 
@@ -310,6 +309,13 @@ void NativeVisualizerProfileImportServiceSource::execute(QString id, QString ope
     QString name;
     QStringList shotIds;
     bool overwrite = false;
+    // The title to save under, for either single import.
+    const bool named = isSingleImport(operation) && args.contains(QStringLiteral("name"));
+    if (named && !exactString(args, QLatin1StringView("name"), kMaxNameLength, &name, true)) {
+        reject(id, operation, QStringLiteral("invalidName"), true);
+        return;
+    }
+    if (named) args.remove(QStringLiteral("name"));
     if (operation == QLatin1String("fetchSharedShots")) {
         if (!args.isEmpty()) validationError = QStringLiteral("invalidArguments");
     } else if (operation == QLatin1String("importFromShareCode")) {
@@ -324,14 +330,6 @@ void NativeVisualizerProfileImportServiceSource::execute(QString id, QString ope
         else if (!exactString(args, QLatin1StringView("shotId"), 36, &shotId)
                  || !kShotIdPattern.match(shotId).hasMatch())
             validationError = QStringLiteral("invalidShotId");
-    } else if (operation == QLatin1String("importFromShotIdWithName")) {
-        if (!ServiceValue::hasExactKeys(args, {QLatin1StringView("shotId"), QLatin1StringView("name")}))
-            validationError = QStringLiteral("invalidArguments");
-        else if (!exactString(args, QLatin1StringView("shotId"), 36, &shotId)
-                 || !kShotIdPattern.match(shotId).hasMatch())
-            validationError = QStringLiteral("invalidShotId");
-        else if (!exactString(args, QLatin1StringView("name"), kMaxNameLength, &name, true))
-            validationError = QStringLiteral("invalidName");
     } else if (operation == QLatin1String("importSelectedShots")) {
         if (!ServiceValue::hasExactKeys(args, {QLatin1StringView("shotIds"), QLatin1StringView("overwrite")})
             || args.value(QStringLiteral("shotIds")).metaType().id() != QMetaType::QStringList
@@ -394,11 +392,9 @@ void NativeVisualizerProfileImportServiceSource::execute(QString id, QString ope
     m_activeImportId = id;
     m_activeImportOperation = operation;
     if (operation == QLatin1String("importFromShareCode"))
-        m_importer->importFromShareCode(shareCode);
+        m_importer->importFromShareCode(shareCode, name);
     else if (operation == QLatin1String("importFromShotId"))
-        m_importer->importFromShotId(shotId);
-    else if (operation == QLatin1String("importFromShotIdWithName"))
-        m_importer->importFromShotIdWithName(shotId, name);
+        m_importer->importFromShotId(shotId, name);
     else
         m_importer->importSelectedShots(shotIds, overwrite);
 

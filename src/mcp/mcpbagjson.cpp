@@ -1,14 +1,13 @@
 #include "mcpbagjson.h"
 
-#include "../core/settings.h"
-#include "../core/settings_dye.h"
+#include "../core/yieldspec.h"
 #include "../history/coffeebagstorage.h"
 
 #include <QJsonDocument>
 
 namespace McpBagJson {
 
-QJsonObject bagToJson(const CoffeeBag& bag, Settings* settings)
+QJsonObject bagToJson(const CoffeeBag& bag, qint64 activeBagId)
 {
     QJsonObject obj;
     obj["bagId"] = bag.id;
@@ -22,7 +21,7 @@ QJsonObject bagToJson(const CoffeeBag& bag, Settings* settings)
         // Absent keys = the vendor stated nothing.
         const TeaBrewingData tea = CoffeeBag::teaBrewingFromBlob(bag.beanBaseData);
         if (!tea.teaType.isEmpty()) obj["teaType"] = tea.teaType;
-        if (tea.brewTempC > 0) obj["brewTemperatureC"] = tea.brewTempC;
+        if (tea.brewTempC > 0) obj["brewTempC"] = tea.brewTempC;
         if (tea.leafGramsPer100Ml > 0) obj["leafGramsPer100Ml"] = tea.leafGramsPer100Ml;
         if (!tea.steepTime.isEmpty()) obj["steepTime"] = tea.steepTime;
     }
@@ -34,7 +33,7 @@ QJsonObject bagToJson(const CoffeeBag& bag, Settings* settings)
     if (!bag.openedDate.isEmpty()) obj["openedDate"] = bag.openedDate;
     if (!bag.notes.isEmpty()) obj["notes"] = bag.notes;
     obj["inInventory"] = bag.inInventory;
-    if (bag.doseWeightG > 0) obj["doseWeightG"] = bag.doseWeightG;
+    if (bag.doseWeightG > 0) obj["doseG"] = bag.doseWeightG;
     // Yield spec (add-yield-ratio-anchor): sparse, mutually exclusive
     // keys — grams for an absolute anchor, a dose multiplier for a
     // ratio; mode "none" emits neither.
@@ -47,8 +46,22 @@ QJsonObject bagToJson(const CoffeeBag& bag, Settings* settings)
         if (doc.isObject())
             obj["beanBase"] = doc.object();
     }
-    obj["isActive"] = settings && settings->dye()->activeBagId() == bag.id;
+    obj["isActive"] = bag.id == activeBagId;
     return obj;
+}
+
+QString addYield(const QJsonObject& args, QVariantMap* fields)
+{
+    const bool ratio = args.contains("yieldRatio");
+    if (!ratio && !args.contains("yieldG"))
+        return {};
+    if (ratio && args.contains("yieldG"))
+        return QStringLiteral("Send yieldG or yieldRatio, not both: only one of them is kept");
+    const double value = args[ratio ? "yieldRatio" : "yieldG"].toDouble();
+    const QString mode = value <= 0 ? YieldSpec::modeNone() : ratio ? YieldSpec::modeRatio() : YieldSpec::modeAbsolute();
+    fields->insert("yieldValue", YieldSpec::clampValue(mode, value));
+    fields->insert("yieldMode", mode);
+    return {};
 }
 
 } // namespace McpBagJson

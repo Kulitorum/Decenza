@@ -147,7 +147,7 @@ struct ShotRecord {
     QString debugLog;
 
     // Brew overrides, written by MainController on save:
-    //   - temperatureOverride: user override OR profile espresso_temperature,
+    //   - temperatureOverride: user override OR the profile's first-step temperature,
     //     read from the live session at save time.
     //   - targetWeight: the target the shot was actually PULLED at, read from
     //     the start-of-shot snapshot (ProfileManager::latchedTargetG). Save
@@ -324,6 +324,7 @@ struct ShotFilter {
                                // (the sentinel the search box sends for `bag:""`).
 
     bool onlyWithVisualizer = false;
+    bool onlyWithNotes = false;
     bool filterChanneling = false;
     bool filterGrindIssue = false;
     bool filterSkipFirstFrame = false;

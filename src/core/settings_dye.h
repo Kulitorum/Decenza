@@ -100,9 +100,6 @@ public:
 
     // Non-owning; attached by MainController after storage init.
     void setEquipmentStorage(EquipmentStorage* storage);
-    // For a caller that wrote on its own connection and must notify the app
-    // (notifyPackagesChangedExternally). Null until setEquipmentStorage runs.
-    EquipmentStorage* equipmentStorage() const { return m_equipmentStorage; }
 
     QString dyeBeanBrand() const;
     void setDyeBeanBrand(const QString& value);
@@ -293,7 +290,6 @@ private:
 #ifdef DECENZA_TESTING
     // Both stage a bag yield spec through refreshBagCaches with no bag storage.
     friend class tst_ProfileManager;
-    friend class tst_McpToolsWrite;
 #endif
     static QString stepFromParsed(const GrinderAliases::GrinderEntry& entry,
                                   double linear, const QString& current,

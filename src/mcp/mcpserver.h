@@ -18,20 +18,7 @@
 class McpSession;
 class McpToolRegistry;
 class McpResourceRegistry;
-class DE1Device;
-class MachineState;
-class MainController;
-class ProfileManager;
-class ShotHistoryStorage;
-class BLEManager;
 class Settings;
-class MemoryMonitor;
-class AccessibilityManager;
-class ScreensaverVideoManager;
-class TranslationManager;
-class BatteryManager;
-class CupWarmer;
-class VisualizerUploader;
 
 struct PendingConfirmation {
     QPointer<QTcpSocket> socket;
@@ -68,10 +55,10 @@ struct PendingConfirmation {
 // does not invalidate a cache; it makes a stale session visible by its old version.
 // scripts/check_mcp_tool_budget.py fails the PR if the registered tools moved without
 // this string. It hashes registrations, so a response-shape change is on the author.
-inline constexpr const char* McpSurfaceVersion = "1.35.0";
+inline constexpr const char* McpSurfaceVersion = "2.0.0";
 // Fingerprint of the tool surface this version was recorded against. Update it in
 // the same edit as the version; the check prints the value to paste.
-inline constexpr const char* McpSurfaceFingerprint = "9fdab4951d32";
+inline constexpr const char* McpSurfaceFingerprint = "2b0059a74228";
 
 class McpServer : public QObject {
     Q_OBJECT
@@ -82,19 +69,7 @@ public:
     ~McpServer();
 
     // Dependency injection
-    void setDE1Device(DE1Device* device) { m_device = device; }
-    void setMachineState(MachineState* state) { m_machineState = state; }
-    void setMainController(MainController* controller) { m_mainController = controller; }
-    void setProfileManager(ProfileManager* mgr) { m_profileManager = mgr; }
-    void setShotHistoryStorage(ShotHistoryStorage* storage) { m_shotHistory = storage; }
-    void setBLEManager(BLEManager* ble) { m_bleManager = ble; }
     void setSettings(Settings* settings) { m_settings = settings; }
-    void setMemoryMonitor(MemoryMonitor* monitor) { m_memoryMonitor = monitor; }
-    void setAccessibilityManager(AccessibilityManager* mgr) { m_accessibilityManager = mgr; }
-    void setScreensaverVideoManager(ScreensaverVideoManager* mgr) { m_screensaverManager = mgr; }
-    void setTranslationManager(TranslationManager* mgr) { m_translationManager = mgr; }
-    void setBatteryManager(BatteryManager* mgr) { m_batteryManager = mgr; }
-    void setCupWarmer(CupWarmer* warmer) { m_cupWarmer = warmer; }
 
     // Called by ShotServer for /mcp routes, and by RemoteAccess for the
     // tokenized remote connector route. `remote` is informational only — the same
@@ -119,12 +94,8 @@ public:
     // Legacy notifies over its GET stream, modern over `subscriptions/listen`.
     void notifyResourceChanged(const QString& resourceUri);
 
-    // Call after dependencies are set.
-    void registerAllTools();
-    void registerAllResources();
-    void connectSseNotifications();
-
     McpToolRegistry* toolRegistry() const { return m_toolRegistry; }
+    McpResourceRegistry* resourceRegistry() const { return m_resourceRegistry; }
 
     // Control/settings calls allowed per session per minute. Public for the test
     // that a read verb does NOT spend this budget and a write verb does.
@@ -249,7 +220,7 @@ private:
     bool needsInAppConfirmation(const QString& toolName, const QJsonObject& arguments) const;
     bool needsChatConfirmation(const QString& toolName, const QJsonObject& arguments) const;
     QString confirmationDescription(const QString& toolName, const QJsonObject& arguments) const;
-    // "steam_pitcher.delete" for a merged tool, the bare name otherwise — what the
+    // "preset.delete" for a merged tool, the bare name otherwise — what the
     // confirmation payload and the in-app dialog report as the pending action.
     QString confirmationActionId(const QString& toolName, const QJsonObject& arguments) const;
 
@@ -287,19 +258,7 @@ private:
     bool isOriginAllowed(const QString& origin) const;
 
     // Dependencies
-    DE1Device* m_device = nullptr;
-    MachineState* m_machineState = nullptr;
-    MainController* m_mainController = nullptr;
-    ProfileManager* m_profileManager = nullptr;
-    ShotHistoryStorage* m_shotHistory = nullptr;
-    BLEManager* m_bleManager = nullptr;
     Settings* m_settings = nullptr;
-    MemoryMonitor* m_memoryMonitor = nullptr;
-    AccessibilityManager* m_accessibilityManager = nullptr;
-    ScreensaverVideoManager* m_screensaverManager = nullptr;
-    TranslationManager* m_translationManager = nullptr;
-    BatteryManager* m_batteryManager = nullptr;
-    CupWarmer* m_cupWarmer = nullptr;
 
     // Registries
     McpToolRegistry* m_toolRegistry;
@@ -384,7 +343,7 @@ private:
     // Lowercase scheme://host[:port], no trailing slash; `:*` matches any port.
     QSet<QString> m_allowedOrigins;
 
-    // In-app confirmation (the machine_start tool)
+    // In-app confirmation (machine's start actions)
     std::optional<PendingConfirmation> m_pendingConfirmation;
 
     // protocolVersion is the one captured at dispatch time.

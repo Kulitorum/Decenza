@@ -245,7 +245,7 @@ The fallback only affects the persisted `finalWeightG` (and therefore the shot r
 - Two reset actions in the same card:
   - **Reset profile** — clears every basket bucket for the active profile and scale, plus their pending batches. Visible when that scope has DATA to clear, NOT when its tier happens to be winning: gating on the tier hid it exactly when the number came from a global tier, leaving the full wipe as the only button on the card, one tap, no confirmation. A per-BASKET reset was built and removed — the card names one basket at a time, so a third button bought a granularity nobody asked for.
   - **Reset all** — clears every SAW key (global pool, all per-pair history + batch, all bootstrap values, the basket-seed flag, hot-water SAW offset). **Behind a confirmation**, unlike the scoped reset: it discards months of learning for every profile and scale the user owns.
-- MCP tools: `reset_saw_learning` (existing, now clears the new keys too) and `reset_saw_learning_for_profile` (new, takes optional `profileFilename` and `scaleType` arguments).
+- MCP tools: `calibration` action=reset_all_stop_at_weight, and action=reset_profile_stop_at_weight with optional `filename` and `scaleType`.
 
 ## Logging
 
@@ -267,7 +267,7 @@ Per-shot debug log adds two key lines (and the system log lines above are also c
 - `[SAW] model: source=<…> lag=… profile=<…> scale=<…> basket=<…> historyN=k` — emitted at extraction start when WeightProcessor's snapshot is taken. Records which model is driving the prediction for *this* shot, including the basket whose bucket it came from.
 - `[SAW] accuracy: predictedDrip=… actualDrip=… delta=… overshoot=… flow=… scale=… profile=… basket=…` — emitted at settling completion. Headline number for "did SAW work for this shot."
 
-Together, opening any saved shot via the shot page or the `shots_get_debug_log` MCP tool is enough to reconstruct what model the controller used, how accurate it was, and whether this shot fed the model.
+Together, opening any saved shot via the shot page or the `shot` action=debug_log MCP tool is enough to reconstruct what model the controller used, how accurate it was, and whether this shot fed the model.
 
 ## Storage Migration
 
@@ -307,7 +307,7 @@ by design, and this section exists so nobody "fixes" the apparent mismatch:
 - [src/main.cpp](../../src/main.cpp) — wires `ProfileManager::baseProfileName()` into the WeightProcessor snapshot path and the `sawLearningComplete` handler, latches the scale AND basket key for the shot, and emits the per-shot `model:` / `accuracy:` log lines.
 - [src/controllers/shottimingcontroller.cpp](../../src/controllers/shottimingcontroller.cpp) — settling state machine, stability gate, `m_lastCleanSettlingAvg` capture, cup-removed fallback chain (#1280).
 - [qml/pages/settings/SettingsCalibrationTab.qml](../../qml/pages/settings/SettingsCalibrationTab.qml) — Calibration tab UI changes (source suffix, per-profile reset).
-- [src/mcp/mcptools_control.cpp](../../src/mcp/mcptools_control.cpp) — `reset_saw_learning_for_profile` tool.
+- [src/mcp/mcptools_settings.cpp](../../src/mcp/mcptools_settings.cpp) — `calibration` action=reset_profile_stop_at_weight.
 - [tests/tst_saw_settings.cpp](../../tests/tst_saw_settings.cpp) — per-pair isolation, batch commit at N=3, dispersion-rejection, bootstrap recompute, fallback chain, reset behaviour, legacy-path preservation.
 - [tests/tst_settling.cpp](../../tests/tst_settling.cpp) — settling-state-machine tests including the #1280 cup-lift-mid-settle regression replays.
 - [tools/shot_eval/main.cpp](../../tools/shot_eval/main.cpp) — `--settling` mode for offline replay against a saved shot corpus.

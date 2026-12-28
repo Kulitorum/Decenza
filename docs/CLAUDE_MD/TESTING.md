@@ -70,7 +70,7 @@ UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
 **LeakSanitizer is Linux-only — your local run cannot detect leaks.** This is worth stating plainly because the natural inference from "ASan is on locally" is wrong, and it has already been drawn:
 
 ```
-$ ASAN_OPTIONS=detect_leaks=1 ./tests/tst_mcptools_write
+$ ASAN_OPTIONS=detect_leaks=1 ./tests/tst_mcptools
 ==11353==AddressSanitizer: detect_leaks is not supported on this platform.
 ```
 
@@ -259,10 +259,6 @@ No tests verify that QML files resolve property names and method calls to the ex
 
 A QML binding smoke test that instantiates pages and verifies key property bindings resolve to non-undefined values would catch this class of bug.
 
-### MCP resource responses
-
-`tst_mcptools_profiles` and `tst_mcptools_write` test MCP *tools* but not MCP *resources* (`decenza://profiles/active`, `decenza://profiles/list`, etc.). A bug where the `"filename"` field returned a display title instead of a filename was undetectable.
-
 ### MainController recipe activation flows
 
 No test instantiates `MainController` (it needs devices, storage, and settings wired together), so the recipe-activation behaviors that live there are manual-verification-only (fix-recipe-grind-integrity): the same-id re-activation short-circuit (re-pushing the in-memory cache with a deliberately EMPTY bag map — an applied bag map there would write stale/blank bean identity through to the bag row), bean-less activation clearing the active bag, the tea grind-stamp skip (`DrinkTypes::hasGrind`, pinned in `tst_drinktypes`), and the profile-title gate that keeps a profile switch from stamping zeroed yield/temp into the outgoing active recipe. Changes to `activateRecipe`/`applyActivatedRecipe`/the stamp watchers need manual verification on a device.
@@ -279,14 +275,15 @@ The same limitation covers **which values reach the Home Screen widget's last-sh
 
 ## MCP Integration Tests
 
-`scripts/test_mcp.sh` runs ~200 tests against a live MCP server, covering protocol compliance, tool discovery, all read/write tools, resources, rate limiting, session management, settings parity, and input validation.
+`scripts/test_mcp.py` checks a running app's MCP server: the handshake, every read action, that each tool
+refuses an unknown action, and the resources. It changes nothing. Each tool's behaviour is unit-tested beside
+the service it calls; this covers the wiring in `main.cpp`, which those tests cannot reach.
 
 ```bash
-# App must be running with MCP enabled. Non-interactive mode skips the access-level gating test.
-SKIP_INTERACTIVE=1 bash scripts/test_mcp.sh localhost:8888
+python3 scripts/test_mcp.py localhost:8888
 ```
 
-Run this after any changes to `src/mcp/`, `src/controllers/profilemanager.cpp`, or `src/network/shotserver*.cpp`.
+Run it after changing `src/mcp/`, the services wiring in `src/main.cpp`, or `src/network/shotserver*.cpp`.
 
 ## What actually finds bugs here
 

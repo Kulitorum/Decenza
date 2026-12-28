@@ -581,7 +581,7 @@ void DE1Device::connectToDevice(const QBluetoothDeviceInfo& device) {
     emit connectingChanged();
 
     // The one INFO for "an attempt started", at the layer EVERY caller passes
-    // through (the `devices_connect_de1` MCP tool and the connections-page list
+    // through (the `devices` action=connect_machine MCP tool and the connections-page list
     // announce nothing themselves).
     DEVICE_INFO(QStringLiteral("Connect attempt starting for %1")
                     .arg(getDeviceIdentifier(device)));
@@ -1437,7 +1437,6 @@ bool DE1Device::applyColdMaintenanceWorkaround(DE1::State state) {
 
     Profile coldProfile;
     coldProfile.setTitle(QStringLiteral("Decenza cold maintenance"));
-    coldProfile.setEspressoTemperature(1.0);
     coldProfile.setTankDesiredWaterTemperature(0.0);
     ProfileFrame frame;
     frame.name = QStringLiteral("cold");

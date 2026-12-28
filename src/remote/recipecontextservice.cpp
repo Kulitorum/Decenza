@@ -2,6 +2,7 @@
 #include "qmlvariant.h"
 #include "core/wateramount.h"
 #include "core/brewbaseline.h"
+#include "core/recipeeditfields.h"
 #include "core/steamcalculations.h"
 
 int RecipeContextService::presetIndex(const QVariantList& presets, const QString& name) const
@@ -18,6 +19,12 @@ bool RecipeContextService::presetNameTaken(const QVariantList& presets, const QS
                                            int ignoreIndex) const
 {
     return SteamCalculations::nameTakenIn(presets, name, ignoreIndex);
+}
+
+QString RecipeContextService::recipeDrinkType(const QVariantMap& recipe,
+                                              const QString& installedBeverageType) const
+{
+    return RecipeEditFields::drinkType(recipe, installedBeverageType);
 }
 
 QVariantMap RecipeContextService::waterVesselSnapshot(const QVariantMap& water, const QVariantMap& preset) const

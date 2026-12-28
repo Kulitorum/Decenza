@@ -826,7 +826,7 @@ void BleTransport::noteWriteAbandoned() {
                  "are being discarded. If the DE1 also stops sending, the app "
                  "reconnects it automatically. While it is still sending, it "
                  "will not — reconnect the DE1 from the Connections page, or "
-                 "over MCP with devices_connect_de1.")
+                 "over MCP with devices action=connect_machine.")
              .arg(m_consecutiveWriteFailures));
 }
 
@@ -1044,7 +1044,7 @@ void BleTransport::failRequiredStream(const QBluetoothUuid& uuid) {
                  "Without it there is no live chart, no shot detection and no "
                  "stop-at-weight, so the connection is being failed rather than "
                  "reported as working. Reconnecting is what clears this — from "
-                 "the Connections page, or over MCP with devices_connect_de1.")
+                 "the Connections page, or over MCP with devices action=connect_machine.")
              .arg(uuid.toString().mid(1, 8)));
 
     // evaluateBleWedge() needs a fault on record before it will act on a DE1

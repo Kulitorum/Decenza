@@ -244,7 +244,6 @@ public:
     // Diagnostic only (NOT a gate): the versionCode that last set/rehydrated
     // the current latch, 0 when not latched. Surfaced in the MCP read.
     int scaleSkipHighBuildCode() const { return m_scaleSkipHighBuildCode; }
-    QDateTime appStartTime() const { return m_appStartTime; }
 
     // --- Backoff policy mode ---
     // Persistent, MCP-controlled. `Enforce` (default) acts on the latch.
@@ -969,7 +968,6 @@ private:
     ScaleSkipHighLatch m_scaleSkipHigh;
     // See scaleSkipHighBuildCode(). Not part of the invariant-bearing struct.
     int m_scaleSkipHighBuildCode = 0;
-    QDateTime m_appStartTime;
     // Loaded in setSettings(); Enforce until then.
     std::atomic<BackoffMode> m_backoffMode { BackoffMode::Enforce };
     ObserveEventRing m_observeEvents;

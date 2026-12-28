@@ -12,7 +12,7 @@ class ShotProjection;
 
 // What changed between shots and what the shots did differently, relative to a
 // base shot. The one definition behind every surface that compares shots: the
-// Compare page, the web /compare/ page, MCP shots_compare and the advisor's
+// Compare page, the web /compare/ page, MCP shot action=compare and the advisor's
 // change detection. Values are raw numbers plus unit tokens; display text is
 // built by each surface, where the translations and the temperature unit live.
 namespace ShotComparison {

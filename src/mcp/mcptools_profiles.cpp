@@ -1,848 +1,465 @@
-// TODO: Move disk I/O (saveProfile, saveProfileAs, deleteProfile) to a background
-// thread; these tools are still registered synchronous.
+// MCP tool for profiles: thin calls to the services behind the profile list and the profile editors.
 
-#include "mcpserver.h"
 #include "mcptoolregistry.h"
+#include "mcptools.h"
 #include "../controllers/profilemanager.h"
-#include "../core/settings.h"
-#include "../core/settings_app.h"
-#include "../profile/profile.h"
+#include "../profile/profileeditmodel.h"
 #include "../profile/temperatureranges.h"
-#include "../profile/profileparams.h"
+#include "rep_profileservice_source.h"
+#include "rep_visualizerprofileimportservice_source.h"
 
-#include <QJsonObject>
 #include <QJsonArray>
-#include <QJsonDocument>
-#include <QSet>
-#include <utility>
 
-static QString advancedStepsError(const QJsonValue& value)
+namespace {
+
+// `editors` is a letter for each editor that shows the field: D-Flow, A-Flow, Pressure, Flow and
+// advanced (X). `param` names it among a parameter editor's values, `field` in the profile itself.
+struct Field {
+    const char* argument;
+    const char* editors;
+    const char* param;
+    const char* field;
+    QJsonObject schema;
+};
+
+const QVector<Field>& fields()
 {
-    const QJsonArray steps = value.toArray();
-    if (steps.isEmpty() || steps.size() > Profile::MAX_FRAMES)
-        return QStringLiteral("Supply a complete 'steps' array with 1 to %1 frames.").arg(Profile::MAX_FRAMES);
+    const QJsonObject number{{"type", "number"}}, text{{"type", "string"}};
+    // 0 = no heating, as the steam and leak test profiles have.
+    const QJsonObject temperature{{"type", "number"}, {"minimum", 0}, {"maximum", BrewTemperature::kMaxC}};
+    static const QVector<Field> all{
+        {"targetWeightG", "DAPFX", "targetWeight", "target_weight", number},
+        {"targetVolumeMl", "DAPFX", "targetVolume", "target_volume", {{"type", "number"}, {"description", "0 = off"}}},
+        {"notes", "DAPFX", nullptr, "profile_notes", text},
+        {"author", "DAPFX", nullptr, "author", text},
+        {"beverageType", "DAPFX", nullptr, "beverage_type", text},
+        {"fillTemperatureC", "DA", "fillTemperature", nullptr, temperature},
+        {"infusePressureBar", "DA", "infusePressure", nullptr, {{"type", "number"}, {"description", "Soak pressure"}}},
+        {"infuseTimeSec", "DA", "infuseTime", nullptr, {{"type", "number"}, {"description", "Soak time; 0 = no soak"}}},
+        {"infuseWeightG", "DA", "infuseWeight", nullptr, {{"type", "number"}, {"description", "Weight that ends the soak; 0 = off"}}},
+        {"infuseVolumeMl", "DA", "infuseVolume", nullptr, {{"type", "number"}, {"description", "Volume that ends the soak"}}},
+        {"pourTemperatureC", "DA", "pourTemperature", nullptr, temperature},
+        {"pourPressureBar", "DA", "pourPressure", nullptr, {{"type", "number"}, {"description", "Pressure limit of the pour"}}},
+        {"pourFlowMlPerSec", "DA", "pourFlow", nullptr, number},
+        {"rampTimeSec", "A", "rampTime", nullptr, number},
+        {"rampDownEnabled", "A", "rampDownEnabled", nullptr, {{"type", "boolean"}, {"description", "Split the pressure ramp into up and decline"}}},
+        {"flowExtractionUp", "A", "flowExtractionUp", nullptr, {{"type", "boolean"}, {"description", "Flow rises during the extraction"}}},
+        {"secondFillEnabled", "A", "secondFillEnabled", nullptr, {{"type", "boolean"}, {"description", "A second fill and pause before the ramp"}}},
+        {"preinfusionTimeSec", "PF", "preinfusionTime", nullptr, number},
+        {"preinfusionFlowMlPerSec", "PF", "preinfusionFlowRate", nullptr, number},
+        {"preinfusionStopPressureBar", "PF", "preinfusionStopPressure", nullptr, number},
+        {"espressoPressureBar", "P", "espressoPressure", nullptr, number},
+        {"pressureEndBar", "P", "pressureEnd", nullptr, {{"type", "number"}, {"description", "Pressure at the end of the decline"}}},
+        {"holdFlowMlPerSec", "F", "holdFlow", nullptr, number},
+        {"flowEndMlPerSec", "F", "flowEnd", nullptr, {{"type", "number"}, {"description", "Flow at the end of the decline"}}},
+        {"holdTimeSec", "PF", "holdTime", nullptr, number},
+        {"declineTimeSec", "PF", "simpleDeclineTime", nullptr, number},
+        {"limiterValue", "PF", "limiterValue", nullptr, {{"type", "number"}, {"description", "Pressure profile: flow limit, mL/s. Flow profile: pressure limit, bar"}}},
+        {"limiterRange", "PF", "limiterRange", nullptr, number},
+        {"tempStepsEnabled", "PF", "tempStepsEnabled", nullptr, {{"type", "boolean"}, {"description", "false = tempStartC for the whole shot"}}},
+        {"tempStartC", "PF", "tempStart", nullptr, temperature},
+        {"tempPreinfuseC", "PF", "tempPreinfuse", nullptr, temperature},
+        {"tempHoldC", "PF", "tempHold", nullptr, temperature},
+        {"tempDeclineC", "PF", "tempDecline", nullptr, temperature},
+        {"tankTemperatureC", "X", nullptr, "tank_desired_water_temperature", number},
+        {"flowLimiterRangeMlPerSec", "X", nullptr, "maximum_flow_range_advanced", number},
+        {"pressureLimiterRangeBar", "X", nullptr, "maximum_pressure_range_advanced", number},
+        {"preinfuseFrameCount", "X", nullptr, "preinfuse_frame_count", {{"type", "integer"}, {"description", "Leading steps that count as preinfusion"}}},
+        {"steps", "X", nullptr, "steps", {{"type", "array"}, {"description", "Every step, replacing them all; edit the full ones from get"}}},
+    };
+    return all;
+}
 
+QChar editorLetter(const QString& editorType)
+{
+    static const QHash<QString, QChar> kLetters{{"dflow", 'D'}, {"aflow", 'A'}, {"pressure", 'P'}, {"flow", 'F'}};
+    return kLetters.value(editorType, 'X');
+}
+
+bool shownBy(const Field& field, const QString& editorType)
+{
+    return QLatin1String(field.editors).contains(editorLetter(editorType));
+}
+
+QString failureText(const QString& reason)
+{
+    static const QHash<QString, QString> kTexts{
+        {"machineBusy", "The machine is running; edit the profile when it is idle"},
+        {"profileNotFound", "There is no profile with that filename"},
+        {"readOnly", "Built-in profiles cannot be changed; save it under a new title"},
+        {"builtInFilename", "A built-in profile has that title; choose another"},
+        {"alreadyExists", "Another profile has that title; choose another"},
+        {"duplicateFailed", "Another profile has that title; choose another"},
+        {"renameFailed", "Not renamed: a built-in profile cannot be, nor can a title be empty"},
+        {"deleteFailed", "A built-in profile cannot be deleted; a changed copy of it, if there was one, was removed"},
+        {"profileInUse", "That profile is in use; activate another before deleting it"},
+        {"loadFailed", "The profile could not be loaded; use get to see which one is active"},
+        {"importFailed", "Visualizer has no such shot, or its profile could not be read"},
+        {"invalidShareCode", "A share code has four characters"},
+        {"invalidShotId", "That is not a Visualizer shot id"}};
+    return kTexts.value(reason, QStringLiteral("The profile request was not accepted (%1)").arg(reason));
+}
+
+QString stepsError(const QJsonArray& steps)
+{
+    if (steps.isEmpty() || steps.size() > Profile::MAX_FRAMES)
+        return QStringLiteral("steps must hold every step, 1 to %1 of them").arg(Profile::MAX_FRAMES);
+    static const QStringList kTexts{"name", "pump", "sensor", "transition"};
+    static const QStringList kNumbers{"temperature", "pressure", "flow", "seconds", "volume"};
+    static const QStringList kExits{"exit_pressure_over", "exit_pressure_under", "exit_flow_over", "exit_flow_under",
+                                    "exit_weight"};
+    static const QStringList kOptionalNumbers = kExits + QStringList{"max_flow_or_pressure", "max_flow_or_pressure_range"};
     for (qsizetype i = 0; i < steps.size(); ++i) {
         const QJsonObject step = steps.at(i).toObject();
-        const auto invalid = [i](const QString& key) {
-            return QStringLiteral("Missing or invalid steps[%1].%2. Send complete frames from profiles_get_params.")
-                .arg(i).arg(key);
-        };
-        if (!step.value("name").isString())
-            return invalid("name");
-        for (const auto key : {"pump", "sensor", "transition"}) {
-            if (step.value(key).toString().isEmpty())
-                return invalid(key);
-        }
-        for (const auto key : {"temperature", "pressure", "flow", "seconds", "volume"}) {
-            if (!step.value(key).isDouble())
-                return invalid(key);
-        }
-        if (step.contains("exit_if") && !step.value("exit_if").isBool())
-            return invalid("exit_if");
-        static const QStringList exits{"exit_pressure_over", "exit_pressure_under",
-                                       "exit_flow_over", "exit_flow_under", "exit_weight"};
-        if (step.value("exit_if").toBool()) {
-            const QString key = QStringLiteral("exit_") + step.value("exit_type").toString();
-            if (!exits.contains(key))
-                return invalid("exit_type");
-            if (!step.contains(key))
-                return invalid(key);
-        }
-        static const QStringList optionalNumbers = exits + QStringList{
-            "max_flow_or_pressure", "max_flow_or_pressure_range"};
-        for (const QString& key : optionalNumbers) {
-            if (step.contains(key) && !step.value(key).isDouble())
-                return invalid(key);
-        }
+        const QString exit = QStringLiteral("exit_") + step["exit_type"].toString();
+        QString wrong;
+        for (const QString& key : kTexts)
+            if (!step[key].isString() || (key != "name" && step[key].toString().isEmpty())) wrong = key;
+        for (const QString& key : kNumbers)
+            if (!step[key].isDouble()) wrong = key;
+        for (const QString& key : kOptionalNumbers)
+            if (step.contains(key) && !step[key].isDouble()) wrong = key;
+        const double temperatureC = step["temperature"].toDouble();
+        if (temperatureC < 0 || temperatureC > BrewTemperature::kMaxC) wrong = "temperature";
+        if (step.contains("exit_if") && !step["exit_if"].isBool()) wrong = "exit_if";
+        if (step["exit_if"].toBool() && (!kExits.contains(exit) || !step.contains(exit))) wrong = "exit_type";
+        if (!wrong.isEmpty())
+            return QStringLiteral("steps[%1].%2 is missing or not valid; send complete steps from get").arg(i).arg(wrong);
     }
     return {};
 }
 
-// The profile-level fields uploadProfile() accepts from an AI client.
-static QStringList advancedEditKeys()
+// The profile as its editor shows it.
+QJsonObject profileJson(const QVariantMap& detail, bool withSteps)
 {
-    return {
-        "title", "beverage_type", "author", "notes", "espresso_temperature", "target_weight",
-        "target_volume", "tank_desired_water_temperature", "maximum_flow_range_advanced",
-        "maximum_pressure_range_advanced", "preinfuse_frame_count", "steps"};
-}
-
-// What each other editor displays: the fields profiles_get_params returns and
-// profiles_edit_params accepts. fillPressure, fillFlow, fillTimeout and infuseEnabled are
-// deliberately absent: neither plugin exposes them, and writing them rewrote frame fields
-// the plugins preserve. See ProfileParams.
-static QStringList editorParamKeys(const QString& editorType)
-{
-    QStringList keys{"targetWeight", "targetVolume"};
-    if (editorType == QLatin1String("dflow") || editorType == QLatin1String("aflow")) {
-        keys += QStringList{"fillTemperature", "infusePressure", "infuseTime", "infuseWeight", "infuseVolume",
-                            "pourTemperature", "pourPressure", "pourFlow"};
-        if (editorType == QLatin1String("aflow"))
-            keys += QStringList{"rampTime", "rampDownEnabled", "flowExtractionUp", "secondFillEnabled"};
-        return keys;
+    const Profile profile = ProfileEditModel::fromVariantMap(detail);
+    const QString editorType = profile.editorType();
+    const QVariantMap params = ProfileEditModel::paramsForProfile(profile);
+    QJsonObject o{{"filename", detail.value("_sourceFilename").toString()}, {"title", profile.title()}, {"editorType", editorType},
+                  {"readOnly", detail.value("read_only").toInt() == 1},
+                  {"firstStepTemperatureC", profile.espressoTemperature()},
+                  {"recommendedDoseG", profile.hasRecommendedDose() ? QJsonValue(profile.recommendedDose()) : QJsonValue()}};
+    for (const Field& field : fields()) {
+        if (!shownBy(field, editorType) || qstrcmp(field.argument, "steps") == 0)
+            continue;
+        const bool param = field.param && editorLetter(editorType) != 'X';
+        o[QLatin1String(field.argument)] = QJsonValue::fromVariant(
+            param ? params.value(QLatin1String(field.param)) : detail.value(QLatin1String(field.field)));
     }
-    keys += QStringList{"preinfusionTime", "preinfusionFlowRate", "preinfusionStopPressure", "holdTime",
-                        "simpleDeclineTime", "tempStepsEnabled", "tempStart", "tempPreinfuse", "tempHold", "tempDecline",
-                        "limiterValue", "limiterRange"};
-    if (editorType == QLatin1String("pressure"))
-        keys += QStringList{"espressoPressure", "pressureEnd"};
-    else
-        keys += QStringList{"holdFlow", "flowEnd"};
-    return keys;
+    if (withSteps)
+        o["steps"] = QJsonValue::fromVariant(detail.value("steps"));
+    if (params.contains("warning"))
+        o["warning"] = params.value("warning").toString();
+    return o;
 }
 
-// Where an edit just uploaded has got to.
-static QString uploadNote(const ProfileManager& profiles)
+// Applies an edit's arguments, or says why it changes nothing.
+QString applyEdit(Profile& profile, const QJsonObject& args)
+{
+    const QString editorType = profile.editorType();
+    QVariantMap params, values;
+    QStringList unknown = args.keys(), editable{"firstStepTemperatureC", "recommendedDoseG"};
+    unknown.removeOne("action");
+    for (const Field& field : fields()) {
+        const QLatin1String argument(field.argument);
+        if (!shownBy(field, editorType))
+            continue;
+        editable.append(argument);
+        if (!unknown.removeOne(argument))
+            continue;
+        if (field.param && editorLetter(editorType) != 'X')
+            params.insert(QLatin1String(field.param), args[argument].toVariant());
+        else
+            values.insert(QLatin1String(field.field), args[argument].toVariant());
+    }
+    if (unknown.removeOne("firstStepTemperatureC"))
+        values.insert("espresso_temperature", args["firstStepTemperatureC"].toDouble());
+    if (unknown.removeOne("recommendedDoseG")) {
+        const double doseG = args["recommendedDoseG"].toDouble();
+        values.insert("has_recommended_dose", doseG > 0);
+        if (doseG > 0) values.insert("recommended_dose", doseG);
+    }
+    if (!unknown.isEmpty())
+        return QStringLiteral("Nothing was changed: a %1 profile has no %2. It has %3.")
+            .arg(editorType, unknown.join(", "), editable.join(", "));
+    if (params.isEmpty() && values.isEmpty())
+        return QStringLiteral("There is nothing to change; send at least one field.");
+    if (args.contains("steps"))
+        if (const QString error = stepsError(args["steps"].toArray()); !error.isEmpty())
+            return error;
+    if (!params.isEmpty()) {
+        QVariantMap all = ProfileEditModel::paramsForProfile(profile);
+        // A later step's temperature turns the steps on, as it does in the editor.
+        for (const char* key : {"tempPreinfuse", "tempHold", "tempDecline"})
+            if (params.contains(QLatin1String(key))) all["tempStepsEnabled"] = true;
+        all.insert(params);
+        if (ProfileEditModel::applyParams(profile, all))
+            return QStringLiteral("This profile's steps do not follow the %1 layout, so its editor cannot change them.")
+                .arg(editorType);
+    }
+    if (!values.isEmpty())
+        ProfileEditModel::applyFields(profile, values);
+    return {};
+}
+
+void profileRequest(const McpServices& services, const QString& operation, const QString& filename,
+                    const QVariantMap& values, const McpRespond& respond,
+                    const std::function<void(const QVariantMap&)>& done)
+{
+    ProfileStateSource* profiles = services.profiles;
+    mcpCallService(profiles, &ProfileStateSource::operationCompleted,
+        [=](const QString& requestId) {
+            profiles->execute(requestId, operation, filename, values, profiles->catalogRevision());
+        },
+        [=](const QString&, const QString&, bool success, const QString& reason, const QVariantMap& result) {
+            if (success) done(result);
+            else respond({{"error", failureText(reason)}});
+        });
+}
+
+// `filename` empty: the active profile, with its unsaved edits.
+void withDetail(const McpServices& services, const QString& filename, const McpRespond& respond,
+                const std::function<void(const QVariantMap&)>& done)
+{
+    ProfileStateSource* profiles = services.profiles;
+    mcpCallService(profiles, &ProfileStateSource::profileDetailResult,
+        [=](const QString& requestId) { profiles->requestProfileDetail(requestId, filename); },
+        [=](const QString&, const QVariantMap& detail, const QString& reason) {
+            if (reason.isEmpty()) done(detail);
+            else respond({{"error", failureText(reason)}});
+        });
+}
+
+QString machineNote(const ProfileManager& profiles)
 {
     if (profiles.isShotLatched())
         return mcpShotInProgressNote();
-    switch (profiles.uploadState()) {
-    case ProfileManager::UploadState::Sent:
-        return QStringLiteral("Uploaded to machine.");
-    case ProfileManager::UploadState::WaitingForMachine:
-        return QStringLiteral("The machine is busy; the profile uploads when it is idle again.");
-    case ProfileManager::UploadState::NotConnected:
-        break;
-    }
-    return QStringLiteral("The machine is not connected; the profile uploads when it is.");
+    return profiles.uploadState() == ProfileManager::UploadState::Sent
+        ? QStringLiteral("It is on the machine.") : QStringLiteral("The machine gets it when it is connected and idle.");
 }
 
-void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileManager)
+// `saveAsTitle` empty: over its own file.
+void saveDraft(const McpServices& services, const QVariantMap& draft, const QString& revision,
+               const QString& saveAsTitle, const McpRespond& respond)
 {
-    registry->registerTool(
-        "profiles_list",
-        "List available profiles with optional filters. Returns filename, title, editorType, "
-        "readOnly, and category (parsed from the title's slash prefix — Tea, Cleaning, "
-        "Pour over basket, Test, Visualizer, or null for espresso profiles).",
-        QJsonObject{
-            {"type", "object"},
-            {"properties", QJsonObject{
-                {"editorType", QJsonObject{
-                    {"type", "string"},
-                    {"enum", QJsonArray{"pressure", "flow", "dflow", "aflow", "advanced"}},
-                    {"description", "Filter by editor type."}
-                }},
-                {"nameContains", QJsonObject{
-                    {"type", "string"},
-                    {"description", "Substring match against title or filename (case-insensitive)."}
-                }},
-                {"excludeCategories", QJsonObject{
-                    {"type", "array"},
-                    {"items", QJsonObject{{"type", "string"}}},
-                    {"description", "Title-prefix categories to skip, e.g. [\"Tea\", \"Cleaning\", \"Pour over basket\", \"Test\", \"Visualizer\"]."}
-                }},
-                {"readOnly", QJsonObject{
-                    {"type", "boolean"},
-                    {"description", "true: only built-in (read-only) profiles. false: only user-writable."}
-                }}
-            }}
+    profileRequest(services, "saveDraft", {}, {{"draft", draft}, {"sourceRevision", revision},
+                                               {"saveAsTitle", saveAsTitle}, {"overwriteRevision", QString()}},
+                   respond, [=](const QVariantMap& result) {
+        QJsonObject o = profileJson(result.value("detail").toMap(), false);
+        o["success"] = true;
+        o["message"] = QStringLiteral("Saved and active. ") + machineNote(*services.profileManager);
+        respond(o);
+    });
+}
+
+bool isFavorite(const McpServices& services, const QString& filename)
+{
+    const QVariantList favorites = services.profiles->favoriteProfiles();
+    return std::any_of(favorites.cbegin(), favorites.cend(), [&](const QVariant& favorite) {
+        return favorite.toMap().value("filename").toString() == filename;
+    });
+}
+
+// A profile as list shows it.
+QJsonObject profileRow(const McpServices& services, const QVariantMap& row)
+{
+    const QString filename = row.value("name").toString(), title = row.value("title").toString();
+    const qsizetype slash = title.indexOf('/');
+    return {{"filename", filename}, {"title", title}, {"editorType", row.value("editorType").toString()},
+            {"readOnly", row.value("readOnly").toBool()}, {"favorite", isFavorite(services, filename)},
+            {"autoLoad", filename == services.profiles->autoLoadProfileFilename()},
+            {"category", slash > 0 ? QJsonValue(title.left(slash).trimmed()) : QJsonValue()}};
+}
+
+void answerRow(const McpServices& services, const QString& filename, const McpRespond& respond)
+{
+    for (const QVariant& value : services.profiles->allProfilesList())
+        if (const QVariantMap row = value.toMap(); row.value("name").toString() == filename) {
+            respond(profileRow(services, row));
+            return;
+        }
+    respond({{"error", failureText("profileNotFound")}});
+}
+
+QJsonObject listProfiles(const McpServices& services, const QJsonObject& args)
+{
+    const QString contains = args["nameContains"].toString(), editorType = args["editorType"].toString();
+    QStringList excluded;
+    for (const QJsonValue& category : args["excludeCategories"].toArray())
+        excluded.append(category.toString().toLower());
+    QJsonArray rows;
+    for (const QVariant& value : services.profiles->allProfilesList()) {
+        const QJsonObject row = profileRow(services, value.toMap());
+        if ((!editorType.isEmpty() && row["editorType"].toString() != editorType)
+            || (!row["title"].toString().contains(contains, Qt::CaseInsensitive)
+                && !row["filename"].toString().contains(contains, Qt::CaseInsensitive))
+            || excluded.contains(row["category"].toString().toLower())
+            || (args.contains("readOnly") && row["readOnly"] != args["readOnly"])
+            || (args["favoritesOnly"].toBool() && !row["favorite"].toBool()))
+            continue;
+        rows.append(row);
+    }
+    return {{"profiles", rows}, {"count", rows.size()}, {"activeFilename", services.profiles->baseProfileName()}};
+}
+
+void importProfile(const McpServices& services, const QJsonObject& args, const McpRespond& respond)
+{
+    VisualizerProfileImportStateSource* importer = services.profileImport;
+    const QString shareCode = args["shareCode"].toString(), title = args["title"].toString().trimmed();
+    if (shareCode.isEmpty() == args["visualizerShotId"].toString().isEmpty()) {
+        respond({{"error", "Send either shareCode or visualizerShotId"}});
+        return;
+    }
+    QVariantMap arguments = shareCode.isEmpty() ? QVariantMap{{"shotId", args["visualizerShotId"].toString()}}
+                                                : QVariantMap{{"shareCode", shareCode}};
+    if (!title.isEmpty()) arguments.insert("name", title);
+    auto duplicate = std::make_shared<QMetaObject::Connection>();
+    auto refused = std::make_shared<bool>(false);
+    mcpCallService(importer, &VisualizerProfileImportStateSource::operationCompleted,
+        [=](const QString& requestId) {
+            *duplicate = QObject::connect(importer, &VisualizerProfileImportStateSource::duplicateFound, importer,
+                [=](const QString& id, const QString&) {
+                    if (id != requestId) return;
+                    *refused = true;
+                    importer->execute(id, "cancelPending", {});
+                });
+            importer->execute(requestId, shareCode.isEmpty() ? "importFromShotId" : "importFromShareCode", arguments);
         },
-        [profileManager](const QJsonObject& args) -> QJsonObject {
-            QJsonObject result;
-            if (!profileManager) {
-                result["error"] = "Controller not available";
-                return result;
-            }
+        [=](const QString&, bool success, const QVariantMap& result, const QString& reason) {
+            QObject::disconnect(*duplicate);
+            if (success)
+                respond({{"success", true}, {"title", result.value("title").toString()}});
+            else
+                respond({{"error", *refused ? QStringLiteral("You already have a profile with that title; send a new "
+                                                             "title to import it under") : failureText(reason)}});
+        });
+}
 
-            const QString editorTypeFilter = args.value("editorType").toString();
-            const QString nameContains = args.value("nameContains").toString().toLower();
-            const QJsonArray excludeArr = args.value("excludeCategories").toArray();
-            // Case-insensitive: LLMs don't reliably reproduce capitalization.
-            QSet<QString> excludeCategoriesLower;
-            for (const auto& v : excludeArr) excludeCategoriesLower.insert(v.toString().toLower());
-            const bool hasReadOnlyFilter = args.contains("readOnly");
-            const bool readOnlyFilter = args.value("readOnly").toBool();
+} // namespace
 
-            auto categoryOf = [](const QString& title) -> QString {
-                const qsizetype slash = title.indexOf('/');
-                // Built-in titles put spaces around the slash ("D-Flow / default").
-                return slash > 0 ? title.left(slash).trimmed() : QString();
-            };
+void registerProfileTools(McpToolRegistry* registry, const McpServices& services)
+{
+    QJsonObject properties{
+        {"filename", QJsonObject{{"type", "string"}, {"description", "Profile filename from list, without .json"}}},
+        {"title", QJsonObject{{"type", "string"}, {"description", "New title. A D-Flow or A-Flow profile needs \"D-Flow / \" or \"A-Flow / \" in front to keep its editor; create adds it"}}},
+        {"includeSteps", QJsonObject{{"type", "boolean"}, {"description", "get: also the machine steps of a D-Flow, A-Flow, pressure or flow profile"}}},
+        {"editorType", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"pressure", "flow", "dflow", "aflow", "advanced"}},
+            {"description", "create: its editor. list: only this kind"}}},
+        {"nameContains", QJsonObject{{"type", "string"}, {"description", "list: part of the title or filename"}}},
+        {"excludeCategories", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}}},
+            {"description", "list: title prefixes to leave out, e.g. [\"Tea\", \"Cleaning\", \"Pour over basket\"]"}}},
+        {"readOnly", QJsonObject{{"type", "boolean"}, {"description", "list: true = only built-in profiles, false = only the user's"}}},
+        {"favoritesOnly", QJsonObject{{"type", "boolean"}, {"description", "list"}}},
+        {"favorite", QJsonObject{{"type", "boolean"}, {"description", "favorite: true adds it to the favorites, false takes it off"}}},
+        {"shareCode", QJsonObject{{"type", "string"}, {"description", "import: a Visualizer share code, four characters"}}},
+        {"visualizerShotId", QJsonObject{{"type", "string"}, {"description", "import: a Visualizer shot id"}}},
+        {"firstStepTemperatureC", QJsonObject{{"type", "number"}, {"minimum", BrewTemperature::kMinC}, {"maximum", BrewTemperature::kMaxC},
+            {"description", "edit: the first step's temperature; the other steps shift with it"}}},
+        {"recommendedDoseG", QJsonObject{{"type", "number"}, {"minimum", 0}, {"maximum", 100}, {"description", "edit: 0 = none"}}}};
+    for (const Field& field : fields())
+        properties.insert(QLatin1String(field.argument), field.schema);
 
-            QJsonArray profiles;
-            QJsonArray links;
-            const QVariantList all = profileManager->allProfilesList();
-            for (const QVariant& v : all) {
-                QVariantMap pm = v.toMap();
-                const QString filename = pm["name"].toString();
-                const QString title = pm["title"].toString();
-                const QString editorType = pm["editorType"].toString();
-                const bool readOnly = pm["readOnly"].toBool();
-                const QString category = categoryOf(title);
-
-                if (!editorTypeFilter.isEmpty() && editorType != editorTypeFilter) continue;
-                if (!nameContains.isEmpty() &&
-                    !title.toLower().contains(nameContains) &&
-                    !filename.toLower().contains(nameContains)) continue;
-                if (!excludeCategoriesLower.isEmpty() && excludeCategoriesLower.contains(category.toLower())) continue;
-                if (hasReadOnlyFilter && readOnly != readOnlyFilter) continue;
-
-                QJsonObject p;
-                p["filename"] = filename;
-                p["title"] = title;
-                p["editorType"] = editorType;
-                p["readOnly"] = readOnly;
-                p["category"] = category.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(category);
-                profiles.append(p);
-
-                QJsonObject link;
-                link["uri"] = QStringLiteral("decenza://profiles/") + filename;
-                link["title"] = title;
-                link["mimeType"] = "application/json";
-                links.append(link);
-            }
-            result["profiles"] = profiles;
-            result["count"] = profiles.size();
-            result["_resourceLinks"] = links;
-            return result;
-        },
-        "read", McpTierCore);
-
-    registry->registerTool(
-        "profiles_get_active",
-        "Get the currently active profile name and details",
-        QJsonObject{{"type", "object"}, {"properties", QJsonObject{}}},
-        [profileManager](const QJsonObject&) -> QJsonObject {
-            QJsonObject result;
-            if (!profileManager) {
-                result["error"] = "Controller not available";
-                return result;
-            }
-
-            const QString filename = profileManager->baseProfileName();
-            result["filename"] = filename;
-            result["modified"] = profileManager->isProfileModified();
-            result["readOnly"] = profileManager->isCurrentProfileReadOnly();
-
-            QVariantMap profile = profileManager->getCurrentProfile();
-            QString profileTitle;
-            if (!profile.isEmpty()) {
-                profileTitle = profile["title"].toString();
-                result["title"] = profileTitle;
-                result["editorType"] = profileManager->currentEditorType();
-                result["targetWeightG"] = profileManager->profileTargetWeight();
-                result["targetTemperatureC"] = profileManager->profileTargetTemperature();
-                if (profileManager->profileHasRecommendedDose())
-                    result["recommendedDoseG"] = profileManager->profileRecommendedDose();
-            }
-
-            if (!filename.isEmpty()) {
-                QJsonObject link;
-                link["uri"] = QStringLiteral("decenza://profiles/") + filename;
-                link["title"] = profileTitle.isEmpty() ? filename : profileTitle;
-                link["mimeType"] = "application/json";
-                result["_resourceLinks"] = QJsonArray{ link };
-            }
-            return result;
-        },
-        "read", McpTierCore);
-
-    registry->registerTool(
-        "profiles_get_detail",
-        "Get full profile JSON by filename",
-        QJsonObject{
-            {"type", "object"},
-            {"properties", QJsonObject{
-                {"filename", QJsonObject{{"type", "string"}, {"description", "Profile filename (without .json extension)"}}}
-            }},
-            {"required", QJsonArray{"filename"}}
-        },
-        [profileManager](const QJsonObject& args) -> QJsonObject {
-            QJsonObject result;
-            if (!profileManager) {
-                result["error"] = "Controller not available";
-                return result;
-            }
-
-            QString filename = args["filename"].toString();
-            if (filename.isEmpty()) {
-                result["error"] = "filename is required";
-                return result;
-            }
-
-            QVariantMap profile = profileManager->getProfileByFilename(filename);
-            if (profile.isEmpty()) {
-                result["error"] = "Profile not found: " + filename;
-                return result;
-            }
-
-            result = QJsonObject::fromVariantMap(profile);
-
-            QJsonObject link;
-            link["uri"] = QStringLiteral("decenza://profiles/") + filename;
-            link["title"] = profile["title"].toString().isEmpty()
-                ? filename : profile["title"].toString();
-            link["mimeType"] = "application/json";
-            result["_resourceLinks"] = QJsonArray{ link };
-            return result;
-        },
-        "read", McpTierCore);
-
-    registry->registerTool(
-        "profiles_get_params",
-        "Get the current profile's editable parameters as shown in the app's editor. "
-        "The fields returned depend on editorType: "
-        "dflow/aflow: fill, infuse and pour phase params. "
-        "pressure/flow: simple profile params (preinfusion, hold, decline, per-step temps). "
-        "advanced: full profile data with individual frame/step details (same as the advanced editor).",
-        QJsonObject{{"type", "object"}, {"properties", QJsonObject{}}},
-        [profileManager](const QJsonObject&) -> QJsonObject {
-            QJsonObject result;
-            if (!profileManager) {
-                result["error"] = "Controller not available";
-                return result;
-            }
-
-            result["filename"] = profileManager->baseProfileName();
-            QVariantMap profile = profileManager->getCurrentProfile();
-            if (!profile.isEmpty())
-                result["title"] = profile["title"].toString();
-
-            QString editorType = profileManager->currentEditorType();
-            result["editorType"] = editorType;
-
-            // Always PAIRED: every profile holds a dose whether one was set or not
-            // (the read default is 18 g), so a bare figure would claim a
-            // recommendation that is off. The single reported spelling on every
-            // editor type (dose-source-precedence).
-            result["recommendedDoseG"] = profileManager->profileRecommendedDose();
-            result["hasRecommendedDose"] = profileManager->profileHasRecommendedDose();
-
-            if (editorType == "advanced") {
-                // Same data ProfileEditorPage reads.
-                QJsonObject profileJson = QJsonObject::fromVariantMap(profile);
-                for (auto it = profileJson.begin(); it != profileJson.end(); ++it) {
-                    // The snake_case dose pair duplicates the camelCase pair above,
-                    // and sending it back no longer does anything.
-                    if (it.key() == "title"                       // already set above
-                        || it.key() == "recommended_dose"
-                        || it.key() == "has_recommended_dose")
-                        continue;
-                    result[it.key()] = it.value();
+    const QVector<McpToolAction> profileActions{
+        McpRegistryHelpers::syncAction("list", "read",
+                                       [services](const QJsonObject& args) { return listProfiles(services, args); }),
+        McpRegistryHelpers::asyncAction("get", "read", [services](const QJsonObject& args, McpRespond respond) {
+            const QString filename = args["filename"].toString();
+            withDetail(services, filename, respond, [=](const QVariantMap& detail) {
+                QJsonObject o = profileJson(detail, args["includeSteps"].toBool()
+                                                        || detail.value("editorType").toString() == "advanced");
+                o["active"] = filename.isEmpty() || filename == services.profiles->baseProfileName();
+                if (filename.isEmpty()) o["unsavedChanges"] = services.profiles->profileModified();
+                respond(o);
+            });
+        }),
+        McpRegistryHelpers::asyncAction("edit", "settings", [services](const QJsonObject& args, McpRespond respond) {
+            withDetail(services, {}, respond, [=](const QVariantMap& detail) {
+                Profile profile = ProfileEditModel::fromVariantMap(detail);
+                if (const QString error = applyEdit(profile, args); !error.isEmpty()) {
+                    respond({{"error", error}});
+                    return;
                 }
-            } else {
-                // Only the fields each editor displays.
-                const QVariantMap paramsMap = profileManager->getOrConvertProfileParams();
-                for (const QString& key : editorParamKeys(editorType))
-                    result[key] = QJsonValue::fromVariant(paramsMap.value(key));
+                profileRequest(services, "tryDraft", {}, {{"draft", ProfileEditModel::toVariantMap(profile)},
+                                                          {"sourceRevision", detail.value("_sourceRevision").toString()}},
+                               respond, [=](const QVariantMap& result) {
+                    QJsonObject o = profileJson(result.value("detail").toMap(), false);
+                    o["success"] = true;
+                    o["message"] = machineNote(*services.profileManager) + " Not saved yet: use save to keep it.";
+                    respond(o);
+                });
+            });
+        }).confirm(QStringLiteral("Change the active profile")),
+        McpRegistryHelpers::asyncAction("save", "settings", [services](const QJsonObject& args, McpRespond respond) {
+            withDetail(services, {}, respond, [=](const QVariantMap& detail) {
+                saveDraft(services, detail, detail.value("_sourceRevision").toString(),
+                          args["title"].toString().trimmed(), respond);
+            });
+        }).confirm(QStringLiteral("Save the active profile")),
+        McpRegistryHelpers::asyncAction("create", "settings", [services](const QJsonObject& args, McpRespond respond) {
+            const QString editorType = args["editorType"].toString();
+            QString title = args["title"].toString().trimmed();
+            // The prefix is what makes a profile open in these editors.
+            for (const auto& [type, prefix] : {std::pair{"dflow", "D-Flow"}, std::pair{"aflow", "A-Flow"}})
+                if (editorType == QLatin1String(type) && !title.startsWith(QLatin1String(prefix)))
+                    title = QStringLiteral("%1 / %2").arg(QLatin1String(prefix), title);
+            saveDraft(services, ProfileEditModel::toVariantMap(ProfileEditModel::newEditorProfile(editorType, title)),
+                      {}, title, respond);
+        }).needs({"editorType", "title"}).confirm(QStringLiteral("Create a profile")),
+        McpRegistryHelpers::asyncAction("duplicate", "settings", [services](const QJsonObject& args, McpRespond respond) {
+            const QString title = args["title"].toString().trimmed();
+            profileRequest(services, "duplicate", args["filename"].toString(), {{"title", title}}, respond, [=](const QVariantMap&) {
+                answerRow(services, services.profileManager->titleToFilename(title), respond);
+            });
+        }).needs({"filename", "title"}),
+        McpRegistryHelpers::asyncAction("rename", "settings", [services](const QJsonObject& args, McpRespond respond) {
+            const QString filename = args["filename"].toString();
+            profileRequest(services, "rename", filename, {{"title", args["title"].toString().trimmed()}}, respond,
+                           [=](const QVariantMap&) { answerRow(services, filename, respond); });
+        }).needs({"filename", "title"}).confirm(QStringLiteral("Rename a profile")),
+        McpRegistryHelpers::asyncAction("favorite", "settings", [services](const QJsonObject& args, McpRespond respond) {
+            const QString filename = args["filename"].toString();
+            if (isFavorite(services, filename) == args["favorite"].toBool())
+                answerRow(services, filename, respond);
+            else
+                profileRequest(services, "toggleFavorite", filename, {}, respond,
+                               [=](const QVariantMap&) { answerRow(services, filename, respond); });
+        }).needs({"filename", "favorite"}),
+        McpRegistryHelpers::asyncAction("delete", "settings", [services](const QJsonObject& args, McpRespond respond) {
+            const QString filename = args["filename"].toString();
+            profileRequest(services, "delete", filename, {}, respond, [=](const QVariantMap&) {
+                respond({{"success", true}, {"filename", filename}});
+            });
+        }).needs({"filename"}).confirm(QStringLiteral("Delete a profile")),
+        McpRegistryHelpers::asyncAction("activate", "settings", [services](const QJsonObject& args, McpRespond respond) {
+            const QString filename = args["filename"].toString();
+            profileRequest(services, "load", filename, {}, respond, [=](const QVariantMap&) {
+                respond({{"success", true}, {"filename", filename}, {"message", machineNote(*services.profileManager)}});
+            });
+        }).needs({"filename"}).confirm(QStringLiteral("Change the active profile")),
+        McpRegistryHelpers::asyncAction("auto_load", "settings", [services](const QJsonObject& args, McpRespond respond) {
+            const QString filename = args["filename"].toString();
+            // needs() would refuse the "" that picks none.
+            if (!args.contains("filename") || (!filename.isEmpty() && !isFavorite(services, filename))) {
+                respond({{"error", "auto_load needs the filename of a favorite, or \"\" for none; nothing was changed."}});
+                return;
             }
+            profileRequest(services, "setAutoLoad", {}, {{"filename", filename}}, respond, [=](const QVariantMap&) {
+                respond({{"success", true}, {"autoLoadFilename", filename}});
+            });
+        }),
+        McpRegistryHelpers::asyncAction("import", "settings", [services](const QJsonObject& args, McpRespond respond) {
+            importProfile(services, args, respond);
+        }).confirm(QStringLiteral("Import a profile from Visualizer")),
+    };
 
-            // #992: unit-suffixed aliases per the MCP convention. The un-suffixed
-            // names stay because they are profiles_edit_params' write keys.
-            static const QPair<const char*, const char*> suffixAliases[] = {
-                {"tempStart", "tempStartC"},
-                {"tempPreinfuse", "tempPreinfuseC"},
-                {"tempHold", "tempHoldC"},
-                {"tempDecline", "tempDeclineC"},
-                {"fillTemperature", "fillTemperatureC"},
-                {"pourTemperature", "pourTemperatureC"},
-                {"infusePressure", "infusePressureBar"},
-                {"pourPressure", "pourPressureBar"},
-                {"espressoPressure", "espressoPressureBar"},
-                {"pressureEnd", "pressureEndBar"},
-                {"preinfusionStopPressure", "preinfusionStopPressureBar"},
-                {"pourFlow", "pourFlowMlPerSec"},
-                {"holdFlow", "holdFlowMlPerSec"},
-                {"flowEnd", "flowEndMlPerSec"},
-                {"preinfusionFlowRate", "preinfusionFlowRateMlPerSec"},
-                {"infuseTime", "infuseTimeSec"},
-                {"preinfusionTime", "preinfusionTimeSec"},
-                {"holdTime", "holdTimeSec"},
-                {"simpleDeclineTime", "simpleDeclineTimeSec"},
-                {"rampTime", "rampTimeSec"},
-                {"infuseWeight", "infuseWeightG"},
-                {"targetWeight", "targetWeightG"},
-                {"infuseVolume", "infuseVolumeMl"},
-                {"targetVolume", "targetVolumeMl"},
-            };
-            for (const auto& pair : suffixAliases) {
-                const QString src = QString::fromLatin1(pair.first);
-                if (result.contains(src))
-                    result[QString::fromLatin1(pair.second)] = result.value(src);
-            }
-
-            return result;
-        },
-        "read", McpTierCore);
-
-    registry->registerTool(
-        "profiles_edit_params",
-        "Edit the current profile's parameters using the same code path as the app's editor. "
-        "Unspecified top-level fields keep their current values. If supplied, 'steps' replaces all frames. "
-        "For dflow/aflow/pressure/flow profiles: accepts profile params, regenerates frames via uploadProfileFromParams(). "
-        "For advanced profiles: accepts profile-level fields and a 'steps' array of frame objects via uploadProfile(). "
-        "Call profiles_get_params first to see which fields are available for the current editor type.",
-        QJsonObject{
-            {"type", "object"},
-            {"properties", QJsonObject{
-                {"targetWeight", QJsonObject{{"type", "number"}, {"description", "Stop at weight (grams)"}}},
-                {"espressoTemperature", QJsonObject{{"type", "number"}, {"minimum", BrewTemperature::kMinC}, {"maximum", BrewTemperature::kMaxC},
-                    {"description", "Any editor: save this brew temperature (Celsius) to the profile, shifting every frame"}}},
-                {"targetVolume", QJsonObject{{"type", "number"}, {"description", "Stop at volume (mL, 0=disabled)"}}},
-                {"dose", QJsonObject{{"type", "number"}, {"description", "Recommended dose, grams 0-100; 0 clears it. Must be a number — a string is rejected"}}},
-                {"fillTemperature", QJsonObject{{"type", "number"}, {"description", "Fill water temperature (Celsius)"}}},
-                {"infusePressure", QJsonObject{{"type", "number"}, {"description", "Soak pressure (bar)"}}},
-                {"infuseTime", QJsonObject{{"type", "number"}, {"description", "Soak duration (seconds, 0=no soak)"}}},
-                {"infuseWeight", QJsonObject{{"type", "number"}, {"description", "Weight to exit infuse (grams, 0=disabled)"}}},
-                {"infuseVolume", QJsonObject{{"type", "number"}, {"description", "Max volume during infuse (mL)"}}},
-                {"pourTemperature", QJsonObject{{"type", "number"}, {"description", "Pour water temperature (Celsius)"}}},
-                {"pourPressure", QJsonObject{{"type", "number"}, {"description", "Pressure limit/cap (bar)"}}},
-                {"pourFlow", QJsonObject{{"type", "number"}, {"description", "Extraction flow setpoint (mL/s)"}}},
-                {"rampTime", QJsonObject{{"type", "number"}, {"description", "A-Flow: ramp duration (seconds)"}}},
-                {"rampDownEnabled", QJsonObject{{"type", "boolean"}, {"description", "A-Flow: split pressure ramp into up+decline"}}},
-                {"flowExtractionUp", QJsonObject{{"type", "boolean"}, {"description", "A-Flow: flow ramps up during extraction"}}},
-                {"secondFillEnabled", QJsonObject{{"type", "boolean"}, {"description", "A-Flow: add 2nd fill+pause before pressure ramp"}}},
-                {"preinfusionTime", QJsonObject{{"type", "number"}, {"description", "Preinfusion duration (seconds)"}}},
-                {"preinfusionFlowRate", QJsonObject{{"type", "number"}, {"description", "Preinfusion flow rate (mL/s)"}}},
-                {"preinfusionStopPressure", QJsonObject{{"type", "number"}, {"description", "Exit preinfusion at this pressure (bar)"}}},
-                {"holdTime", QJsonObject{{"type", "number"}, {"description", "Hold phase duration (seconds)"}}},
-                {"espressoPressure", QJsonObject{{"type", "number"}, {"description", "Pressure setpoint (bar)"}}},
-                {"holdFlow", QJsonObject{{"type", "number"}, {"description", "Flow setpoint (mL/s)"}}},
-                {"simpleDeclineTime", QJsonObject{{"type", "number"}, {"description", "Decline phase duration (seconds)"}}},
-                {"pressureEnd", QJsonObject{{"type", "number"}, {"description", "End pressure for decline (bar)"}}},
-                {"flowEnd", QJsonObject{{"type", "number"}, {"description", "End flow for decline (mL/s)"}}},
-                {"limiterValue", QJsonObject{{"type", "number"}, {"description", "Flow/pressure limiter"}}},
-                {"limiterRange", QJsonObject{{"type", "number"}, {"description", "Limiter P/I range"}}},
-                {"tempStart", QJsonObject{{"type", "number"}, {"description", "Start temperature (Celsius); espressoTemperature moves every step"}}},
-                {"tempStepsEnabled", QJsonObject{{"type", "boolean"}, {"description", "Pressure, flow: temperature steps on; false sets every step to tempStart"}}},
-                {"tempPreinfuse", QJsonObject{{"type", "number"}, {"description", "Preinfusion temperature (Celsius)"}}},
-                {"tempHold", QJsonObject{{"type", "number"}, {"description", "Hold temperature (Celsius)"}}},
-                {"tempDecline", QJsonObject{{"type", "number"}, {"description", "Decline temperature (Celsius)"}}},
-                {"title", QJsonObject{{"type", "string"}, {"description", "Profile title (advanced editor only)"}}},
-                {"author", QJsonObject{{"type", "string"}, {"description", "Profile author (advanced editor only)"}}},
-                {"espresso_temperature", QJsonObject{{"type", "number"}, {"minimum", BrewTemperature::kMinC}, {"maximum", BrewTemperature::kMaxC},
-                    {"description", "Advanced: brew temperature (Celsius). Shifts every frame; if 'steps' change, the first one's is used"}}},
-                {"target_weight", QJsonObject{{"type", "number"}, {"description", "Advanced: target weight (grams)"}}},
-                {"target_volume", QJsonObject{{"type", "number"}, {"description", "Advanced: target volume (mL)"}}},
-                {"notes", QJsonObject{{"type", "string"}, {"description", "Advanced: profile notes text"}}},
-                // No `has_recommended_dose` / `recommended_dose`: `dose` is the
-                // one spelling on every editor type (dose-source-precedence).
-                {"tank_desired_water_temperature", QJsonObject{{"type", "number"}, {"description", "Advanced: tank water temperature (Celsius)"}}},
-                {"maximum_flow_range_advanced", QJsonObject{{"type", "number"}, {"description", "Advanced: flow limiter range (mL/s)"}}},
-                {"maximum_pressure_range_advanced", QJsonObject{{"type", "number"}, {"description", "Advanced: pressure limiter range (bar)"}}},
-                {"preinfuse_frame_count", QJsonObject{{"type", "integer"}, {"description", "Advanced: number of preinfusion frames for BLE header (de1app defaults to 0)"}}},
-                {"steps", QJsonObject{{"type", "array"}, {"description", "Advanced: complete replacement array. Edit the full frames returned by profiles_get_params."}}},
-                {"confirmed", QJsonObject{{"type", "boolean"}, {"description", "Set to true after user confirms this action in chat"}}}
-            }}
-        },
-        [profileManager](const QJsonObject& args) -> QJsonObject {
-            QJsonObject result;
-            if (!profileManager) {
-                result["error"] = "Controller not available";
-                return result;
-            }
-
-            QString editorType = profileManager->currentEditorType();
-
-            QStringList ignoredKeys;      // not a field of this editor type
-            QStringList retiredKeys;      // recognised once, now replaced by `dose`
-
-            QJsonObject remaining = args;
-            remaining.remove(QStringLiteral("confirmed"));
-
-            // Retired spellings, reported apart from typos.
-            for (const QString& retired : {QStringLiteral("recommended_dose"),
-                                           QStringLiteral("has_recommended_dose")}) {
-                if (remaining.contains(retired)) {
-                    remaining.remove(retired);
-                    retiredKeys << retired;
-                }
-            }
-
-            // espressoTemperature is Brew Settings' Update Profile and must come alone: it
-            // saves to disk at once, where the other keys wait for profiles_save.
-            if (remaining.contains(QStringLiteral("espressoTemperature"))) {
-                const QJsonValue raw = remaining.value(QStringLiteral("espressoTemperature"));
-                if (remaining.size() > 1 || !retiredKeys.isEmpty()) {
-                    result["success"] = false;
-                    result["error"] = QStringLiteral("Send 'espressoTemperature' on its own; nothing was changed.");
-                    return result;
-                }
-                const bool readOnly = profileManager->isCurrentProfileReadOnly();
-                const bool hasFile = !profileManager->baseProfileName().isEmpty();
-                const bool saved = profileManager->applyTemperatureToProfile(raw.toDouble());
-                result["editorType"] = editorType;
-                result["saved"] = saved;
-                if (saved || readOnly || !hasFile) {
-                    result["success"] = true;
-                    result["message"] = uploadNote(*profileManager) + (saved
-                        ? QStringLiteral(" Profile temperature saved.")
-                        : readOnly
-                            ? QStringLiteral(" This profile is read-only: save a copy "
-                                             "with profiles_save (filename + title) to keep it.")
-                            : QStringLiteral(" Call profiles_save to persist."));
-                } else {
-                    result["success"] = false;
-                    result["error"] = QStringLiteral("The temperature is set for the next shot, but saving the "
-                                                     "profile failed.");
-                }
-                return result;
-            }
-
-            // Reject the entire edit before even a co-submitted dose can change the profile.
-            if (editorType == "advanced") {
-                const QString error = remaining.contains("steps") ? advancedStepsError(remaining.value("steps")) : QString();
-                if (!error.isEmpty())
-                    return QJsonObject{{"success", false}, {"error", error}};
-            }
-
-            // `dose` is handled here for BOTH paths, before anything else looks at
-            // the incoming keys: it writes recommended_dose plus its enabled flag,
-            // and is not a ProfileParams key, so the params path would report it
-            // IGNORED. Clamped because Profile::setRecommendedDose is a bare
-            // assignment.
-            bool doseApplied = false;
-            if (remaining.contains(QStringLiteral("dose"))) {
-                const double raw = remaining.take(QStringLiteral("dose")).toDouble();
-                const double d = qBound(0.0, raw, 100.0);
-                if (!qFuzzyCompare(1.0 + d, 1.0 + raw)) {
-                    result["adjustedFields"] = QJsonArray{QStringLiteral("dose")};
-                    result["adjustedNote"] =
-                        QStringLiteral("dose %1 is outside 0-100 g and was clamped to %2.")
-                            .arg(raw).arg(d);
-                }
-                profileManager->setCurrentProfileRecommendedDose(d);
-                doseApplied = true;
-            }
-
-            // The schema offers both spellings; uploadProfile() reads the profile's own.
-            if (editorType == QLatin1String("advanced")) {
-                for (const auto& [camel, snake] : {std::pair{"targetWeight", "target_weight"},
-                                                   std::pair{"targetVolume", "target_volume"}}) {
-                    if (remaining.contains(QLatin1String(camel)))
-                        remaining.insert(QLatin1String(snake), remaining.take(QLatin1String(camel)));
-                }
-            }
-
-            // Reported, or an edit the editor drops reads as one that took effect (e.g.
-            // the removed fillPressure/fillFlow/fillTimeout/infuseEnabled).
-            const QStringList editable = editorType == QLatin1String("advanced")
-                ? advancedEditKeys() : editorParamKeys(editorType);
-            int actionableKeys = 0;
-            for (const QString& key : remaining.keys()) {
-                if (editable.contains(key)) {
-                    actionableKeys++;
-                } else {
-                    ignoredKeys << key;
-                    remaining.remove(key);
-                }
-            }
-
-            // Falling through would still dirty the profile and rewrite _current.json
-            // for an edit that changed nothing.
-            if (!doseApplied && actionableKeys == 0 && !retiredKeys.isEmpty()) {
-                result["success"] = false;
-                result["retiredFields"] = QJsonArray::fromStringList(retiredKeys);
-                result["error"] =
-                    QStringLiteral("Nothing was changed: %1 no longer set the per-profile dose. "
-                                   "Use 'dose' (grams, 0-100), which sets the value and enables "
-                                   "the recommendation, on every editor type.")
-                        .arg(retiredKeys.join(QStringLiteral(", ")));
-                return result;
-            }
-
-            if (!doseApplied && actionableKeys == 0 && !ignoredKeys.isEmpty()) {
-                result["success"] = false;
-                result["ignoredFields"] = QJsonArray::fromStringList(ignoredKeys);
-                result["error"] =
-                    QStringLiteral("Nothing was changed: %1 not recognised for this %2 profile. "
-                                   "Call profiles_get_params to see its fields.")
-                        .arg(ignoredKeys.join(QStringLiteral(", ")), editorType);
-                return result;
-            }
-
-            if (editorType == "advanced") {
-                profileManager->uploadProfile(remaining.toVariantMap());
-            } else {
-                // Same path as DFlowEditorPage/SimpleProfileEditorPage.
-                QVariantMap params = profileManager->getOrConvertProfileParams();
-                // A later step's temperature turns the steps on, as it does in the editor.
-                for (const char* key : {"tempPreinfuse", "tempHold", "tempDecline"})
-                    if (remaining.contains(QLatin1String(key))) params["tempStepsEnabled"] = true;
-                params.insert(remaining.toVariantMap());
-                profileManager->uploadProfileFromParams(params);
-            }
-            profileManager->uploadCurrentProfile();  // MCP is one-shot, upload immediately
-
-            result["success"] = true;
-            if (!retiredKeys.isEmpty()) {
-                // These are not typos, so "unrecognised" alone would send the
-                // caller hunting for one. Name the replacement instead.
-                result["retiredFields"] = QJsonArray::fromStringList(retiredKeys);
-                result["retiredNote"] =
-                    QStringLiteral("%1 no longer set the per-profile dose. Use 'dose' "
-                                   "(grams, 0-100), which sets the value and enables the "
-                                   "recommendation, on every editor type.")
-                        .arg(retiredKeys.join(QStringLiteral(", ")));
-            }
-            // Caveats ride on `message` too: most clients read only `message`
-            // and `success`.
-            QStringList caveats;
-            if (!ignoredKeys.isEmpty())
-                caveats << QStringLiteral("%1 unrecognised field(s) were IGNORED: %2")
-                               .arg(ignoredKeys.size()).arg(ignoredKeys.join(QStringLiteral(", ")));
-            if (!retiredKeys.isEmpty())
-                caveats << QStringLiteral("%1 no longer set the per-profile dose (use 'dose')")
-                               .arg(retiredKeys.join(QStringLiteral(", ")));
-            QString message = QStringLiteral("Profile updated. ") + uploadNote(*profileManager);
-            if (!caveats.isEmpty())
-                message += QStringLiteral(" But %1.").arg(caveats.join(QStringLiteral("; ")));
-            result["message"] = message + QStringLiteral(" Call profiles_save to persist.");
-            if (!ignoredKeys.isEmpty())
-                result["ignoredFields"] = QJsonArray::fromStringList(ignoredKeys);
-            result["modified"] = true;
-            result["editorType"] = editorType;
-            return result;
-        },
-        "settings", McpTierCore);
-
-    registry->registerTool(
-        "profiles_save",
-        "Save the current (modified) profile to disk. Without calling this, edits from profiles_edit_params "
-        "are active on the machine but will be lost if another profile is loaded. "
-        "Saves under the current filename by default, or give a new filename and title to Save As a copy."
-        " Never replaces another profile.",
-        QJsonObject{
-            {"type", "object"},
-            {"properties", QJsonObject{
-                {"filename", QJsonObject{{"type", "string"}, {"description", "New filename for Save As (without .json). Omit to save in place."}}},
-                {"title", QJsonObject{{"type", "string"}, {"description", "New title for Save As; needs filename"}}},
-                {"confirmed", QJsonObject{{"type", "boolean"}, {"description", "Set to true after user confirms this action in chat"}}}
-            }}
-        },
-        [profileManager](const QJsonObject& args) -> QJsonObject {
-            QJsonObject result;
-            if (!profileManager) {
-                result["error"] = "Controller not available";
-                return result;
-            }
-
-            if (args.contains("filename") || args.contains("title")) {
-                QString filename = args["filename"].toString();
-                QString title = args["title"].toString();
-                if (filename.isEmpty()) {
-                    result["error"] = "filename is required for Save As; to save in place, send neither filename nor title";
-                    return result;
-                }
-                if (title.isEmpty()) {
-                    result["error"] = "title is required for Save As";
-                    return result;
-                }
-                // Leading-underscore names are reserved for internal files
-                // (_current.json); ProfileStorage::listProfiles hides them, so
-                // the saved profile would be invisible.
-                if (filename.startsWith(QLatin1Char('_'))) {
-                    result["error"] = "filename cannot start with underscore "
-                        "(reserved for internal files). Use a name like '"
-                        + filename.mid(1) + "' instead.";
-                    return result;
-                }
-                if (!profileManager->canSaveAs(filename)) {
-                    result["error"] = "Another profile already has the filename '" + filename +
-                        "'; nothing was saved. Choose a different one.";
-                    return result;
-                }
-
-                // Tool handlers run on the main thread (via ShotServer), so call directly.
-                bool success = profileManager->saveProfileAs(filename, title);
-
-                if (success) {
-                    result["success"] = true;
-                    result["message"] = "Profile saved as: " + title;
-                    result["filename"] = filename;
-                } else {
-                    result["error"] = "Failed to save profile as: " + filename;
-                }
-            } else {
-                // Not currentProfileName(): it carries a * prefix when modified.
-                QString currentFilename = profileManager->baseProfileName();
-                if (currentFilename.isEmpty()) {
-                    result["error"] = "No active profile to save";
-                    return result;
-                }
-                if (profileManager->isCurrentProfileReadOnly()) {
-                    result["error"] = "Cannot save read-only profile in place. Use filename/title params for Save As with a new name.";
-                    return result;
-                }
-
-                bool success = profileManager->saveProfile(currentFilename);
-
-                if (success) {
-                    result["success"] = true;
-                    result["message"] = "Profile saved: " + currentFilename;
-                    result["filename"] = currentFilename;
-                } else {
-                    result["error"] = "Failed to save profile: " + currentFilename;
-                }
-            }
-            return result;
-        },
-        "settings", McpTierCore);
-
-    registry->registerTool(
-        "profiles_delete",
-        "Delete a user or downloaded profile. For built-in profiles, this removes any local overrides "
-        "and reverts to the original built-in version (the profile itself cannot be deleted). "
-        "After deletion, the profile list is refreshed. If the deleted profile was the active one, "
-        "call profiles_set_active to switch to another.",
-        QJsonObject{
-            {"type", "object"},
-            {"properties", QJsonObject{
-                {"filename", QJsonObject{{"type", "string"}, {"description", "Profile filename to delete (without .json)"}}},
-                {"confirmed", QJsonObject{{"type", "boolean"}, {"description", "Set to true after user confirms this action in chat"}}}
-            }},
-            {"required", QJsonArray{"filename"}}
-        },
-        [profileManager](const QJsonObject& args) -> QJsonObject {
-            QJsonObject result;
-            if (!profileManager) {
-                result["error"] = "Controller not available";
-                return result;
-            }
-
-            QString filename = args["filename"].toString();
-            if (filename.isEmpty()) {
-                result["error"] = "filename is required";
-                return result;
-            }
-
-            if (!profileManager->profileExists(filename)) {
-                result["error"] = "Profile not found: " + filename;
-                return result;
-            }
-
-            if (filename == profileManager->baseProfileName()) {
-                result["error"] = "Cannot delete the currently-active profile '" + filename +
-                    "'. Call profiles_set_active with a different profile first, then retry.";
-                result["filename"] = filename;
-                return result;
-            }
-
-            bool deleted = profileManager->deleteProfile(filename);
-            if (deleted) {
-                result["success"] = true;
-                result["message"] = "Profile deleted: " + filename;
-            } else if (profileManager->profileExists(filename)) {
-                // Still exists: a built-in, whose overrides were removed.
-                result["success"] = true;
-                result["message"] = "Local overrides removed — profile reverted to built-in version: " + filename;
-                result["reverted"] = true;
-            } else {
-                result["error"] = "Failed to delete profile: " + filename;
-            }
-            result["filename"] = filename;
-            return result;
-        },
-        "settings", McpTierCore);
-
-    registry->registerTool(
-        "profiles_rename",
-        "Rename a user or downloaded profile in place. Changes only the profile's display title and "
-        "keeps the same filename, so favorites, auto-load, and the selected list stay intact. "
-        "Built-in profiles are read-only and cannot be renamed — use profiles_save with a new "
-        "filename/title to make an editable copy instead.",
-        QJsonObject{
-            {"type", "object"},
-            {"properties", QJsonObject{
-                {"filename", QJsonObject{{"type", "string"}, {"description", "Profile filename to rename (without .json)"}}},
-                {"title", QJsonObject{{"type", "string"}, {"description", "New display title for the profile"}}},
-                {"confirmed", QJsonObject{{"type", "boolean"}, {"description", "Set to true after user confirms this action in chat"}}}
-            }},
-            {"required", QJsonArray{"filename", "title"}}
-        },
-        [profileManager](const QJsonObject& args) -> QJsonObject {
-            QJsonObject result;
-            if (!profileManager) {
-                result["error"] = "Controller not available";
-                return result;
-            }
-
-            QString filename = args["filename"].toString();
-            QString newTitle = args["title"].toString().trimmed();
-            if (filename.isEmpty()) {
-                result["error"] = "filename is required";
-                return result;
-            }
-            if (newTitle.isEmpty()) {
-                result["error"] = "title is required";
-                return result;
-            }
-
-            if (!profileManager->profileExists(filename)) {
-                result["error"] = "Profile not found: " + filename;
-                return result;
-            }
-
-            if (profileManager->isBuiltInFilename(filename)) {
-                result["error"] = "Cannot rename built-in profile '" + filename +
-                    "'. Built-in profiles are read-only — use profiles_save with a new "
-                    "filename/title to make an editable copy instead.";
-                result["filename"] = filename;
-                return result;
-            }
-
-            bool success = profileManager->renameProfile(filename, newTitle);
-            if (success) {
-                result["success"] = true;
-                result["message"] = "Profile renamed to: " + newTitle;
-                result["filename"] = filename;
-                result["title"] = newTitle;
-            } else {
-                result["error"] = "Failed to rename profile: " + filename;
-            }
-            return result;
-        },
-        "settings", McpTierCore);
-
-    registry->registerTool(
-        "profiles_create",
-        "Create a new blank profile with the given editor type and title. "
-        "Uses the same creation functions as the QML UI. "
-        "The new profile becomes active and can be edited via profiles_edit_params.",
-        QJsonObject{
-            {"type", "object"},
-            {"properties", QJsonObject{
-                {"editorType", QJsonObject{{"type", "string"}, {"description", "Editor type: dflow, aflow, pressure, flow, or advanced"}}},
-                {"title", QJsonObject{{"type", "string"}, {"description", "Profile title"}}},
-                {"confirmed", QJsonObject{{"type", "boolean"}, {"description", "Set to true after user confirms this action in chat"}}}
-            }},
-            {"required", QJsonArray{"editorType", "title"}}
-        },
-        [profileManager](const QJsonObject& args) -> QJsonObject {
-            QJsonObject result;
-            if (!profileManager) {
-                result["error"] = "Controller not available";
-                return result;
-            }
-
-            QString editorType = args["editorType"].toString();
-            QString title = args["title"].toString();
-            if (title.isEmpty()) {
-                result["error"] = "title is required";
-                return result;
-            }
-
-            // The title prefix is how the editor type is detected (DFlowEditorPage always adds it).
-            if (editorType == "dflow" && !title.startsWith("D-Flow")) {
-                title = "D-Flow / " + title;
-            } else if (editorType == "aflow" && !title.startsWith("A-Flow")) {
-                title = "A-Flow / " + title;
-            }
-
-            static const QStringList editorTypes{"dflow", "aflow", "pressure", "flow", "advanced"};
-            if (!editorTypes.contains(editorType)) {
-                result["error"] = "Invalid editorType: " + editorType + ". Must be dflow, aflow, pressure, flow, or advanced.";
-                return result;
-            }
-            profileManager->createNewProfile(editorType, title);
-
-            result["success"] = true;
-            result["message"] = "Profile created: " + title + "."
-                + (profileManager->isShotLatched() ? QLatin1Char(' ') + mcpShotInProgressNote() : QString());
-            result["editorType"] = editorType;
-            result["filename"] = profileManager->baseProfileName();
-            return result;
-        },
-        "settings", McpTierCore);
+    registry->registerActionTool(
+        "profile",
+        "The espresso profiles. get shows the active profile as its editor does, or another by filename. edit "
+        "changes the active profile on the machine with the fields its editorType has, and save keeps the edit; "
+        "save with a title makes a copy. Built-in profiles are read-only: save a copy. Only activate a profile "
+        "when the user asks to switch. auto_load picks a favorite the app returns to on start, wake and "
+        "inactivity, in place of any auto-load recipe; filename \"\" picks none.",
+        QJsonObject{{"type", "object"}, {"properties", properties}},
+        profileActions,
+        McpTierCore);
 }

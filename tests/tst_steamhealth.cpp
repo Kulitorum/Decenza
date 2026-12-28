@@ -716,8 +716,7 @@ private slots:
             tracker.onSessionComplete(&model, 150, 160);
         }
 
-        double range = tracker.pressureThreshold() - tracker.baselinePressure();
-        double progress = (tracker.currentPressure() - tracker.baselinePressure()) / range;
+        const double progress = tracker.pressureProgress();
         QVERIFY(progress < 0.3);
     }
 
@@ -740,8 +739,7 @@ private slots:
             tracker.onSessionComplete(&model, 150, 160);
         }
 
-        double range = tracker.pressureThreshold() - tracker.baselinePressure();
-        double progress = (tracker.currentPressure() - tracker.baselinePressure()) / range;
+        const double progress = tracker.pressureProgress();
         QVERIFY(progress >= 0.3);
         QVERIFY(progress < 0.6);
     }
@@ -766,8 +764,7 @@ private slots:
             tracker.onSessionComplete(&model, 150, 160);
         }
 
-        double range = tracker.pressureThreshold() - tracker.baselinePressure();
-        double progress = (tracker.currentPressure() - tracker.baselinePressure()) / range;
+        const double progress = tracker.pressureProgress();
         QVERIFY(progress >= 0.6);
     }
 
@@ -795,8 +792,7 @@ private slots:
         QCOMPARE(tracker.baselinePressure(), 2.0);
         QCOMPARE(tracker.pressureThreshold(), 6.0);
         QCOMPARE(tracker.currentPressure(), 4.0);
-        double range = tracker.pressureThreshold() - tracker.baselinePressure();
-        double progress = (tracker.currentPressure() - tracker.baselinePressure()) / range;
+        const double progress = tracker.pressureProgress();
         QCOMPARE(progress, 0.5);
     }
 

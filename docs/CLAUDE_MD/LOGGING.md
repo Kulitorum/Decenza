@@ -35,7 +35,7 @@ important it feels:
 | `WARN`+ | problems | failures, timeouts, unreachable peers, rejected data, refused operations |
 
 This is what makes `marker + minLevel INFO` a complete, self-contained answer. The
-app's connections-page views run exactly that query, and so does `debug_get_log`, so
+app's connections-page views run exactly that query, and so does `app` action=log, so
 **the tier you choose decides whether a user ever sees the line.**
 
 Audience, not authorship: a low-level driver logs INFO when its event is part of the
@@ -197,11 +197,11 @@ Two edits in `src/core/logtags.h`:
 
 1. A `DECENZA_LOG_MARKER_<NAME>` literal.
 2. A row in `DECENZA_LOG_SUBSYSTEMS(X)` — marker plus a description **written for
-   someone who has never read the code**, because it reaches the `debug_get_log` tool
-   description verbatim.
+   someone who has never read the code**, because `app` action=log_census answers
+   with it verbatim.
 
 Then a helper header aliasing `DECENZA_SUBSYS_LOG*` for the new marker, following one
-of the four above. Do not restate the marker list anywhere else: the MCP description
+of the four above. Do not restate the marker list anywhere else: the MCP census
 and `scripts/check_log_markers.py` both derive from the registry, and a copy is free
 to drift.
 
@@ -247,7 +247,7 @@ grep -E '\[(Scale|Refractometer)\]' debug.log   # what the connections view show
 Over MCP, which is how a user's assistant reads it:
 
 ```
-debug_get_log  session=-1  filter="[Scale]"  minLevel="INFO"
+app action=log  session=-1  filter="[Scale]"  minLevel="INFO"
 ```
 
 **`filter` is a substring — leave `regex` off.** Under `regex: true`, `[Scale]` is a
@@ -300,7 +300,7 @@ Two traps if you touch this code:
   counting the banner reported a session whose entire content was the banner. That
   shipped in the first cut of this fix and its own tests missed it, because every
   fixture put a real orphaned line after the banner.
-- `debug_get_log` reports an unknown start as JSON `null` plus a flag and a reason,
+- `app` action=log reports an unknown start as JSON `null` plus a flag and a reason,
   never as `""`. An empty string reads as a parse failure in the tool and sends the
   reader looking for a bug there instead of understanding that the information was
   destroyed before they arrived.
@@ -378,7 +378,7 @@ This is a capture fallback, not evidence of first-party conformance. Every multi
 continuation receives the same timestamp, severity, identity and warning context.
 Only a session banner starting at the beginning of a physical line creates a session;
 banner-like content inside a captured message cannot create a false restart.
-Automatic FD inventories are not logged. MCP `debug_get_fds` remains available
+Automatic FD inventories are not logged. MCP `app` action=open_files remains available
 for an explicit live descriptor/socket snapshot.
 
 ## Existing results and periodic samples
@@ -486,7 +486,7 @@ The last several defects in this area were invisible in review and obvious in on
 session's log. Read the real thing:
 
 ```
-debug_get_log  session=-1  minLevel="INFO"
+app action=log  session=-1  minLevel="INFO"
 ```
 
 Compare INFO+ startup volume against a recorded run of the same workflows. Counts depend on configured services and connected devices. What to

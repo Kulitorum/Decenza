@@ -79,9 +79,8 @@ public:
         qsizetype lineCount;
     };
 
-    // Session-boundary index for the persisted log (debug_get_log's sessions/session
-    // modes), cached on the file's size + mtime and rebuilt only when either
-    // changes.
+    // Session-boundary index for the persisted log (app action=log_sessions and log's `session`),
+    // cached on the file's size + mtime and rebuilt only when either changes.
     QList<SessionBoundary> sessionIndex(qsizetype* totalLines = nullptr) const;
 
     void clear(bool clearFile = false);
@@ -120,7 +119,7 @@ public:
     explicit WebDebugLogger(const QString& testLogFilePath, QObject* parent = nullptr);
 
     // Test-only: point instance() at a test-owned object, so a real
-    // registerDebugTools() handler under test reads test-controlled content.
+    // registerAppTools() handler under test reads test-controlled content.
     // Does not take ownership; pass nullptr to restore no singleton.
     static void installForTesting(WebDebugLogger* instance);
 
@@ -171,7 +170,7 @@ private:
     static constexpr qint64 MAX_LOG_FILE_SIZE = 2 * 1024 * 1024;  // several days of sessions
     // Set the first time writeToFile() fails to open the file, so the failure is
     // reported once rather than per line. Both connections views and
-    // debug_get_log/Share read only the persisted file, so an unwritable log
+    // app action=log/Share read only the persisted file, so an unwritable log
     // leaves them all empty.
     bool m_writeFailureWarned = false;
     // Same latch for the trim path, separate because it is a different diagnosis:

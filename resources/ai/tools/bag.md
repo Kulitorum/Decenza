@@ -1,11 +1,9 @@
 # bag
 
-Coffee (and tea) bags. `action` is `list`, `create`, `update` or `select`. A bag holds no grind
-or equipment: `grinderSetting`, `rpm` and `equipmentId` accept only a clear (`""`, `0`, or `-1` for
-`equipmentId`).
+Coffee (and tea) bags. A bag holds no grind
+or equipment: those live on recipes and equipment packages.
 
-`select` makes a bag active, so new shots record against it. `bagId: 0` clears the selection —
-but `bagId` itself is required: omitting it is an error, not a clear.
+`select` makes a bag active, so new shots record against it. `bagId: 0` clears the selection.
 
 ## kind
 
@@ -45,9 +43,7 @@ opened date.
 
 ## Fixing a past shot's bean
 
-A shot records its bag's values when it is pulled, and `shots_update` changes its bean only by
+A shot records its bag's values when it is pulled, and the `shot` tool changes its bean only by
 `bagId`. To give a past shot a different bean, Bean Base entry or storage dates, `create` a bag
 holding them with `inInventory: false` (it stays out of the inventory) and point the shot at it.
-`beanBase` takes a `bean_search` result and links the bag to it; `{}` unlinks on `update`.
-
-Parsing a photographed bag label is a different tool: `bag_extract_details`.
+`beanBase` takes the `beanBase` of a `bean_search` result and links the bag to it; `{}` unlinks on `update`.

@@ -67,6 +67,9 @@ public:
     double pressureThreshold() const { return m_baselinePressure > 0 ? qMin(m_baselinePressure * PRESSURE_WARN_MULTIPLIER, PRESSURE_HARD_LIMIT) : PRESSURE_HARD_LIMIT; }
     double temperatureThreshold() const { return TEMPERATURE_THRESHOLD; }
     double trendProgressThreshold() const { return TREND_PROGRESS_THRESHOLD; }
+    // How far the last session is from the baseline toward the warning level, 0 to 1.
+    double pressureProgress() const { return progress(m_baselinePressure, m_currentPressure, pressureThreshold()); }
+    double temperatureProgress() const { return progress(m_baselineTemperature, m_currentTemperature, TEMPERATURE_THRESHOLD); }
     int minSessionsForTrend() const { return MIN_SESSIONS_FOR_TREND; }
     BaselineState baselineState() const;
     QStringList activeWarningKinds() const;
@@ -104,6 +107,11 @@ signals:
     void warningSnapshotChanged();
 
 private:
+    static double progress(double baseline, double current, double warnLevel)
+    {
+        return warnLevel > baseline ? qBound(0.0, (current - baseline) / (warnLevel - baseline), 1.0) : 0.0;
+    }
+
     // To REFERENCE_FLOW. Clamped to 0.1 bar so extreme flows cannot give a negative baseline.
     double normalizePressure(double avgPressure, int steamFlow) const;
 

@@ -51,10 +51,8 @@
 #include "remote/beanuiservicesource.h"
 #include "network/beanbaseclient.h"
 
-// Implemented in src/mcp/mcptools_ai_conversations.cpp — split into its own
-// translation unit specifically so it can be linked here against a real
-// AIManager without MainController/ShotHistoryStorage/BeanBaseClient.
-void registerAIConversationTools(McpToolRegistry* registry, AIManager* aiManager);
+// Implemented in src/mcp/mcptools_ai_conversations.cpp.
+QVector<McpToolAction> aiConversationActions(AIManager* aiManager);
 
 namespace {
 
@@ -231,13 +229,14 @@ private:
         return std::nullopt;
     }
 
-    // `ai_conversations` dispatches on `action`, and a merged tool always goes
-    // through the async path even when the verb it selects is synchronous.
-    static QJsonObject callConversations(McpToolRegistry& registry, const QJsonObject& args,
-                                         QString& err)
+    // The ai_advisor tool's saved-conversation actions.
+    static QJsonObject callConversations(AIManager& manager, const QJsonObject& args, QString& err)
     {
+        McpToolRegistry registry;
+        registry.registerActionTool("ai_advisor", {}, {{"properties", QJsonObject{{"key", QJsonObject{{"type", "string"}}}}}},
+                                    aiConversationActions(&manager));
         QJsonObject out;
-        registry.callAsyncTool("ai_conversations", args, 0, err,
+        registry.callAsyncTool("ai_advisor", args, 0, err,
                                [&out](QJsonObject r) { out = r; });
         return out;
     }
@@ -3696,9 +3695,7 @@ private slots:
         }
     }
 
-    // The ai_conversations tool's list/get verbs (#639 support).
-    // registerAIConversationTools lives in mcptools_ai_conversations.cpp —
-    // linked into this target so it can run against a real AIManager.
+    // The ai_advisor tool's saved conversations, against a real AIManager.
     // -------------------------------------------------------------
 
     void mcpAiConversations_listAndGet_roundTripRealConversation()
@@ -3722,11 +3719,8 @@ private slots:
         conv->addAssistantMessage(response);
         conv->saveToStorage();
 
-        McpToolRegistry registry;
-        registerAIConversationTools(&registry, &mgr);
-
         QString err;
-        const QJsonObject listResult = callConversations(registry, {{"action", "list"}}, err);
+        const QJsonObject listResult = callConversations(mgr, {{"action", "list_conversations"}}, err);
         QVERIFY2(err.isEmpty(), qPrintable(err));
         const QJsonArray conversations = listResult["conversations"].toArray();
         QCOMPARE(conversations.size(), 1);
@@ -3737,7 +3731,7 @@ private slots:
         QVERIFY(!entry["lastUpdated"].toString().isEmpty());
         QVERIFY2(!entry.contains("corrupted"), "healthy entries must not carry the corrupted key at all");
 
-        const QJsonObject getResult = callConversations(registry, {{"action", "get"}, {"key", key}}, err);
+        const QJsonObject getResult = callConversations(mgr, {{"action", "get_conversation"}, {"key", key}}, err);
         QVERIFY2(err.isEmpty(), qPrintable(err));
         QVERIFY(!getResult.contains("error"));
         QCOMPARE(getResult["key"].toString(), key);
@@ -3763,11 +3757,8 @@ private slots:
         QNetworkAccessManager nam;
         Settings appSettings;
         AIManager mgr(&nam, &appSettings);
-        McpToolRegistry registry;
-        registerAIConversationTools(&registry, &mgr);
-
         QString err;
-        const QJsonObject r = callConversations(registry, {{"action", "get"}, {"key", "nonexistent_key"}}, err);
+        const QJsonObject r = callConversations(mgr, {{"action", "get_conversation"}, {"key", "nonexistent_key"}}, err);
         QVERIFY2(err.isEmpty(), qPrintable(err));  // tool-level error, not a registry dispatch error
         QVERIFY(r.contains("error"));
         QVERIFY2(r["error"].toString().contains("not found"), qPrintable(r["error"].toString()));
@@ -3777,7 +3768,7 @@ private slots:
 
     // Corrupted stored data must be flagged, not silently reported as an
     // empty-but-healthy conversation — see silent-failure-hunter finding on
-    // PR Kulitorum/Decenza#1500: ai_conversations_list previously swallowed the parse error.
+    // PR Kulitorum/Decenza#1500: the list previously swallowed the parse error.
     void mcpAiConversationsList_corruptedEntry_flagsInsteadOfSwallowing()
     {
         AppSettings settings;
@@ -3800,11 +3791,8 @@ private slots:
         settings.setValue(QStringLiteral("ai/conversations/") + key + "/messages",
                            QByteArrayLiteral("{not valid json"));
 
-        McpToolRegistry registry;
-        registerAIConversationTools(&registry, &mgr);
-
         QString err;
-        const QJsonObject listResult = callConversations(registry, {{"action", "list"}}, err);
+        const QJsonObject listResult = callConversations(mgr, {{"action", "list_conversations"}}, err);
         const QJsonArray conversations = listResult["conversations"].toArray();
         QCOMPARE(conversations.size(), 1);
         const QJsonObject entry = conversations[0].toObject();
@@ -3812,7 +3800,7 @@ private slots:
                  "corrupted transcript must be flagged, not silently reported as messageCount:0");
         QCOMPARE(entry["messageCount"].toInt(), 0);
 
-        const QJsonObject getResult = callConversations(registry, {{"action", "get"}, {"key", key}}, err);
+        const QJsonObject getResult = callConversations(mgr, {{"action", "get_conversation"}, {"key", key}}, err);
         QVERIFY(getResult.contains("error"));
         QVERIFY2(getResult["error"].toString().contains("Corrupted"),
                  qPrintable(getResult["error"].toString()));
@@ -3841,11 +3829,8 @@ private slots:
         }).toJson(QJsonDocument::Compact));
         settings.setValue(prefix + "timestamp", QDateTime::currentDateTime().toString(Qt::ISODate));
 
-        McpToolRegistry registry;
-        registerAIConversationTools(&registry, &mgr);
-
         QString err;
-        const QJsonObject getResult = callConversations(registry, {{"action", "get"}, {"key", key}}, err);
+        const QJsonObject getResult = callConversations(mgr, {{"action", "get_conversation"}, {"key", key}}, err);
         QVERIFY2(err.isEmpty(), qPrintable(err));
         QVERIFY(!getResult.contains("error"));
         const QJsonObject metadata = getResult["metadata"].toObject();

@@ -242,6 +242,7 @@ void NativeEquipmentServiceSource::execute(QString requestId, QString operation,
     }
 
     const bool noExpected = expectedEditable.isEmpty();
+    qint64 mergeTargetId = 0;
     if (operation == QLatin1String("create")) {
         if (packageId > 0 || !validEditableFields(fields) || !noExpected) {
             reject(-1, QStringLiteral("invalidRequest"));
@@ -280,6 +281,12 @@ void NativeEquipmentServiceSource::execute(QString requestId, QString operation,
         }
         writeGrindAnchor(requestId, packageId, side, expectedPackageId, clear, replacePair);
         return;
+    } else if (operation == QLatin1String("merge")) {
+        if (packageId <= 0 || fields.size() != 1 || !noExpected || makeActive
+            || !positiveSafeId(fields.value(QStringLiteral("targetPackageId")), &mergeTargetId)) {
+            reject(packageId, QStringLiteral("invalidRequest"));
+            return;
+        }
     } else if (operation == QLatin1String("remove")
                || operation == QLatin1String("restore")
                || operation == QLatin1String("delete")) {
@@ -299,6 +306,8 @@ void NativeEquipmentServiceSource::execute(QString requestId, QString operation,
     else if (operation == QLatin1String("select")
              || operation == QLatin1String("activate"))
         m_operations->activatePackage(packageId, makeActive, requestId);
+    else if (operation == QLatin1String("merge"))
+        m_operations->mergePackages(packageId, mergeTargetId, requestId);
     else if (operation == QLatin1String("remove"))
         m_operations->removePackage(packageId, requestId);
     else if (operation == QLatin1String("restore"))

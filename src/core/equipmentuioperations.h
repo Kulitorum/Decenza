@@ -25,6 +25,7 @@ public:
     Q_INVOKABLE void updatePackage(qint64 id, const QVariantMap& fields,
                                   const QVariantMap& expectedEditable, const QString& requestId);
     Q_INVOKABLE void activatePackage(qint64 id, bool makeActive, const QString& requestId);
+    Q_INVOKABLE void mergePackages(qint64 sourceId, qint64 targetId, const QString& requestId);
     Q_INVOKABLE void removePackage(qint64 id, const QString& requestId);
     Q_INVOKABLE void restorePackage(qint64 id, const QString& requestId);
     Q_INVOKABLE void deletePackage(qint64 id, const QString& requestId);

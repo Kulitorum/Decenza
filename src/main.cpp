@@ -278,6 +278,7 @@ extern "C" const char* __ubsan_default_options()
 #include "history/shothistorystorage.h"
 #include "history/shotprojection.h"
 #include "mcp/mcpserver.h"
+#include "mcp/mcptools.h"
 #include "network/remoteaccess.h"
 #include "network/relayclient.h"
 #include "weather/weathermanager.h"
@@ -1141,7 +1142,7 @@ int main(int argc, char *argv[])
     //
     // Resolved by MachineState::activeScaleType(), the scale wired into the shot path —
     // NOT main()'s physicalScale, which a USB scale never occupies. The Calibration tab
-    // and reset_saw_learning action=profile read the same property, so the pool being
+    // and calibration action=reset_profile_stop_at_weight read the same property, so the pool being
     // trained is the pool the user sees and can clear.
 
     // The SAW key is resolved at shot START (prediction model, sensor lag) and ~40 s
@@ -1579,18 +1580,7 @@ int main(int argc, char *argv[])
     mainController.shotServer()->setWidgetLibrary(&widgetLibrary);
 
     McpServer mcpServer;
-    mcpServer.setDE1Device(&de1Device);
-    mcpServer.setMachineState(&machineState);
-    mcpServer.setMainController(&mainController);
-    mcpServer.setProfileManager(mainController.profileManager());
-    mcpServer.setShotHistoryStorage(mainController.shotHistory());
-    mcpServer.setBLEManager(&bleManager);
     mcpServer.setSettings(&settings);
-    mcpServer.setMemoryMonitor(&memoryMonitor);
-    mcpServer.setScreensaverVideoManager(&screensaverManager);
-    mcpServer.setTranslationManager(&translationManager);
-    mcpServer.setBatteryManager(&batteryManager);
-    mcpServer.setCupWarmer(&cupWarmer);
     mainController.shotServer()->setMcpServer(&mcpServer);
 
     // Remote access: a dedicated tokenized listener (separate from ShotServer)
@@ -1605,7 +1595,7 @@ int main(int argc, char *argv[])
     QObject::connect(mainController.shotServer(), &ShotServer::runningChanged,
                      &remoteAccess, &RemoteAccess::webUrlChanged);
     mainController.shotServer()->setRemoteMcpAccess(&remoteAccess);
-    // registerAllTools() is deferred until after AccessibilityManager is created (below)
+    // registerAllTools() waits for the services it takes (below)
 
     // Relay client for Pocket app remote control via AWS WebSocket
     RelayClient relayClient(&de1Device, &machineState, &settings);
@@ -1772,13 +1762,6 @@ int main(int argc, char *argv[])
     QObject::connect(mainController.liveSteamCoach(), &LiveSteamCoach::speakRequested,
                      &accessibilityManager, &AccessibilityManager::announceCoaching);
 
-    mcpServer.setAccessibilityManager(&accessibilityManager);
-    mcpServer.registerAllTools();
-    mcpServer.registerAllResources();
-    mcpServer.connectSseNotifications();
-
-    // Start the remote listener now if either route was left enabled.
-    remoteAccess.refresh();
 
     // Sends crash reports to api.decenza.coffee
     CrashReporter crashReporter;
@@ -2027,6 +2010,46 @@ int main(int argc, char *argv[])
 #ifdef DECENZA_SIMULATOR
     NativeGHCSimulatorServiceSource ghcServiceSource(de1Device, nullptr);
 #endif
+    McpServices mcpServices;
+    mcpServices.device = &de1Device;
+    mcpServices.machineState = &machineState;
+    mcpServices.mainController = &mainController;
+    mcpServices.profileManager = mainController.profileManager();
+    mcpServices.shotHistory = mainController.shotHistory();
+    mcpServices.bleManager = &bleManager;
+    mcpServices.settings = &settings;
+    mcpServices.aiManager = &aiManager;
+    mcpServices.memoryMonitor = &memoryMonitor;
+    mcpServices.bags = &bagServiceSource;
+    mcpServices.recipes = &recipeServiceSource;
+    mcpServices.recipeContext = &recipeContextSource;
+    mcpServices.equipment = &equipmentServiceSource;
+    mcpServices.beanUi = &beanUiServiceSource;
+    mcpServices.beanSearch = &beanSearchServiceSource;
+    mcpServices.profiles = &profileServiceSource;
+    mcpServices.profileImport = &visualizerProfileImportSource;
+    mcpServices.history = &historyServiceSource;
+    mcpServices.shotReview = &shotReviewActionSource;
+    mcpServices.shotUploads = &shotUploadServiceSource;
+    mcpServices.machineControl = &machineControlServiceSource;
+    mcpServices.machineFeatures = &machineFeaturesSource;
+    mcpServices.steam = &steamServiceSource;
+    mcpServices.connections = &settingsConnectionsSource;
+    mcpServices.calibration = &calibrationServiceSource;
+    mcpServices.preferences = &settingsPreferencesSource;
+    mcpServices.themes = &themeManagementSource;
+    mcpServices.mqtt = &mqttServiceSource;
+    mcpServices.backups = &backupServiceSource;
+    mcpServices.updates = &updateServiceSource;
+    mcpServices.hostStatus = &hostStatusSource;
+    mcpServices.aiSettings = &aiSettingsSource;
+    mcpServices.flowCalibration = &flowCalibrationServiceSource;
+    mcpServices.language = &languageServiceSource;
+    registerMcpTools(mcpServer, mcpServices);
+
+    // Start the remote listener now if either route was left enabled.
+    remoteAccess.refresh();
+
     QRemoteObjectHost sharedServiceHost;
     sharedServiceHost.setProperty("decenzaClientId", nativeConversationId);
     if (!sharedServiceHost.setHostUrl(QUrl(QStringLiteral("decenza-service:///session")),

@@ -352,7 +352,7 @@ public:
     }
 
     // Structured detector outputs behind the Shot Summary dialog, for
-    // consumers that should not parse prose (MCP `shots_get_detail`,
+    // consumers that should not parse prose (MCP `shot` action=get,
     // regression tests). A superset of `lines`: clean signals (`flowTrend =
     // "stable"`, `grindDirection = "onTarget"`) are recorded even when no line
     // is emitted. analyzeShot fills both from the same intermediates, so they

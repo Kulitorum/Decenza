@@ -33,6 +33,8 @@ public:
     Q_INVOKABLE int presetIndex(const QVariantList& presets, const QString& name) const;
     Q_INVOKABLE bool presetNamed(const QVariantMap& preset, const QString& name) const;
     Q_INVOKABLE bool presetNameTaken(const QVariantList& presets, const QString& name, int ignoreIndex) const;
+    // RecipeEditFields::drinkType.
+    Q_INVOKABLE QString recipeDrinkType(const QVariantMap& recipe, const QString& installedBeverageType) const;
     Q_INVOKABLE QVariantMap waterVesselSnapshot(const QVariantMap& water, const QVariantMap& preset) const;
     Q_INVOKABLE QVariantMap waterAmountPreview(const QVariantMap& water, double espressoTargetG) const;
     Q_INVOKABLE double recipeYieldPreview(const QVariantMap& recipe, const QVariantMap& bag,
