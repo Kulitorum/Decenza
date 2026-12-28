@@ -1338,6 +1338,9 @@ private slots:
         reconnect();
         wake();
         QCOMPARE(remainingAt(0, 22.0), 0);  // the first warm-up has nothing to go by
+        remainingAt(15, 23.0);  // flat until here
+        remainingAt(55, 50.0);
+        remainingAt(75, 60.0);
         remainingAt(130, 80.0);
         ready();
         QCOMPARE(WarmupTimer::typicalSec(), std::optional<int>(130));
@@ -1358,7 +1361,8 @@ private slots:
         remainingAt(600, 80.0);
         ready();
         wake();
-        QCOMPARE(remainingAt(0, 55.0), 0);  // half-warm, with only a cold start to go by
+        // Half-warm: the cold one passed 55 C at 65 s, 65 s before Ready, and was flat for 15 s.
+        QCOMPARE(remainingAt(0, 55.0), 80);
         remainingAt(40, 70.0);
         reconnect();
         heating();
@@ -1383,7 +1387,7 @@ private slots:
             ready();
         }
         QCOMPARE(WarmupTimer::typicalSec(20.0), std::optional<int>(120));
-        QVERIFY(!WarmupTimer::typicalSec(50.0));
+        QVERIFY(!WarmupTimer::typicalSec(5.0));  // colder than any
     }
 
     void controlContextChangesOnRawOperationAndConnectionBoundaries()
