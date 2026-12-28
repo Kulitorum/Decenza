@@ -666,21 +666,7 @@ Rectangle {
             return plain.length > 14 ? plain.substring(0, 12) + ".." : plain
         }
 
-        var action = item.action || ""
-        if (action) {
-            let actionLabels = {
-                "navigate:settings": "Settings", "navigate:history": "History",
-                "navigate:profiles": "Profiles", "navigate:autofavorites": "Favorites",
-                "navigate:visualizer": "Visualizer", "navigate:dflowEditor": "Profile Editor",
-                "command:sleep": "Sleep", "command:quit": "Quit",
-                "command:startEspresso": "Espresso", "command:startSteam": "Steam",
-                "command:startHotWater": "Hot Water", "command:startFlush": "Flush",
-                "command:tare": "Tare", "command:idle": "Stop"
-            }
-            if (actionLabels[action]) return actionLabels[action]
-        }
-
-        return "Custom"
+        return LayoutActions.shortLabel(item.action || "") || getItemDisplayName("custom")
     }
 
     // type → {key, fallback}, including legacy aliases like connectionStatus.

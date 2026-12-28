@@ -64,3 +64,5 @@
 - [x] 3.50 Build, run the full suite, and check 3.49 in the running app (simulator); the rename confirmation is covered by its automated test only.
 - [x] 3.51 Fix the audit findings on `e6db87f63`: one layout action that opens the profile's own editor, the temperature steps switch decides over MCP, a repeated bag update keeps its details, missing pitcher and water temperatures come from the live settings, a recipe with old invalid water takes other changes, and the confirmation name check reads the table.
 - [x] 3.52 Build, run the full suite, and check 3.51 in the running app (simulator).
+- [x] 3.53 Fix the audit findings on `7d4852bf1`: a custom widget's chip names its action, browser history opens the editor for the profile's current type, and hot water with no flow or temperature uses its vessel's, then the live setting, in the editor and on activation alike. Remove the editor pages' unused default type.
+- [x] 3.54 Build, run the full suite, and check 3.53 in the running app (simulator).

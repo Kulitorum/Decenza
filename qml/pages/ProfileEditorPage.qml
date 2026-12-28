@@ -17,7 +17,7 @@ T.Page {
     background: ThemedPageBackground { suppressShotChart: true }
 
     property alias profile: editorSession.profile
-    property alias editorEntryType: editorSession.editorEntryType
+    property alias editorEntryType: editorSession.editorType
     property alias editorEntryTitle: editorSession.editorEntryTitle
     property alias editorEntryFilename: editorSession.editorEntryFilename
     property alias editorEntryIsNew: editorSession.editorEntryIsNew
@@ -30,7 +30,6 @@ T.Page {
         id: editorSession
         draft: editorDraft
         notesInput: profileNotesFieldInline
-        defaultEditorType: "advanced"
         saveAsDefaultTitle: profileEditorPage.profile ? profileEditorPage.profile.title : ""
         onLoaded: {
             profileEditorPage.selectedStepIndex = -1

@@ -455,6 +455,15 @@ void TestCustomWidgetHtml::everyCatalogActionHasADispatchArm()
     // Retired from the picker, but saved layouts still carry it.
     QCOMPARE(setup.call({ QStringLiteral("navigate:dflowEditor") }).toString(),
              setup.call({ QStringLiteral("navigate:profileEditor") }).toString());
+
+    eng.globalObject().setProperty(QStringLiteral("table"), eng.toScriptValue(SettingsNetwork::layoutActionLabels()));
+    const QJSValue labels = eng.evaluate(QStringLiteral(R"JS(
+        LayoutService = {layoutActionLabels: () => table};
+        TranslationManager = {translate: (key, fallback) => fallback};
+        %1
+        [shortLabel("navigate:profileEditor"), shortLabel("command:loadProfile:a.json"), shortLabel("")].join()
+    )JS").arg(liftFunction(src, QStringLiteral("function shortLabel("))));
+    QCOMPARE(labels.toString(), QStringLiteral("Profile Editor,Load Profile,"));
 }
 
 // The hop after the dispatch arm: the shared and platform shells' Connections on AppShell. A handler whose
@@ -1422,7 +1431,8 @@ void TestCustomWidgetHtml::recipeWaterEditorPreservesLegacyValuesAndConvertsTea(
         var legacy = water.volume === 200 && water.temperatureC === 85 && water.mode === "volume"
             && tile.volume === 200 && tile.temperature === 85;
         applyHotWaterJson('{"hasWater":true,"vesselName":"Cup","amountMode":"fixed","volume":100}');
-        legacy = legacy && JSON.parse(buildHotWaterJson()).temperatureC === undefined;
+        water = JSON.parse(buildHotWaterJson());
+        legacy = legacy && water.temperatureC === undefined && water.flowRate === undefined;
         fWaterAmountMode = "ratio";
         fVesselTemperatureC = 85;
         selectDrinkType("tea_hotwater");
@@ -3379,6 +3389,7 @@ void TestCustomWidgetHtml::layoutChipsMoveOnlyWhereTheyAreDropped()
     })QML"));
     QVERIFY(write(QStringLiteral("TranslationManager.qml"), singleton + "function translate(k, f) { return f } }"));
     QVERIFY(write(QStringLiteral("AccessibilityManager.qml"), singleton + "property bool enabled: false }"));
+    QVERIFY(write(QStringLiteral("LayoutActions.qml"), singleton + "function shortLabel(a) { return a } }"));
     QVERIFY(write(QStringLiteral("LayoutService.qml"), singleton
         + "function typeHasOptions(t) { return false } function widgetChipNames() { return ({}) }"
           " function widgetCategoryNames() { return [] } function widgetCatalog() { return [] } }"));
@@ -3399,7 +3410,7 @@ void TestCustomWidgetHtml::layoutChipsMoveOnlyWhereTheyAreDropped()
     QVERIFY(QFile::copy(QStringLiteral(DECENZA_SOURCE_DIR) + QStringLiteral("/qml/components/RepeaterDelegateItem.qml"),
                         module + QStringLiteral("RepeaterDelegateItem.qml")));
     QByteArray qmldir = "module Decenza\n";
-    for (const char* name : {"Theme", "TranslationManager", "AccessibilityManager", "LayoutService"})
+    for (const char* name : {"Theme", "TranslationManager", "AccessibilityManager", "LayoutActions", "LayoutService"})
         qmldir += QByteArray("singleton ") + name + " 1.0 " + name + ".qml\n";
     for (const char* name : {"StyledIconButton", "ThemedIcon", "OnDemandLoader", "DecenzaDialog",
                              "StyledTextField", "RepeaterDelegateItem"})

@@ -282,7 +282,7 @@ T.Page {
             doseG: ValueText.typedNumber(doseField.text)}, bag, fProfileYieldG, resolveProfileObj() || {})
     }
     property string fVesselMode: "weight"
-    property int fVesselFlowRate: 40
+    property int fVesselFlowRate: 0
     property real fVesselTemperatureC: 0
     property string fWaterOrder: "after"
     property string _loadedWaterJson: ""
@@ -677,7 +677,7 @@ T.Page {
         _loadedWaterJson = json || ""
         _waterChoiceEdited = false; _loadedWaterHasDetails = false; _waterRemoved = false
         fHasWater = false; fVesselName = ""; fVesselVolume = 0
-        fVesselMode = "weight"; fVesselFlowRate = 40; fVesselTemperatureC = 0
+        fVesselMode = "weight"; fVesselFlowRate = 0; fVesselTemperatureC = 0
         fWaterOrder = "after"
         fWaterAmountMode = "fixed"; fWaterRatio = 2.5
         if (!json || json === "")
@@ -691,7 +691,7 @@ T.Page {
             fWaterAmountMode = w.amountMode ?? ""
             fWaterRatio = Number(w.waterToEspressoRatio ?? 2.5)
             fVesselMode = w.mode || "weight"
-            fVesselFlowRate = w.flowRate || 40
+            fVesselFlowRate = w.flowRate || 0
             fVesselTemperatureC = w.temperatureC || 0
             fWaterOrder = w.order === "before" ? "before" : "after"
         } catch (e) {
@@ -1221,8 +1221,8 @@ T.Page {
     // BY VALUE, never a preset index: presets can be renamed, reordered or
     // deleted after save, and an index would silently point at another vessel.
     function recipeVesselSnapshot() {
-        const vessel = {name: fVesselName, vesselName: fVesselName, mode: fVesselMode,
-            flowRate: fVesselFlowRate}
+        const vessel = {name: fVesselName, vesselName: fVesselName, mode: fVesselMode}
+        if (fVesselFlowRate > 0) vessel.flowRate = fVesselFlowRate
         if (fVesselTemperatureC > 0) vessel.temperatureC = fVesselTemperatureC
         if (fWaterAmountMode !== "") vessel.amountMode = fWaterAmountMode
         if (fWaterAmountMode === "ratio") vessel.waterToEspressoRatio = fWaterRatio
@@ -1250,9 +1250,7 @@ T.Page {
         fWaterAmountMode = preset.amountMode || "fixed"
         fWaterRatio = Number(preset.waterToEspressoRatio ?? 2.5)
         fVesselMode = preset.mode || "weight"
-        // `!== undefined`, not `|| 40`: a preset really set to 0 must survive
-        // (the same idiom as HotWaterPage).
-        fVesselFlowRate = preset.flowRate !== undefined ? preset.flowRate : 40
+        fVesselFlowRate = preset.flowRate || 0
         fVesselTemperatureC = preset.temperatureC ?? preset.temperature ?? 0
     }
 
@@ -1389,8 +1387,10 @@ T.Page {
     // offset. One value, not the per-frame "84 · 94°C" form, which would collide
     // with the details card's " · " joins. "" when unset or unresolvable.
     function summaryEffectiveTempStr() {
-        if (isHotWaterTea)
-            return fVesselTemperatureC > 0 ? Theme.formatTemperature(fVesselTemperatureC, 0) : ""
+        if (isHotWaterTea) {
+            const waterC = recipeVesselSnapshot().temperatureC || 0
+            return waterC > 0 ? Theme.formatTemperature(waterC, 0) : ""
+        }
         if (isTeaDrink)
             return fTeaTempC > 0 ? Theme.formatTemperature(fTeaTempC, 0) : ""
         if (fProfileTempC > 0)

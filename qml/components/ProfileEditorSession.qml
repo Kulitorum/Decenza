@@ -11,16 +11,14 @@ Item {
 
     required property ProfileEditorDraft draft
     required property ExpandableTextArea notesInput
-    property string defaultEditorType: ""
     property string titlePrefix: ""
     property string saveAsDefaultTitle: ""
 
     property var profile: null
-    property string editorEntryType: ""
     property string editorEntryTitle: ""
     property string editorEntryFilename: ""
     property bool editorEntryIsNew: false
-    readonly property string editorType: editorEntryType || defaultEditorType
+    property string editorType: ""
     readonly property bool sourceReadOnly: !!profile && Number(profile.read_only || 0) === 1
 
     property string sourceRouteFilename: ""

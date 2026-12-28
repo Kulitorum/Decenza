@@ -136,7 +136,8 @@ private:
         if (water.value(QStringLiteral("hasWater")).toBool()) {
             if (!HotWaterTemperature::isInRange(water.value(QStringLiteral("temperatureC")).toDouble()))
                 water.insert(QStringLiteral("temperatureC"), m_settings->brew()->waterTemperature());
-            if (!water.contains(QStringLiteral("flowRate"))) water.insert(QStringLiteral("flowRate"), 40);
+            if (water.value(QStringLiteral("flowRate")).toInt() <= 0)
+                water.insert(QStringLiteral("flowRate"), m_settings->hardware()->hotWaterFlowRate());
         }
         return water;
     }

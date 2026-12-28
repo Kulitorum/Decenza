@@ -59,6 +59,15 @@ ApplicationWindow {
         return BrowserRouteHistory.pageProperties(entry, session.hostId)
     }
 
+    // The profile may have changed type since the browser stored the entry.
+    function pushEntry(entry) {
+        const current = BrowserRouteHistory.resolveLocationEntry(entry, ProfileService.allProfilesList,
+                                                                 ProfileService.currentProfileSummary) || entry
+        const component = componentForEntry(current)
+        if (component) pageStack.push(component, propertiesForEntry(current), StackView.Immediate)
+        return !!component
+    }
+
     function restoreCurrentRouteContext() {
         if (browserRouteStack.length === 0) return
         const entry = browserRouteStack[browserRouteStack.length - 1]
@@ -223,10 +232,7 @@ ApplicationWindow {
                     browserRouteStack.push(initialEntry)
             }
             for (let i = 0; i < browserRouteStack.length; ++i) {
-                const entry = browserRouteStack[i]
-                const component = componentForEntry(entry)
-                if (component)
-                    pageStack.push(component, propertiesForEntry(entry))
+                pushEntry(browserRouteStack[i])
             }
             restoreCurrentRouteContext()
             applyingBrowserHistory = false
@@ -265,13 +271,10 @@ ApplicationWindow {
         while (pageStack.depth > keep)
             pageStack.pop(StackView.Immediate)
         for (let i = keep; i < safeStack.length; ++i) {
-            const entry = safeStack[i]
-            const component = componentForEntry(entry)
-            if (!component) {
+            if (!pushEntry(safeStack[i])) {
                 applyingBrowserHistory = false
                 return false
             }
-            pageStack.push(component, propertiesForEntry(entry), StackView.Immediate)
         }
         browserRouteStack = safeStack
         restoreCurrentRouteContext()

@@ -17,7 +17,6 @@ ParamsProfileEditorPage {
 
     objectName: isFlow ? "flowEditorPage" : "pressureEditorPage"
     editorTitle: isFlow ? tr("title", "Flow Profile Editor") : tr("title", "Pressure Profile Editor")
-    defaultEditorType: isFlow ? "flow" : "pressure"
     saveAsDefaultTitle: editorPage.profile ? editorPage.profile.title
         : editorPage.isFlow ? TranslationManager.translate("simpleProfileEditor.newFlowProfile", "New Flow Profile")
         : TranslationManager.translate("simpleProfileEditor.newPressureProfile", "New Pressure Profile")

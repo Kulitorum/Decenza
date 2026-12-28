@@ -26,17 +26,24 @@ inline bool isRatio(const QJsonObject& water)
     return water.value(QStringLiteral("amountMode")).toString() == QLatin1String("ratio");
 }
 
+// Each value a recipe lacks comes from the vessel it names. A recipe with no amount of its own
+// takes them all; one with an amount keeps its unit, since the two only mean something together.
 inline QJsonObject withPresetFallback(const QJsonObject& water, const QJsonObject& preset)
 {
-    if (water.contains(QStringLiteral("amountMode")) || water.value(QStringLiteral("volume")).toInt() > 0)
-        return water;
     auto result = water;
-    for (const auto* key : {"volume", "mode", "flowRate"}) {
-        const auto name = QLatin1String(key);
-        if (preset.contains(name)) result.insert(name, preset.value(name));
+    const auto take = [&](const QString& key, const QString& presetKey) {
+        if (preset.contains(presetKey)) result.insert(key, preset.value(presetKey));
+    };
+    const bool ownAmount = water.contains(QStringLiteral("amountMode"))
+        || water.value(QStringLiteral("volume")).toInt() > 0;
+    if (!ownAmount) {
+        take(QStringLiteral("volume"), QStringLiteral("volume"));
+        take(QStringLiteral("mode"), QStringLiteral("mode"));
     }
-    if (preset.contains(QStringLiteral("temperature")))
-        result.insert(QStringLiteral("temperatureC"), preset.value(QStringLiteral("temperature")));
+    if (!ownAmount || water.value(QStringLiteral("flowRate")).toInt() <= 0)
+        take(QStringLiteral("flowRate"), QStringLiteral("flowRate"));
+    if (!ownAmount || water.value(QStringLiteral("temperatureC")).toDouble() <= 0)
+        take(QStringLiteral("temperatureC"), QStringLiteral("temperature"));
     return result;
 }
 

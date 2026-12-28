@@ -1386,7 +1386,7 @@ private slots:
             for (const auto& amount : QJsonArray{0, -1, 1, 501, 1e100, 150.5, "150", QJsonValue(QJsonValue::Null)}) {
                 auto water = QJsonDocument::fromJson(recipe.hotWaterJson.toUtf8()).object();
                 water.insert("volume", amount);
-                QCOMPARE(WaterAmount::withPresetFallback(water, preset), water);
+                QCOMPARE(WaterAmount::withPresetFallback(water, preset).value("volume"), water.value("volume"));
                 const auto json = QString::fromUtf8(QJsonDocument(water).toJson(QJsonDocument::Compact));
                 QVERIFY(!RecipeStorage::updateRecipeFieldsStatic(db, id,
                     {{"name", "Must not save"}, {"hotWaterJson", json}}));

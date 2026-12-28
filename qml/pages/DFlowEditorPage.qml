@@ -10,7 +10,6 @@ ParamsProfileEditorPage {
     editorTitle: (params.editorType === "aflow")
         ? TranslationManager.translate("dflowEditor.aFlowEditorTitle", "A-Flow Editor")
         : TranslationManager.translate("dflowEditor.dFlowEditorTitle", "D-Flow Editor")
-    defaultEditorType: "dflow"
     titlePrefix: dflowEditorPage.editorPrefix()
     saveAsDefaultTitle: dflowEditorPage.stripPrefix(dflowEditorPage.profile ? dflowEditorPage.profile.title
         : TranslationManager.translate("profileselector.newProfile.title", "New Profile"))

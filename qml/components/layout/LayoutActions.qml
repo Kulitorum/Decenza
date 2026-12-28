@@ -16,6 +16,16 @@ QtObject {
         WebDebugLogger.warn("App", "LayoutActions", ["" + msg].map(String).join(" "))
     }
 
+    // "Recipes", not "Go to Recipes"; empty for an action the catalog does not have.
+    function shortLabel(actionId) {
+        // command:loadProfile:<filename> is listed without its filename.
+        const entry = LayoutService.layoutActionLabels()[actionId.split(":", 2).join(":")]
+        if (!entry) return ""
+        const label = TranslationManager.translate(entry.key, entry.fallback)
+        const goTo = TranslationManager.translate("customaction.prefix.goTo", "Go to ")
+        return label.startsWith(goTo) ? label.substring(goTo.length) : label
+    }
+
     // --- Context-filtered Shot History filters (custom-widget-history-actions).
     // Each returns the props AppShell.shotHistoryRequested expects, or `null` when there
     // is nothing to filter on. `null`, NOT `{}`: an empty props object reaching an

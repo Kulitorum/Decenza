@@ -799,6 +799,12 @@ TestCase {
         const current = BrowserRouteHistory.resolveLocationEntry(
             BrowserRouteHistory.normalizeLocationHash("profileEditor"), rows, {editorType: "dflow"})
         compare(current.args.editorEntryType, "dflow")
+        // A stored entry follows the profile now in use; a new draft keeps its own type.
+        compare(BrowserRouteHistory.resolveLocationEntry(current, rows, {editorType: "pressure"}).args.editorEntryType,
+                "pressure")
+        current.args.editorEntryIsNew = true
+        compare(BrowserRouteHistory.resolveLocationEntry(current, rows, {editorType: "pressure"}).args.editorEntryType,
+                "dflow")
     }
 
     function test_recordFragmentBoundsRejectPathsAndUnrecognizedMetadata() {

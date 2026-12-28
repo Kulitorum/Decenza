@@ -71,7 +71,7 @@ DecenzaDialog {
         root.fixedAmount = Number(vessel.volume ?? (incomingPreview.valid ? incomingPreview.amountG : 100))
         root.measureMode = String(vessel.mode || "weight")
         root.temperatureC = Number(vessel.temperatureC ?? vessel.temperature ?? RecipeContext.preferences.waterTemperature ?? 90)
-        root.flowRate = Number(vessel.flowRate ?? 40)
+        root.flowRate = Number(vessel.flowRate ?? RecipeContext.preferences.hotWaterFlowRate ?? 40)
         root.saveError = ""
         nameField.text = root.vesselName
         root.initialSnapshot = JSON.stringify(root.snapshot())

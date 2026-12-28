@@ -466,7 +466,7 @@ function normalizeLocationHash(value) {
 // catalog editor as ProfilePicker. URL text cannot supply editor metadata.
 function resolveLocationEntry(value, profiles, currentProfile) {
     var entry = normalizeEntry(value)
-    if (!entry || entry.route !== "profileEditor") return entry
+    if (!entry || entry.route !== "profileEditor" || entry.args.editorEntryIsNew) return entry
     if (!entry.args.editorEntryFilename) {
         var type = currentProfile && currentProfile.editorType
         if (["pressure", "flow", "dflow", "aflow", "advanced"].indexOf(type) >= 0)

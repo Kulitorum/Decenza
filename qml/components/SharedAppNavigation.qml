@@ -242,7 +242,7 @@ T.StackView {
 
     function goToProfileEditor(filename, requestedType) {
         if (!startNavigation()) return
-        var editorType = requestedType || ProfileService.currentProfileSummary.editorType
+        var editorType = requestedType || ProfileService.currentProfileSummary.editorType || "advanced"
         root.pushPage(editorPageFor(editorType),
                       { editorEntryFilename: filename || "", editorEntryType: editorType })
     }
@@ -455,9 +455,7 @@ T.StackView {
             route = "profileEditor"
             args = {
                 editorEntryFilename: props.editorEntryFilename || "",
-                editorEntryType: props.editorEntryType || (component === pressureEditorPage ? "pressure"
-                    : component === flowEditorPage ? "flow"
-                    : component === dflowEditorPage ? "dflow" : "advanced"),
+                editorEntryType: props.editorEntryType,
                 editorEntryTitle: props.editorEntryTitle || "",
                 editorEntryIsNew: props.editorEntryIsNew === true
             }
