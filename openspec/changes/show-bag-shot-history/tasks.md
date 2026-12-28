@@ -54,3 +54,5 @@
 - [x] 3.40 Fix the audit findings on `778eae8f8`: one temperature range (1 to 105 °C, as in de1app), one session reset for loaded and created profiles, "Move on if" on a step without an exit, and Brew Settings fields left unchanged.
 - [x] 3.41 Delete the C++ step functions that only tests called, with their tests.
 - [x] 3.42 Build, run the full suite, and check 3.40 in the running app (simulator).
+- [x] 3.43 Fix the audit findings on `d082fd959`: flow calibration sent with the profile, one name instead of two members for an interrupted drink profile, typed editor text kept, and recipe offsets refused or limited.
+- [x] 3.44 Build, run the full suite, and check 3.43 in the running app (simulator).

@@ -15,6 +15,9 @@ namespace McpRecipeJson {
 QJsonObject hotWaterBlockToMcp(const QJsonObject& native);
 QJsonObject hotWaterBlockFromMcp(const QJsonObject& mcp);
 
+// Why recipe_create or recipe_update refuses `args`, or empty. A schema is only advice to the model.
+QString recipeArgsError(const QJsonObject& args);
+
 // The linked bag comes from the view the loaders attach.
 QJsonObject recipeToJson(const Recipe& r, Settings* settings, qint64 shotCount = -1,
                          const QHash<QString, QString>& bevByTitle = {});

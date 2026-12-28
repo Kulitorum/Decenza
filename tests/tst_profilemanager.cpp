@@ -588,6 +588,8 @@ private slots:
         QCOMPARE(f.profileManager.currentProfile().espressoTemperature(), 90.0);
         QCOMPARE(f.profileManager.currentProfile().steps()[0].temperature, 88.0);
 
+        // Left in place, the dialed 91 would shift the upload away from the saved profile.
+        f.settings.brew()->setTemperatureOverride(91.0);
         // New temp 92 → delta = 92 - 90 = +2 (NOT 92 - 88 = +4).
         QSignalSpy changedSpy(&f.profileManager, &ProfileManager::currentProfileChanged);
         f.profileManager.applyTemperatureToProfile(92.0);
@@ -595,6 +597,7 @@ private slots:
         QCOMPARE(f.profileManager.currentProfile().steps()[0].temperature, 90.0);  // 88 + 2
         QCOMPARE(f.profileManager.currentProfile().steps()[1].temperature, 95.0);  // 93 + 2
         QVERIFY(changedSpy.count() >= 1);  // QML bindings depend on this signal
+        QVERIFY(!f.settings.brew()->hasTemperatureOverride());
     }
 
     // currentProfileBeverageType() feeds the Shot Plan's beverage word (Espresso/
@@ -695,41 +698,6 @@ private slots:
 
             QVERIFY2(f.profileManager.currentProfileIsMaintenance(), bev);
         }
-    }
-
-    // "Update Profile" must clear any active temperature override before
-    // re-uploading. Otherwise uploadCurrentProfile() re-applies the now-stale
-    // override as a second delta, making the uploaded shot disagree with the saved
-    // profile (the bug class the applyTemperatureToProfile change fixed).
-    void applyTemperatureClearsActiveOverride() {
-        McpTestFixture f;
-        QJsonObject obj;
-        obj["title"] = "Override Clear Test";
-        obj["legacy_profile_type"] = "settings_2c";
-        obj["espresso_temperature"] = 90.0;
-        QJsonArray steps;
-        for (double t : {88.0, 93.0}) {
-            QJsonObject fr;
-            fr["name"] = "f";
-            fr["temperature"] = t;
-            fr["pump"] = "flow";
-            fr["flow"] = 2.0;
-            fr["seconds"] = 10.0;
-            steps.append(fr);
-        }
-        obj["steps"] = steps;
-        f.profileManager.loadProfileFromJson(QJsonDocument(obj).toJson(QJsonDocument::Compact));
-
-        f.settings.brew()->setTemperatureOverride(92.0);  // a standing override
-        QVERIFY(f.settings.brew()->hasTemperatureOverride());
-
-        // Bake +4 (94 from the 90 anchor). The override must be cleared so it isn't
-        // double-applied; frames must reflect only the bake.
-        f.profileManager.applyTemperatureToProfile(94.0);
-        QVERIFY(!f.settings.brew()->hasTemperatureOverride());
-        QCOMPARE(f.profileManager.currentProfile().espressoTemperature(), 94.0);
-        QCOMPARE(f.profileManager.currentProfile().steps()[0].temperature, 92.0);  // 88 + 4
-        QCOMPARE(f.profileManager.currentProfile().steps()[1].temperature, 97.0);  // 93 + 4
     }
 
     // The Pressure editor rebuilds the frames from the presets, so a saved temperature that
@@ -956,24 +924,6 @@ private slots:
             QVERIFY(data.size() >= 5);
             QCOMPARE(static_cast<uint8_t>(data[4]), static_cast<uint8_t>(65));
         }
-    }
-
-    void uploadBlockedDuringActivePhase() {
-        McpTestFixture f;
-        loadDFlowProfile(f);
-
-        // Simulate active phase (direct member access via friend class)
-        f.machineState.m_phase = MachineState::Phase::Pouring;
-        f.transport.clearWrites();
-
-        QSignalSpy spy(&f.profileManager, &ProfileManager::profileUploadBlocked);
-        ScopedWarningFilter filter("BLOCKED during active phase");
-        f.profileManager.uploadCurrentProfile();
-
-        // Should NOT write to BLE
-        auto headerWrites = f.writesTo(HEADER_WRITE);
-        QVERIFY2(headerWrites.isEmpty(), "uploadCurrentProfile must NOT write BLE during active phase");
-        QVERIFY(spy.count() >= 1);
     }
 
     // === Profile modification ===
@@ -2432,6 +2382,11 @@ private slots:
         // Creating a profile is a switch like any other, and starts its own group.
         f.profileManager.createNewProfile("dflow", "D-Flow / New");
         QVERIFY(!f.settings.brew()->hasBrewYieldOverride());
+        // Neither new profile has a filename, which does not make them the same one.
+        f.settings.brew()->setTemperatureOverride(90.0);
+        loadDFlowProfile(f, "Clean", 0.0, 93.0, false, QStringLiteral("cleaning"));
+        f.profileManager.createNewProfile("dflow", "D-Flow / Newer");
+        QVERIFY(!f.settings.brew()->hasTemperatureOverride());
         f.settings.brew()->setBrewRatioAnchor(2.5);
         loadDFlowProfile(f, "Espresso", 36.0, 93.0);
         QCOMPARE(f.profileManager.targetWeight(), 45.0);  // 2.5 x 18
@@ -3206,7 +3161,6 @@ private slots:
         QVERIFY(f.profileManager.brewSettingsSnapshot().revision != before.revision);
     }
 
-    // A tea profile's own temperature is below the range the dial offers.
     void brewSettingsAcceptEveryBrewableTemperature() {
         McpTestFixture f;
         loadDFlowProfile(f, "D-Flow / Sencha", 36.0, 60.0);
@@ -3220,14 +3174,17 @@ private slots:
                 f.profileManager.brewSettingsSnapshot().revision, values).status;
         };
         // Black tea ships at 105 °C; the range does not depend on the loaded profile.
-        for (double temperatureC : {60.0, 105.0, 20.0}) {
+        for (double temperatureC : {60.0, 105.0, 1.0}) {
             values.temperatureC = temperatureC;
             QCOMPARE(status(), BrewSettingsApplyStatus::Applied);
         }
-        for (double temperatureC : {0.0, 105.5}) {
+        for (double temperatureC : {0.0, 0.5, 105.5}) {
             values.temperatureC = temperatureC;
             QCOMPARE(status(), BrewSettingsApplyStatus::Invalid);
         }
+        // A recipe's offset is added to whatever profile it names.
+        f.profileManager.armBrewTemperature(150.0);
+        QCOMPARE(f.settings.brew()->temperatureOverride(), 105.0);
         // A steam-only profile has no temperature: OK sends the 0 it opened with.
         loadDFlowProfile(f, "Steam only", 36.0, 0.0);
         values.temperatureC = 0.0;
@@ -3578,9 +3535,11 @@ private slots:
             loadDFlowProfile(f);
             f.machineState.m_phase = phase;
             f.transport.clearWrites();
+            QSignalSpy blocked(&f.profileManager, &ProfileManager::profileUploadBlocked);
 
             f.profileManager.uploadCurrentProfile();
 
+            QCOMPARE(blocked.count(), 1);
             auto headerWrites = f.writesTo(HEADER_WRITE);
             QVERIFY2(headerWrites.isEmpty(),
                 qPrintable(QString("Upload must be blocked during phase %1")
@@ -3649,17 +3608,18 @@ private slots:
         QVERIFY(f.writesTo(HEADER_WRITE).isEmpty());
     }
 
+    // The flow calibration belongs to the profile: sent during a pour, it changes the running shot.
     void pendingUploadRetriesOnIdle() {
         McpTestFixture f;
+        f.settings.calibration()->setAutoFlowCalibration(true);
+        QVERIFY(f.settings.calibration()->setProfileFlowCalibration("Next", 1.2));
         loadDFlowProfile(f);
+        settleUploads(f);
         ScopedWarningFilter filter("BLOCKED during active phase");
 
-        // Block upload during Pouring
         f.machineState.m_phase = MachineState::Phase::Pouring;
-        f.transport.clearWrites();
-
-        f.profileManager.uploadCurrentProfile();
-        QVERIFY(f.writesTo(HEADER_WRITE).isEmpty());
+        loadDFlowProfile(f, "Next");
+        QVERIFY(f.transport.writes.isEmpty());
         QVERIFY(f.profileManager.m_profileUploadPending);
 
         // Transition to Idle — should trigger retry
@@ -3670,6 +3630,8 @@ private slots:
         auto headerWrites = f.writesTo(HEADER_WRITE);
         QVERIFY2(!headerWrites.isEmpty(), "Pending upload must retry when phase becomes Idle");
         QVERIFY(!f.profileManager.m_profileUploadPending);
+        QCOMPARE(f.transport.takeRegisterValues(DE1::MMR::FLOW_CALIBRATION), QList<uint32_t>{1200});
+        f.settings.calibration()->clearProfileFlowCalibration("Next");
     }
 
     void pendingUploadClearedOnDisconnect() {
@@ -4298,8 +4260,7 @@ private slots:
 
     void loadProfileCapsUnlimitedPressureStepsEndToEnd() {
         // The end-to-end contract on the shipped fallback: default.json is settings_2a
-        // with maximum_flow "0.00" and every pressure frame at limiter 0. Delete the call
-        // in loadProfile() and nothing else in the suite goes red.
+        // with maximum_flow "0.00" and every pressure frame at limiter 0.
         McpTestFixture f;
         f.profileManager.loadProfile("default");
 

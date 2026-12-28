@@ -2254,9 +2254,11 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
 // A step loaded without an exit condition has no type and zero values.
 void TestCustomWidgetHtml::stepEditorExitStartsFromAUsableValue()
 {
-    const QString setExit = liftFunction(readSource(SrcPath::kProfileEditorPage),
-                                         QStringLiteral("function setExit("));
+    const QString page = readSource(SrcPath::kProfileEditorPage);
+    const QString setExit = liftFunction(page, QStringLiteral("function setExit("));
     QVERIFY(!setExit.isEmpty());
+    // Qt drops a write made through the page's `step`: the typed frame name was lost this way.
+    QVERIFY(!page.contains(QRegularExpression(QStringLiteral(R"(stepEditorScroll\.step\.\w+ =[^=])"))));
     QJSEngine engine;
     const QJSValue result = engine.evaluate(setExit + QStringLiteral(R"JS(
         ;JSON.stringify([["pressure_over", 0], ["pressure_over", 2.5], ["flow_over", 0], ["flow_under", 0]]
@@ -2404,13 +2406,22 @@ void TestCustomWidgetHtml::profileEditorsRetainDraftsAcrossActivation()
         editorEntryIsNew = false;
         loadCurrentProfile();
         loadCurrentProfile();
-        ({kept: kept, creates: creates, requests: requests, loads: loads})
-    )JS").arg(load));
+        // The word still being typed reaches the draft with the notes.
+        var notesInput = {text: "typed notes"};
+        var Keyboard = {commit: function() { profile.steps[0].name = "typed name"; }};
+        draft.setProfile = function(value) { this.profile = JSON.parse(JSON.stringify(value)); };
+        profile = {profile_notes: "", steps: [{name: ""}]};
+        %2
+        uploadProfile();
+        var published = draft.profile.steps[0].name + ", " + draft.profile.profile_notes;
+        ({kept: kept, creates: creates, requests: requests, loads: loads, published: published})
+    )JS").arg(load, liftFunction(source, QStringLiteral("function uploadProfile("))));
     QVERIFY2(!result.isError(), qPrintable(result.toString()));
     QVERIFY(result.property(QStringLiteral("kept")).toBool());
     QCOMPARE(result.property(QStringLiteral("creates")).toInt(), 1);
     QCOMPARE(result.property(QStringLiteral("requests")).toInt(), 1);
     QCOMPARE(result.property(QStringLiteral("loads")).toInt(), 1);
+    QCOMPARE(result.property(QStringLiteral("published")).toString(), QStringLiteral("typed name, typed notes"));
 }
 
 void TestCustomWidgetHtml::qtSequenceSnapshotsRemainUsable()

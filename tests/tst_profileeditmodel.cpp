@@ -236,6 +236,8 @@ private slots:
                                       .value(QStringLiteral("flow")).toDouble();
         ProfileEditorDraft draft;
         QVERIFY(draft.load(source, QStringLiteral("draft_test.json"), QStringLiteral("catalog-rev-17")));
+        // The editors publish on the way out, edited or not.
+        QVERIFY(draft.setProfile(draft.profile()));
         QVERIFY(!draft.modified());
         QCOMPARE(draft.sourceFilename(), QStringLiteral("draft_test.json"));
         QCOMPARE(draft.sourceRevision(), QStringLiteral("catalog-rev-17"));

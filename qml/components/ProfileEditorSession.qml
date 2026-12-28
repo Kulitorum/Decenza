@@ -81,23 +81,18 @@ Item {
     }
 
     // Publishes an in-place edit of profile to the draft (BLE upload waits for exit, see #557).
+    // Takes the text being typed with it: a tap on a control reaches the control before
+    // the field loses focus, and assigning profile re-reads every field.
     function uploadProfile() {
         if (!profile) return
+        Keyboard.commit()
+        profile.profile_notes = notesInput.text
         draft.setProfile(profile)
         profile = draft.profile
     }
 
-    // The notes field commits on editingFinished, which navigation does not fire.
-    function flushPendingEdits() {
-        Keyboard.commit()
-        if (profile && notesInput.text !== (profile.profile_notes || "")) {
-            profile.profile_notes = notesInput.text
-            uploadProfile()
-        }
-    }
-
     function handleBack() {
-        flushPendingEdits()
+        uploadProfile()
         if (draft.modified) exitDialog.open()
         else AppShell.backRequested()
     }
@@ -110,7 +105,6 @@ Item {
 
     function beginWrite(kind, title, overwriteRevision) {
         if (!profile || pendingWriteRequestId) return
-        flushPendingEdits()
         uploadProfile()
         pendingWriteKind = kind
         pendingSaveAsTitle = title

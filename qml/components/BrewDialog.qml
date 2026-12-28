@@ -708,6 +708,7 @@ DecenzaDialog {
                 AccessibleButton {
                     id: clearButton
                     enabled: root.canWriteBrew
+                    opacity: enabled ? 1 : 0.5
                     Layout.preferredHeight: Theme.scaled(36)
                     text: TranslationManager.translate("brewDialog.clear", "Clear")
                     accessibleName: TranslationManager.translate("brewDialog.clearAllOverrides", "Clear all overrides")

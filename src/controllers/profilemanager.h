@@ -673,8 +673,8 @@ private:
     double m_latchedTemperatureC = 0.0;
     quint64 m_brewLoadGeneration = 0;
     QString m_brewBeverageGroup;  // Profile::beverageGroup of the last loaded drink profile
-    QString m_brewProfileName;    // filename of the drink profile a cleaning run interrupted
-    bool m_maintenanceSinceBrewLoad = false;  // the last load was cleaning/descale/calibrate
+    // Filename of the drink profile a cleaning/descale/calibrate run interrupted; empty otherwise.
+    QString m_interruptedProfileName;
     QString m_latchedYieldMode = QStringLiteral("none");
     double m_latchedYieldAnchorValue = 0.0;
     // See takeFlowCalibrationLatch(). 0.0 = not recorded, never "1.0".

@@ -640,6 +640,9 @@ void ProfileManager::activateBrewWithOverrides(double dose, double yield, double
 bool ProfileManager::armBrewTemperature(double temperatureC) {
     if (!m_settings)
         return false;
+    // A recipe stores an offset, so its sum with the profile's temperature is first known here.
+    if (temperatureC > 0)
+        temperatureC = std::clamp(temperatureC, BrewTemperature::kMinC, BrewTemperature::kMaxC);
     if (temperatureC > 0 && qAbs(temperatureC - m_currentProfile.espressoTemperature()) > 0.1) {
         m_settings->brew()->setTemperatureOverride(temperatureC);
         return true;
@@ -668,14 +671,15 @@ void ProfileManager::resetBrewOverridesForLoadedProfile(const QString& outgoingN
     // (brewOverridesApply), so it clears nothing and keeps the drink's group, and
     // reloading the drink profile from before it gets every override back.
     const bool maintenance = group == QLatin1String("maintenance");
-    const bool returningFromMaintenance = !maintenance && m_maintenanceSinceBrewLoad
-        && m_baseProfileName == m_brewProfileName;
     // By filename, which a rename keeps and a Save As has already moved.
-    if (maintenance && !m_maintenanceSinceBrewLoad)
-        m_brewProfileName = outgoingName;
-    m_maintenanceSinceBrewLoad = maintenance;
-    if (!maintenance)
+    const bool returningFromMaintenance = !maintenance && !m_interruptedProfileName.isEmpty()
+        && m_baseProfileName == m_interruptedProfileName;
+    if (!maintenance) {
         m_brewBeverageGroup = group;
+        m_interruptedProfileName.clear();
+    } else if (m_interruptedProfileName.isEmpty()) {
+        m_interruptedProfileName = outgoingName;
+    }
     if (m_startupLoadDone) {
         if (maintenance || returningFromMaintenance)
             return;
@@ -1455,8 +1459,6 @@ bool ProfileManager::loadProfile(const QString& profileName) {
         uploadCurrentProfile();
     }
 
-    applyFlowCalibration();
-
     emit currentProfileChanged();
     emit targetWeightChanged();
     if (wasModified) {
@@ -1927,6 +1929,9 @@ void ProfileManager::uploadCurrentProfile() {
             m_device->uploadProfile(m_currentProfile);
             groupTemp = m_currentProfile.espressoTemperature();
         }
+
+        // Belongs to the profile, so it waits out a shot and follows every change of profile with it.
+        applyFlowCalibration();
 
         // groupTemp is what the machine heats to in Ready.
         if (m_settings) {

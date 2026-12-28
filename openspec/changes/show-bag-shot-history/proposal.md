@@ -30,6 +30,9 @@ None.
 - `recipe-activation` keeps the active recipe's temperature and yield when its bag or profile changes under it, and a running shot's stop targets and profile through a profile edit.
 - `profile-editor-parity` adds the plugins' rules for the brew temperature and for the fields an edit keeps, and keeps a stored brew temperature.
 - `recipe-block-retirement` leaves a stored block in the file until the user saves.
+- `brew-overrides` sets one temperature range and one reset for loaded, new and tried profiles.
+- `mcp-server` lets the AI tools use the same range and rules.
+- `auto-flow-calibration` sends a profile's flow calibration with the profile.
 
 ## Impact
 

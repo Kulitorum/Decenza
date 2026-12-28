@@ -264,7 +264,7 @@ The de1app uses `settings_profile_type` to distinguish profile complexity:
 
 | Parameter | Key | Default | Range | Unit |
 |-----------|-----|---------|-------|------|
-| Fill Temperature | `fillTemperature` | 88 | 80–100 | °C |
+| Fill Temperature | `fillTemperature` | 88 | 1–105 | °C |
 | Fill Pressure | `fillPressure` | 3.0 | 0–12 | bar |
 | Fill Flow | `fillFlow` | 8.0 | 0–10 | mL/s |
 | Fill Timeout | `fillTimeout` | 25 | 0+ | s |
@@ -285,7 +285,7 @@ Pour is always flow-driven with a pressure limit (matching de1app D-Flow/A-Flow 
 
 | Parameter | Key | Default | Range | Unit |
 |-----------|-----|---------|-------|------|
-| Pour Temperature | `pourTemperature` | 93 | 80–100 | °C |
+| Pour Temperature | `pourTemperature` | 93 | 1–105 | °C |
 | Pour Pressure | `pourPressure` | 9.0 | 1–12 | bar |
 | Pour Flow | `pourFlow` | 2.0 | 0.1–8 | mL/s |
 | Ramp Time | `rampTime` | 5.0 | 0–30 | s |

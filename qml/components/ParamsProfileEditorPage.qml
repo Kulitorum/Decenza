@@ -206,12 +206,7 @@ T.Page {
                         accessibleName: TranslationManager.translate("profileEditor.accessible.profileDescription", "Profile description")
                         text: root.profile ? (root.profile.profile_notes || "") : ""
                         textFont: Theme.labelFont
-                        onEditingFinished: {
-                            if (root.profile) {
-                                root.profile.profile_notes = text
-                                root.session.uploadProfile()
-                            }
-                        }
+                        onEditingFinished: root.session.uploadProfile()
                     }
                 }
 

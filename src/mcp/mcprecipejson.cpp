@@ -2,6 +2,7 @@
 
 #include "mcpbagjson.h"
 
+#include "../core/recipeeditfields.h"
 #include "../core/settings.h"
 #include "../core/settings_dye.h"
 #include "../core/wateramount.h"
@@ -168,6 +169,25 @@ QJsonObject createdResponse(qint64 recipeId, const QVariantMap& recipe, Settings
     if (recipeId > 0)
         return recipeToJson(Recipe::fromVariantMap(recipe), settings);
     return failureResponse(recipe.value(QStringLiteral("error")).toString(), failureMessage);
+}
+
+QString recipeArgsError(const QJsonObject& args)
+{
+    if (args.contains("temperatureOverrideC"))
+        return "temperatureOverrideC was replaced by tempOffsetC — a SIGNED DELTA in Celsius against the recipe's profile (recipe-relative-temp-offset). Rejected rather than silently dropped: an absolute written into the delta field would corrupt the recipe's temperature.";
+    // No real offset is this large, and every likely brew temperature is larger.
+    constexpr double kMaxOffsetC = 50.0;
+    if (const QJsonValue offset = args.value("tempOffsetC");
+        !offset.isUndefined() && (!offset.isDouble() || qAbs(offset.toDouble()) > kMaxOffsetC))
+        return "tempOffsetC is a signed change in Celsius against the recipe's profile, such as -3, not an absolute temperature.";
+    if (const QString retired = RecipeEditFields::retiredBeanKeyError(args.toVariantMap()); !retired.isEmpty())
+        return retired;
+    if (args.contains("yieldG") && args.contains("yieldRatio"))
+        return "yieldG and yieldRatio are mutually exclusive — a recipe holds ONE yield anchor (an absolute gram target OR a ratio of the dose). Send exactly one; writing it replaces the other automatically.";
+    if (const QString type = args.value("drinkType").toString(); !type.isEmpty() && !Recipe::isKnownDrinkType(type))
+        return QString("Unknown drinkType '%1' — one of espresso, "
+                       "filter, americano, long_black, latte, latte_hotwater, tea, tea_hotwater").arg(type);
+    return {};
 }
 
 } // namespace McpRecipeJson

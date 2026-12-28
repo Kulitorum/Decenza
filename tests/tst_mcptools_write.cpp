@@ -246,6 +246,14 @@ private slots:
         // The reply reports what took effect, read after the setters ran.
         QCOMPARE(result["brew"].toObject()["targetWeightG"].toDouble(), 50.0);
 
+        // Out of range is limited, and the reply says so.
+        for (const auto& [key, sent, stored] : {std::tuple{"yieldRatio", 150.0, 100.0},
+                                                std::tuple{"targetWeight", 900.0, 500.0}}) {
+            result = f.callAsyncTool("settings_set", {{key, sent}});
+            QCOMPARE(f.settings.brew()->brewYieldOverride(), stored);
+            QVERIFY(QJsonDocument(result).toJson().contains("was clamped"));
+        }
+
         // 0 clears; it must not clamp up to the minimum ratio.
         QJsonObject clear;
         clear["yieldRatio"] = 0.0;
@@ -827,6 +835,15 @@ private slots:
         // order, with the sleep afterwards hoping the work had already finished.
         drainBagDbWork(bagStorage);
         drainDbWorkAndClose(storage);
+    }
+
+    // An AI client that sends the brew temperature as the offset would add 90 °C to the profile's.
+    void recipeOffsetRefusesAnAbsoluteTemperature()
+    {
+        for (const QJsonValue& offset : {QJsonValue(-3.5), QJsonValue(0)})
+            QCOMPARE(McpRecipeJson::recipeArgsError({{"tempOffsetC", offset}}), QString());
+        for (const QJsonValue& offset : {QJsonValue(90), QJsonValue("3"), QJsonValue()})
+            QVERIFY(McpRecipeJson::recipeArgsError({{"tempOffsetC", offset}}).contains("signed change"));
     }
 
     // recipe_create, recipe_create_from_shot and recipe_clone all answer through

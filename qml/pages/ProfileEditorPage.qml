@@ -99,6 +99,7 @@ T.Page {
     // so an edit made in place is published by assigning a copy. A deep one, so `step` and
     // the graph's frames are new objects too.
     function publishProfile() {
+        Keyboard.commit()
         profile = JSON.parse(JSON.stringify(profile))
     }
 
@@ -256,6 +257,7 @@ T.Page {
                             targetVolume: profileEditorPage.profile ? (profileEditorPage.profile.target_volume || 0) : 0
 
                             onFrameSelected: function(index) {
+                                editorSession.uploadProfile()
                                 profileEditorPage.selectedStepIndex = index
                             }
                         }
@@ -275,12 +277,7 @@ T.Page {
                         text: profileEditorPage.profile ? (profileEditorPage.profile.profile_notes || "") : ""
                         accessibleName: TranslationManager.translate("profileEditor.accessible.profileDescription", "Profile description")
                         textFont: Theme.labelFont
-                        onEditingFinished: {
-                            if (profileEditorPage.profile && text !== (profileEditorPage.profile.profile_notes || "")) {
-                                profileEditorPage.profile.profile_notes = text
-                                editorSession.uploadProfile()
-                            }
-                        }
+                        onEditingFinished: editorSession.uploadProfile()
                     }
                 }
             }
@@ -422,12 +419,9 @@ T.Page {
                         border.color: profileNameField.activeFocus ? Theme.primaryColor : Theme.borderColor
                         border.width: 1
                     }
-                    onEditingFinished: {
-                        if (profileEditorPage.profile && text.length > 0 && text !== profileEditorPage.profile.title) {
-                            profileEditorPage.profile.title = text
-                            editorSession.uploadProfile()
-                        }
-                    }
+                    // An emptied field keeps the last published name.
+                    onTextEdited: if (profileEditorPage.profile) profileEditorPage.profile.title = text || editorDraft.profile.title
+                    onEditingFinished: editorSession.uploadProfile()
                 }
             }
 
@@ -770,6 +764,7 @@ T.Page {
             clip: true
             contentWidth: availableWidth
 
+            // For reading: Qt drops a write made through it, so write profile.steps[selectedStepIndex].
             property var step: profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0 && profileEditorPage.selectedStepIndex < profileEditorPage.profile.steps.length ?
                    profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex] : null
 
@@ -793,7 +788,8 @@ T.Page {
                         color: Theme.textColor
                         leftPadding: Theme.scaled(12); rightPadding: Theme.scaled(12); topPadding: Theme.scaled(10); bottomPadding: Theme.scaled(10)
                         background: Rectangle { color: Theme.backgroundColor; radius: Theme.scaled(4); border.color: parent.activeFocus ? Theme.primaryColor : Theme.borderColor; border.width: 1 }
-                        onEditingFinished: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0 && profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].name !== text) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].name = text; editorSession.uploadProfile() } }
+                        onTextEdited: if (stepEditorScroll.step) profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].name = text
+                        onEditingFinished: editorSession.uploadProfile()
                     }
                 }
 
@@ -1051,7 +1047,8 @@ T.Page {
                         placeholder: TranslationManager.translate("profileEditor.popupMessagePlaceholder", "e.g., Swirl now, $weight")
                         leftPadding: Theme.scaled(12); rightPadding: Theme.scaled(12); topPadding: Theme.scaled(10); bottomPadding: Theme.scaled(10)
                         background: Rectangle { color: Theme.backgroundColor; radius: Theme.scaled(4); border.color: parent.activeFocus ? Theme.primaryColor : Theme.borderColor; border.width: 1 }
-                        onEditingFinished: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].popup = text; editorSession.uploadProfile() } }
+                        onTextEdited: if (stepEditorScroll.step) profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].popup = text
+                        onEditingFinished: editorSession.uploadProfile()
                     }
                 }
 

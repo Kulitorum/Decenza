@@ -35,6 +35,7 @@
 namespace {
 
 using McpRecipeJson::hotWaterBlockFromMcp;
+using McpRecipeJson::recipeArgsError;
 using McpRecipeJson::recipeToJson;
 
 // Run `proceed` once `bagId` names a bag; answer an error instead when it does
@@ -315,30 +316,11 @@ void registerRecipeTools(McpToolRegistry* registry, ShotHistoryStorage* shotHist
                 respond(QJsonObject{{"error", "Recipe storage not available"}});
                 return;
             }
-            // The retired absolute field fails LOUD: a pre-rename client
-            // writing ~90 into the delta column would be a 90° offset.
-            if (args.contains("temperatureOverrideC")) {
-                respond(QJsonObject{{"error", "temperatureOverrideC was replaced by tempOffsetC — a SIGNED DELTA in Celsius against the recipe's profile (recipe-relative-temp-offset). Rejected rather than silently dropped: an absolute written into the delta field would corrupt the recipe's temperature."}});
-                return;
-            }
-            if (const QString retired = RecipeEditFields::retiredBeanKeyError(args.toVariantMap());
-                !retired.isEmpty()) {
-                respond(QJsonObject{{"error", retired}});
-                return;
-            }
-            if (args.contains("yieldG") && args.contains("yieldRatio")) {
-                respond(QJsonObject{{"error", "yieldG and yieldRatio are mutually exclusive — a recipe holds ONE yield anchor (an absolute gram target OR a ratio of the dose). Send exactly one; writing it replaces the other automatically."}});
+            if (const QString error = recipeArgsError(args); !error.isEmpty()) {
+                respond(QJsonObject{{"error", error}});
                 return;
             }
             QVariantMap fields = recipeFieldsFromArgs(args);
-            // Schema enums are advisory to the model — enforce the vocabulary
-            // here (a typo'd type silently breaks every exact-match consumer).
-            const QString requestedType = fields.value("drinkType").toString();
-            if (!requestedType.isEmpty() && !Recipe::isKnownDrinkType(requestedType)) {
-                respond(QJsonObject{{"error", QString("Unknown drinkType '%1' — one of espresso, "
-                    "filter, americano, long_black, latte, latte_hotwater, tea, tea_hotwater").arg(requestedType)}});
-                return;
-            }
             const QString waterError = RecipeEditFields::waterError(fields.value("profileTitle").toString(),
                 fields.value("hotWaterJson").toString());
             if (!waterError.isEmpty()) {
@@ -428,27 +410,11 @@ void registerRecipeTools(McpToolRegistry* registry, ShotHistoryStorage* shotHist
                 return;
             }
             const qint64 recipeId = args["recipeId"].toInteger();
-            // The retired absolute field fails LOUD (see recipe_create).
-            if (args.contains("temperatureOverrideC")) {
-                respond(QJsonObject{{"error", "temperatureOverrideC was replaced by tempOffsetC — a SIGNED DELTA in Celsius against the recipe's profile (recipe-relative-temp-offset). Rejected rather than silently dropped: an absolute written into the delta field would corrupt the recipe's temperature."}});
-                return;
-            }
-            if (const QString retired = RecipeEditFields::retiredBeanKeyError(args.toVariantMap());
-                !retired.isEmpty()) {
-                respond(QJsonObject{{"error", retired}});
-                return;
-            }
-            if (args.contains("yieldG") && args.contains("yieldRatio")) {
-                respond(QJsonObject{{"error", "yieldG and yieldRatio are mutually exclusive — a recipe holds ONE yield anchor (an absolute gram target OR a ratio of the dose). Send exactly one; writing it replaces the other automatically."}});
+            if (const QString error = recipeArgsError(args); !error.isEmpty()) {
+                respond(QJsonObject{{"error", error}});
                 return;
             }
             QVariantMap fields = recipeFieldsFromArgs(args);
-            const QString requestedType = fields.value("drinkType").toString();
-            if (!requestedType.isEmpty() && !Recipe::isKnownDrinkType(requestedType)) {
-                respond(QJsonObject{{"error", QString("Unknown drinkType '%1' — one of espresso, "
-                    "filter, americano, long_black, latte, latte_hotwater, tea, tea_hotwater").arg(requestedType)}});
-                return;
-            }
             // Installed profiles embed no JSON: resolve beverage_type here (main
             // thread) so storage doesn't re-derive a tea/filter profile as
             // espresso. Transient hint — RecipeStorage strips it.
