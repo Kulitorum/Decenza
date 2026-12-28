@@ -4,7 +4,9 @@
 Defines when and how the app tells a user which dial-in values in their own profile differ from the bundled
 profile whose documented knowledge is being shown to them, so that advice written about the original can be
 read against the copy the user actually brews with.
+
 ## Requirements
+
 ### Requirement: The dial-in difference block SHALL be gated on shape equality, not on how the knowledge entry was reached
 
 Where the app shows a profile's knowledge entry, it SHALL also show a dial-in difference block naming the bundled profile the entry was authored against and listing the user's differing dial-in values. The block SHALL be shown only when the user's profile and that bundled profile are the same shape, as defined by the profile-shape-equivalence capability. The route by which the entry was reached SHALL NOT affect this gate.
@@ -13,7 +15,7 @@ Where the app shows a profile's knowledge entry, it SHALL also show a dial-in di
 
 - **GIVEN** a user profile that resolves to a knowledge entry through a title step
 - **AND** it is the same shape as the bundled profile that entry was authored against
-- **AND** its brew temperature differs from that bundled profile's
+- **AND** its first step's temperature differs from that bundled profile's
 - **WHEN** the user opens its knowledge entry
 - **THEN** the block SHALL be shown, naming that bundled profile
 - **AND** the temperature difference SHALL be listed
@@ -34,7 +36,7 @@ Where the app shows a profile's knowledge entry, it SHALL also show a dial-in di
 
 ### Requirement: The block SHALL compare only the values a user changes while dialling in
 
-The block SHALL compare exactly the dial-in fields the shape ignores: at profile level, target weight, target volume, maximum and minimum pressure, maximum flow, tank preheat temperature, brew temperature and recommended dose; and per frame in order, its temperature, active setpoint, active exit threshold, exit weight, volume cap, limiter value and display name. No other field SHALL be compared.
+The block SHALL compare exactly the dial-in fields the shape ignores: at profile level, target weight, target volume, maximum and minimum pressure, maximum flow, tank preheat temperature and recommended dose; and per frame in order, its temperature, active setpoint, active exit threshold, exit weight, volume cap, limiter value and display name. No other field SHALL be compared.
 
 #### Scenario: The inactive setpoint is not reported
 
@@ -186,4 +188,3 @@ the knowledge shown applies without qualification.
 - **WHEN** the user opens its knowledge entry
 - **THEN** the surface SHALL state that it is an unchanged copy of that bundled profile
 - **AND** no list of differences SHALL be shown
-

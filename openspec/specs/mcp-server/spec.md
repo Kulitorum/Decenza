@@ -112,22 +112,6 @@ point is unchanged and was never about that revision: the text block is emitted
 at every revision because `content` is required on a tool result, not as a
 concession to old clients.
 
-### Requirement: Resource Link Content Blocks
-
-Tools that return data backed by an MCP resource SHALL emit a `resource_link` content block referencing the canonical resource URI in addition to any inline payload. List-style tools SHALL emit one `resource_link` per item.
-
-#### Scenario: Shot detail tool emits link
-- **WHEN** a client calls `shots_get_detail` for shot `abc123`
-- **THEN** the response `content[]` includes a `{"type":"resource_link","uri":"decenza://shots/abc123","title":"Shot abc123",...}` block alongside the inline shot payload
-
-#### Scenario: Profile list tool emits links
-- **WHEN** a client calls `profiles_list`
-- **THEN** the response `content[]` includes one `resource_link` per profile, each pointing to `decenza://profiles/{filename}`
-
-#### Scenario: Machine state read emits link
-- **WHEN** a client calls a machine-state read tool
-- **THEN** the response includes a `resource_link` referencing `decenza://machine/state`
-
 ### Requirement: Title Field on Tools and Resources
 
 Every tool record returned by `tools/list` and every resource record returned by `resources/list` SHALL include a non-empty `title` field providing a human-readable display name distinct from the programmatic `name`/`uri`.
@@ -163,66 +147,6 @@ Every tool's `inputSchema` SHALL be a valid JSON Schema 2020-12 document and SHA
 #### Scenario: Schemas validate under 2020-12
 - **WHEN** every `inputSchema` is fed to a JSON Schema 2020-12 validator
 - **THEN** all schemas pass validation
-
-### Requirement: Set Scale Connection-Priority Mode Tool
-
-The MCP server SHALL expose a `devices_set_scale_priority_mode` tool that sets the persistent backoff policy to `enforce` or `observe`, and MUST require an explicit confirmation argument before applying. The change is queued onto the BLE-manager thread and is eventually consistent: the response MUST NOT assert the persist has completed and MUST state that contract. An unrecognized mode MUST be rejected without changing state.
-
-#### Scenario: Set observe mode
-- **WHEN** the tool is called with `mode: "observe"` and `confirmed: true`
-- **THEN** the mode change is queued and, once applied on the BLE-manager thread, reads back as `observe`
-- **AND** the response states the change was queued (not asserted-persisted) and that HIGH-forcing applies on the next scale reconnect (the current connection is not torn down)
-
-#### Scenario: Set back to enforce
-- **WHEN** the tool is called with `mode: "enforce"` and `confirmed: true`
-- **THEN** the mode change is queued and, once applied, reads back as `enforce`
-- **AND** the prior persisted latch (if any) is honored again on the next reconnect
-
-#### Scenario: Missing confirmation
-- **WHEN** the tool is called without `confirmed: true`
-- **THEN** no state changes and the response indicates confirmation is required
-
-#### Scenario: Invalid mode value
-- **WHEN** the tool is called with a `mode` other than `enforce` or `observe`
-- **THEN** the call is rejected and the persisted mode is unchanged
-
-#### Scenario: Observe takes effect on the next connect
-- **WHEN** an MCP client sets mode `observe` while a scale is connected
-- **THEN** the HIGH-forcing effect applies only on the next scale (re)connect, and the current connection is not torn down
-
-### Requirement: Connection Status Reports Mode And Observe Events
-
-The `devices_connection_status` tool SHALL report the active `backoffMode` and a bounded list of recent observe events. Each observe event MUST carry an ISO-8601 timestamp with UTC offset, the trigger kind as a human-readable string, an event kind (`wouldBackoff` or `recovered`), and the relevant duration with units in the field name (`stallSec` / `gapSec`). The list MUST be bounded (most recent first) and MUST be empty when the mode has never been `observe`.
-
-#### Scenario: Status includes mode
-- **WHEN** `devices_connection_status` is called
-- **THEN** the response includes `backoffMode` as `"enforce"` or `"observe"`
-
-#### Scenario: Observe events surfaced
-- **WHEN** the mode is `observe` and one or more would-back-off and/or recovery events have occurred
-- **THEN** the response includes a bounded, most-recent-first list of those events
-- **AND** each event has an ISO-8601-with-offset timestamp, a human-readable trigger kind, an event kind of `wouldBackoff` or `recovered`, and a unit-suffixed duration field
-
-#### Scenario: No observe history
-- **WHEN** the mode has never been `observe` this run
-- **THEN** the recent-observe-events list is empty (and `backoffMode` reports the current mode)
-
-### Requirement: Connection Status Reports Detection Epoch And Diagnostic Build Code
-
-The `devices_connection_status` tool SHALL report the current detection epoch and, when the scale link is latched, the build code that last set the classification as a diagnostic field. The build code MUST be presented as diagnostic ("last classified by build N"), not as the gating mechanism. Field names MUST follow the project MCP data conventions (human-readable, no Unix timestamps; the existing ISO-8601-with-offset latch timestamp is unchanged).
-
-#### Scenario: Epoch always reported
-- **WHEN** `devices_connection_status` is called
-- **THEN** the scale connection-priority block includes the current detection epoch
-
-#### Scenario: Diagnostic build code on a latched link
-- **WHEN** the scale link is latched (skip-HIGH)
-- **THEN** the response includes the build code that last set the classification, labeled as diagnostic
-- **AND** the response does not present the build code as the rehydration gate
-
-#### Scenario: Reset tool unchanged
-- **WHEN** `devices_reset_scale_priority` is called
-- **THEN** it clears the latch as before (the in-session escape hatch is unchanged by epoch scoping)
 
 ### Requirement: MCP grinder reads SHALL resolve via the equipment package
 
@@ -331,15 +255,19 @@ The `bag_update` tool SHALL accept `origin`, `region`, `farm`, `producer`, `vari
 
 ### Requirement: Recipe tool family
 
-The recipe tool family (`mcptools_recipes.cpp`) SHALL register `recipe_list`, `recipe_get`, `recipe_create`, `recipe_update`, `recipe_create_from_shot`, `recipe_clone`, `recipe_archive` and `recipe_activate`. Read tools SHALL register at the read access level, mutating tools at the write level. `recipe_activate` SHALL use the same shared controller path as the UI, and lifecycle rules (archive-only for used recipes) SHALL be enforced.
+The `recipe` tool SHALL offer list, get, activate, create, create_from_shot, clone, update, auto_load, archive, restore and delete. Every operation SHALL go through the recipe service the app's screens use, including its checks. Deleting SHALL need confirmation.
 
 #### Scenario: AI saves a dialed-in shot
-- **WHEN** an MCP client calls `recipe_create_from_shot` with a shot id and a name
+- **WHEN** an MCP client calls `recipe` action=create_from_shot with a shot id and a name
 - **THEN** a recipe is created prefilled from that shot's record and steam snapshot, with provenance recorded
 
 #### Scenario: AI clones a family variant
-- **WHEN** an MCP client calls `recipe_clone` and then `recipe_update` to change the milk weight and name
+- **WHEN** an MCP client calls `recipe` action=clone and then action=update to change the milk weight and name
 - **THEN** an independent recipe exists and the source recipe is unchanged
+
+#### Scenario: Deleting the active recipe is refused
+- **WHEN** an MCP client asks to delete the active recipe and it has shots
+- **THEN** the delete is refused and the recipe stays active
 
 ### Requirement: Recipe fields follow the data conventions
 
@@ -680,139 +608,6 @@ Ephemeral (non-SSE) session state SHALL be released by a reaping pass bounded we
 - **WHEN** an ephemeral session has a tool call still executing or a pending in-app confirmation
 - **THEN** the server does not release that session's state until the request completes and any confirmation resolves
 
-### Requirement: Debug log tools support substring/regex filtering
-
-`debug_get_log` and `shots_get_debug_log` SHALL accept an optional `filter` string and `regex` boolean. A given `filter` makes only matching lines eligible for pagination or tail, applied before offset, limit or tail: case-insensitive substring by default, or case-insensitive regex when `regex` is `true`. The `debug_get_log` description SHALL name the markers (`[Scale]`, `[DE1]`) and warn that a marker is a substring, not a regex.
-
-#### Scenario: Substring filter narrows an app-log request
-- **WHEN** an MCP client calls `debug_get_log` with `filter: "R2 error"`
-- **THEN** the response's `log`/`lines` contain only lines whose text contains "R2 error" (case-insensitive), and `returnedLines`/pagination fields are computed against the filtered set, not the full log
-
-#### Scenario: Regex filter on a shot debug log
-- **WHEN** an MCP client calls `shots_get_debug_log` with `shotId`, `filter: "SAW.*trigger"`, `regex: true`
-- **THEN** the response contains only lines matching that pattern
-
-#### Scenario: No filter reproduces existing behavior
-- **WHEN** an MCP client calls either tool without a `filter` parameter
-- **THEN** the response is identical in shape and content to the tool's behavior before this change
-
-#### Scenario: A caller can reproduce a device panel from the tool description alone
-- **WHEN** an MCP client has only `debug_get_log`'s description and wants the lines the connections page's scale view shows
-- **THEN** the description tells it to pass the `[Scale]` marker as `filter` with `minLevel: "INFO"` and `session: -1`, and that call returns that set
-
-#### Scenario: The marker-as-regex trap is documented
-- **WHEN** an MCP client reads the description before filtering on a marker
-- **THEN** it is told to pass the marker as a substring, because `[Scale]` under `regex: true` is a character class that matches nearly every line
-
-### Requirement: Debug log discloses what its markers do not cover
-
-`debug_get_log` SHALL accept a boolean `families` parameter that, when `true`, returns a census of the addressed file's line prefixes instead of log lines. The census SHALL partition every line into exactly one of: a registered subsystem marker, an unregistered bracketed prefix, a bare `ClassName:` prefix, or no prefix. An empty census SHALL name its cause rather than report zeros.
-
-#### Scenario: A caller with no prior knowledge finds the subsystems that exist
-
-- **WHEN** an MCP client calls `debug_get_log` with `families: true`
-- **THEN** the response lists registered markers, unregistered bracketed prefixes, and `ClassName:` prefixes separately, each with a line count and a `filter` expression that retrieves it
-
-#### Scenario: The unregistered families are not presented as searchable-in-full
-
-- **WHEN** the census reports an unregistered prefix
-- **THEN** the response states that its `filter` is a plain substring over one hand-written prefix and may be incomplete where a subsystem logs under more than one spelling
-
-#### Scenario: An unreadable log is not reported as an empty one
-
-- **WHEN** an MCP client calls `debug_get_log` with `families: true` and the log file is missing or cannot be opened
-- **THEN** the response names the path and which of those states it is in, rather than returning all-zero counts
-
-#### Scenario: Census entries carry counts and filters
-- **WHEN** a census is returned
-- **THEN** each prefix carries its line count and a ready-to-use `filter` expression, ordered by line count descending
-
-#### Scenario: Census describes the file, not the build
-- **WHEN** a census is returned
-- **THEN** the response states that it describes that file, because the log is a ring buffer spanning app versions
-
-### Requirement: App debug log supports a minimum-severity filter
-
-`debug_get_log` SHALL accept an optional `minLevel` (`"DEBUG" | "INFO" | "WARN" | "ERROR" | "FATAL"`) that restricts returned lines to that level or higher, based on the level tag on every persisted line. It SHALL combine with `filter`, so a line must satisfy both. An unrecognized value SHALL be rejected with an `{"error": ...}` response. `shots_get_debug_log` SHALL accept `minLevel` without error and ignore it.
-
-#### Scenario: Only warnings and errors from the current session
-- **WHEN** an MCP client calls `debug_get_log` with `session: -1, minLevel: "WARN"`
-- **THEN** only lines tagged WARN, ERROR, or FATAL from the most recent session are returned
-
-#### Scenario: minLevel combined with filter
-- **WHEN** an MCP client calls `debug_get_log` with `filter: "BLE", minLevel: "ERROR"`
-- **THEN** only ERROR or FATAL lines containing "BLE" are returned
-
-#### Scenario: minLevel ignored on shot debug log
-- **WHEN** an MCP client calls `shots_get_debug_log` with `shotId` and `minLevel: "WARN"`
-- **THEN** the call succeeds and returns lines from the shot's debug log unaffected by `minLevel`
-
-#### Scenario: Unrecognized minLevel value is rejected, not silently ignored
-- **WHEN** an MCP client calls `debug_get_log` with `minLevel: "WARNING"` (not one of the five recognized values)
-- **THEN** the response is `{"error": ...}` naming the invalid value, rather than returning every line unfiltered
-
-### Requirement: Debug log tools support a tail mode
-
-`debug_get_log` and `shots_get_debug_log` SHALL accept an optional integer `tail` that returns the last `tail` qualifying lines (after `filter` and `minLevel`) of the addressed range, with `hasMore` `false`, without needing the total line count. A positive `tail` SHALL take precedence over `offset`. A `tail` of zero or less SHALL behave as if omitted, with `hasMore` still reflecting lines beyond the page.
-
-#### Scenario: Tail of the current session
-- **WHEN** an MCP client calls `debug_get_log` with `session: -1, tail: 100`
-- **THEN** the response contains the last 100 lines of the most recent session, without a preceding call to learn its line count
-
-#### Scenario: Tail of a filtered shot debug log
-- **WHEN** an MCP client calls `shots_get_debug_log` with `shotId`, `filter: "flow calibration"`, `tail: 20`
-- **THEN** the response contains the last 20 lines of that shot's debug log matching "flow calibration"
-
-#### Scenario: Tail overrides offset
-- **WHEN** an MCP client calls either tool with both `offset` and a positive `tail` set
-- **THEN** the response is computed using `tail` and `offset` is ignored
-
-#### Scenario: tail: 0 does not falsely report hasMore as false
-- **WHEN** an MCP client calls either tool with `tail: 0` and there are more qualifying lines beyond the returned page
-- **THEN** the response is paginated normally via `offset`/`limit`, and `hasMore` accurately reflects whether more qualifying lines remain — it is NOT forced to `false` merely because the `tail` key was present
-
-### Requirement: Debug log responses carry absolute line numbers
-`debug_get_log` and `shots_get_debug_log` SHALL include, alongside the existing newline-joined `log` string field, a `lines` array of `{"line": <absolute 0-based line number in the addressed range>, "text": <line text>}` objects for every returned line, so a caller can issue a follow-up `offset`-based request to see context around a specific hit.
-
-#### Scenario: Line numbers accompany a filtered result
-- **WHEN** an MCP client calls `debug_get_log` with `filter: "disconnected"`
-- **THEN** each entry in the response's `lines` array carries the absolute line number of that match within the addressed range, in addition to the existing `log` string
-
-### Requirement: Debug log tools support consecutive-line deduplication
-
-`debug_get_log` and `shots_get_debug_log` SHALL accept an optional `dedupe` boolean. When `true`, consecutive lines that are identical once their leading `[<elapsed>]` timestamp is stripped SHALL collapse into one entry, applied before `tail`, `offset` and `limit`. Each collapsed entry SHALL carry `count` and `lastLine` (the absolute line number of the last occurrence) alongside `line` and `text`. Non-consecutive repeats SHALL NOT be collapsed.
-
-#### Scenario: A repeated burst collapses to one entry
-- **WHEN** an MCP client calls `debug_get_log` with `dedupe: true` over a range where the same warning fires 3 times consecutively (identical text apart from each line's own timestamp)
-- **THEN** the response's `lines` array contains one entry for that warning with `count: 3` and `lastLine` set to the absolute line number of the third occurrence
-
-#### Scenario: Non-consecutive repeats stay separate
-- **WHEN** the same message occurs twice in the addressed range with a different, non-matching line in between
-- **THEN** `dedupe: true` SHALL produce two separate entries, not one collapsed entry
-
-#### Scenario: dedupe combines with filter and tail
-- **WHEN** an MCP client calls either tool with `filter`, `dedupe: true`, and `tail` together
-- **THEN** filtering is applied first, then consecutive collapsing, then `tail` selects the last N resulting (collapsed) entries
-
-#### Scenario: No dedupe reproduces existing behavior
-- **WHEN** an MCP client calls either tool without a `dedupe` parameter
-- **THEN** the response is identical in shape to the tool's behavior without this parameter — no `count` or `lastLine` fields appear
-
-### Requirement: App debug log session index is cached
-The app debug log's session-boundary index (used by `debug_get_log`'s `sessions=true` and `session=N` modes) SHALL be cached keyed on the persisted log file's size and modification time, and rebuilt only when either differs from the cached key, instead of rescanning the full file on every call.
-
-#### Scenario: Repeated session queries reuse the cached index
-- **WHEN** an MCP client calls `debug_get_log` with `sessions: true` twice in a row with no log activity in between
-- **THEN** the second call reuses the cached session index rather than rescanning the persisted log file
-
-#### Scenario: Cache invalidates after new log activity
-- **WHEN** new lines are appended to the persisted log file between two `debug_get_log` calls
-- **THEN** the next `sessions: true` or `session: N` call rebuilds the index and reflects the new session boundaries
-
-#### Scenario: A read failure is logged, not silent
-- **WHEN** the persisted log file's size/modification time can be read but the file itself cannot be opened for reading
-- **THEN** a warning is logged naming the file and the reason, so the condition is diagnosable from the log rather than indistinguishable from a genuinely empty log
-
 ### Requirement: A Terminated Session Is Rejected With HTTP 404
 
 After an explicit `DELETE`, the server SHALL record the session ID and respond HTTP 404 to any later request carrying it, on any method. Sessions the server ends itself (idle expiry, orphan collection, pool eviction) SHALL NOT be recorded. An unrecognized session ID SHALL continue to be served by the recovery path rather than rejected. The record SHALL be bounded, and when full the oldest record SHALL be dropped.
@@ -1037,86 +832,6 @@ The number of log lines an unauthorized caller can cause SHALL be bounded well b
 - **WHEN** a client holding a valid token makes requests
 - **THEN** no request fails the check, so the budget never applies to it
 
-### Requirement: settings_set applies Brew Settings values as brew overrides
-
-`settings_set` SHALL apply Brew Settings fields as Brew Settings OK does, without starting a shot or editing the profile. Sending both `targetWeight` and `yieldRatio` SHALL be rejected, and `0` for either SHALL clear the yield override. `espressoTemperature` SHALL be in the Brew Settings range. A non-numeric or negative value SHALL be rejected with nothing written. The reply SHALL carry a `brew` object read after the change, with a `note` when it differs.
-
-#### Scenario: Dialing a ratio over MCP
-- **WHEN** the dose is 18 g and a client calls `settings_set` with `yieldRatio: 2.5`
-- **THEN** the session yield anchor is `{2.5, ratio}`, the reply's `brew.targetWeightG` is 45, and the profile's `target_weight` is unchanged
-
-#### Scenario: Both yield keys are rejected
-- **WHEN** a client calls `settings_set` with `targetWeight` and `yieldRatio`
-- **THEN** the call returns an error and nothing is written
-
-#### Scenario: A value that is not a number is rejected
-- **WHEN** a client calls `settings_set` with `targetWeight: "heavy"`
-- **THEN** the call returns an error and the yield override is unchanged
-
-#### Scenario: Temperature is an override, not a profile edit
-- **WHEN** a client calls `settings_set` with `espressoTemperature: 91` on a 93 °C profile
-- **THEN** the temperature override is 91 °C, the profile is uploaded, and the profile is not marked modified
-
-#### Scenario: Clear restores the bean's ratio
-- **WHEN** the active bag saves `{2.0, ratio}`, the session anchor is `{40, absolute}`, and a client calls `settings_set` with `clearBrewOverrides: true`
-- **THEN** the session anchor is `{2.0, ratio}`
-
-#### Scenario: Target equal to the profile is not an override
-- **WHEN** `targetWeight` equals the profile's own target
-- **THEN** no yield override is armed
-
-#### Scenario: Temperature equal to the profile clears the override
-- **WHEN** `espressoTemperature` equals the profile's temperature
-- **THEN** the temperature override is cleared and the profile is re-uploaded
-
-#### Scenario: Clear restores the recipe temperature
-- **WHEN** `clearBrewOverrides` is `true` and a recipe is active
-- **THEN** the temperature returns to the recipe's (profile temperature plus offset), or the profile's if no recipe is active, and the yield returns to the recipe or bag anchor when it designs one
-
-#### Scenario: Dose applies before the ratio resolves
-- **WHEN** `dyeBeanWeight` is written in the same call as `yieldRatio`
-- **THEN** the dose applies before the ratio resolves, and `dyeGrinderSetting` and `dyeGrinderRpm` keep their meaning
-
-#### Scenario: Preset and tare settings write
-- **WHEN** `ratioPreset1`-`ratioPreset3`, `doseCupTareWeight` or `doseCaptureSoundEnabled` is sent
-- **THEN** the setting is written, a non-numeric value or non-boolean `clearBrewOverrides` is rejected, and `clearBrewOverrides` is refused while the active recipe is loading
-
-### Requirement: settings_get reports Brew Settings state
-
-`settings_get` category `espresso` SHALL report `targetWeightG` (the stop target), `espressoTemperatureC` (the brew temperature), `brewYieldMode` and `brewYieldValue` (the session anchor), `yieldRatio` (the effective ratio, or 0), `hasTemperatureOverride` and `temperatureOverrideC`, and `yieldIsRealOverride` and `temperatureIsRealOverride`.
-
-#### Scenario: A ratio-anchored session reads back
-- **WHEN** the session anchor is `{2.5, ratio}` and the dose is 18 g
-- **THEN** `settings_get` category `espresso` returns `brewYieldMode: "ratio"`, `brewYieldValue: 2.5`, `targetWeightG: 45`
-
-### Requirement: settings_get reports the baseline and persist target
-
-`settings_get` SHALL report `baselineYieldMode`, `baselineYieldValue`, `baselineYieldSource` (`recipe`, `bag` or `profile`) and `baselineTemperatureC`, and `yieldPersistTarget` (`recipe`, `bag` or empty, where Update Recipe or Update Bag would write).
-
-#### Scenario: Persist target names where Update would write
-- **WHEN** a recipe supplies the session's yield anchor
-- **THEN** `yieldPersistTarget` is `recipe`
-
-### Requirement: settings_get reports ratio presets and dose settings
-
-`settings_get` SHALL report `lastUsedRatio`, `ratioPreset1`-`ratioPreset3`, `doseCupTareWeightG` and `doseCaptureSoundEnabled`.
-
-#### Scenario: Presets read back
-- **WHEN** an MCP client calls `settings_get` for category `espresso`
-- **THEN** the three ratio presets, the cup tare weight and the capture-sound flag are present
-
-### Requirement: profiles_edit_params saves a profile temperature like Update Profile
-
-`profiles_edit_params` SHALL accept `espressoTemperature` (the Brew Settings range) on every editor type, sent without other parameters, and apply it through the same path as Brew Settings' Update Profile: shift every frame to the new temperature, clear a temperature override, upload, and save the profile when it has a file. The reply SHALL report `saved` and say why a profile was not saved (read-only built-in, no file); a failed write SHALL be reported as an error.
-
-#### Scenario: Saving a temperature to the profile
-- **WHEN** a client calls `profiles_edit_params` with only `espressoTemperature: 92` on a saved, writable 93 °C profile
-- **THEN** the profile's `espresso_temperature` is 92 °C, every frame shifts by -1 °C, no temperature override remains, and `saved` is true
-
-#### Scenario: Mixed with other parameters
-- **WHEN** a client sends `espressoTemperature` together with `pourFlow`
-- **THEN** the call returns an error and the profile is unchanged
-
 ### Requirement: equipment creates packages
 
 The `equipment` tool SHALL accept `action=create` with a grinder and/or basket identity, an optional `name` and optional `puckPrep` flags, using the same storage rule as the Switch Equipment dialog: an identical package already in inventory SHALL be returned instead of duplicated, with `created: false`, and a name already used by another package SHALL be rejected.
@@ -1129,36 +844,13 @@ The `equipment` tool SHALL accept `action=create` with a grinder and/or basket i
 - **WHEN** a client creates a package whose full identity matches one in inventory
 - **THEN** the response carries that package with `created: false`
 
-### Requirement: machine_start does not take brew overrides
-
-`machine_start action=espresso` SHALL NOT accept dose, yield, temperature, grind or RPM arguments; a call carrying any of them SHALL be refused before any confirmation is requested, without starting a shot. Its description SHALL direct clients to set brew values with `settings_set` first.
-
-#### Scenario: A stale client sends a yield
-- **WHEN** a client calls `machine_start` with `action: espresso` and `yield: 40`
-- **THEN** the call returns an error naming `settings_set`, and no shot starts
-
 ### Requirement: An unanswered machine confirmation is reported as a timeout
 
-When the on-machine confirmation dialog for `machine_start` closes without an answer, the reply and the log SHALL say the call was not confirmed before the dialog timed out, distinct from a Deny tap, and the tool SHALL NOT run.
+When the confirmation on the machine's screen closes without an answer, the reply and the log SHALL say the call was not confirmed before the dialog timed out, distinct from a Deny tap, and nothing SHALL start.
 
 #### Scenario: Nobody answers the dialog
-- **WHEN** a client calls `machine_start` at a confirmation level that raises the dialog and nobody taps it
-- **THEN** after the dialog times out the reply's `error` says it was not confirmed before the dialog timed out, and nothing starts
-
-### Requirement: shots_update reaches every field the shot pages edit
-`shots_update` SHALL accept every shot field the app and web shot pages can set, including a bag pick (`bagId`), the equipment package and the taste axes. A shot's bean, Bean Base link and storage dates SHALL be set only by `bagId` (the shot records that bag's current bean values); a `bagId` of 0 or less SHALL clear it. A request naming a bean field, `beanBase` or a storage date SHALL be refused with the field's name and a pointer to `bagId`.
-
-#### Scenario: Correcting a shot's storage dates
-- **WHEN** a client needs a shot to show different storage dates
-- **THEN** it sends the `bagId` of a bag carrying those dates, and the shot records that bag's values
-
-#### Scenario: A thaw before the freeze is refused
-- **WHEN** a client sends `defrostDate` or any other storage date
-- **THEN** the update is refused, names the field, and says to set the bean with `bagId`; nothing is written
-
-#### Scenario: A bag pick refuses fields it would overwrite
-- **WHEN** a client sends `bagId` together with `beanBrand` or a storage date
-- **THEN** the update is refused and names the clashing fields
+- **WHEN** a client calls `machine` action=start_espresso at a confirmation level that raises the dialog and nobody taps it
+- **THEN** after the dialog times out the reply's `error` says so, and nothing starts
 
 ### Requirement: Enable Network gates remote MCP
 The remote MCP connector SHALL be served only while Enable Network is on, as the local MCP endpoint already is. Turning Enable Network off SHALL stop the MCP route and, when no other route needs them, the remote listener and the Tailscale node. The connector URL SHALL NOT be shown as usable while Enable Network is off.
@@ -1204,10 +896,10 @@ The `bag` tool's create and update actions SHALL accept a Bean Base entry (`bean
 - **THEN** the shot shows the linked entry and the bag is not in the live inventory
 
 ### Requirement: Tool arguments have the type their schema declares
-Every tool SHALL accept a number sent as text and text sent as a number, and SHALL refuse any other value that is not of the declared type, including inside an object, with nothing written. A number outside the range the schema declares SHALL be refused the same way; brew, steam and hot water temperatures SHALL declare the ranges the app's own controls offer. A call that needs the user's confirmation SHALL run only when `confirmed` is true.
+Every tool SHALL accept a number sent as text and text sent as a number, and SHALL refuse any other value that is not of the declared type, including inside an object, with nothing written. A number outside the range the schema declares, or a word outside its list, SHALL be refused the same way; brew, steam and hot water temperatures SHALL declare the ranges the app's own controls offer. A call that needs the user's confirmation SHALL run only when `confirmed` is true.
 
 #### Scenario: An empty dose
-- **WHEN** a client calls `recipe_update` with `doseG: null`
+- **WHEN** a client calls `recipe` action=update with `doseG: null`
 - **THEN** the call returns an error naming `doseG` and the recipe keeps its dose
 
 #### Scenario: A grind sent as a number
@@ -1218,27 +910,9 @@ Every tool SHALL accept a number sent as text and text sent as a number, and SHA
 - **WHEN** a client sends a pitcher `temperatureC: 255`
 - **THEN** the call returns an error naming the 120 to 170 °C range and the pitcher is unchanged
 
-### Requirement: Saving a profile over MCP never replaces another
-`profiles_save` SHALL refuse a `filename` that another profile has, and a `title` without a `filename`, with nothing written. `profiles_rename` SHALL need confirmation like the other profile changes.
-
-#### Scenario: Save As under a name in use
-- **WHEN** a client sends `filename` and `title` and another profile has that filename
-- **THEN** the call returns an error and both profiles are unchanged
-
-#### Scenario: Title alone
-- **WHEN** a client sends only `title`
-- **THEN** the call returns an error and the loaded profile's file is unchanged
-
-### Requirement: Tea numbers and temperature steps can be cleared over MCP
-`bag` SHALL take `0` for `brewTempC` or `leafGramsPer100Ml` as a clear. `profiles_get_params` and `profiles_edit_params` SHALL carry `tempStepsEnabled` for Pressure and Flow profiles, and turning it off SHALL set every step to the Start temperature. Sending a later step's temperature without it SHALL turn the steps on.
-
-#### Scenario: Turning temperature steps off
-- **WHEN** a client sends `tempStepsEnabled: false` on a profile with steps at 90, 88, 88 and 88 °C
-- **THEN** every step is 90 °C and the profile has no 2 second first step
-
-#### Scenario: A new start temperature with the steps off
-- **WHEN** a client sends `tempStepsEnabled: false` and `tempStart: 92` on a profile whose steps are already off
-- **THEN** every step is 92 °C and the steps stay off
+#### Scenario: A drink type that does not exist
+- **WHEN** a client calls `recipe` action=create with `drinkType: "cappuccino"`
+- **THEN** the call returns an error listing the drink types and no recipe is created
 
 ### Requirement: An equipment edit over MCP reaches the app
 `equipment` action `update` SHALL use the app's own package update. When the edit moves the active package to a new id, that package SHALL become the active one.
@@ -1246,3 +920,226 @@ Every tool SHALL accept a number sent as text and text sent as a number, and SHA
 #### Scenario: New burrs on the active grinder
 - **WHEN** a client changes the burrs of the active package, which has shots
 - **THEN** the new package is active and the Equipment page shows it
+
+### Requirement: Tools are grouped by subject
+The server SHALL offer one tool per subject, with the operation as its `action`: `shot`, `recipe`, `profile`, `equipment`, `bag`, `bean_search`, `preset`, `machine`, `machine_status`, `scale`, `devices`, `dialing`, `ai_advisor`, `settings`, `calibration`, `theme`, `mqtt`, `backup`, `app` and `get_agent_file`.
+
+#### Scenario: Listing the tools
+- **WHEN** a client calls `tools/list`
+- **THEN** it receives those twenty tools
+
+#### Scenario: A requirement that names an earlier tool
+- **WHEN** another requirement names a tool from before this grouping
+- **THEN** it means the action that replaced it, as below
+
+| Before | Now |
+|---|---|
+| `shots_*` | `shot`; `shots_get_detail` is action=get, `shots_get_debug_log` is action=debug_log |
+| `recipe_*`, `bag_*`, `equipment_*` | `recipe`, `bag`, `equipment` |
+| `profiles_*` | `profile`; `profiles_set_active` is action=activate, `profiles_edit_params` is action=edit, the reads are action=get |
+| `auto_load` | `profile` or `recipe` action=auto_load |
+| `steam_pitcher`, `water_vessel` | `preset` with a `kind` |
+| `dialing_get_context`, `dialing_get_grinder_calibration` | `dialing` action=context, action=grinder_calibration |
+| `ai_advisor_invoke`, `ai_conversations` | `ai_advisor` |
+| `machine_*`, `cup_warmer` | `machine`; its reads and `steam_get_health` are `machine_status` |
+| `scale_*`, `devices_*` | `scale`, `devices` |
+| `settings_get`, `settings_set` | `settings`; theme, MQTT, backup and calibration values are in those tools |
+| `flow_calibration`, `reset_saw_learning` | `calibration` |
+| `apply_theme`, `backup_now` | `theme` action=apply, `backup` action=create |
+| `debug_get_log`, `debug_get_fds`, `app_get_info` | `app` |
+
+### Requirement: The assistant cannot change its own limits
+No tool SHALL change the assistant's access level, its confirmation level or whether MCP is on, nor read or change a password, API key, sign-in, web security or remote access setting. The OpenAI and Anthropic addresses, where a saved key is sent, SHALL be readable and not changeable.
+
+#### Scenario: Turning off confirmations
+- **WHEN** a client calls `settings` action=set with `mcpConfirmationLevel`
+- **THEN** the call is refused as an unknown setting and the level is unchanged
+
+### Requirement: Nobody approves what cannot run
+A call that names no valid action, sends an undeclared or wrong argument (inside an object too), or needs a higher access level SHALL be refused before any confirmation is asked. The refusal SHALL name the argument or the access level needed. `machine` action=stop SHALL never ask.
+
+#### Scenario: A delete at Control access
+- **WHEN** a client at Control access calls `recipe` action=delete
+- **THEN** the reply says it needs Full access, and no confirmation is asked
+
+#### Scenario: Stopping at the strictest confirmation level
+- **WHEN** water is running and a client calls `machine` action=stop with every control set to ask
+- **THEN** the machine stops at once
+
+### Requirement: What only some machines have is offered only on those machines
+An action for something only some machines have, and the arguments only it takes, SHALL be listed only while the connected machine has it, as the app's machine layer reports. A call to one otherwise SHALL be refused, saying why, with nothing sent to the machine.
+
+#### Scenario: A machine without a cup warmer
+- **WHEN** a client lists the tools while the connected machine has no cup warmer
+- **THEN** `machine` lists no cup warmer action and no cup warmer argument
+
+#### Scenario: A stale tool list
+- **WHEN** a client calls a cup warmer action on a machine without one
+- **THEN** the call is refused, naming what is missing
+
+### Requirement: A start uses what the app has selected
+A `machine` start action SHALL start what the Home screen would: the active recipe or profile, and the selected steam pitcher, water vessel or flush preset. It SHALL take no brew values.
+
+#### Scenario: A stale client sends a yield
+- **WHEN** a client calls `machine` action=start_espresso with a yield
+- **THEN** the call returns an error naming the argument, and no shot starts
+
+### Requirement: The next shot is set as Brew Settings sets it
+`dialing` action=get_next_shot SHALL report the dose, grind, yield and temperature in effect and the saved values behind them. action=set_next_shot SHALL apply the values sent as Brew Settings' OK does, without starting a shot or editing the profile; `yieldG` and `yieldRatio` together SHALL be refused, and `0` for either SHALL return to the profile's own target. A value outside the Brew Settings range SHALL be refused.
+
+#### Scenario: Dialing a ratio
+- **WHEN** the dose is 18 g and a client sends `yieldRatio: 2.5`
+- **THEN** the next shot stops at 45 g and the profile's target is unchanged
+
+#### Scenario: Temperature is an override, not a profile edit
+- **WHEN** a client sends `temperatureC: 91` on a profile whose first step is 93 °C
+- **THEN** the next shot brews 2 °C below the profile's steps and the profile is not marked modified
+
+### Requirement: The next shot returns to its saved values
+`dialing` action=clear_next_shot SHALL return the yield and temperature to the recipe's, bag's or profile's, as Brew Settings' Clear does, and SHALL leave the dose and grind as set.
+
+#### Scenario: Clear restores the bean's ratio
+- **WHEN** the active bag saves a 1:2 ratio, 40 g was dialed, and a client calls clear_next_shot
+- **THEN** the yield is 1:2 again
+
+### Requirement: A profile edit takes the fields its editor has
+`profile` action=edit SHALL change the active profile on the machine with the fields the profile's editor shows, and SHALL refuse the whole call, listing those fields, when it names another. The edit SHALL NOT be saved until action=save. Editing or saving while the machine is brewing, steaming or dispensing SHALL be refused.
+
+#### Scenario: A field the editor does not have
+- **WHEN** a client sends a D-Flow profile a field only A-Flow has
+- **THEN** the call returns an error listing the D-Flow fields and nothing changes
+
+#### Scenario: Changing the temperature
+- **WHEN** a client sends `firstStepTemperatureC: 92` on a profile whose first step is 93 °C
+- **THEN** every step is 1 °C lower and the profile has unsaved changes
+
+### Requirement: A shot is updated as the shot page updates it
+`shot` action=update SHALL accept every shot field the shot pages can set, including the bag, the equipment package and the taste axes. A shot's bean, its Bean Base link and storage dates SHALL be set only by `bagId`, and a `bagId` of 0 or less SHALL clear it. An equipment package or bag that does not exist SHALL be refused.
+
+#### Scenario: Correcting a shot's storage dates
+- **WHEN** a client needs a shot to show different storage dates
+- **THEN** it sends the `bagId` of a bag carrying those dates, and the shot records that bag's values
+
+### Requirement: Log reads share one set of options
+`app` action=log and `shot` action=debug_log SHALL take `filter` (case-insensitive substring, or a pattern when `regex` is true), `dedupe`, `tail`, `offset` and `limit`, applied in that order, and return `lines`, each with its text and absolute line number. `tail` SHALL win over `offset`. The app log SHALL also take `minLevel` and one run's `session`. A collapsed line SHALL carry how many it stands for and the last one's number.
+
+#### Scenario: Only warnings from the current run
+- **WHEN** a client calls `app` action=log with `session: -1, minLevel: "WARN"`
+- **THEN** only WARN, ERROR and FATAL lines from the latest run are returned
+
+#### Scenario: The end of a filtered log
+- **WHEN** a client reads with `filter`, `dedupe` and `tail`
+- **THEN** it gets the last lines left after filtering and collapsing
+
+#### Scenario: A level that does not exist
+- **WHEN** `minLevel` is `"WARNING"`
+- **THEN** the call returns an error listing the levels
+
+### Requirement: The log census says what the log holds
+`app` action=log_census SHALL sort every line of the log, or of one run, into registered subsystem markers, other bracketed prefixes, class name prefixes and lines with none, each with its count and the `filter` that finds it, most lines first. An empty census SHALL say why.
+
+#### Scenario: An unreadable log is not reported as an empty one
+- **WHEN** the log file is missing or cannot be opened
+- **THEN** the reply names the file and says so
+
+### Requirement: Unknown arguments are refused
+A tool SHALL refuse an argument it does not declare, naming it and the arguments it takes, with nothing written, unless the tool declares that it accepts others.
+
+#### Scenario: A misspelt argument
+- **WHEN** a client calls `bag action=update` with `coffeName`
+- **THEN** the call returns an error naming `coffeName` and the arguments the tool takes, and the bag is unchanged
+
+### Requirement: Tools use the app's services
+A tool that reads or changes what a screen of the app also reads or changes SHALL do so through the service that screen uses, so both give the same result and refuse the same input. A tool SHALL NOT carry its own copy of a rule the app applies.
+
+#### Scenario: The same shot saved as a recipe
+- **WHEN** a shot is saved as a recipe from the recipe wizard without edits, and the same shot through `recipe` action=create_from_shot
+- **THEN** both recipes hold the same profile, bag, equipment, dose, yield, temperature and grind
+
+#### Scenario: Merging the grinder an active recipe uses
+- **WHEN** a client merges the active recipe's equipment package into another
+- **THEN** the recipe stays active on the surviving package
+
+#### Scenario: Searching for a bean the user already has
+- **WHEN** a client calls `bean_search` action=search for a coffee in the inventory
+- **THEN** the result is that bag with its `bagId`, as the bean picker shows it
+
+### Requirement: A value has one name
+A value SHALL have the same name, unit and format in every tool, in arguments and in replies. A change to a recipe, bag, equipment package, preset, profile or shot SHALL reply with it as it now is, unless it was deleted.
+
+#### Scenario: A pitcher's steam flow in a recipe
+- **WHEN** a client reads a pitcher's `flowMlPerSec: 0.8` and sends it in a recipe's `steam`
+- **THEN** the recipe steams at 0.8 mL/s and reads back `flowMlPerSec: 0.8`
+
+#### Scenario: A renamed D-Flow profile
+- **WHEN** a client renames a D-Flow profile without the "D-Flow / " prefix
+- **THEN** the reply shows its `editorType` is now `advanced`
+
+#### Scenario: A favorite that already is one
+- **WHEN** a client sends `profile` action=favorite with `favorite: true` for a favorite
+- **THEN** it stays a favorite
+
+### Requirement: A resource serves the matching tool's answer
+
+The machine, profile and recent-shot resources SHALL serve what the matching tool answers. `machine_status` SHALL emit a `resource_link` content block to its resource beside the inline payload, and no tool SHALL link a resource that cannot be read.
+
+#### Scenario: The active profile as a resource
+- **WHEN** a client reads `decenza://profiles/active`
+- **THEN** it holds what `profile` action=get returns
+
+#### Scenario: Machine state read emits link
+- **WHEN** a client calls `machine_status` action=state
+- **THEN** the response includes a `resource_link` referencing `decenza://machine/state`
+
+### Requirement: The scale link policy is set through devices
+
+`devices` action=set_scale_priority_mode SHALL set the persistent backoff policy to `enforce` or `observe`, and SHALL need confirmation. The reply SHALL give the previous mode and say the change applies on the next reconnect. Any other mode SHALL be refused with nothing changed.
+
+#### Scenario: Set observe mode
+- **WHEN** a client sets mode `observe` while a scale is connected
+- **THEN** the reply says the change applies on the next reconnect, and the current connection is not torn down
+
+#### Scenario: Invalid mode value
+- **WHEN** the mode is neither `enforce` nor `observe`
+- **THEN** the call is refused and the mode is unchanged
+
+### Requirement: Device status reports the scale link
+
+`devices` action=status SHALL report the scale link's priority, the `backoffMode`, and a bounded list of recent observe events, newest first, each with an ISO 8601 `time`, its `kind`, `triggerKind` and `durationSec`. While the link is latched it SHALL also report what triggered that, when, and the build that classified it.
+
+#### Scenario: Status includes mode
+- **WHEN** a client reads the status
+- **THEN** it includes `backoffMode` as `"enforce"` or `"observe"`
+
+#### Scenario: No observe history
+- **WHEN** nothing has been observed this run
+- **THEN** the list of events is empty
+
+### Requirement: The index of runs in the app log is cached
+The index of runs in the app log SHALL be cached on the file's size and modification time and rebuilt only when either changes. A file that exists but cannot be read SHALL be logged as a warning.
+
+#### Scenario: Repeated session queries reuse the cached index
+- **WHEN** a client calls `app` action=log_sessions twice with no log activity between
+- **THEN** the second call reuses the index
+
+#### Scenario: Cache invalidates after new log activity
+- **WHEN** lines are appended between two calls
+- **THEN** the next call reflects them
+
+### Requirement: A saved profile never replaces another
+`profile` SHALL name a new file from its title, and SHALL refuse a title whose file another profile has, with nothing written. Saving without a title SHALL write the active profile's own file, and SHALL be refused for a built-in. Every action that changes the active profile or a file SHALL need confirmation, except copying one and choosing favorites and the auto-load profile. The profile in use SHALL not be deletable, by a client or in the app.
+
+#### Scenario: Save As under a name in use
+- **WHEN** a client saves with a title whose file another profile has
+- **THEN** the call returns an error and both profiles are unchanged
+
+#### Scenario: Saving a built-in
+- **WHEN** the active profile is a built-in and a client saves without a title
+- **THEN** the call returns an error and the built-in is unchanged
+
+### Requirement: Tea numbers and temperature steps can be cleared
+`bag` SHALL take `0` for `brewTempC` or `leafGramsPer100Ml` as a clear. `profile` action=get and edit SHALL carry `tempStepsEnabled` for Pressure and Flow profiles, and turning it off SHALL set every step to the Start temperature. Sending a later step's temperature without it SHALL turn the steps on.
+
+#### Scenario: Turning temperature steps off
+- **WHEN** a client sends `tempStepsEnabled: false` on a profile with steps at 90, 88, 88 and 88 °C
+- **THEN** every step is 90 °C and the profile has no 2 second first step

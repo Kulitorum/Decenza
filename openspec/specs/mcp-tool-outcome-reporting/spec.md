@@ -12,7 +12,9 @@ The companion to [`mcp-tool-error-reporting`](../mcp-tool-error-reporting/spec.m
 and the half that one cannot reach: marking is driven off a tool's `error` key,
 so a tool that never writes one ships as a successful call however little it
 did.
+
 ## Requirements
+
 ### Requirement: A Tool Reports The Outcome, Not The Attempt
 
 A tool that performs an operation SHALL report success only when the operation
@@ -91,44 +93,6 @@ SHALL keep that meaning and SHALL NOT be reused to signal unavailability.
 - **WHEN** `steam_get_health` runs with the tracker available but no steam sessions recorded
 - **THEN** the result reports that state as data-not-yet-available, distinctly from the tracker being unavailable
 
-### Requirement: Inputs That Did Not Resolve Are Named
-
-A tool that accepts a list of identifiers and silently omits the ones it could
-not resolve SHALL instead name the unresolved identifiers in its result, so a
-caller does not have to infer the loss by comparing counts. When no identifier
-resolves, the result SHALL be an error, because the requested operation did not
-happen at all.
-
-#### Scenario: Some shot IDs do not resolve
-
-- **WHEN** `shots_compare` is given several shot IDs and only some resolve
-- **THEN** the result compares the resolved shots and separately names each unresolved ID
-
-#### Scenario: No shot ID resolves
-
-- **WHEN** `shots_compare` is given shot IDs and none resolve
-- **THEN** the result carries an `error` rather than an empty comparison
-
-### Requirement: A No-Op Is Distinguishable From A Performed Operation
-
-When a tool is asked to perform an operation whose requested end state already
-holds, its result SHALL report success — the caller got what it asked for — and
-SHALL say that nothing was done in a machine-readable field rather than only in
-prose. It SHALL preserve the parameters the caller supplied.
-
-A result carrying neither a success indicator nor an `error` SHALL NOT be used
-to signal this state, because it is a third state the caller cannot classify.
-
-#### Scenario: Already connected
-
-- **WHEN** `devices_connect_de1` is called while the requested device is already connected
-- **THEN** the result reports success, flags the no-op in a machine-readable field, and still reports which device the call referred to
-
-#### Scenario: Nothing to disconnect
-
-- **WHEN** `mqtt_disconnect` is called while MQTT is not connected
-- **THEN** the result reports success and flags the no-op in a machine-readable field, rather than returning a bare message with neither success nor error
-
 ### Requirement: A Tool Reports Unsupported Device Capabilities
 
 A tool that drives a device capability SHALL determine whether the connected
@@ -148,3 +112,20 @@ not declared it reports an error rather than a false success.
 - **WHEN** the same tool is called on a scale whose driver implements the timer
 - **THEN** the result reports success, unchanged from prior behaviour
 
+### Requirement: A List With An Unreadable Entry Is Refused
+
+A tool that accepts a list of identifiers SHALL refuse the call when any of them cannot be read, naming it, rather than answer for the rest.
+
+#### Scenario: Some shot IDs do not resolve
+
+- **WHEN** `shot` action=compare is given several shot ids and one does not resolve
+- **THEN** the result is an `error` naming that shot, and nothing is compared
+
+### Requirement: A No-Op Reports The Resulting State
+
+When a tool is asked for an end state that already holds, its result SHALL report success and SHALL carry the state that resulted, so the caller can see it. A result carrying neither a success indicator nor an `error` SHALL NOT be used.
+
+#### Scenario: Nothing to disconnect
+
+- **WHEN** `mqtt` action=disconnect is called while MQTT is not connected
+- **THEN** the result reports success and the broker connection's status

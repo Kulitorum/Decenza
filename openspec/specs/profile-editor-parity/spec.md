@@ -263,23 +263,8 @@ Correcting extraction SHALL apply to how a profile is read and saved from now on
 - **WHEN** the upgrade removes a recipe block
 - **THEN** each field it held other than `dose` SHALL be re-derived from the frames on read, duplicated by a top-level key, or unread by any code path
 
-### Requirement: The brew temperature follows the plugin's rule
-An editor edit that rebuilds the frames SHALL set a D-Flow profile's brew temperature to its fill temperature, as `update_D-Flow` does, and SHALL leave an A-Flow profile's brew temperature unchanged, as `update_A-Flow` does.
-
-#### Scenario: Editing the flow of D-Flow / default
-- **WHEN** the pour flow of D-Flow / default is changed, whose brew temperature is 86 and fill temperature 88
-- **THEN** its brew temperature is 88
-
-#### Scenario: Editing the fill temperature of A-Flow / default-medium
-- **WHEN** the fill temperature of A-Flow / default-medium is changed from 93 to 90
-- **THEN** its brew temperature is still 95
-
-#### Scenario: Editing a step of an advanced profile
-- **WHEN** any step of a profile is changed, in the step editor or by an AI client
-- **THEN** the profile's brew temperature is its first step's, as in de1app's step editor
-
 ### Requirement: An edit keeps everything the plugin does not write
-A D-Flow or A-Flow edit SHALL keep each step's name, popup message, exit condition, pump, transition, sensor and limiter range, and every other field the plugin's `update_*` does not assign. The parity suite SHALL compare every step field that is brewed or shown, and the brew temperature, on customised profiles as well as stock ones.
+A D-Flow or A-Flow edit SHALL keep each step's name, popup message, exit condition, pump, transition, sensor and limiter range, and every other field the plugin's `update_*` does not assign. The parity suite SHALL compare every step field that is brewed or shown, on customised profiles as well as stock ones.
 
 #### Scenario: Customised fill step
 - **WHEN** a D-Flow profile's fill step was renamed and its exit condition turned off, and its pour flow is then changed
@@ -295,17 +280,6 @@ Switching on "Move on if" for a step without an exit condition SHALL give it a p
 #### Scenario: A step added in the editor
 - **WHEN** the user adds a step and switches on "Move on if"
 - **THEN** the switch stays on and the step moves on when pressure is over 4 bar
-
-### Requirement: A stored brew temperature is authoritative
-Loading SHALL keep a profile's stored brew temperature even when it lies outside its steps' temperatures. Only a profile that stores none SHALL take its first step's.
-
-#### Scenario: Stored 93 with cooler steps
-- **WHEN** a profile storing a brew temperature of 93 with every step at 88 is loaded
-- **THEN** its brew temperature is 93
-
-#### Scenario: Visualizer download
-- **WHEN** a profile without a brew temperature is loaded
-- **THEN** its brew temperature is its first step's
 
 ### Requirement: The Pressure and Flow editors keep temperature steps as de1app does
 The Steps window SHALL have a switch that turns temperature steps on or off and sets all four temperatures to the Start temperature. No other edit SHALL turn them off, including one that leaves all four temperatures equal. The profile temperature SHALL be the Start temperature, and changing it SHALL move every step by the same amount.
@@ -328,3 +302,14 @@ The layout editors SHALL offer one profile editor action, which opens the editor
 #### Scenario: The old D-Flow action with an A-Flow profile loaded
 - **WHEN** a widget saved with the D-Flow editor action is tapped
 - **THEN** the A-Flow editor opens on that profile's own steps
+
+### Requirement: A profile's brew temperature is its first step's
+A profile's brew temperature SHALL be its first step's temperature wherever it is shown, dialed from, or sent to the machine as the temperature to hold between shots. A brew temperature stored in a file SHALL be used only to generate the steps of a Pressure or Flow profile. A saved profile SHALL NOT carry a separate brew temperature.
+
+#### Scenario: A file whose stored temperature matches no step
+- **WHEN** a profile storing 88 with every step at 94 is loaded
+- **THEN** its brew temperature is 94
+
+#### Scenario: Editing a D-Flow profile's fill temperature
+- **WHEN** the fill temperature of D-Flow / default is changed from 88 to 90
+- **THEN** its brew temperature is 90

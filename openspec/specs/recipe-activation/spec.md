@@ -265,10 +265,10 @@ Re-activating a recipe that is already the active recipe SHALL NOT overwrite a f
 - **THEN** re-activating the recipe (or any trigger that re-applies it) reflects the externally-made change
 
 ### Requirement: Activation derives the brew temperature from the offset
-When a profile-carrying recipe with a non-zero `tempOffsetC` is activated, the brew temperature SHALL be the loaded profile's espresso_temperature plus the offset, applied as the per-brew temperature override. A recipe with offset 0 SHALL arm no temperature override. The recipe-baseline accessor `activeBaselineTemperatureC`, used by Brew Settings and the Shot Plan, SHALL return the same offset-derived temperature.
+When a profile-carrying recipe with a non-zero `tempOffsetC` is activated, the brew temperature SHALL be the loaded profile's first step's temperature plus the offset, applied as the per-brew temperature override. A recipe with offset 0 SHALL arm no temperature override. The recipe-baseline accessor `activeBaselineTemperatureC`, used by Brew Settings and the Shot Plan, SHALL return the same offset-derived temperature.
 
 #### Scenario: Offset applies against the current profile temperature
-- **WHEN** a recipe with offset −3 on a profile whose espresso_temperature is 90 is activated
+- **WHEN** a recipe with offset −3 on a profile whose first step is 90° is activated
 - **THEN** the brew temperature override becomes 87 and the Shot Plan / Brew Settings baseline reads 87
 
 #### Scenario: Recipe follows a profile temperature edit
@@ -620,8 +620,8 @@ Editing the active recipe SHALL set the live dose when its dose changed, SHALL r
 - **THEN** the dialed temperature is dropped and the step brews at the temperature entered
 
 #### Scenario: Editing the flow of a D-Flow profile
-- **WHEN** the user has dialed 3° above a D-Flow profile whose brew temperature is 86 and fill temperature 88, then changes its pour flow
-- **THEN** the profile's brew temperature is 88, the dialed one is 91, and the steps still brew 3° above their own temperatures
+- **WHEN** the user has dialed 91 on a D-Flow profile whose first step is 88, then changes its pour flow
+- **THEN** the dialed temperature is still 91 and every step brews 3° above its own temperature
 
 ### Requirement: A recipe with no profile leaves the loaded one alone
 A recipe that names no profile SHALL NOT change the loaded profile's temperature or yield, and Brew Settings SHALL NOT offer to save either to it.

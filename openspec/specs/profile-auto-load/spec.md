@@ -193,59 +193,6 @@ The system SHALL enforce that only favorites can be assigned as auto-load, and S
 - **WHEN** a trigger fires AND the auto-load filename no longer resolves to a favorite
 - **THEN** the user sees a toast "Auto-load profile is no longer available" AND the setting is cleared
 
-### Requirement: MCP — get auto-load
-
-The MCP server SHALL expose an `auto_load` tool with `action: "get"` and `target: "profile"` returning the current profile auto-load configuration with a read access level.
-
-#### Scenario: Configured auto-load is reported
-- **WHEN** an MCP client calls `auto_load` with `action: "get"`, `target: "profile"` AND an auto-load is configured
-- **THEN** the response includes `filename`, `title`, and `revertMinutes`
-
-#### Scenario: No auto-load configured
-- **WHEN** an MCP client calls `auto_load` with `action: "get"`, `target: "profile"` AND `autoLoadProfileFilename` is `""`
-- **THEN** the response includes `filename: ""` AND `revertMinutes` (the current configured timeout)
-
-### Requirement: MCP — set auto-load
-
-The MCP server SHALL expose an `auto_load` tool with `action: "set"` and `target: "profile"`, at a settings access level, that pins a profile as the auto-load and optionally updates the revert minutes. Setting a profile clears recipe auto-load.
-
-#### Scenario: Successful set
-- **WHEN** the client calls `auto_load` with `action: "set"`, `target: "profile"` and a `filename` that exists and is a favorite
-- **THEN** the response is `{ success: true, filename, title, revertMinutes }` AND the setting is persisted on the GUI thread
-
-#### Scenario: Filename missing
-- **WHEN** the client calls `auto_load` with `action: "set"`, `target: "profile"` and an empty or absent `filename`
-- **THEN** the response is `{ error: "filename is required" }` AND no state changes
-
-#### Scenario: Filename not found
-- **WHEN** the client calls `auto_load` with `action: "set"`, `target: "profile"` and a `filename` that does not exist
-- **THEN** the response is `{ error: "Profile not found: <filename>" }` AND no state changes
-
-#### Scenario: Filename not in Selected list
-- **WHEN** the client calls `auto_load` with `action: "set"`, `target: "profile"` and a `filename` that exists but is not a favorite
-- **THEN** the response is `{ error: "Profile is not a favorite" }` AND no state changes
-
-#### Scenario: Optional revert minutes updates both keys
-- **WHEN** the client supplies `revertMinutes` alongside `filename`
-- **THEN** both `autoLoadProfileFilename` and `autoLoadRevertMinutes` (clamped to 0..60) are updated
-
-#### Scenario: Tool description documents the cross-clear
-- **WHEN** a client inspects auto_load guidance
-- **THEN** it documents that setting a profile clears recipe auto-load
-
-### Requirement: MCP — clear auto-load
-
-The MCP server SHALL expose an `auto_load` tool with `action: "clear"` and `target: "profile"`, at a settings access level, that disables the auto-load without affecting the revert timeout or an independently configured recipe auto-load.
-
-#### Scenario: Successful clear
-- **WHEN** the client calls `auto_load` with `action: "clear"` and `target: "profile"`
-- **THEN** `autoLoadProfileFilename` is set to `""` AND `autoLoadRevertMinutes` is unchanged AND the response is `{ success: true }`
-
-#### Scenario: Clearing the profile auto-load does not affect an unrelated recipe auto-load
-- **GIVEN** a recipe auto-load is configured
-- **WHEN** the client calls `auto_load` with `action: "clear"`, `target: "profile"`
-- **THEN** `Settings.dye.autoLoadRecipeId` is unchanged
-
 ### Requirement: The auto-load tool SHALL make profile/recipe exclusivity explicit
 
 The `auto_load` tool SHALL require a `target` of `"profile"` or `"recipe"`, and setting one SHALL clear the other, as the two auto-loads are mutually exclusive.
@@ -258,3 +205,27 @@ The `auto_load` tool SHALL require a `target` of `"profile"` or `"recipe"`, and 
 #### Scenario: Missing target
 - **WHEN** the client calls `auto_load` with no `target`
 - **THEN** the response is an error naming the valid targets AND no state changes
+
+### Requirement: MCP — choosing the auto-load profile
+
+`profile` action=auto_load, at the settings access level, SHALL set the auto-load profile to a favorite's `filename`, or to none with `""`. Setting one clears recipe auto-load. The revert minutes SHALL be the `autoLoadRevertMinutes` setting, refused outside 0 to 60.
+
+#### Scenario: Successful set
+- **WHEN** the client sends the `filename` of a favorite
+- **THEN** that profile is the auto-load profile and no recipe is
+
+#### Scenario: Clearing it
+- **WHEN** the client sends `filename: ""`
+- **THEN** no profile is auto-loaded, and the revert minutes and any auto-load recipe are unchanged
+
+#### Scenario: Not a favorite
+- **WHEN** the client sends no `filename`, or one that is not a favorite's
+- **THEN** the call returns an error saying what it needs and nothing changes
+
+### Requirement: MCP — the auto-load profile is marked in the list
+
+`profile` action=list SHALL mark the auto-load profile with `autoLoad: true`.
+
+#### Scenario: Configured auto-load is reported
+- **WHEN** a client lists the profiles and an auto-load profile is set
+- **THEN** that row alone has `autoLoad: true`

@@ -15,6 +15,6 @@
 - [x] 2.10 Move the tool tests beside the services they call, and remove app code only tests used
 
 ## 3. Finish
-- [ ] 3.1 List every changed tool input in the PR, bump the MCP surface version and update `MCP_SERVER.md`
+- [x] 3.1 List every changed tool input in the PR, bump the MCP surface version and update `MCP_SERVER.md`
 - [x] 3.2 Build and run the full test suite
 - [x] 3.3 Check the recipe wizard and the recipe tools in the running app

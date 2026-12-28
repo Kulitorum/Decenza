@@ -216,54 +216,30 @@ The system SHALL enforce that only an existing, non-archived recipe can be the a
 - **WHEN** a trigger fires AND `autoLoadRecipeId` no longer resolves to an existing, non-archived recipe
 - **THEN** the user sees a toast that the auto-load recipe is no longer available AND the setting is cleared
 
-### Requirement: MCP — get auto-load
+### Requirement: MCP — choosing the auto-load recipe
 
-The MCP server SHALL expose the `auto_load` tool's `action: "get"` with `target: "recipe"`, returning the current recipe auto-load configuration at a read access level.
-
-#### Scenario: Configured auto-load is reported
-
-- **WHEN** an MCP client calls `auto_load` with `action: "get"`, `target: "recipe"` AND a recipe auto-load is configured
-- **THEN** the response includes `recipeId`, `name`, and `revertMinutes`
-
-#### Scenario: No auto-load configured
-
-- **WHEN** an MCP client calls `auto_load` with `action: "get"`, `target: "recipe"` AND `autoLoadRecipeId` is `-1`
-- **THEN** the response includes `recipeId: null` AND `revertMinutes` (the current configured timeout)
-
-### Requirement: MCP — set auto-load
-
-The MCP server SHALL expose the `auto_load` tool's `action: "set"` with `target: "recipe"`, at a settings access level, that pins a recipe as the auto-load and optionally updates the shared revert minutes, clearing any profile auto-load in the same call.
+`recipe` action=auto_load, at the settings access level, SHALL set the auto-load recipe to an unarchived recipe, or to none with `0`. Setting one clears profile auto-load.
 
 #### Scenario: Successful set
 
-- **WHEN** the client calls `auto_load` with `action: "set"`, `target: "recipe"` with a `recipeId` that exists and is not archived
-- **THEN** the response is `{ success: true, recipeId, name, revertMinutes }` AND the setting is persisted on the GUI thread AND `Settings.app.autoLoadProfileFilename` is cleared to `""`
+- **WHEN** the client sends the `recipeId` of an unarchived recipe
+- **THEN** that recipe is the auto-load recipe and no profile is
 
-#### Scenario: recipeId missing
+#### Scenario: Clearing it
 
-- **WHEN** the client calls `auto_load` with `action: "set"`, `target: "recipe"` with an absent `recipeId`
-- **THEN** the response is `{ error: "recipeId is required" }` AND no state changes
+- **WHEN** the client sends `recipeId: 0`
+- **THEN** no recipe is auto-loaded and the revert minutes are unchanged
 
-#### Scenario: recipeId not found
+#### Scenario: A recipe that cannot be loaded
 
-- **WHEN** the client calls `auto_load` with `action: "set"`, `target: "recipe"` with a `recipeId` that does not exist
-- **THEN** the response is `{ error: "Recipe not found: <recipeId>" }` AND no state changes
+- **WHEN** the client sends no `recipeId`, or one that is archived or does not exist
+- **THEN** the call returns an error saying which and nothing changes
 
-#### Scenario: recipeId is archived
+### Requirement: MCP — the auto-load recipe is reported with the list
 
-- **WHEN** the client calls `auto_load` with `action: "set"`, `target: "recipe"` with a `recipeId` that exists but is archived
-- **THEN** the response is `{ error: "Recipe is archived" }` AND no state changes
+`recipe` action=list SHALL report the auto-load recipe as `autoLoadRecipeId`, or `null` when there is none.
 
-#### Scenario: Optional revert minutes updates the shared setting
+#### Scenario: Configured auto-load is reported
 
-- **WHEN** the client supplies `revertMinutes` alongside `recipeId`
-- **THEN** `Settings.app.autoLoadRevertMinutes` (clamped to 0..60) is updated, the same shared key the profile tools use
-
-### Requirement: MCP — clear auto-load
-
-The MCP server SHALL expose the `auto_load` tool's `action: "clear"` with `target: "recipe"`, at a settings access level, that disables the recipe auto-load without affecting the shared revert timeout.
-
-#### Scenario: Successful clear
-
-- **WHEN** the client calls `auto_load` with `action: "clear"`, `target: "recipe"`
-- **THEN** `autoLoadRecipeId` is set to `-1` AND `autoLoadRevertMinutes` is unchanged AND the response is `{ success: true }`
+- **WHEN** a client lists the recipes and an auto-load recipe is set
+- **THEN** `autoLoadRecipeId` is its id

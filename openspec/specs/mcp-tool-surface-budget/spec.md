@@ -4,6 +4,7 @@
 Bound what `tools/list` costs. The listing goes to every client on every connection and real clients truncate it silently, so tool count, description length, payload size, listing order and where long-form documentation lives are all governed here.
 
 ## Requirements
+
 ### Requirement: Tool listings SHALL NOT carry inline binary payloads
 
 `tools/list` SHALL NOT include an `icons` array on any tool record, and no field of a tool record SHALL contain a `data:` URI. Resource listings are unaffected.
@@ -19,7 +20,7 @@ Bound what `tools/list` costs. The listing goes to every client on every connect
 
 ### Requirement: The tool surface SHALL stay inside a declared budget
 
-The registered tool surface SHALL satisfy all of: at most 80 registered tools; every tool description at most 500 characters; every schema property description at most 120 characters; an estimated `tools/list` payload of at most 45 KB. The four limits SHALL be declared in one place so that changing them is a single edit.
+The registered tool surface SHALL satisfy all of: at most 30 registered tools; every tool description at most 500 characters; every schema property description at most 120 characters; an estimated `tools/list` payload of at most 48 KB. The four limits SHALL be declared in one place so that changing them is a single edit.
 
 #### Scenario: Budget is enforced before merge
 - **WHEN** a pull request touching `src/**` is opened
@@ -27,7 +28,7 @@ The registered tool surface SHALL satisfy all of: at most 80 registered tools; e
 - **AND** the failure message names the offending tool and which limit it broke
 
 #### Scenario: Adding a tool inside the budget passes
-- **WHEN** a pull request adds a tool whose description is within the limit and which keeps the count at or under 80
+- **WHEN** a pull request adds a tool whose description is within the limit and which keeps the count at or under 30
 - **THEN** the check passes
 
 ### Requirement: Long-form tool documentation SHALL be retrievable on demand
