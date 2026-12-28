@@ -498,7 +498,7 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
                 QString error;
                 if (remaining.contains("steps"))
                     error = advancedStepsError(remaining.value("steps"));
-                else if (remaining.contains("espresso_temperature"))
+                if (error.isEmpty() && remaining.contains("espresso_temperature"))
                     error = brewTemperatureError(QStringLiteral("espresso_temperature"),
                                                  remaining.value("espresso_temperature"));
                 if (!error.isEmpty())

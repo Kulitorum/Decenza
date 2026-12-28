@@ -637,12 +637,6 @@ private:
 
     static QVariantMap dialInDiffFor(const Profile& p);
 
-
-    // Current profile's frames with every temperature shifted so the reference
-    // temperature (espressoTemperature) becomes targetTemp. Single source of truth
-    // for the override delta, shared by the live-brew and save-to-profile paths.
-    QList<ProfileFrame> framesShiftedToTemperature(double targetTemp) const;
-
     void loadDefaultProfile();
 
     // THE one place m_currentProfile is assigned. Every path that makes a profile current

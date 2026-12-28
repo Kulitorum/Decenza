@@ -403,7 +403,7 @@ void NativeBagServiceSource::execute(QString requestId, QString operation, qint6
                 const auto finish = [this, requestId, operation, id, bag] {
                     finishOperation(requestId, operation, id, true, bag, {});
                 };
-                // Done once the bag's dose, grind and yield are in the live setup, so the
+                // Done once the bag's dose and yield are in the live setup, so the
                 // caller reads them. Queued: the signal comes before the dose is applied.
                 if (m_dye.activeBagLoaded())
                     finish();

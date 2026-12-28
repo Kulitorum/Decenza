@@ -550,6 +550,8 @@ private slots:
         auto row = coffeeRow(7, "3.2");
         c->onRecipeReady(7, row);
         QVERIFY(dial.doses.isEmpty());       // a restore keeps the persisted dose
+        QCOMPARE(effects.brewReads, 1);      // and brew, but reports the row
+        QCOMPARE(effects.temperatureResets + effects.yieldResets, 0);
         row["name"] = "Weekend";
         deliverEdit(c, 7, row);
         QVERIFY(dial.doses.isEmpty());
@@ -584,15 +586,6 @@ private slots:
         QCOMPARE(dial.setActiveRecipeCalls, 1);
         QCOMPARE(dial.lastSetActiveRecipeId, 7);
         QCOMPARE(dial.lastSetActiveRecipeDose, 19.5);  // from the edited row
-    }
-
-    // --- A plain re-read reports the row; only an edit resets the brew -------
-    void reReadReportsTheRowWithoutResettingTheBrew() {
-        auto* c = make();
-        dial.recipeId = 7;
-        c->onRecipeReady(7, coffeeRow(7, "3.0"));
-        QCOMPARE(effects.brewReads, 1);
-        QCOMPARE(effects.temperatureResets + effects.yieldResets, 0);
     }
 
     // --- Request-scoped (web) edits: snapshot, then recipeChanged ------------

@@ -2088,8 +2088,7 @@ void ProfileManager::uploadCurrentProfile() {
         if (m_settings && m_settings->brew()->hasTemperatureOverride() && brewOverridesApply()) {
             Profile modifiedProfile = m_currentProfile;
             double overrideTemp = m_settings->brew()->temperatureOverride();
-            modifiedProfile.setSteps(framesShiftedToTemperature(overrideTemp));
-            modifiedProfile.setEspressoTemperature(overrideTemp);
+            modifiedProfile.shiftTemperatureTo(overrideTemp);
             DIAG_DEBUG(PROFILES, "ProfileManager") << "Uploading profile with temperature override:" << overrideTemp
                      << "C (delta:" << (overrideTemp - m_currentProfile.espressoTemperature()) << "C)";
             m_device->uploadProfile(modifiedProfile);
@@ -2165,9 +2164,10 @@ void ProfileManager::uploadProfile(const QVariantMap& profileData) {
     if (profileData.contains("espresso_temperature")) {
         const double temperatureC = profileData["espresso_temperature"].toDouble();
         // The machine brews the frames; without new ones the edit shifts those there are.
-        if (!profileData.contains("steps"))
-            m_currentProfile.setSteps(framesShiftedToTemperature(temperatureC));
-        m_currentProfile.setEspressoTemperature(temperatureC);
+        if (profileData.contains("steps"))
+            m_currentProfile.setEspressoTemperature(temperatureC);
+        else
+            m_currentProfile.shiftTemperatureTo(temperatureC);
     }
     if (profileData.contains("target_weight")) {
         m_currentProfile.setTargetWeight(profileData["target_weight"].toDouble());
@@ -2951,19 +2951,8 @@ double ProfileManager::getGroupTemperature() const {
     return m_currentProfile.espressoTemperature();
 }
 
-QList<ProfileFrame> ProfileManager::framesShiftedToTemperature(double targetTemp) const {
-    const double delta = targetTemp - m_currentProfile.espressoTemperature();
-    QList<ProfileFrame> steps = m_currentProfile.steps();
-    for (int i = 0; i < steps.size(); ++i)
-        steps[i].temperature += delta;
-    return steps;
-}
-
 bool ProfileManager::applyTemperatureToProfile(double newTemperature) {
-    // Bake the brew temperature into the profile using the SAME anchor as the
-    // live-brew override path (espressoTemperature), so saving and brewing agree.
-    m_currentProfile.setSteps(framesShiftedToTemperature(newTemperature));
-    m_currentProfile.setEspressoTemperature(newTemperature);
+    m_currentProfile.shiftTemperatureTo(newTemperature);
     emit currentProfileChanged();
     // Clear the now-redundant override BEFORE re-uploading, or
     // uploadCurrentProfile would apply it as a second delta.

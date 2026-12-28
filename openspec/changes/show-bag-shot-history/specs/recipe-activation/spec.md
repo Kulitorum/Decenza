@@ -23,19 +23,27 @@ When a switch to another bean or to no bag, or a reload of the recipe's own prof
 - **WHEN** a shot with no temperature override is loaded while such a recipe stays active
 - **THEN** no temperature override is armed
 
-### Requirement: A dialed temperature follows the bean
-Switching to another bean, or to no bag, SHALL return the brew temperature to the recipe's, or else the profile's. Switching to another bag of the same bean SHALL keep a dialed temperature, with the target still following the new bag. A bag picked in Brew Settings SHALL also leave a grind typed there alone, since a bag has none.
+### Requirement: The brew temperature follows the bean
+Switching to another bean, or to no bag, SHALL return the brew temperature to the recipe's, or else the profile's. Switching to another bag of the same bean SHALL keep the brew temperature, dialed or set by a recipe that the switch turns off, with the target still following the new bag. A bag picked in Brew Settings SHALL also leave a grind typed there alone, since a bag has none. A grind or temperature not typed there SHALL follow the live setup.
 
 #### Scenario: Another bag of the same bean
 - **WHEN** no recipe is active, the user has dialed 90 on an 84° profile, and then selects another bag of the same bean that saves a 42 g yield
 - **THEN** the brew temperature is still 90 and the target is 42 g
+
+#### Scenario: Another bag of the bean under a recipe tied to its own bag
+- **WHEN** a recipe with offset +3 tied to one bag is active on an 84° profile and the user selects another bag of the same bean
+- **THEN** no recipe is active and the brew temperature is still 87
+
+#### Scenario: The grind changed elsewhere before a bag is picked
+- **WHEN** Brew Settings is open with an untouched grind of 12, another device sets 10, and the user picks another bag there
+- **THEN** Brew Settings shows 10
 
 #### Scenario: Picking a bag inside Brew Settings
 - **WHEN** the user has typed a grind and a temperature in Brew Settings and then picks another bag there
 - **THEN** the typed grind stays, and the typed temperature stays only when the bag holds the same bean
 
 ### Requirement: An edit applies only what it changed
-Editing the active recipe SHALL set the live dose when its dose changed, SHALL return the temperature to the recipe's only when its profile or temperature offset changed, and the yield only when its profile or yield changed. Editing the loaded profile SHALL replace a dialed temperature or yield only when the edit changed that value in the profile, any step's temperature included, and then the recipe's own applies.
+Editing the active recipe SHALL set the live dose when its dose changed, SHALL return the temperature to the recipe's only when its profile or temperature offset changed, and the yield only when its profile or yield changed. Editing the loaded profile SHALL replace a dialed temperature or yield only when the edit changed that value in the profile, any step's temperature and the number of steps included, and then the recipe's own applies.
 
 #### Scenario: Renaming the active recipe
 - **WHEN** the user has dialed 19 g and 45 g out on the active recipe and renames it

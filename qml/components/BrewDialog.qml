@@ -280,14 +280,18 @@ DecenzaDialog {
     }
 
     // A bag brings its dose and yield, and another bean the baseline temperature. It has no
-    // grind, so that part of the draft stays, as does the temperature for the same bean.
+    // grind, so a typed one stays, as does a typed temperature for the same bean. Untyped,
+    // they follow the live setup: the draft's could undo a change made elsewhere.
     function adoptBag(snapshot) {
         const sameBean = snapshot.beanReplacements === brewSnapshot.beanReplacements
+        const opened = _openedDraft
         const draft = draftSnapshot()
         seedFromSnapshot(snapshot)
-        grindSetting = draft.grindSetting
-        grindRpm = draft.grindRpm
-        if (sameBean)
+        if (draft.grindSetting !== opened.grindSetting)
+            grindSetting = draft.grindSetting
+        if (draft.grindRpm !== opened.grindRpm)
+            grindRpm = draft.grindRpm
+        if (sameBean && draft.temperatureValue !== opened.temperatureValue)
             temperatureValue = draft.temperatureValue
     }
 

@@ -1962,6 +1962,15 @@ int Profile::applyDefaultPressureFlowLimit() {
     return changed;
 }
 
+void Profile::shiftTemperatureTo(double targetC) {
+    const double deltaC = targetC - m_espressoTemperature;
+    for (ProfileFrame& step : m_steps)
+        step.temperature += deltaC;
+    for (double& preset : m_temperaturePresets)
+        preset += deltaC;
+    m_espressoTemperature = targetC;
+}
+
 void Profile::regenerateSimpleFrames() {
     if (m_profileType != QLatin1String("settings_2a")
         && m_profileType != QLatin1String("settings_2b")) {

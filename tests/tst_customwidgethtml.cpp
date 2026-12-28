@@ -169,6 +169,7 @@ const auto kRecipeWizard = QStringLiteral("/qml/pages/RecipeWizardPage.qml");
 const auto kSharedPresetDraft = QStringLiteral("/qml/components/SharedPresetDraft.qml");
 const auto kBrewDialog = QStringLiteral("/qml/components/BrewDialog.qml");
 const auto kStorageQueries  = QStringLiteral("/src/history/shothistorystorage_queries.cpp");
+const auto kMachineControlSource = QStringLiteral("/src/remote/machinecontrolservicesource.cpp");
 const auto kSleepEditor     = QStringLiteral("/qml/components/layout/SleepEditorPopup.qml");
 const auto kLibraryItemCard = QStringLiteral("/qml/components/library/LibraryItemCard.qml");
 const auto kAppShell        = QStringLiteral("/qml/AppShell.qml");
@@ -2060,6 +2061,8 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
 {
     const QString src = readSource(SrcPath::kBrewDialog);
     QVERIFY2(!src.isEmpty(), "could not read BrewDialog.qml");
+    // Missing from the host's reply, it would read as the same bean every time.
+    QVERIFY(readSource(SrcPath::kMachineControlSource).contains(QStringLiteral("\"beanReplacements\"")));
     QString methods;
     for (const QString& name : {QStringLiteral("function takeSnapshot("),
                                 QStringLiteral("function seedFromSnapshot("),
@@ -2159,11 +2162,11 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
 
             // Another bag of the same bean brings its dose; another bean its temperature too.
             // Neither has a grind.
-            function bag(id, beans, doseG) {
+            function bag(id, beans, doseG, grind) {
                 return Object.assign(setup("bag-" + id, -1), {activeBagId: id, beanReplacements: beans,
-                    doseG: doseG, temperatureC: 0, hasTemperatureOverride: false, grindSetting: "12", grindRpm: 0});
+                    doseG: doseG, temperatureC: 0, hasTemperatureOverride: false, grindSetting: grind || "12", grindRpm: 0});
             }
-            root.brewSnapshot = bag(4, "1", 18);
+            seedFromSnapshot(bag(4, "1", 18));
             root.grindSetting = "9";
             root.temperatureValue = 88;
             root._adoptSnapshot = adoptBag;
@@ -2174,6 +2177,13 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
             root._snapshotRequestId = "snapshot-3";
             onCompleted("snapshot-3", "", true, "", {snapshot: bag(6, "2", 20)});
             log.push([root.brewRevision, root.doseValue, root.temperatureValue, root.grindSetting]);
+
+            // An untouched grind follows one set elsewhere while the dialog was open.
+            seedFromSnapshot(bag(6, "2", 20));
+            root._adoptSnapshot = adoptBag;
+            root._snapshotRequestId = "snapshot-4";
+            onCompleted("snapshot-4", "", true, "", {snapshot: bag(7, "2", 20, "10")});
+            log.push([root.brewRevision, root.grindSetting]);
         }
         JSON.stringify({sent: sent, log: log});
     )JS").arg(methods));
@@ -2184,7 +2194,7 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
         R"("log":[["second",false,"",3,91],[18.4,"second",false],)"
         R"([false,"brewDialog.recipeUpdateBusy"],[true,"brewDialog.staleBrewSettings",3,"second"],)"
         R"(["third",3,88,null],["fourth",true,"brewDialog.staleBrewSettings"],)"
-        R"(["bag-5",19,88,"9",false],["bag-6",20,84,"9"]]})"));
+        R"(["bag-5",19,88,"9",false],["bag-6",20,84,"9"],["bag-7","10"]]})"));
 }
 
 void TestCustomWidgetHtml::hotWaterAndFlushInputsStayBoundToSharedDrafts()

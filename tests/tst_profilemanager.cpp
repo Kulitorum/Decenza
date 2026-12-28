@@ -781,6 +781,37 @@ private slots:
         QCOMPARE(f.profileManager.currentProfile().steps()[1].temperature, 97.0);  // 93 + 4
     }
 
+    // The Pressure editor rebuilds the frames from the presets, so a saved temperature that
+    // left them behind came undone on the next edit. An edit replaces only the session
+    // value it changed.
+    void aSavedTemperatureSurvivesAPressureEditorEdit() {
+        McpTestFixture f;
+        const QJsonObject obj{{"title", "Presets"}, {"legacy_profile_type", "settings_2a"},
+                              {"espresso_temperature", 90.0}, {"target_weight", 36.0},
+                              {"temp_steps_enabled", true},
+                              {"temperature_presets", QJsonArray{90.0, 88.0, 88.0, 88.0}}};
+        f.profileManager.loadProfileFromJson(QJsonDocument(obj).toJson(QJsonDocument::Compact));
+        const auto lastFrameC = [&] { return f.profileManager.currentProfile().steps().last().temperature; };
+        QCOMPARE(lastFrameC(), 88.0);
+
+        f.profileManager.applyTemperatureToProfile(92.0);
+        f.settings.brew()->setTemperatureOverride(94.0);
+        f.settings.brew()->setBrewYieldOverride(42.0);
+        QVariantMap params = f.profileManager.getOrConvertProfileParams();
+        params["targetWeight"] = 40.0;
+        f.profileManager.uploadProfileFromParams(params);
+        QCOMPARE(f.profileManager.currentProfile().espressoTemperature(), 92.0);
+        QCOMPARE(lastFrameC(), 90.0);
+        QCOMPARE(f.profileManager.getGroupTemperature(), 94.0);
+        QCOMPARE(f.profileManager.targetWeight(), 40.0);
+
+        f.settings.brew()->setBrewYieldOverride(42.0);
+        params["tempStart"] = 91.0;
+        f.profileManager.uploadProfileFromParams(params);
+        QCOMPARE(f.profileManager.getGroupTemperature(), 91.0);
+        QCOMPARE(f.profileManager.targetWeight(), 42.0);
+    }
+
     // === Signal emission ===
 
     void loadProfileEmitsCurrentProfileChanged() {
@@ -2633,9 +2664,10 @@ private slots:
         QCOMPARE(b.f.profileManager.getGroupTemperature(), 87.0);
         QVERIFY(b.f.transport.writes.isEmpty());  // the machine already holds 87 °C frames
 
-        // The bag's own yield never outranks the recipe's.
-        if (bagId > 0) b.bagRowLands(40.0, QStringLiteral("absolute"));
+        // Neither the bag's own yield nor its other bean outranks the recipe.
+        if (bagId > 0) b.bagLands("Huila", 40.0);
         QCOMPARE(b.f.profileManager.targetWeight(), 45.0);
+        QCOMPARE(b.f.profileManager.getGroupTemperature(), 87.0);
     }
 
     void baselineDialedTemperatureFollowsTheBean() {
@@ -2643,15 +2675,20 @@ private slots:
         b.dye->setActiveBagId(4);
         b.bagLands("Yirgacheffe", 40.0);
         b.brew->setTemperatureOverride(90.0);
+        // Brew Settings compares this to know whether a bag picked there is another bean.
+        const auto replacements = [&b] { return b.f.profileManager.brewSettingsSnapshot().beanReplacements; };
+        const quint64 before = replacements();
 
         b.dye->setActiveBagId(5);
         b.bagLands("yirgacheffe", 42.0);
+        QCOMPARE(replacements(), before);
         QCOMPARE(b.f.profileManager.getGroupTemperature(), 90.0);
         QCOMPARE(b.f.profileManager.targetWeight(), 42.0);
 
         settleUploads(b.f);
         b.dye->setActiveBagId(6);
         b.bagLands("Huila", 44.0);
+        QVERIFY(replacements() != before);
         QCOMPARE(b.f.profileManager.getGroupTemperature(), 84.0);
         QCOMPARE(b.f.profileManager.targetWeight(), 44.0);
         QVERIFY(!b.f.transport.writes.isEmpty());
@@ -2982,25 +3019,6 @@ private slots:
         QCOMPARE(f.settings.brew()->temperatureOverride(), 96.0);
         QVERIFY(!f.settings.brew()->hasBrewYieldOverride());    // noise: dropped
         QCOMPARE(f.profileManager.targetWeight(), 36.0);
-    }
-
-    // Editing the profile's own temperature/target (uploadProfile) makes the
-    // edited value the new default — any live override is now stale and must
-    // clear, or uploadCurrentProfile would re-apply it as a second delta.
-    void uploadProfileClearsStaleOverrides() {
-        McpTestFixture f;
-        loadDFlowProfile(f, "Test", 36.0, 93.0);
-        f.profileManager.activateBrewWithOverrides(18.0, 40.0, 95.0, "15");
-        QVERIFY(f.settings.brew()->hasTemperatureOverride());
-        QVERIFY(f.settings.brew()->hasBrewYieldOverride());
-
-        f.profileManager.uploadProfile(QVariantMap{
-            {"espresso_temperature", 94.0}, {"target_weight", 38.0}});
-
-        QVERIFY(!f.settings.brew()->hasTemperatureOverride());
-        QVERIFY(!f.settings.brew()->hasBrewYieldOverride());
-        QCOMPARE(f.profileManager.currentProfile().espressoTemperature(), 94.0);
-        QCOMPARE(f.profileManager.targetWeight(), 38.0);
     }
 
     // === The dose ladder on profile load (dose-source-precedence) ===
@@ -4142,10 +4160,15 @@ private slots:
         auto draft = f.profileManager.editorProfileDetail("try_named_b");
         const QString revision = draft.value("_sourceRevision").toString();
         draft["target_weight"] = 48.0;
+        f.settings.brew()->setTemperatureOverride(90.0);
+        f.settings.brew()->setBrewYieldOverride(50.0);
         QString reason;
         QVERIFY(!f.profileManager.commitEditorDraft("try_named_b", draft, revision,
                                                    {}, true, &reason).isEmpty());
         QVERIFY2(reason.isEmpty(), qPrintable(reason));
+        // Another profile: what was dialed on the previous one goes.
+        QVERIFY(!f.settings.brew()->hasTemperatureOverride());
+        QVERIFY(!f.settings.brew()->hasBrewYieldOverride());
 
         // Reconstruct the manager through its actual _current.json startup path.
         ProfileManager restored(&f.settings, nullptr, nullptr);

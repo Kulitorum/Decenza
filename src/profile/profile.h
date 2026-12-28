@@ -151,6 +151,10 @@ public:
     QList<double> temperaturePresets() const { return m_temperaturePresets; }
     void setTemperaturePresets(const QList<double>& presets) { m_temperaturePresets = presets; }
 
+    // Brews at `targetC` with the differences between frames kept. The presets move too:
+    // the Pressure and Flow editors rebuild the frames from them.
+    void shiftTemperatureTo(double targetC);
+
     // === Recommended Dose ===
     // The read default, shared by the member initialiser, fromJson's fallback and the
     // recipe-block promotion — which needs it to tell "the user set 18" (indistinguishable,

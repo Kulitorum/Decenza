@@ -37,3 +37,6 @@
 - [x] 3.23 Keep a dialed temperature when switching to another bag of the same bean, and keep a grind typed in Brew Settings when a bag is picked there.
 - [x] 3.24 Build and run the full suite with 3.23.
 - [x] 3.25 Check in the running app (simulator): a dialed temperature through a same-bean and a different-bean switch, from the home screen bean buttons and inside Brew Settings.
+- [x] 3.26 Move a profile's temperature presets with a saved temperature, keep only typed values when a bag is picked in Brew Settings, and range-check an MCP brew temperature sent with new steps.
+- [x] 3.27 Build and run the full suite with 3.26.
+- [x] 3.28 Check in the running app (simulator): a temperature saved to a Pressure profile and then a target weight edit, and a bag picked in Brew Settings after the grind changed elsewhere.
