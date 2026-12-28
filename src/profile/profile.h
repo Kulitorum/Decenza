@@ -128,6 +128,8 @@ public:
     // "settings_2c" = advanced (our default), "settings_2c2" = advanced with limiter
     QString profileType() const { return m_profileType; }
     void setProfileType(const QString& type) { m_profileType = type; }
+    // Pressure and Flow: the steps are generated from the profile's own numbers.
+    bool isSimple() const { return m_profileType == QLatin1String("settings_2a") || m_profileType == QLatin1String("settings_2b"); }
 
     // === Target Values ===
     double targetWeight() const { return m_targetWeight; }
@@ -137,20 +139,13 @@ public:
     void setTargetVolume(double volume) { m_targetVolume = volume; }
 
     // === Temperature Settings ===
-    // Primary espresso temperature (often mirrors first frame temp)
-    double espressoTemperature() const { return m_espressoTemperature; }
-    void setEspressoTemperature(double temp) { m_espressoTemperature = temp; }
-
-    // True when fromJson() took it from the first frame because none was stored.
-    // Not serialized.
-    bool espressoTemperatureDerived() const { return m_espressoTemperatureDerived; }
+    // The first step's: what is shown, dialed from and held between shots.
+    double espressoTemperature() const;
 
     QList<double> temperaturePresets() const { return m_temperaturePresets; }
+    // What a Pressure or Flow profile brews at: start, preinfusion, hold, decline. All four
+    // are the same with temperature stepping off.
     void setTemperaturePresets(const QList<double>& presets) { m_temperaturePresets = presets; }
-    // What a simple profile brews at: start, preinfusion, hold, decline. The stored presets
-    // count only with stepping on; without it de1app overwrites all four with
-    // espresso_temperature (profile.tcl:28-33).
-    QList<double> stepTemperatures() const;
 
     // Brews at `targetC` with the differences between frames kept. The presets move too:
     // the Pressure and Flow editors rebuild the frames from them.
@@ -482,6 +477,12 @@ private:
 #ifdef DECENZA_TESTING
     friend class tst_TclImport;
 #endif
+    static constexpr double kDefaultTemperatureC = 93.0;
+
+    // A file's four presets, completed and overridden by its espresso_temperature as de1app
+    // does when it generates the steps (profile.tcl:28-33).
+    void setStoredPresets(QList<double> presets, double espressoTemperatureC);
+
     // Frames for serialization, materializing simple (settings_2a/2b) profiles
     // that carry their frames implicitly. const-safe (no mutation of m_steps).
     QVector<ProfileFrame> materializedSteps() const;
@@ -506,9 +507,7 @@ private:
     double m_targetVolume = 0.0;
 
     // Temperature
-    double m_espressoTemperature = 93.0;
-    bool m_espressoTemperatureDerived = false;
-    QList<double> m_temperaturePresets = {88.0, 90.0, 93.0, 96.0};
+    QList<double> m_temperaturePresets = QList<double>(4, kDefaultTemperatureC);
 
     // Recommended dose
     bool m_hasRecommendedDose = false;

@@ -1968,14 +1968,8 @@ void ProfileManager::clearOverridesReplacedByEdit(const Profile& before) {
         !std::equal(steps.cbegin(), steps.cend(), before.steps().cbegin(), before.steps().cend(),
                     [&](const ProfileFrame& a, const ProfileFrame& b) { return !differs(a.temperature, b.temperature); });
     const bool weightEdited = differs(m_currentProfile.targetWeight(), before.targetWeight());
-    if (temperatureEdited) {
+    if (temperatureEdited)
         m_settings->brew()->clearTemperatureOverride();
-    } else if (m_settings->brew()->hasTemperatureOverride()) {
-        // An edit can move the brew temperature under unchanged steps. Uploads shift the
-        // steps by dialed minus brew temperature, so moving both keeps what is brewed.
-        m_settings->brew()->setTemperatureOverride(m_settings->brew()->temperatureOverride()
-            + m_currentProfile.espressoTemperature() - before.espressoTemperature());
-    }
     if (weightEdited)
         m_settings->brew()->setBrewYieldOverride(0);
     if (temperatureEdited || weightEdited)

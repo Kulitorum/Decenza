@@ -1437,7 +1437,6 @@ bool DE1Device::applyColdMaintenanceWorkaround(DE1::State state) {
 
     Profile coldProfile;
     coldProfile.setTitle(QStringLiteral("Decenza cold maintenance"));
-    coldProfile.setEspressoTemperature(1.0);
     coldProfile.setTankDesiredWaterTemperature(0.0);
     ProfileFrame frame;
     frame.name = QStringLiteral("cold");

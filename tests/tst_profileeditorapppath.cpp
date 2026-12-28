@@ -104,21 +104,15 @@ private:
     }
 
     // Compare a profile against an edit-matrix golden: every frame field that is brewed or
-    // shown, and the brew temperature. Shared by the single and the compound edits.
+    // shown. Shared by the single and the compound edits.
     static QStringList goldenDivergences(const QString& goldenText, const Profile& after) {
         QStringList fields, rows, diff;
-        double brewC = -1.0;
         for (const QString& ln : goldenText.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
             if (ln.startsWith(QLatin1String("# fields: ")))
                 fields = ln.mid(10).split(QLatin1Char('\t'));
-            else if (ln.startsWith(QLatin1String("# espresso_temperature ")))
-                brewC = ln.mid(23).toDouble();
             else if (!ln.startsWith(QLatin1Char('#')))
                 rows << ln;
         }
-        if (qAbs(after.espressoTemperature() - brewC) > 0.001)
-            diff << QStringLiteral("brew temperature: decenza %1, de1app %2")
-                    .arg(after.espressoTemperature()).arg(brewC);
         if (after.steps().size() != rows.size()) {
             diff << QStringLiteral("frame count: decenza %1, de1app %2")
                     .arg(after.steps().size()).arg(rows.size());

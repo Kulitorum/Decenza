@@ -111,17 +111,6 @@ SettingsBrew::SettingsBrew(QObject* parent)
 
 // Espresso
 
-double SettingsBrew::espressoTemperature() const {
-    return m_settings.value("espresso/temperature", 93.0).toDouble();
-}
-
-void SettingsBrew::setEspressoTemperature(double temp) {
-    if (espressoTemperature() != temp) {
-        m_settings.setValue("espresso/temperature", temp);
-        emit espressoTemperatureChanged();
-    }
-}
-
 double SettingsBrew::targetWeight() const {
     return m_settings.value("espresso/targetWeight", 36.0).toDouble();
 }

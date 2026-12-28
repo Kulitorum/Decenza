@@ -63,7 +63,6 @@ QJsonObject SettingsSerializer::exportToJson(Settings* settings, bool includeSen
 
     // Espresso settings
     QJsonObject espresso;
-    espresso["temperature"] = settings->brew()->espressoTemperature();
     espresso["targetWeight"] = settings->brew()->targetWeight();
     espresso["lastUsedRatio"] = settings->brew()->lastUsedRatio();
     espresso["doseCupTareWeight"] = settings->brew()->doseCupTareWeight();
@@ -469,7 +468,6 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
     // Espresso settings
     if (json.contains("espresso") && !excludeKeys.contains("espresso")) {
         QJsonObject espresso = json["espresso"].toObject();
-        if (espresso.contains("temperature")) settings->brew()->setEspressoTemperature(espresso["temperature"].toDouble());
         if (espresso.contains("targetWeight")) settings->brew()->setTargetWeight(espresso["targetWeight"].toDouble());
         if (espresso.contains("lastUsedRatio")) settings->brew()->setLastUsedRatio(espresso["lastUsedRatio"].toDouble());
         if (espresso.contains("doseCupTareWeight")) settings->brew()->setDoseCupTareWeight(espresso["doseCupTareWeight"].toDouble());

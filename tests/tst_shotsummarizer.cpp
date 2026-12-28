@@ -2278,18 +2278,14 @@ private slots:
 
     // Equidistant means no base. Naming one here would be a coin flip presented
     // to the user as a fact, which is the failure the whole gate exists to
-    // prevent — the six fields below are exactly the ones on which the two
-    // bundled profiles disagree, and this fixture differs from both on all six.
+    // prevent — the fields below are exactly the ones on which the two
+    // bundled profiles disagree, and this fixture differs from both on all of them.
     void dialInBase_anEquidistantProfileGetsNoBase()
     {
         const Profile user = shippedProfileEdited(
             QStringLiteral("hybrid_pour_over_espresso.json"), [](QJsonObject& o) {
                 o[QStringLiteral("title")] = QStringLiteral("Zzz Equidistant Fixture");
                 o[QStringLiteral("target_volume")] = QStringLiteral("18.0");   // 0 vs 36
-                // The AUTHORED brew temperature is its own dial-in row, separate
-                // from the frames', so it has to differ from both too or the
-                // fixture is not equidistant.
-                o[QStringLiteral("espresso_temperature")] = QStringLiteral("95.00"); // 92 vs 90
                 setOnEveryStep(o, QStringLiteral("temperature"), QStringLiteral("95.00")); // 92 vs 90
                 setOnStep(o, 0, QStringLiteral("flow"), QStringLiteral("5.00"));  // 2.00 vs 8.00
                 setOnStep(o, 1, QStringLiteral("flow"), QStringLiteral("2.50"));  // 2.20 vs 2.00
@@ -2477,7 +2473,6 @@ private slots:
             QStringLiteral("tea_portafilter_white_tea.json"), [](QJsonObject& o) {
                 o[QStringLiteral("title")] = QStringLiteral("Zzz My Tea");
                 setOnEveryStep(o, QStringLiteral("temperature"), QStringLiteral("85.00"));
-                o[QStringLiteral("espresso_temperature")] = QStringLiteral("85.00");
             });
         QVERIFY(user.isValid());
 

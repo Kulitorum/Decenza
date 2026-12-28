@@ -16,7 +16,6 @@ class SettingsBrew : public QObject {
     Q_OBJECT
 
     // Espresso
-    Q_PROPERTY(double espressoTemperature READ espressoTemperature WRITE setEspressoTemperature NOTIFY espressoTemperatureChanged FINAL)
     Q_PROPERTY(double targetWeight READ targetWeight WRITE setTargetWeight NOTIFY targetWeightChanged FINAL)
     Q_PROPERTY(double lastUsedRatio READ lastUsedRatio WRITE setLastUsedRatio NOTIFY lastUsedRatioChanged FINAL)
     // Ristretto / Normale / Lungo, for the ratioQuickSelect layout widget.
@@ -111,9 +110,6 @@ public:
     explicit SettingsBrew(QObject* parent = nullptr);
 
     // Espresso
-    double espressoTemperature() const;
-    void setEspressoTemperature(double temp);
-
     double targetWeight() const;
     void setTargetWeight(double weight);
 
@@ -363,7 +359,6 @@ public:
     void setIgnoreVolumeWithScale(bool enabled);
 
 signals:
-    void espressoTemperatureChanged();
     void targetWeightChanged();
     void lastUsedRatioChanged();
     void ratioPreset1Changed();

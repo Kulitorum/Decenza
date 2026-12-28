@@ -562,12 +562,8 @@ private slots:
 
     // === Temperature override anchor (bug fix) ===
 
-    // applyTemperatureToProfile (the "Update Profile" save path) must shift every
-    // frame by the delta from espressoTemperature — the SAME anchor as the
-    // live-brew override path — not from the first frame. Build a profile where
-    // espressoTemperature (90) differs from steps[0] (88) so the two anchors give
-    // different results, and assert the espressoTemperature anchor is used.
-    void applyTemperatureUsesEspressoTemperatureAnchor() {
+    // The file's own espresso_temperature is ignored: 90 over an 88 first step.
+    void savingATemperatureMovesEveryStepWithTheFirst() {
         McpTestFixture f;
         QJsonObject obj;
         obj["title"] = "Anchor Test";
@@ -585,17 +581,14 @@ private slots:
         }
         obj["steps"] = steps;
         f.profileManager.loadProfileFromJson(QJsonDocument(obj).toJson(QJsonDocument::Compact));
-        QCOMPARE(f.profileManager.currentProfile().espressoTemperature(), 90.0);
-        QCOMPARE(f.profileManager.currentProfile().steps()[0].temperature, 88.0);
+        QCOMPARE(f.profileManager.currentProfile().espressoTemperature(), 88.0);
 
         // Left in place, the dialed 91 would shift the upload away from the saved profile.
         f.settings.brew()->setTemperatureOverride(91.0);
-        // New temp 92 → delta = 92 - 90 = +2 (NOT 92 - 88 = +4).
         QSignalSpy changedSpy(&f.profileManager, &ProfileManager::currentProfileChanged);
         f.profileManager.applyTemperatureToProfile(92.0);
-        QCOMPARE(f.profileManager.currentProfile().espressoTemperature(), 92.0);
-        QCOMPARE(f.profileManager.currentProfile().steps()[0].temperature, 90.0);  // 88 + 2
-        QCOMPARE(f.profileManager.currentProfile().steps()[1].temperature, 95.0);  // 93 + 2
+        QCOMPARE(f.profileManager.currentProfile().steps()[0].temperature, 92.0);
+        QCOMPARE(f.profileManager.currentProfile().steps()[1].temperature, 97.0);
         QVERIFY(changedSpy.count() >= 1);  // QML bindings depend on this signal
         QVERIFY(!f.settings.brew()->hasTemperatureOverride());
     }
@@ -2704,7 +2697,6 @@ private slots:
         QCOMPARE(f.profileManager.getGroupTemperature(), 90.0);
         QCOMPARE(f.profileManager.targetWeight(), 42.0);
 
-        // The brew temperature follows the first step, as in de1app's step editor.
         QVariantMap first = steps.first().toMap();
         first["temperature"] = 88.0;
         steps.first() = first;
@@ -2713,13 +2705,13 @@ private slots:
         QCOMPARE(f.profileManager.getGroupTemperature(), 88.0);
     }
 
-    // Both ship a brew temperature that differs from the fill's: 86/88 and 95/93.
+    // Both files store an espresso_temperature other than the first step's: 86/88 and 95/93.
     void aDialedTemperatureSurvivesAPluginEditorEdit_data() {
         QTest::addColumn<QString>("file");
         QTest::addColumn<double>("afterFlowEditC");
         QTest::addColumn<double>("afterFillEditC");
         QTest::newRow("D-Flow") << "d_flow_default" << 88.0 << 90.0;
-        QTest::newRow("A-Flow") << "a_flow_default_medium" << 95.0 << 95.0;
+        QTest::newRow("A-Flow") << "a_flow_default_medium" << 93.0 << 90.0;
     }
     void aDialedTemperatureSurvivesAPluginEditorEdit() {
         QFETCH(QString, file);
@@ -5790,7 +5782,7 @@ private slots:
             QStringLiteral("targetWeight"),    QStringLiteral("targetVolume"),
             QStringLiteral("maximumPressure"), QStringLiteral("maximumFlow"),
             QStringLiteral("minimumPressure"), QStringLiteral("tankTemperature"),
-            QStringLiteral("espressoTemperature"), QStringLiteral("recommendedDose"),
+            QStringLiteral("recommendedDose"),
             QStringLiteral("temperature"),     QStringLiteral("pressure"),
             QStringLiteral("flow"),            QStringLiteral("volume"),
             QStringLiteral("exitPressureOver"), QStringLiteral("exitPressureUnder"),

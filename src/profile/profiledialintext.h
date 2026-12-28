@@ -25,7 +25,6 @@ inline const QVector<Entry>& entries()
         { "maximumFlow",         "profilediff.field.maximumFlow",         "Flow limit" },
         { "minimumPressure",     "profilediff.field.minimumPressure",     "Minimum pressure" },
         { "tankTemperature",     "profilediff.field.tankTemperature",     "Tank preheat" },
-        { "espressoTemperature", "profilediff.field.espressoTemperature", "Brew temperature" },
         { "recommendedDose",     "profilediff.field.recommendedDose",     "Dose" },
         { "temperature",         "profilediff.field.temperature",         "Temperature" },
         { "pressure",            "profilediff.field.pressure",            "Pressure" },
