@@ -1,0 +1,38 @@
+## ADDED Requirements
+
+### Requirement: The brew temperature follows the plugin's rule
+An editor edit that rebuilds the frames SHALL set a D-Flow profile's brew temperature to its fill temperature, as `update_D-Flow` does, and SHALL leave an A-Flow profile's brew temperature unchanged, as `update_A-Flow` does.
+
+#### Scenario: Editing the flow of D-Flow / default
+- **WHEN** the pour flow of D-Flow / default is changed, whose brew temperature is 86 and fill temperature 88
+- **THEN** its brew temperature is 88
+
+#### Scenario: Editing the fill temperature of A-Flow / default-medium
+- **WHEN** the fill temperature of A-Flow / default-medium is changed from 93 to 90
+- **THEN** its brew temperature is still 95
+
+#### Scenario: Editing a step of an advanced profile
+- **WHEN** any step of a profile is changed in the step editor
+- **THEN** the profile's brew temperature is its first step's, as in de1app's step editor
+
+### Requirement: An edit keeps everything the plugin does not write
+A D-Flow or A-Flow edit SHALL keep each step's name, popup message, exit condition, pump, transition, sensor and limiter range, and every other field the plugin's `update_*` does not assign. The parity suite SHALL compare every step field and the brew temperature on customised profiles as well as stock ones.
+
+#### Scenario: Customised fill step
+- **WHEN** a D-Flow profile's fill step was renamed and its exit condition turned off, and its pour flow is then changed
+- **THEN** the fill step keeps its name and still has no exit condition
+
+#### Scenario: Popup messages on a stock A-Flow profile
+- **WHEN** any value of A-Flow / default-medium is changed
+- **THEN** its steps keep the popup messages it shipped with
+
+### Requirement: A stored brew temperature is authoritative
+Loading SHALL keep a profile's stored brew temperature even when it lies outside its steps' temperatures. Only a profile that stores none SHALL take its first step's.
+
+#### Scenario: Stored 93 with cooler steps
+- **WHEN** a profile storing a brew temperature of 93 with every step at 88 is loaded
+- **THEN** its brew temperature is 93
+
+#### Scenario: Visualizer download
+- **WHEN** a profile without a brew temperature is loaded
+- **THEN** its brew temperature is its first step's

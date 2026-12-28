@@ -652,16 +652,6 @@ private:
     // this, since targetWeight() reads them.
     void syncMachineStateToCurrentProfile();
 
-    // Rewrite a just-loaded profile in the canonical encoding, but only where that
-    // is provably lossless. Runs on load rather than as a one-time migration: the
-    // user can drop a profile into the folder at any time, so a pass that completes
-    // would miss every later arrival. `filePath` empty means the ProfileStorage
-    // tier; its concrete file is resolved and written directly.
-    // Built-in profiles are never passed here — `:/profiles/` is a read-only resource.
-    void upgradeStoredEncoding(const QString& resolvedName,
-                               const QString& filePath,
-                               const Profile& loaded);
-
     // Reset brew overrides for a freshly loaded profile. After startup: clears the
     // temperature and an absolute yield, and a ratio when the beverage group
     // changes; a maintenance profile clears nothing. During startup, persisted
@@ -679,19 +669,6 @@ private:
     void applyRecommendedDoseIfProfileOwnsIt();
     void ensureProfileFolders();
 
-    enum class WriteBack { Written, Refused, Failed, NotWritable };
-
-    // Rewrites a profile over whichever stored copy it came from, but ONLY when
-    // re-serializing it loses nothing. It reads the "before" bytes from the SAME
-    // place the write will land, so the audit and the write cannot diverge. An
-    // unreadable "before" is a REFUSAL, not a clean audit.
-    //
-    // `excludedKey` is dropped from both sides for a repair whose whole purpose is to
-    // change one key. Refusal detail lands in *parityOut so each caller keeps its own
-    // wording and log level.
-    WriteBack writeProfileBackIfLossless(const QString& resolvedName, const QString& filePath,
-                                         bool preferStorage, const Profile& profile,
-                                         const QString& excludedKey, QStringList* parityOut);
     void createNewProfileWithEditorType(EditorType type, const QString& title);
     QString profilesPath() const;
     QString userProfilesPath() const;

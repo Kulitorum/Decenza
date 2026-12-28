@@ -40,3 +40,9 @@
 - [x] 3.26 Move a profile's temperature presets with a saved temperature, keep only typed values when a bag is picked in Brew Settings, and range-check an MCP brew temperature sent with new steps.
 - [x] 3.27 Build and run the full suite with 3.26.
 - [x] 3.28 Check in the running app (simulator): a temperature saved to a Pressure profile and then a target weight edit, and a bag picked in Brew Settings after the grind changed elsewhere.
+- [x] 3.29 Read a simple profile's step temperatures from one place, so an editor edit keeps the temperature of a file saved with old presets, and use one rule for every pick, save and Clear in Brew Settings.
+- [x] 3.30 Set the brew temperature on a D-Flow or A-Flow edit as each plugin does, and keep a dialed temperature through an edit that changes no step's temperature.
+- [x] 3.31 Compare every step field and the brew temperature against the real plugin code, on customised profiles too, and keep every field the plugins do not write. Halve the ramp time as A-Flow's Ramp Down switch does (7 s to 3 s).
+- [x] 3.32 Stop rewriting profile files at load: keep a stored brew temperature as it is, and leave an old encoding or recipe block in the file until the user saves.
+- [x] 3.33 Build and run the full suite with 3.29 to 3.32.
+- [x] 3.34 Check in the running app (simulator): a profile, bag, equipment pick and Clear inside Brew Settings, a target weight edit on a Pressure profile saved with old presets, and a flow edit on D-Flow / default and A-Flow / default-medium with a dialed temperature.

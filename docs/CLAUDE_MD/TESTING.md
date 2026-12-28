@@ -629,8 +629,8 @@ the derived one — asserted as an exact fixed point, so the allowance cannot ma
 
 | Gate | Question | Oracle | Regenerate |
 |---|---|---|---|
-| **Edit matrix** — `editMatrixMatchesDe1app` (99 cases) | every plugin parameter × every stock profile, one edit, through `ProfileManager`'s `Q_INVOKABLE`s | the plugins' own `prep` + `update_*`, extracted verbatim and evaluated | `python3 tools/gen_edit_matrix.py <de1plus-dir>` |
-| **Compound edit** — `compoundEditMatchesDe1app` (8) | two successive saves, so the second `prep` re-derives from the frames the first wrote | same, one `prep`→`update` cycle per pair | same script |
+| **Edit matrix** — `editMatrixMatchesDe1app` (125 cases) | every plugin parameter × every stock profile and one customised one per editor, one edit, comparing every step field and the brew temperature, through `ProfileManager`'s `Q_INVOKABLE`s | the plugins' own `prep` + `update_*`, extracted verbatim and evaluated | `python3 tools/gen_edit_matrix.py <de1plus-dir>` |
+| **Compound edit** — `compoundEditMatchesDe1app` (10) | two successive saves, so the second `prep` re-derives from the frames the first wrote | same, one `prep`→`update` cycle per pair | same script |
 | **Byte parity** — `everyDe1appProfilePacksIdentically`, `everyDe1appProfileSurvivesASaveCycle` (89 each) | do all de1app stock profiles reach the machine as identical bytes, on load and after a save cycle | de1app's real `de1_packed_shot` | `python3 tools/gen_de1app_pack_corpus.py <de1plus-dir>` |
 
 The byte gates are the **regression guard for everything outside the D-Flow and A-Flow editors.** About 80

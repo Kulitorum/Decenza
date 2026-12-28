@@ -289,7 +289,8 @@ private slots:
         QCOMPARE(f.profileManager.currentProfile().steps().first().temperature, frameC + 2.0);
         QVERIFY(f.callTool("profiles_edit_params", {{"espresso_temperature", 300.0}}).contains("error"));
         const QJsonValue steps = f.callTool("profiles_get_params", {})["steps"];
-        QVERIFY(f.callTool("profiles_edit_params", {{"espresso_temperature", 300.0}, {"steps", steps}}).contains("error"));
+        QVERIFY(f.callTool("profiles_edit_params", {{"espresso_temperature", 300.0}, {"steps", steps}})["error"]
+                    .toString().contains("espresso_temperature"));
         QCOMPARE(f.profileManager.currentProfile().espressoTemperature(), profileC + 2.0);
 
         result = f.callTool("profiles_edit_params", {{"pourFlow", 2.0}});

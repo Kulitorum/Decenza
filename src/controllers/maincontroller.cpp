@@ -1602,8 +1602,7 @@ void MainController::setupRecipeConnections() {
                 m_profileManager->currentProfile().title()))
             deactivateRecipe();
         if (loaded) {
-            // Reloading the recipe's own profile, or editing a value the recipe
-            // sets, dropped an override but kept the recipe active.
+            // The load or edit dropped an override: arm the recipe's again, else the bag's.
             m_brewBaseline->profileLoaded();
         } else {
             // Back from a cleaning run, which a new bag or recipe waited out.

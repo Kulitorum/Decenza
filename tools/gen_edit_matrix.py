@@ -57,15 +57,19 @@ COMPOUND = {
 
 AFLOW_ONLY = [
     ("rampTime",          "Aflow_ramp_updown_seconds", "7"),
+    ("rampTimeZero",      "Aflow_ramp_updown_seconds", "0"),
     ("rampDownEnabled",   "ramp_down_enabled",         "1"),
-    ("rampDownDisabled",  "ramp_down_enabled",         "0"),
-    ("flowExtractionUp",  "flow_extraction_up",        "1"),
     ("flowExtractionOff", "flow_extraction_up",        "0"),
     ("secondFillEnabled", "2nd_fill_step",             "1"),
+]
+# The customised profile already holds these, and the plugin's switches only flip.
+AFLOW_STOCK_ONLY = [
+    ("rampDownDisabled",  "ramp_down_enabled",         "0"),
+    ("flowExtractionUp",  "flow_extraction_up",        "1"),
     ("secondFillOff",     "2nd_fill_step",             "0"),
 ]
 
-FIELDS = ["name", "temperature", "pressure", "flow", "seconds", "volume", "weight",
+FIELDS = ["name", "popup", "temperature", "pressure", "flow", "seconds", "volume", "weight",
           "max_flow_or_pressure", "max_flow_or_pressure_range", "exit_if", "exit_type",
           "exit_pressure_over", "exit_pressure_under", "exit_flow_over", "exit_flow_under",
           "pump", "transition", "sensor"]
@@ -128,6 +132,12 @@ def main():
                         os.path.join(REPO, "tests/data/de1app_profiles",
                                      "A-Flow____default-%s.tcl" % n),
                         aflow_src, "A-Flow____default-%s" % n))
+    # Every field no update_* names differs from the stock profiles', which all carry the
+    # values Decenza generates and so cannot show one being overwritten.
+    targets.append(("aflow", "A-Flow", os.path.join(OUT, "A-Flow____custom.tcl"),
+                    aflow_src, "A-Flow____custom"))
+    targets.append(("dflow", "D-Flow", os.path.join(OUT, "D-Flow____custom.tcl"),
+                    dflow_src, "D-Flow____custom"))
     for n in ["default", "Q", "La_Pavoni"]:
         targets.append(("dflow", "D-Flow",
                         os.path.join(REPO, "tests/data/dflow_plugin_profiles",
@@ -140,6 +150,8 @@ def main():
         edits = [(k, g.format(p=prefix), v) for k, g, v in SHARED]
         if kind == "aflow":
             edits += AFLOW_ONLY
+            if not base.endswith("____custom"):
+                edits += AFLOW_STOCK_ONLY
 
         runs = [(key, [glob, val]) for key, glob, val in edits]
         ckey, cpairs = COMPOUND[kind]
@@ -154,13 +166,13 @@ def main():
                 failed += 1
                 continue
 
-            lines = []
-            for ln in res.stdout.strip().splitlines():
-                idx, f = parse_frame(ln)
-                lines.append("%s\t%s" % (idx, "\t".join(f.get(k, "") for k in FIELDS)))
+            brew, *rows = res.stdout.strip().splitlines()
+            frames = [parse_frame(ln) for ln in rows]
+            lines = ["%s\t%s" % (idx, "\t".join(f.get(k, "") for k in FIELDS)) for idx, f in frames]
             with open(os.path.join(OUT, "%s__%s.txt" % (base, key)), "w") as fh:
                 fh.write("# fields: idx\t" + "\t".join(FIELDS) + "\n")
                 fh.write("# edit: %s -> %s\n" % (key, " ".join(argv)))
+                fh.write("# %s\n" % brew)
                 fh.write("\n".join(lines) + "\n")
             written += 1
 

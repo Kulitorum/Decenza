@@ -6,14 +6,6 @@
 // that is provably correct in isolation can still be handed wrong parameters by
 // the layer above it, and only this file sees that.
 //
-// (This header used to describe two specific mechanisms — the issue #331
-// volume/exitWeight restore, and an editorType repair in
-// getOrConvertProfileParams. Both were replaced during this same change: the
-// restore is now Profile::restoreFieldsThePluginNeverWrites, which works by
-// frame ROLE across ten fields, and the editorType repair is gone entirely
-// because prepDFlow/prepAFlow set it themselves. Left as a note because the
-// stale version survived a review pass and a targeted instruction to check it.)
-//
 // This file therefore drives the
 // two Q_INVOKABLEs QML actually binds and nothing else:
 //
@@ -31,6 +23,7 @@
 // header for provenance and the decentespresso/de1app#350 caveat).
 
 #include <QtTest>
+#include <QLoggingCategory>
 #include <QFile>
 #include <QTextStream>
 #include <QJsonDocument>
@@ -117,44 +110,42 @@ private:
             QString::fromUtf8(QJsonDocument(p.toJsonObject()).toJson(QJsonDocument::Compact)));
     }
 
-    // Compare frames against an edit-matrix golden. Shared by the single-edit
-    // matrix and the compound-edit test so the two cannot drift apart in what
-    // they consider a match.
-    static QStringList goldenDivergences(const QString& goldenText,
-                                         const QList<ProfileFrame>& after) {
-        // Golden layout: two '#' header lines, then idx + tab-separated FIELDS.
-        QStringList wantRows;
-        for (const QString& ln : goldenText.split(QLatin1Char('\n'), Qt::SkipEmptyParts))
-            if (!ln.startsWith(QLatin1Char('#'))) wantRows << ln;
-
-        QStringList diff;
-        if (after.size() != wantRows.size()) {
+    // Compare a profile against an edit-matrix golden: every frame field that is brewed or
+    // shown, and the brew temperature. Shared by the single and the compound edits.
+    static QStringList goldenDivergences(const QString& goldenText, const Profile& after) {
+        QStringList fields, rows, diff;
+        double brewC = -1.0;
+        for (const QString& ln : goldenText.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+            if (ln.startsWith(QLatin1String("# fields: ")))
+                fields = ln.mid(10).split(QLatin1Char('\t'));
+            else if (ln.startsWith(QLatin1String("# espresso_temperature ")))
+                brewC = ln.mid(23).toDouble();
+            else if (!ln.startsWith(QLatin1Char('#')))
+                rows << ln;
+        }
+        if (qAbs(after.espressoTemperature() - brewC) > 0.001)
+            diff << QStringLiteral("brew temperature: decenza %1, de1app %2")
+                    .arg(after.espressoTemperature()).arg(brewC);
+        if (after.steps().size() != rows.size()) {
             diff << QStringLiteral("frame count: decenza %1, de1app %2")
-                    .arg(after.size()).arg(wantRows.size());
+                    .arg(after.steps().size()).arg(rows.size());
             return diff;
         }
-        for (qsizetype i = 0; i < after.size(); ++i) {
-            const QStringList w = wantRows[i].split(QLatin1Char('\t'));
-            if (w.size() < 8) continue;
-            const ProfileFrame& g = after[i];
-            // Columns per gen_edit_matrix.py FIELDS, offset by the idx column.
-            auto col = [&](int c) { return w[c].toDouble(); };
-            auto cmp = [&](const char* what, double got, double want) {
-                if (qAbs(got - want) >= 0.05)
-                    diff << QStringLiteral("frame %1 (%2) %3: decenza %4, de1app %5")
-                            .arg(i).arg(g.name, QString::fromLatin1(what))
-                            .arg(got).arg(want);
-            };
-            if (g.name != w[1])
-                diff << QStringLiteral("frame %1 name: decenza %2, de1app %3")
-                        .arg(i).arg(g.name, w[1]);
-            cmp("temperature", g.temperature, col(2));
-            cmp("pressure",    g.pressure,    col(3));
-            cmp("flow",        g.flow,        col(4));
-            cmp("seconds",     g.seconds,     col(5));
-            cmp("volume",      g.volume,      col(6));
-            cmp("weight",      g.exitWeight,  col(7));
-            cmp("limiter",     g.maxFlowOrPressure, col(8));
+        for (qsizetype i = 0; i < rows.size(); ++i) {
+            const QStringList values = rows[i].split(QLatin1Char('\t'));
+            QStringList tcl;
+            for (qsizetype k = 1; k < fields.size(); ++k)
+                tcl << QStringLiteral("%1 {%2}").arg(fields[k], values.value(k));
+            const QVariantMap want =
+                ProfileFrame::fromTclList(tcl.join(QLatin1Char(' '))).toJson().toVariantMap();
+            const QVariantMap got = after.steps()[i].toJson().toVariantMap();
+            QStringList keys = want.keys() + got.keys();
+            keys.removeDuplicates();
+            for (const QString& key : std::as_const(keys))
+                if (got.value(key) != want.value(key))
+                    diff << QStringLiteral("frame %1 %2: decenza %3, de1app %4").arg(i).arg(key,
+                        QString::fromUtf8(QJsonDocument::fromVariant(QVariantList{got.value(key)}).toJson(QJsonDocument::Compact)),
+                        QString::fromUtf8(QJsonDocument::fromVariant(QVariantList{want.value(key)}).toJson(QJsonDocument::Compact)));
         }
         return diff;
     }
@@ -162,11 +153,18 @@ private:
     static QString aflow(const QString& name) {
         return QStringLiteral(DE1APP_PROFILES_PATH) + "/A-Flow____default-" + name + ".tcl";
     }
+    static QString custom(const QString& editor) {
+        return QStringLiteral(EDIT_MATRIX_PATH) + "/" + editor + "____custom.tcl";
+    }
     static QString dflow(const QString& name) {
         return QStringLiteral(DFLOW_PLUGIN_PROFILES_PATH) + "/D-Flow____" + name + ".tcl";
     }
 
 private slots:
+    // The edit matrix's debug lines alone pass Qt Test's 2000-message cap. Warnings stay on.
+    void initTestCase() {
+        QLoggingCategory::setFilterRules(QStringLiteral("default.debug=false"));
+    }
     void init() { QTest::failOnWarning(); }
 
     // ==================================================================
@@ -420,22 +418,32 @@ private slots:
         };
         const QList<Edit> aflowOnly = {
             {"rampTime",          "rampTime",          7.0},
+            {"rampTimeZero",      "rampTime",          0.0},
             {"rampDownEnabled",   "rampDownEnabled",   true},
-            {"rampDownDisabled",  "rampDownEnabled",   false},
-            {"flowExtractionUp",  "flowExtractionUp",  true},
             {"flowExtractionOff", "flowExtractionUp",  false},
             {"secondFillEnabled", "secondFillEnabled", true},
+        };
+        // The customised profile already holds these, and the plugin's switches only flip.
+        const QList<Edit> aflowStockOnly = {
+            {"rampDownDisabled",  "rampDownEnabled",   false},
+            {"flowExtractionUp",  "flowExtractionUp",  true},
             {"secondFillOff",     "secondFillEnabled", false},
         };
 
         for (const char* n : {"dark", "light", "like-dflow", "medium", "very-dark"}) {
             const QString base = QStringLiteral("A-Flow____default-%1").arg(n);
-            for (const Edit& e : shared + aflowOnly)
+            for (const Edit& e : shared + aflowOnly + aflowStockOnly)
                 QTest::newRow(qPrintable(QStringLiteral("%1 %2").arg(n, e.key)))
                     << QStringLiteral("%1__%2").arg(base, e.key)
                     << aflow(QString::fromLatin1(n))
                     << QString::fromLatin1(e.param) << e.value;
         }
+        // The customised pair, which show a field being overwritten that no stock profile can.
+        for (const QString& editor : {QStringLiteral("A-Flow"), QStringLiteral("D-Flow")})
+            for (const Edit& e : editor == QLatin1String("A-Flow") ? shared + aflowOnly : shared)
+                QTest::newRow(qPrintable(QStringLiteral("custom %1 %2").arg(editor, e.key)))
+                    << QStringLiteral("%1____custom__%2").arg(editor, e.key)
+                    << custom(editor) << QString::fromLatin1(e.param) << e.value;
         for (const char* n : {"default", "Q", "La_Pavoni"}) {
             const QString base = QStringLiteral("D-Flow____%1").arg(n);
             for (const Edit& e : shared)
@@ -464,7 +472,7 @@ private slots:
         f.profileManager.uploadProfileFromParams(params);
 
         const QStringList diff =
-            goldenDivergences(goldenText, f.profileManager.currentProfile().steps());
+            goldenDivergences(goldenText, f.profileManager.currentProfile());
 
         ++s_matrixRows;
         s_matrixFieldDiffs += int(diff.size());
@@ -490,6 +498,9 @@ private slots:
             QTest::newRow(qPrintable(QStringLiteral("D %1").arg(n)))
                 << QStringLiteral("D-Flow____%1__compound").arg(n)
                 << dflow(QString::fromLatin1(n));
+        for (const QString& editor : {QStringLiteral("A-Flow"), QStringLiteral("D-Flow")})
+            QTest::newRow(qPrintable(QStringLiteral("custom %1").arg(editor)))
+                << editor + QStringLiteral("____custom__compound") << custom(editor);
     }
 
     void compoundEditMatchesDe1app() {
@@ -534,7 +545,7 @@ private slots:
         }
 
         const QStringList diff =
-            goldenDivergences(goldenText, f.profileManager.currentProfile().steps());
+            goldenDivergences(goldenText, f.profileManager.currentProfile());
         QVERIFY2(diff.isEmpty(),
                  qPrintable(QStringLiteral("%1 — two successive saves:\n  %2")
                             .arg(golden, diff.mid(0, 12).join(QStringLiteral("\n  ")))));
@@ -576,7 +587,7 @@ private slots:
         // frames the plugin's own prep + update_* produce. Do not raise this.
         constexpr int kMatrixFieldDiffBaseline = 0;
 
-        QCOMPARE(s_matrixRows, 99);
+        QCOMPARE(s_matrixRows, 125);
         QVERIFY2(s_matrixFieldDiffs == kMatrixFieldDiffBaseline,
                  qPrintable(QStringLiteral(
                      "edit matrix: %1 differing fields across %2 rows, baseline says %3. %4")

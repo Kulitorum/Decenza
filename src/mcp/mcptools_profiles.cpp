@@ -421,7 +421,7 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
                 {"tempDecline", QJsonObject{{"type", "number"}, {"description", "Decline temperature (Celsius)"}}},
                 {"title", QJsonObject{{"type", "string"}, {"description", "Profile title (advanced editor only)"}}},
                 {"author", QJsonObject{{"type", "string"}, {"description", "Profile author (advanced editor only)"}}},
-                {"espresso_temperature", QJsonObject{{"type", "number"}, {"description", "Advanced: brew temperature (Celsius). Shifts every frame unless 'steps' is sent"}}},
+                {"espresso_temperature", QJsonObject{{"type", "number"}, {"description", "Advanced: brew temperature (Celsius). Shifts every frame; if 'steps' change, the first one's is used"}}},
                 {"target_weight", QJsonObject{{"type", "number"}, {"description", "Advanced: target weight (grams)"}}},
                 {"target_volume", QJsonObject{{"type", "number"}, {"description", "Advanced: target volume (mL)"}}},
                 {"notes", QJsonObject{{"type", "string"}, {"description", "Advanced: profile notes text"}}},
@@ -459,9 +459,8 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
                 }
             }
 
-            // espressoTemperature is Brew Settings' Update Profile and must come alone:
-            // with other keys the params path below rebuilds Pressure/Flow frames from
-            // temperature params the shift never touched, undoing it.
+            // espressoTemperature is Brew Settings' Update Profile and must come alone: it
+            // saves to disk at once, where the other keys wait for profiles_save.
             if (remaining.contains(QStringLiteral("espressoTemperature"))) {
                 const QJsonValue raw = remaining.value(QStringLiteral("espressoTemperature"));
                 if (remaining.size() > 1 || !retiredKeys.isEmpty()) {

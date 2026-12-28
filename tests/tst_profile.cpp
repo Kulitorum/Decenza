@@ -276,59 +276,15 @@ private slots:
         Profile p = Profile::fromJson(QJsonDocument(
             makeTempProfileJson(/*includeScalar=*/false, 0.0, {84.0, 79.0, 52.0})));
         QCOMPARE(p.espressoTemperature(), 84.0);
-        QVERIFY(p.espressoTemperatureHealed());
+        QVERIFY(p.espressoTemperatureDerived());
     }
 
-    void espressoTemperatureLeakedDefaultIsRepaired() {
-        // An already-stored victim of the import bug: espresso_temperature is the
-        // bare 93.0 default sitting above an 84/79/52 profile. Re-derived from the
-        // first frame on load so it can be repaired on disk once.
+    void aStoredEspressoTemperatureIsAuthoritative() {
+        // Away from every frame, and equal to the 93.0 default of a missing one.
         Profile p = Profile::fromJson(QJsonDocument(
-            makeTempProfileJson(/*includeScalar=*/true, 93.0, {84.0, 79.0, 52.0})));
-        QCOMPARE(p.espressoTemperature(), 84.0);
-        QVERIFY(p.espressoTemperatureHealed());
-    }
-
-    void espressoTemperatureAuthoredAboveFramesIsAuthoritative() {
-        // Authored divergence (NOT the 93.0 default): a cool preheat frame paired
-        // with a hotter scalar. Even above the frame range it must be left alone —
-        // the semantic PR Kulitorum/Decenza#961 locked in. Only the exact-93.0-default fingerprint heals.
-        Profile p = Profile::fromJson(QJsonDocument(
-            makeTempProfileJson(/*includeScalar=*/true, 90.0, {88.0, 88.0})));
-        QCOMPARE(p.espressoTemperature(), 90.0);
-        QVERIFY(!p.espressoTemperatureHealed());
-    }
-
-    void espressoTemperatureDefaultWithinFramesIsKept() {
-        // A genuine 93°C profile: scalar is 93.0 but the frames actually reach it,
-        // so it is in range and must NOT be treated as a leaked default.
-        Profile p = Profile::fromJson(QJsonDocument(
-            makeTempProfileJson(/*includeScalar=*/true, 93.0, {90.0, 93.0, 91.0})));
+            makeTempProfileJson(/*includeScalar=*/true, 93.0, {88.0, 88.0})));
         QCOMPARE(p.espressoTemperature(), 93.0);
-        QVERIFY(!p.espressoTemperatureHealed());
-    }
-
-    void espressoTemperatureStringEncodedDefaultIsRepaired() {
-        // de1app/Visualizer serialize numbers as strings. A leaked "93.00" default
-        // must still be recognised and repaired after jsonToDouble parses it.
-        QJsonObject obj = makeTempProfileJson(/*includeScalar=*/false, 0.0, {84.0, 79.0, 52.0});
-        obj["espresso_temperature"] = QString("93.00");
-        Profile p = Profile::fromJson(QJsonDocument(obj));
-        QCOMPARE(p.espressoTemperature(), 84.0);
-        QVERIFY(p.espressoTemperatureHealed());
-    }
-
-    void espressoTemperatureRepairRoundTripDoesNotReheal() {
-        // The "repaired once" contract: a healed profile, serialized via toJson and
-        // reparsed, comes back with the key present and in range — so it must NOT
-        // heal again (no infinite re-write loop on disk).
-        Profile healed = Profile::fromJson(QJsonDocument(
-            makeTempProfileJson(/*includeScalar=*/true, 93.0, {84.0, 79.0, 52.0})));
-        QVERIFY(healed.espressoTemperatureHealed());
-
-        Profile reloaded = Profile::fromJson(healed.toJson());
-        QCOMPARE(reloaded.espressoTemperature(), 84.0);
-        QVERIFY(!reloaded.espressoTemperatureHealed());
+        QVERIFY(!p.espressoTemperatureDerived());
     }
 
     // ===== Nested exit conditions (de1app v2 format) =====
@@ -2354,28 +2310,23 @@ private slots:
         QCOMPARE(rows.first().frameIndex, -1);
     }
 
-    // fromJson repairs a leaked 93.0 `espresso_temperature` by re-deriving it
-    // from the first frame, and flags that it did. A repaired value was never
-    // authored, so a difference against it describes OUR repair — the user
-    // would be told they changed a brew temperature they never touched.
-    void dialInDeltas_aHealedBrewTemperatureIsNotReportedAsAnEdit()
+    // fromJson takes a missing brew temperature from the first frame, so a difference
+    // against it is not an edit the user made.
+    void dialInDeltas_aDerivedBrewTemperatureIsNotReportedAsAnEdit()
     {
         QJsonObject o = makeShapeProfile().toJson().object();
-        // 93.0 exactly, and outside the frames' 92.0 — the leaked-default
-        // fingerprint fromJson heals.
-        o[QStringLiteral("espresso_temperature")] = QStringLiteral("93.00");
-        const Profile healed = Profile::fromJson(QJsonDocument(o));
-        QVERIFY2(healed.espressoTemperatureHealed(),
-                 "fixture precondition: this JSON must trip the heal, or the test cannot fail");
-        QCOMPARE(healed.espressoTemperature(), 92.0);
+        o.remove(QStringLiteral("espresso_temperature"));
+        const Profile derived = Profile::fromJson(QJsonDocument(o));
+        QVERIFY(derived.espressoTemperatureDerived());
+        QCOMPARE(derived.espressoTemperature(), 92.0);
 
         Profile authored = makeShapeProfile();
         authored.setEspressoTemperature(85.0);
-        QVERIFY(!authored.espressoTemperatureHealed());
+        QVERIFY(!authored.espressoTemperatureDerived());
 
         // 7 °C apart, and silent — because one side of the comparison is ours.
-        QVERIFY(Profile::dialInDeltas(healed, authored).isEmpty());
-        QVERIFY(Profile::dialInDeltas(authored, healed).isEmpty());
+        QVERIFY(Profile::dialInDeltas(derived, authored).isEmpty());
+        QVERIFY(Profile::dialInDeltas(authored, derived).isEmpty());
     }
 
     // The limiter is a max FLOW on a pressure-driven frame and a max PRESSURE on

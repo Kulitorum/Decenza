@@ -327,49 +327,6 @@ private slots:
         return p;
     }
 
-    // === strip-on-load: the block must not survive on disk ===
-
-    void loadStripsAndPersistsAStoredBlock() {
-        // Covers every profile that arrives with a block — an import, a share code,
-        // a SAF sync, a restored backup. Dropping the block in memory alone would leave it on disk forever
-        // on a profile the user never re-saves.
-        clearTestProfileStore();
-        McpTestFixture f;
-        const QString dir = f.profileManager.userProfilesPath();
-        const QString path = dir + "/late_arrival.json";
-
-        QJsonObject p = makeDFlowJson("D-Flow / Late Arrival");
-        p["recipe"] = QJsonObject{{"editorType", "dflow"}, {"dose", 19.5}};
-        QFile out(path);
-        QVERIFY(out.open(QIODevice::WriteOnly));
-        out.write(QJsonDocument(p).toJson());
-        out.close();
-
-        f.profileManager.refreshProfiles();
-        f.profileManager.loadProfile("late_arrival");
-
-        QFile back(path);
-        QVERIFY(back.open(QIODevice::ReadOnly));
-        const QByteArray afterFirst = back.readAll();
-        back.close();
-        const QJsonObject stripped = QJsonDocument::fromJson(afterFirst).object();
-
-        QVERIFY2(!stripped.contains("recipe"),
-                 "the block was only dropped in memory — it survives on disk");
-        QVERIFY2(stripped.value("has_recommended_dose").toBool(false),
-                 "the dose went with the block instead of being promoted");
-        QCOMPARE(stripped.value("recommended_dose").toVariant().toDouble(), 19.5);
-
-        // Second load must not rewrite: there is no longer a block to strip.
-        f.profileManager.loadProfile("late_arrival");
-        QFile again(path);
-        QVERIFY(again.open(QIODevice::ReadOnly));
-        const QByteArray afterSecond = again.readAll();
-        again.close();
-        QFile::remove(path);
-        QCOMPARE(afterFirst, afterSecond);
-    }
-
     // === no-op-save guard ===
 
     void uneditedSaveLeavesDFlowFramesUntouched() {
@@ -621,7 +578,7 @@ private slots:
         QJsonObject obj;
         obj["title"] = "Anchor Test";
         obj["legacy_profile_type"] = "settings_2c";
-        obj["espresso_temperature"] = 90.0;  // in [88,93] range → not healed
+        obj["espresso_temperature"] = 90.0;
         QJsonArray steps;
         for (double t : {88.0, 93.0}) {
             QJsonObject fr;
@@ -782,8 +739,7 @@ private slots:
     }
 
     // The Pressure editor rebuilds the frames from the presets, so a saved temperature that
-    // left them behind came undone on the next edit. An edit replaces only the session
-    // value it changed.
+    // left them behind came undone on the next edit.
     void aSavedTemperatureSurvivesAPressureEditorEdit() {
         McpTestFixture f;
         const QJsonObject obj{{"title", "Presets"}, {"legacy_profile_type", "settings_2a"},
@@ -804,12 +760,37 @@ private slots:
         QCOMPARE(lastFrameC(), 90.0);
         QCOMPARE(f.profileManager.getGroupTemperature(), 94.0);
         QCOMPARE(f.profileManager.targetWeight(), 40.0);
+    }
 
-        f.settings.brew()->setBrewYieldOverride(42.0);
-        params["tempStart"] = 91.0;
+    // Files already on disk whose presets were left behind.
+    void aPressureEditorEditKeepsTheTemperatureOfAProfileWithOldPresets_data() {
+        QTest::addColumn<bool>("stepping");
+        QTest::addColumn<double>("lastFrameC");
+        QTest::newRow("saved over by Update Profile, up to 2.2.3") << true << 90.0;
+        QTest::newRow("de1app, temperature steps off") << false << 92.0;
+    }
+    void aPressureEditorEditKeepsTheTemperatureOfAProfileWithOldPresets() {
+        QFETCH(bool, stepping);
+        QFETCH(double, lastFrameC);
+        McpTestFixture f;
+        QJsonObject obj{{"title", "Presets"}, {"legacy_profile_type", "settings_2a"},
+                        {"espresso_temperature", 90.0}, {"target_weight", 36.0},
+                        {"temp_steps_enabled", stepping},
+                        {"temperature_presets", QJsonArray{90.0, 88.0, 88.0, 88.0}}};
+        Profile saved = Profile::fromJson(QJsonDocument(obj));
+        saved.shiftTemperatureTo(92.0);
+        saved.setTemperaturePresets({90.0, 88.0, 88.0, 88.0});
+        f.profileManager.loadProfileFromJson(saved.toJsonString());
+        const auto frameTemperatures = [&] {
+            const auto& steps = f.profileManager.currentProfile().steps();
+            return QList<double>{steps.first().temperature, steps.last().temperature};
+        };
+        QCOMPARE(frameTemperatures(), QList<double>({92.0, lastFrameC}));
+
+        QVariantMap params = f.profileManager.getOrConvertProfileParams();
+        params["targetWeight"] = 40.0;
         f.profileManager.uploadProfileFromParams(params);
-        QCOMPARE(f.profileManager.getGroupTemperature(), 91.0);
-        QCOMPARE(f.profileManager.targetWeight(), 42.0);
+        QCOMPARE(frameTemperatures(), QList<double>({92.0, lastFrameC}));
     }
 
     // === Signal emission ===
@@ -1130,6 +1111,8 @@ private slots:
         double groupTemp = BinaryCodec::decodeU16P8(encoded);
         QVERIFY2(qAbs(groupTemp - 95.0) < 0.5,
                  qPrintable(QString("Group temp with override should be ~95.0, got %1").arg(groupTemp)));
+        // The machine brews the frames: U8P1 at byte 3.
+        QCOMPARE(static_cast<quint8>(f.writesTo(FRAME_WRITE).first().at(3)), quint8(190));
     }
     // === QML migration guard: no stale MainController.profileMethod references ===
 
@@ -2877,13 +2860,13 @@ private slots:
         QCOMPARE(f.profileManager.targetWeight(), 40.0);
 
         f.settings.brew()->setBrewYieldOverride(42.0);
-        map["espresso_temperature"] = 90.0;
-        f.profileManager.uploadProfile(map);
+        f.profileManager.uploadProfile(QVariantMap{{"espresso_temperature", 90.0}});
         QCOMPARE(f.profileManager.getGroupTemperature(), 90.0);
         QCOMPARE(f.profileManager.targetWeight(), 42.0);
 
         // One step's temperature: the dialed one would shift what was typed.
         f.settings.brew()->setTemperatureOverride(93.0);
+        map = f.profileManager.getCurrentProfile();
         QVariantList steps = map["steps"].toList();
         QVariantMap last = steps.last().toMap();
         last["temperature"] = last["temperature"].toDouble() + 2.0;
@@ -2892,6 +2875,42 @@ private slots:
         f.profileManager.uploadProfile(map);
         QCOMPARE(f.profileManager.getGroupTemperature(), 90.0);
         QCOMPARE(f.profileManager.targetWeight(), 42.0);
+
+        // The brew temperature follows the first step, as in de1app's step editor.
+        QVariantMap first = steps.first().toMap();
+        first["temperature"] = 88.0;
+        steps.first() = first;
+        map["steps"] = steps;
+        f.profileManager.uploadProfile(map);
+        QCOMPARE(f.profileManager.getGroupTemperature(), 88.0);
+    }
+
+    // Both ship a brew temperature that differs from the fill's: 86/88 and 95/93.
+    void aDialedTemperatureSurvivesAPluginEditorEdit_data() {
+        QTest::addColumn<QString>("file");
+        QTest::addColumn<double>("afterFlowEditC");
+        QTest::addColumn<double>("afterFillEditC");
+        QTest::newRow("D-Flow") << "d_flow_default" << 88.0 << 90.0;
+        QTest::newRow("A-Flow") << "a_flow_default_medium" << 95.0 << 95.0;
+    }
+    void aDialedTemperatureSurvivesAPluginEditorEdit() {
+        QFETCH(QString, file);
+        QFETCH(double, afterFlowEditC);
+        QFETCH(double, afterFillEditC);
+        McpTestFixture f;
+        QFile src(":/profiles/" + file + ".json");
+        QVERIFY(src.open(QIODevice::ReadOnly));
+        QVERIFY(f.profileManager.loadProfileFromJson(QString::fromUtf8(src.readAll())));
+        // The dialed +3 stays +3: the steps' temperatures did not change.
+        f.settings.brew()->setTemperatureOverride(f.profileManager.currentProfile().espressoTemperature() + 3.0);
+        QVariantMap params = f.profileManager.getOrConvertProfileParams();
+        params["pourFlow"] = params["pourFlow"].toDouble() + 0.5;
+        f.profileManager.uploadProfileFromParams(params);
+        QCOMPARE(f.profileManager.getGroupTemperature(), afterFlowEditC + 3.0);
+
+        params["fillTemperature"] = 90.0;
+        f.profileManager.uploadProfileFromParams(params);
+        QCOMPARE(f.profileManager.getGroupTemperature(), afterFillEditC);
     }
 
     // A shot or recipe carries a copy of its profile for when it is not installed.
@@ -4346,151 +4365,41 @@ private slots:
         QFile::remove(f.profileManager.userProfilesPath() + "/test_user_copy_xyz.json");
     }
 
-    // === Stored-encoding upgrade on load ===
-    //
-    // Change 1 made everything the app EMITS canonical, but a file already on disk
-    // keeps its old encoding until something re-saves it — and DatabaseBackupManager
-    // copies the profile directory verbatim, so a legacy-encoded file travels into a
-    // backup and onto another device, where a stricter reader rejects it. The upgrade
-    // runs on load rather than as a one-time pass because the user can drop a profile
-    // into the folder at any time.
-
-    // Write a profile whose numbers are JSON numbers rather than the canonical
-    // strings, and which omits the two keys Decaid hard-requires. This is the
-    // shape of a file written before Change 1.
-    static QString writeLegacyEncodedProfile(McpTestFixture& f, const QString& filename) {
-        const QString path = f.profileManager.userProfilesPath() + "/" + filename + ".json";
+    // Everything loading supplies in memory, in one file: an old encoding, a retired recipe
+    // block, no brew temperature, an unlimited pressure step, and no notes under a built-in's
+    // name.
+    void loadingAProfileNeverChangesItsFile() {
+        McpTestFixture f;
+        const QString path = f.profileManager.userProfilesPath() + "/default.json";
         QDir().mkpath(f.profileManager.userProfilesPath());
-
-        QJsonObject step{
-            {"name", "preinfusion"}, {"pump", "flow"},   {"transition", "fast"},
-            {"sensor", "coffee"},    {"temperature", 92.0}, {"seconds", 20.0},
-            {"volume", 100.0},       {"flow", 4.0},      {"pressure", 1.0},
+        const auto cleanup = qScopeGuard([&] { QFile::remove(path); });
+        const QJsonObject step{
+            {"name", "rise and hold"}, {"pump", "pressure"}, {"transition", "fast"},
+            {"sensor", "coffee"}, {"temperature", 91.0}, {"seconds", 25.0},
+            {"volume", 100.0}, {"flow", 0.0}, {"pressure", 9.0},
+            {"limiter", QJsonObject{{"value", 0.0}, {"range", 0.0}}},
         };
-        // Advanced, so the stored steps are authoritative. A simple type would have
-        // its frames regenerated from scalars this fixture does not carry, which
-        // makes the fixture — not the code under test — the thing being measured.
-        QJsonObject obj{
-            {"title", "Legacy Encoded Test"},
-            {"author", "Decent"},
-            {"type", "advanced"},
-            {"legacy_profile_type", "settings_2c"},
-            {"beverage_type", "espresso"},
-            {"version", "2"},
-            // Present and not the bare 93.0 default, so fromJson does not derive it
-            // and espressoTemperatureHealed() stays false. That matters twice over:
-            // the heal has its own on-disk write, and a healed profile is excluded
-            // from the encoding upgrade entirely — either would make these tests
-            // measure something other than what they claim.
-            {"espresso_temperature", 92.0},
-            {"target_weight", 36.0},        // number, not "36.0"
-            {"target_volume", 0.0},
-            {"steps", QJsonArray{step}},
-        };
+        const QByteArray stored = QJsonDocument(QJsonObject{
+            {"title", "Default"}, {"author", "Decent"}, {"type", "advanced"},
+            {"legacy_profile_type", "settings_2c"}, {"beverage_type", "espresso"},
+            {"version", "2"}, {"notes", ""}, {"target_weight", 36.0},
+            {"recipe", QJsonObject{{"dose", 19.5}}}, {"steps", QJsonArray{step}},
+        }).toJson();
         QFile file(path);
-        if (file.open(QIODevice::WriteOnly))
-            file.write(QJsonDocument(obj).toJson(QJsonDocument::Indented));
-        return path;
-    }
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(stored);
+        file.close();
 
-    void loadUpgradesLegacyEncodedUserProfile() {
-        McpTestFixture f;
-        const QString path = writeLegacyEncodedProfile(f, "legacy_encoding_xyz");
-
-        f.profileManager.loadProfile("legacy_encoding_xyz");
-
-        QFile after(path);
-        QVERIFY(after.open(QIODevice::ReadOnly));
-        const QJsonObject obj = QJsonDocument::fromJson(after.readAll()).object();
-        after.close();
-
-        // Numbers are string-encoded, and the keys Decaid requires are present —
-        // the whole point of the conversion.
-        QVERIFY(obj["target_weight"].isString());
-        QVERIFY(obj.contains("tank_temperature"));
-        QVERIFY(obj.contains("target_volume_count_start"));
-        // Content is untouched: this converts encoding, never values.
-        QCOMPARE(obj["title"].toString(), QString("Legacy Encoded Test"));
-        QCOMPARE(obj["target_weight"].toString().toDouble(), 36.0);
-        QCOMPARE(obj["steps"].toArray().size(), 1);
-
-        QFile::remove(path);
-    }
-
-    void loadDoesNotRewriteAnAlreadyCanonicalProfile() {
-        // Without an "already canonical" check the file would be rewritten on every
-        // single activation, churning its mtime forever.
-        McpTestFixture f;
-        const QString path = writeLegacyEncodedProfile(f, "already_canonical_xyz");
-
-        f.profileManager.loadProfile("already_canonical_xyz");   // converts
-        QFile first(path);
-        QVERIFY(first.open(QIODevice::ReadOnly));
-        const QByteArray afterFirst = first.readAll();
-        first.close();
-
-        f.profileManager.loadProfile("already_canonical_xyz");   // must be a no-op
-        QFile second(path);
-        QVERIFY(second.open(QIODevice::ReadOnly));
-        const QByteArray afterSecond = second.readAll();
-        second.close();
-
-        QCOMPARE(afterSecond, afterFirst);
-        QFile::remove(path);
-    }
-
-    void loadLeavesBuiltInProfilesUntouched() {
-        // `:/profiles/` is a read-only Qt resource. Attempting a write there would
-        // fail rather than corrupt anything, but it must not be attempted at all —
-        // and it must not leave a stray copy in the user directory either.
-        McpTestFixture f;
         f.profileManager.loadProfile("default");
 
-        QVERIFY(!QFile::exists(f.profileManager.userProfilesPath() + "/default.json"));
-        QVERIFY(!QFile::exists(f.profileManager.downloadedProfilesPath() + "/default.json"));
-    }
+        const Profile& p = f.profileManager.currentProfile();
+        QCOMPARE(p.espressoTemperature(), 91.0);
+        QCOMPARE(p.recommendedDose(), 19.5);
+        QCOMPARE(p.steps().first().maxFlowOrPressure, Profile::kDefaultPressureFlowLimit);
+        QVERIFY(!p.profileNotes().isEmpty());
 
-    void loadLeavesAProfileAloneWhenConversionWouldLoseData() {
-        // A profile whose values do not survive the round trip must be left exactly
-        // as it is, and the skip must be audible. Silently altering a user's file to
-        // tidy its formatting is the one outcome this pass must never produce.
-        //
-        // The lossy ingredient is precision: target_weight is written with
-        // ProfileJson::TargetMass, which is ONE decimal, so 36.1234 comes back as
-        // 36.1 — a drift of 0.0234, far outside jsonParityErrors' 0.0005 tolerance.
-        // Realistic for a profile authored in another tool. (An unknown top-level key
-        // would NOT work: the serializer preserves those, which is worth knowing.)
-        McpTestFixture f;
-        const QString path = writeLegacyEncodedProfile(f, "lossy_encoding_xyz");
-
-        QJsonObject obj;
-        {
-            QFile in(path);
-            QVERIFY(in.open(QIODevice::ReadOnly));
-            obj = QJsonDocument::fromJson(in.readAll()).object();
-        }
-        obj["target_weight"] = 36.1234;
-        {
-            QFile out(path);
-            QVERIFY(out.open(QIODevice::WriteOnly));
-            out.write(QJsonDocument(obj).toJson(QJsonDocument::Indented));
-        }
-        QFile before(path);
-        QVERIFY(before.open(QIODevice::ReadOnly));
-        const QByteArray original = before.readAll();
-        before.close();
-
-        // qWarning() << quotes a QString, so the name appears as "lossy_encoding_xyz".
-        QTest::ignoreMessage(QtWarningMsg,
-                             QRegularExpression("leaving .*lossy_encoding_xyz.* in its stored encoding"));
-        f.profileManager.loadProfile("lossy_encoding_xyz");
-
-        QFile after(path);
-        QVERIFY(after.open(QIODevice::ReadOnly));
-        QCOMPARE(after.readAll(), original);   // byte-for-byte untouched
-        after.close();
-
-        QFile::remove(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), stored);
     }
 
     void currentProfileAssignedOnlyBySetCurrentProfile() {
@@ -4524,126 +4433,6 @@ private slots:
                  "has not drifted into another function");
     }
 
-    void loadDoesNotPersistTheDefaultFlowLimitIntoTheUsersFile() {
-        // The cap is in-memory only: it must reach the editor and the machine and must
-        // never be written by loading. Nothing but the call's POSITION in loadProfile()
-        // enforces that — move it above a write, or into Profile::fromJson(), and the
-        // user's file silently gains a limiter its author never set.
-        //
-        // The legacy-encoded fixture is the point: it is the variant that DOES trigger an
-        // on-disk write (the encoding upgrade), so the file being unchanged in the limiter
-        // is evidence rather than an accident of nothing having been written.
-        McpTestFixture f;
-        const QString path = f.profileManager.userProfilesPath() + "/uncapped_pressure_xyz.json";
-        QDir().mkpath(f.profileManager.userProfilesPath());
-
-        QJsonObject flowStep{
-            {"name", "preinfusion"}, {"pump", "flow"},    {"transition", "fast"},
-            {"sensor", "coffee"},    {"temperature", 92.0}, {"seconds", 20.0},
-            {"volume", 100.0},       {"flow", 4.0},       {"pressure", 1.0},
-        };
-        QJsonObject pressureStep{
-            {"name", "rise and hold"}, {"pump", "pressure"}, {"transition", "fast"},
-            {"sensor", "coffee"},      {"temperature", 92.0}, {"seconds", 25.0},
-            {"volume", 100.0},         {"flow", 0.0},       {"pressure", 9.0},
-            {"limiter", QJsonObject{{"value", 0.0}, {"range", 0.0}}},  // explicitly off
-        };
-        QJsonObject obj{
-            {"title", "Uncapped Pressure Test"}, {"author", "Decent"},
-            {"type", "advanced"},   {"legacy_profile_type", "settings_2c"},
-            {"beverage_type", "espresso"}, {"version", "2"},
-            {"espresso_temperature", 92.0},
-            {"target_weight", 36.0},   // number, not "36.0" — triggers the encoding upgrade
-            {"target_volume", 0.0},
-            {"steps", QJsonArray{flowStep, pressureStep}},
-        };
-        {
-            QFile out(path);
-            QVERIFY(out.open(QIODevice::WriteOnly));
-            out.write(QJsonDocument(obj).toJson(QJsonDocument::Indented));
-        }
-
-        f.profileManager.loadProfile("uncapped_pressure_xyz");
-
-        // In memory: capped.
-        const QList<ProfileFrame>& steps = f.profileManager.currentProfile().steps();
-        QCOMPARE(steps.size(), 2);
-        QCOMPARE(steps[1].maxFlowOrPressure, Profile::kDefaultPressureFlowLimit);
-        QCOMPARE(steps[0].maxFlowOrPressure, 0.0);  // flow step's pressure limit stays off
-
-        QFile after(path);
-        QVERIFY(after.open(QIODevice::ReadOnly));
-        const QJsonObject onDisk = QJsonDocument::fromJson(after.readAll()).object();
-        after.close();
-
-        // Non-vacuous: prove the upgrade rewrote the file, so "the limiter is still 0"
-        // is a statement about the cap and not about nothing having happened.
-        QVERIFY2(onDisk["target_weight"].isString(),
-                 "fixture did not trigger the encoding upgrade — this test proves nothing");
-
-        const QJsonObject diskPressure = onDisk["steps"].toArray()[1].toObject();
-        QCOMPARE(profileJsonToDouble(diskPressure["limiter"].toObject()["value"], -1.0), 0.0);
-    }
-
-    void loadDoesNotPersistTheCapThroughTheRepairWriteBacks() {
-        // The sibling test above only exercises the encoding upgrade, which runs BEFORE
-        // the profile is handed to setCurrentProfile(). The two repair write-backs run
-        // AFTER it, and were passed the capped profile — so the cap reached the user's
-        // file. This fixture triggers a repair instead: espresso_temperature is omitted
-        // so fromJson heals it and the espresso_temperature write-back fires.
-        //
-        // The limiter is spelled the NESTED way the writer itself emits, so the only
-        // thing that can differ between the before and after bytes is its VALUE. With the
-        // capped profile being written, that difference makes the parity gate refuse the
-        // repair (a qWarning, which failOnWarning turns into a failure here) — so this
-        // fails loudly both ways: on a silent rewrite, and on a repair that never lands.
-        McpTestFixture f;
-        const QString path = f.profileManager.userProfilesPath() + "/repair_cap_xyz.json";
-        QDir().mkpath(f.profileManager.userProfilesPath());
-        auto cleanup = qScopeGuard([&] { QFile::remove(path); });
-
-        QJsonObject pressureStep{
-            {"name", "rise and hold"}, {"pump", "pressure"}, {"transition", "fast"},
-            {"sensor", "coffee"},      {"temperature", "92.00"}, {"seconds", "25.00"},
-            {"volume", "0.0"},         {"flow", "0.00"},     {"pressure", "9.00"},
-            {"limiter", QJsonObject{{"value", "0.00"}, {"range", "0.60"}}},
-        };
-        QJsonObject obj{
-            {"title", "Repair Cap Test"},  {"author", "Decent"},
-            {"type", "advanced"},          {"legacy_profile_type", "settings_2c"},
-            {"beverage_type", "espresso"}, {"version", "2"},
-            {"target_weight", "36.0"},     {"target_volume", "0.0"},
-            {"tank_temperature", "0.0"},   {"target_volume_count_start", "0"},
-            {"steps", QJsonArray{pressureStep}},
-        };
-        {
-            QFile out(path);
-            QVERIFY(out.open(QIODevice::WriteOnly));
-            out.write(QJsonDocument(obj).toJson(QJsonDocument::Indented));
-        }
-
-        f.profileManager.loadProfile("repair_cap_xyz");
-
-        // In memory the step is capped.
-        const QList<ProfileFrame>& steps = f.profileManager.currentProfile().steps();
-        QCOMPARE(steps.size(), 1);
-        QCOMPARE(steps[0].maxFlowOrPressure, Profile::kDefaultPressureFlowLimit);
-
-        QFile after(path);
-        QVERIFY(after.open(QIODevice::ReadOnly));
-        const QJsonObject onDisk = QJsonDocument::fromJson(after.readAll()).object();
-        after.close();
-
-        // Non-vacuous: the repair must actually have been written, or "the limiter is
-        // still 0" would just be saying nothing happened.
-        QVERIFY2(profileJsonToDouble(onDisk["espresso_temperature"], 0.0) > 0.0,
-                 "the espresso_temperature repair did not persist — this test proves "
-                 "nothing about what the repair wrote");
-
-        const QJsonObject diskStep = onDisk["steps"].toArray()[0].toObject();
-        QCOMPARE(profileJsonToDouble(diskStep["limiter"].toObject()["value"], -1.0), 0.0);
-    }
-
     void loadProfileCapsUnlimitedPressureStepsEndToEnd() {
         // The end-to-end contract on the shipped fallback: default.json is settings_2a
         // with maximum_flow "0.00" and every pressure frame at limiter 0. Delete the call
@@ -4662,122 +4451,6 @@ private slots:
                      qPrintable("uncapped pressure step: " + step.name));
         }
         QVERIFY2(pressureFrames >= 2, "default.json should carry several pressure frames");
-    }
-
-    void loadDoesNotPersistBackfilledNotesIntoTheUsersFile() {
-        // The notes backfill injects the BUILT-IN's notes into the in-memory profile.
-        // No write in loadProfile may persist them: the user's file would gain text
-        // it never contained. This regressed once — the espresso_temperature repair
-        // ran after the backfill and serialized the whole profile.
-        //
-        // Uses a filename that matches a shipped built-in so a backfill source
-        // exists, and omits espresso_temperature so the repair fires.
-        McpTestFixture f;
-        const QString path = f.profileManager.userProfilesPath() + "/default.json";
-        QDir().mkpath(f.profileManager.userProfilesPath());
-
-        QJsonObject step{
-            {"name", "preinfusion"}, {"pump", "flow"},    {"transition", "fast"},
-            {"sensor", "coffee"},    {"temperature", 92.0}, {"seconds", 20.0},
-            {"volume", 100.0},       {"flow", 4.0},       {"pressure", 1.0},
-        };
-        QJsonObject obj{
-            {"title", "Default"},   {"author", "Decent"},
-            {"type", "advanced"},   {"legacy_profile_type", "settings_2c"},
-            {"beverage_type", "espresso"}, {"version", "2"},
-            {"notes", ""},          // empty, so the backfill has something to do
-            {"target_weight", 36.0},
-            {"steps", QJsonArray{step}},
-        };
-        {
-            QFile out(path);
-            QVERIFY(out.open(QIODevice::WriteOnly));
-            out.write(QJsonDocument(obj).toJson(QJsonDocument::Indented));
-        }
-
-        f.profileManager.loadProfile("default");
-
-        QFile after(path);
-        QVERIFY(after.open(QIODevice::ReadOnly));
-        const QJsonObject onDisk = QJsonDocument::fromJson(after.readAll()).object();
-        after.close();
-
-        // Non-vacuous: prove a write actually happened, otherwise "notes are empty"
-        // would pass simply because nothing touched the file. The repair persists the
-        // derived espresso_temperature, which the fixture deliberately omitted.
-        QVERIFY2(onDisk.contains("espresso_temperature"),
-                 "the espresso_temperature repair did not write, so this test would "
-                 "pass without proving anything about the notes");
-
-        // And in memory the backfill did run, so the ordering is what kept it off disk.
-        QVERIFY(!f.profileManager.currentProfile().profileNotes().isEmpty());
-
-        // On disk the notes must still be empty.
-        QVERIFY2(onDisk.value("notes").toString().isEmpty(),
-                 qPrintable("built-in notes leaked into the user's file: "
-                            + onDisk.value("notes").toString().left(60)));
-
-        QFile::remove(path);
-    }
-
-    void aHealedProfileIsLeftAloneWhenRewritingWouldLoseData() {
-        // A profile that needs the espresso_temperature repair AND carries a value
-        // the writer cannot round-trip must not be rewritten: the repair would carry
-        // the unrelated loss into the user's file. The temperature stays corrected in
-        // memory and the repair is retried on a later load.
-        McpTestFixture f;
-        const QString path = writeLegacyEncodedProfile(f, "healed_and_lossy_xyz");
-
-        QJsonObject obj;
-        {
-            QFile in(path);
-            QVERIFY(in.open(QIODevice::ReadOnly));
-            obj = QJsonDocument::fromJson(in.readAll()).object();
-        }
-        obj.remove("espresso_temperature");   // forces the heal
-        obj["target_weight"] = 36.1234;       // does not survive TargetMass precision
-        {
-            QFile out(path);
-            QVERIFY(out.open(QIODevice::WriteOnly));
-            out.write(QJsonDocument(obj).toJson(QJsonDocument::Indented));
-        }
-        QFile before(path);
-        QVERIFY(before.open(QIODevice::ReadOnly));
-        const QByteArray original = before.readAll();
-        before.close();
-
-        QTest::ignoreMessage(QtWarningMsg,
-                             QRegularExpression("NOT persisting the espresso_temperature repair"));
-        f.profileManager.loadProfile("healed_and_lossy_xyz");
-
-        QFile after(path);
-        QVERIFY(after.open(QIODevice::ReadOnly));
-        QCOMPARE(after.readAll(), original);   // byte-for-byte untouched
-        after.close();
-
-        QFile::remove(path);
-    }
-
-    void upgradedProfileSurvivesABackupRoundTrip() {
-        // The reason the conversion exists: DatabaseBackupManager copies the profile
-        // directory verbatim, so whatever encoding is on disk is what lands on the
-        // next device.
-        McpTestFixture f;
-        const QString path = writeLegacyEncodedProfile(f, "backup_roundtrip_xyz");
-        f.profileManager.loadProfile("backup_roundtrip_xyz");
-
-        QTemporaryDir backupDir;
-        QVERIFY(backupDir.isValid());
-        const QString copied = backupDir.filePath("backup_roundtrip_xyz.json");
-        QVERIFY(QFile::copy(path, copied));
-
-        const Profile restored = Profile::loadFromFile(copied);
-        QVERIFY(restored.isValid());
-        QCOMPARE(restored.title(), QString("Legacy Encoded Test"));
-        // And it satisfies the cross-app contract that a legacy-encoded copy would not.
-        QVERIFY(Profile::decaidReadabilityErrors(restored.toJsonObject()).isEmpty());
-
-        QFile::remove(path);
     }
 
     // === renameProfile (in-place title rename) ===
@@ -5562,8 +5235,9 @@ private slots:
 
         const QVariantMap filling = f.profileManager.getFrameAt(0);
         const QVariantMap pouring = f.profileManager.getFrameAt(2);
-        QCOMPARE(filling["name"].toString(), QStringLiteral("Filling"));
-        QCOMPARE(pouring["name"].toString(), QStringLiteral("Pouring"));
+        // update_D-Flow edits the steps in place, so the fixture's own names stay.
+        QCOMPARE(filling["name"].toString(), QStringLiteral("fill"));
+        QCOMPARE(pouring["name"].toString(), QStringLiteral("pour"));
 
         // pourFlow 2.0 -> 2.5 is the change under test; it lands on the
         // flow-controlled Pouring frame.

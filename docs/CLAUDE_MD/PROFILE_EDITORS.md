@@ -104,24 +104,20 @@ class of bug, so they are named here together.
      block get dropped — delist it and every one is captured and re-emitted forever.
    - `Profile::jsonParityErrors` **excuses** `recipe` via `deliberatelyDroppedKeys()`. A structured
      value is otherwise never inert, so without this a dropped block reads as `KEY LOST` and the
-     four consumers of that check — stored-encoding upgrade, the `espresso_temperature` repair,
-     legacy format migration, and `profile_sync --rewrite-format` — all refuse the profile,
-     including the write-back that removes the block.
+     consumer of that check, `profile_sync --rewrite-format`, refuses the profile.
    - `dose` was the block's only field not re-derived from frames or duplicated by a top-level key.
      It is promoted to `recommended_dose` on read, but **only** when it differs from the 18 g
      default and the profile carries no explicit recommendation of its own.
 
-   This is transitional. Decenza was the only producer of the block — de1app has no such key in any
+   Decenza was the only producer of the block — de1app has no such key in any
    of its 88 profiles, Decaid models ten fields and drops the rest, Visualizer normalises it away
-   in both renderings — so the population carrying one is closed and draining. The strip pass, the
-   load write-back, the dose promotion and the parity excusal can all go once it has drained. The
-   `kKnownProfileKeys` entry cannot: it is what keeps a straggler harmless.
+   in both renderings. A stored one stays in its file until the user saves that profile, so the
+   dose promotion, the parity excusal and the `kKnownProfileKeys` entry stay too.
 
 2. **`Profile::restoreFieldsThePluginNeverWrites()` reinstates in-place mutation.** After
-   generating, it restores by frame ROLE every field the corresponding `update_*` proc does not
-   assign. **If you add a field to a generator, check the plugin actually writes it** — if not, add
-   it to the restore's write-set instead, or the first save silently overwrites what the profile's
-   author chose.
+   generating, each old frame is kept by ROLE and takes only the fields the corresponding
+   `update_*` proc assigns. A generator field the plugin does write must be added there, or an
+   edit to it does nothing.
 
 3. **Roles resolve positionally**, through the same rule as `set_profile_index`, for both the
    9-frame and legacy 6-frame layouts. No name matching, no sequence pattern matching.
@@ -131,6 +127,11 @@ class of bug, so they are named here together.
 its pressure and pressure-over exit from the soak pressure. Decenza carried all four, wrote them
 into the frames, and overwrote fields the plugins preserve. "No soak" is `infuseTime` 0 — which is
 how the plugins express a disabled step everywhere else.
+
+**The brew temperature differs too.** Every `update_D-Flow` sets `espresso_temperature` to the fill
+temperature (`plugin.tcl:334`); `update_A-Flow` never writes it. `regenerateFromParams()` does the same.
+de1app's step editor sets it to the first step's on any step edit (`vars.tcl:2696`), as does
+`ProfileManager::uploadProfile()`.
 
 ### The gates
 
@@ -331,7 +332,7 @@ Pour is always flow-driven with a pressure limit (matching de1app D-Flow/A-Flow 
 
 **de1app uses a patch model**: `update_D-Flow` and `update_A-Flow` read existing frames, modify only the fields exposed in the UI, and write them back. Fields not exposed in the UI (like Fill `volume`, Pouring `seconds`, dead exit values on `exit_if=0` frames) are preserved from the saved profile.
 
-**Decenza uses a regenerative model**: `ProfileGenerator` builds all frames from scratch using profile parameters. A passthrough mechanism in `Profile::regenerateFromParams()` preserves `volume` and `exitWeight` from old frames by matching on frame name, preventing lossy round-trips for fields that ProfileParams doesn't control.
+**Decenza uses a regenerative model**: `ProfileGenerator` builds all frames from scratch using profile parameters. For D-Flow and A-Flow, `Profile::restoreFieldsThePluginNeverWrites()` then keeps every field the plugin doesn't write from the old frame of the same role.
 
 **Metadata-only optimization**: When only non-frame-affecting params change (`targetWeight`, `targetVolume`, `dose`), frame regeneration is skipped entirely. This matches de1app where changing `final_desired_shot_weight` doesn't call `update_D-Flow` / `update_A-Flow`. Implemented in `MainController::uploadProfileFromParams()` via `ProfileParams::frameAffectingFieldsEqual()`.
 
@@ -603,15 +604,8 @@ being compared for de-duplication) must read back exactly what it says. Not call
 save either — de1app caps at load only, so its plugins write uncapped frames on save;
 `tst_profileeditorapppath` compares against those plugins and enforces it.
 
-In `loadProfile()` the hand-over sits ABOVE the two repair write-backs (recipe-block strip,
-`espresso_temperature`), so both of them deliberately serialize the local `candidate` rather than
-`m_currentProfile`: the cap must reach the editor and the machine and must never be persisted by
-loading. Writing the capped copy is silent corruption rather than untidiness — `collectParityErrors()`
-only walks keys present in the BEFORE object, so a limiter ADDED to a step that had none is invisible
-to the gate and the file is rewritten with a limit the author never chose. Two tests hold this:
-`loadDoesNotPersistTheDefaultFlowLimitIntoTheUsersFile` covers the encoding upgrade, which runs
-before the hand-over, and `loadDoesNotPersistTheCapThroughTheRepairWriteBacks` covers the two that
-run after it.
+Loading a profile never writes its file: the cap, a promoted dose, a derived brew temperature and
+backfilled notes stay in memory until the user saves. `loadingAProfileNeverChangesItsFile` holds this.
 
 de1app dropped "without limit" from the forced-rise frame name once it started limiting it. Both
 spellings are live — see `ProfileFrame::isForcedRiseName()`.

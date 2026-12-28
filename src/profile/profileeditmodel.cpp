@@ -274,12 +274,14 @@ QVariantMap ProfileEditModel::paramsForProfile(const Profile& profile)
         params.targetVolume = profile.targetVolume();
         params.fillTemperature = profile.espressoTemperature();
         params.pourTemperature = profile.espressoTemperature();
-        const auto presets = profile.temperaturePresets();
-        const double baseTemp = profile.espressoTemperature();
-        params.tempStart = presets.value(0, baseTemp);
-        params.tempPreinfuse = presets.value(1, baseTemp);
-        params.tempHold = presets.value(2, baseTemp);
-        params.tempDecline = presets.value(3, baseTemp);
+        // Up to 2.2.3, Update Profile saved a new brew temperature and frames over the old
+        // presets, so read them from the brew temperature, which the first one always is.
+        const QList<double> temps = profile.stepTemperatures();
+        const double lagC = profile.espressoTemperature() - temps[0];
+        params.tempStart = temps[0] + lagC;
+        params.tempPreinfuse = temps[1] + lagC;
+        params.tempHold = temps[2] + lagC;
+        params.tempDecline = temps[3] + lagC;
         params.preinfusionTime = profile.preinfusionTime();
         params.preinfusionFlowRate = profile.preinfusionFlowRate();
         params.preinfusionStopPressure = profile.preinfusionStopPressure();

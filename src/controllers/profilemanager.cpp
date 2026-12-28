@@ -1311,84 +1311,9 @@ bool ProfileManager::kbProfileSuitsRoast(const QString& profileTitle, const QStr
 
 // === Profile loading ===
 
-// Rewrite a stored profile in the canonical encoding, but only when doing so
-// provably loses nothing (on load, not as a migration: see the declaration).
-// DatabaseBackupManager copies the profile directory verbatim, so a
-// legacy-encoded file travels into backups and onto other devices, where a
-// stricter reader (Decaid) rejects it for the missing tank_temperature /
-// target_volume_count_start.
-//
-// Synchronous on the main thread, deliberately: one read and at most one write
-// of a few-KB profile, beside the synchronous loads loadProfile() already does.
-// Moving only this write to a worker would race two loads of the same profile;
-// move the whole resolve off-thread if it ever needs to change.
-void ProfileManager::upgradeStoredEncoding(const QString& resolvedName,
-                                           const QString& filePath,
-                                           const Profile& loaded) {
-    // Resolve ONE concrete file and both read and write it. ProfileStorage is
-    // not a read/write pair: readProfile() falls back to app-internal, while
-    // writeProfile() writes external FIRST, so a fallback-only profile would be
-    // written to a new file in the shared de1plus/profiles folder. Both tiers
-    // are plain filesystem paths, so resolve them here.
-    QString target = filePath;
-    if (target.isEmpty()) {
-        if (!m_profileStorage)
-            return;
-        const QString ext = m_profileStorage->externalProfilesPath();
-        if (!ext.isEmpty() && QFile::exists(ext + "/" + resolvedName + ".json"))
-            target = ext + "/" + resolvedName + ".json";
-        else if (QFile::exists(m_profileStorage->fallbackPath() + "/" + resolvedName + ".json"))
-            target = m_profileStorage->fallbackPath() + "/" + resolvedName + ".json";
-        else
-            return;
-    }
-
-    // The parity check is only meaningful against what is actually on disk.
-    QJsonObject original;
-    {
-        QFile f(target);
-        if (!f.open(QIODevice::ReadOnly))
-            return;
-        original = QJsonDocument::fromJson(f.readAll()).object();
-    }
-    if (original.isEmpty())
-        return;
-
-    const QJsonObject canonical = loaded.toJsonObject();
-
-    // Already canonical: the common case. Compare parsed objects, not bytes, or
-    // whitespace would rewrite the file (and bump its mtime) on every activation.
-    if (original == canonical)
-        return;
-
-    // Audit BEFORE writing, never after: this is the user's only copy.
-    //
-    // ONE-DIRECTIONAL by design: it reports what `original` lost or altered,
-    // never what canonical ADDS (canonicalising legitimately adds
-    // tank_temperature, target_volume_count_start and the simple-editor
-    // scalars). Content the reader adds must be excluded by the caller; see the
-    // espressoTemperatureHealed() guard at the call site.
-    const QStringList parity = Profile::jsonParityErrors(original, canonical);
-    if (!parity.isEmpty()) {
-        DIAG_WARN(PROFILES, "ProfileManager") << "leaving" << resolvedName
-                   << "in its stored encoding — converting it would not be lossless:"
-                   << parity.join(QStringLiteral("; "));
-        return;
-    }
-
-    if (loaded.saveToFile(target))   // QSaveFile: temp + atomic rename
-        DIAG_DEBUG(PROFILES, "ProfileManager") << "upgraded stored encoding for" << resolvedName;
-    else
-        DIAG_WARN(PROFILES, "ProfileManager") << "failed to upgrade stored encoding for" << resolvedName
-                   << "- the profile loaded fine and is unchanged on disk";
-}
-
 bool ProfileManager::loadProfile(const QString& profileName) {
     QString path;
     bool found = false;
-    // Which tier satisfied the load; only writable ones may have their encoding
-    // upgraded. Not inferred from `path`: the storage tier never sets it.
-    enum class Origin { None, Storage, LocalFile, BuiltIn } origin = Origin::None;
 
     // A candidate, so the profile can be REFUSED without having already
     // replaced the active one.
@@ -1418,7 +1343,6 @@ bool ProfileManager::loadProfile(const QString& profileName) {
         if (!jsonContent.isEmpty()) {
             candidate = Profile::loadFromJsonString(jsonContent);
             found = true;
-            origin = Origin::Storage;
             DIAG_DEBUG(PROFILES, "ProfileManager") << "Loaded profile from ProfileStorage:" << resolvedName;
         }
     }
@@ -1428,7 +1352,6 @@ bool ProfileManager::loadProfile(const QString& profileName) {
         if (QFile::exists(path)) {
             candidate = Profile::loadFromFile(path);
             found = true;
-            origin = Origin::LocalFile;
         }
     }
 
@@ -1437,7 +1360,6 @@ bool ProfileManager::loadProfile(const QString& profileName) {
         if (QFile::exists(path)) {
             candidate = Profile::loadFromFile(path);
             found = true;
-            origin = Origin::LocalFile;
         }
     }
 
@@ -1446,7 +1368,6 @@ bool ProfileManager::loadProfile(const QString& profileName) {
         if (QFile::exists(path)) {
             candidate = Profile::loadFromFile(path);
             found = true;
-            origin = Origin::BuiltIn;
         }
     }
 
@@ -1484,104 +1405,11 @@ bool ProfileManager::loadProfile(const QString& profileName) {
     m_lastUploadFailureReason.clear();
     updateProfileUploadRetrying();
 
-    // Upgrade the STORED encoding to canonical, if that is lossless. On
-    // `candidate`, before the mutations below, with two exclusions the parity
-    // check cannot make for itself:
-    //
-    //  - `espressoTemperatureHealed()`: fromJson DERIVES a missing or stale-default
-    //    espresso_temperature, and an added key is invisible to jsonParityErrors.
-    //    The repair below owns that case and logs it as a repair.
-    //  - `isReadOnly()`: the repair below skips read-only profiles too.
-    //
-    // This pass converts ENCODING and must never change content (no
-    // retro-rewriting of user-set data).
-    if (found && origin != Origin::BuiltIn && origin != Origin::None
-        && !candidate.isReadOnly() && !candidate.espressoTemperatureHealed()) {
-        upgradeStoredEncoding(resolvedName,
-                              origin == Origin::LocalFile ? path : QString(),
-                              candidate);
-    }
-
-    // The two write-backs below serialize `candidate`, not m_currentProfile:
-    // setCurrentProfile() caps unlimited pressure steps, and loading must never
-    // write that cap to the user's file. The parity gate would not stop it: an
-    // explicit limiter (every profile toJson() wrote) makes `0.00 -> 8.00` a
-    // Refused write that re-warns on every load, and an absent one is an ADDED
-    // key collectParityErrors() cannot see, so the cap would be written.
     if (found)
         setCurrentProfile(candidate, QStringLiteral("loadProfile ") + resolvedName);
 
-    // Persist the removal of a stored `recipe` block (fromJson already dropped it
-    // in memory and promoted any set dose). Like the espresso_temperature repair
-    // below: write once, gated on losing nothing else. `recipe` must stay in
-    // deliberatelyDroppedKeys(), or the parity check refuses this very write.
-    if (found && m_currentProfile.recipeBlockStripped() && !m_currentProfile.isReadOnly()) {
-        QStringList parity;
-        // `candidate`, not m_currentProfile — see the hand-over above.
-        switch (writeProfileBackIfLossless(resolvedName, path, origin == Origin::Storage,
-                                           candidate, QString(), &parity)) {
-        case WriteBack::Written:
-            DIAG_INFO(PROFILES, "ProfileManager") << "loadProfile: removed stored recipe block from"
-                    << resolvedName;
-            break;
-        case WriteBack::Refused:
-            // INFO, not WARN: a non-canonical profile can never be rewritten
-            // losslessly, so this fires on every load, and the block on disk is
-            // harmless (nothing reads one).
-            DIAG_INFO(PROFILES, "ProfileManager") << "loadProfile: leaving the recipe block on disk for"
-                    << resolvedName << "-" << parity.join(QStringLiteral("; "))
-                    << "- dropped in memory only";
-            break;
-        case WriteBack::Failed:
-            // Loud: unlike a refusal this CAN succeed later, and a permanently
-            // failing store (revoked SAF grant, full disk) would retry silently.
-            DIAG_WARN(PROFILES, "ProfileManager") << "loadProfile: failed to persist the recipe-block"
-                       << "removal for" << resolvedName
-                       << "- dropped in memory only, will retry on next load";
-            break;
-        case WriteBack::NotWritable:
-            break;   // qrc built-in or no store; in-memory removal is all there is
-        }
-        // Cleared either way: the retry driver is the block still being on disk, read
-        // afresh by fromJson on the next load, not this transient flag.
-        m_currentProfile.clearRecipeBlockStripped();
-    }
-
-    // One-time on-disk repair: if fromJson re-derived a missing or stale-default
-    // espresso_temperature from the frames (e.g. the 93.0 default baked in by an
-    // older Visualizer import, see Profile::fromJson), persist it once instead of
-    // re-healing on every load. Skip read-only/built-in profiles.
-    if (found && m_currentProfile.espressoTemperatureHealed() && !m_currentProfile.isReadOnly()) {
-        // Gated: it re-serializes the WHOLE profile, so it could carry unrelated
-        // losses (a value below the writer's precision) under the banner of a
-        // temperature repair. Only espresso_temperature may change.
-        QStringList parity;
-        // `candidate`, not m_currentProfile — see the hand-over above.
-        switch (writeProfileBackIfLossless(resolvedName, path, origin == Origin::Storage,
-                                           candidate,
-                                           QStringLiteral("espresso_temperature"), &parity)) {
-        case WriteBack::Written:
-            DIAG_INFO(PROFILES, "ProfileManager") << "loadProfile: repaired stale espresso_temperature"
-                    << "on disk for" << resolvedName;
-            break;
-        case WriteBack::Refused:
-            DIAG_WARN(PROFILES, "ProfileManager") << "loadProfile: NOT persisting the"
-                       << "espresso_temperature repair for" << resolvedName << "-"
-                       << parity.join(QStringLiteral("; ")) << "- corrected in memory only";
-            break;
-        case WriteBack::Failed:
-            DIAG_WARN(PROFILES, "ProfileManager") << "loadProfile: failed to persist espresso_temperature"
-                       << "repair for" << resolvedName
-                       << "- corrected in memory only, will retry on next load";
-            break;
-        case WriteBack::NotWritable:
-            break;
-        }
-    }
-
     // Backfill empty notes from the built-in (handles imported copies from before
-    // notes were added). LAST and in memory only: it injects text the user's file
-    // does not contain, which any write above would persist. New writes go ABOVE.
+    // notes were added). In memory only: loading never writes the user's file.
     if (found && m_currentProfile.profileNotes().isEmpty()) {
         QString builtInPath = ":/profiles/" + resolvedName + ".json";
         if (QFile::exists(builtInPath)) {
@@ -1751,13 +1579,13 @@ void ProfileManager::refreshProfiles() {
         meta.title = obj["title"].toString();
         meta.beverageType = obj["beverage_type"].toString();
         meta.readOnly = (obj["read_only"].toInt(0) == 1);
-        // Tolerant parse: Visualizer-format profile JSON stores these as
-        // STRINGS — a raw toDouble() would cache 0 ("unstated") for them.
-        meta.espressoTemperature = profileJsonToDouble(obj["espresso_temperature"]);
+        // Tolerant parse: Visualizer-format profile JSON stores this as a
+        // STRING — a raw toDouble() would cache 0 ("unstated") for it.
         meta.targetWeight = profileJsonToDouble(obj["target_weight"]);
         // Cache the fromJson-normalized numbers RecipeDrinkCard reads while
         // the scan is already reading each profile, instead of per-request IO.
         const Profile parsedProfile = Profile::fromJson(QJsonDocument(obj));
+        meta.espressoTemperature = parsedProfile.espressoTemperature();
         meta.recipeDisplayNumbers = RecipeProfileDisplay::fromProfile(parsedProfile);
         meta.hasRecommendedDose = parsedProfile.hasRecommendedDose();
         meta.recommendedDose = parsedProfile.recommendedDose();
@@ -2131,12 +1959,18 @@ void ProfileManager::clearOverridesReplacedByEdit(const Profile& before) {
         return;
     const auto differs = [](double a, double b) { return qAbs(a - b) > 0.001; };
     const QList<ProfileFrame>& steps = m_currentProfile.steps();
-    const bool temperatureEdited = differs(m_currentProfile.espressoTemperature(), before.espressoTemperature())
-        || !std::equal(steps.cbegin(), steps.cend(), before.steps().cbegin(), before.steps().cend(),
-                       [&](const ProfileFrame& a, const ProfileFrame& b) { return !differs(a.temperature, b.temperature); });
+    const bool temperatureEdited =
+        !std::equal(steps.cbegin(), steps.cend(), before.steps().cbegin(), before.steps().cend(),
+                    [&](const ProfileFrame& a, const ProfileFrame& b) { return !differs(a.temperature, b.temperature); });
     const bool weightEdited = differs(m_currentProfile.targetWeight(), before.targetWeight());
-    if (temperatureEdited)
+    if (temperatureEdited) {
         m_settings->brew()->clearTemperatureOverride();
+    } else if (m_settings->brew()->hasTemperatureOverride()) {
+        // An edit can move the brew temperature under unchanged steps. Uploads shift the
+        // steps by dialed minus brew temperature, so moving both keeps what is brewed.
+        m_settings->brew()->setTemperatureOverride(m_settings->brew()->temperatureOverride()
+            + m_currentProfile.espressoTemperature() - before.espressoTemperature());
+    }
     if (weightEdited)
         m_settings->brew()->setBrewYieldOverride(0);
     if (temperatureEdited || weightEdited)
@@ -2224,6 +2058,10 @@ void ProfileManager::uploadProfile(const QVariantMap& profileData) {
             newSteps.append(frame);
         }
         m_currentProfile.setSteps(newSteps);
+        // As de1app's step editor does (vars.tcl:2696, save_current_adv_shot_step).
+        if (!newSteps.isEmpty()
+            && m_currentProfile.toJsonObject()["steps"] != before.toJsonObject()["steps"])
+            m_currentProfile.setEspressoTemperature(newSteps.first().temperature);
     }
 
     clearOverridesReplacedByEdit(before);
@@ -2644,53 +2482,6 @@ void ProfileManager::uploadProfileFromParams(const QVariantMap& profileParams) {
     // The caller uploads, as in uploadProfile() (#557).
 
     DIAG_DEBUG(PROFILES, "ProfileManager") << "Params profile updated with" << m_currentProfile.steps().size() << "frames (BLE upload deferred)";
-}
-
-ProfileManager::WriteBack ProfileManager::writeProfileBackIfLossless(
-    const QString& resolvedName, const QString& filePath, bool preferStorage,
-    const Profile& profile, const QString& excludedKey, QStringList* parityOut)
-{
-    const bool toStorage = preferStorage && m_profileStorage
-                           && m_profileStorage->isConfigured()
-                           && m_profileStorage->profileExists(resolvedName);
-    const bool toFile = !filePath.isEmpty() && !filePath.startsWith(QLatin1Char(':'));
-    if (!toStorage && !toFile)
-        return WriteBack::NotWritable;
-
-    // Read from the destination, never from "wherever we happened to have a path".
-    QString beforeJson;
-    if (toStorage) {
-        beforeJson = m_profileStorage->readProfile(resolvedName);
-    } else {
-        QFile before(filePath);
-        if (before.open(QIODevice::ReadOnly))
-            beforeJson = QString::fromUtf8(before.readAll());
-    }
-
-    // An unreadable destination is a refusal, or a transient SAF read error would
-    // switch the audit off for exactly the old files that carry foreign keys.
-    if (beforeJson.isEmpty()) {
-        if (parityOut)
-            *parityOut = QStringList{QStringLiteral("could not read the stored copy to compare against")};
-        return WriteBack::Refused;
-    }
-
-    QJsonObject wasOnDisk = QJsonDocument::fromJson(beforeJson.toUtf8()).object();
-    QJsonObject willWrite = profile.toJsonObject();
-    if (!excludedKey.isEmpty()) {
-        wasOnDisk.remove(excludedKey);
-        willWrite.remove(excludedKey);
-    }
-    const QStringList parity = Profile::jsonParityErrors(wasOnDisk, willWrite);
-    if (!parity.isEmpty()) {
-        if (parityOut) *parityOut = parity;
-        return WriteBack::Refused;
-    }
-
-    const bool ok = toStorage
-        ? m_profileStorage->writeProfile(resolvedName, profile.toJsonString())
-        : profile.saveToFile(filePath);   // QSaveFile: atomic, checks write + commit
-    return ok ? WriteBack::Written : WriteBack::Failed;
 }
 
 void ProfileManager::setCurrentProfileRecommendedDose(double doseG) {

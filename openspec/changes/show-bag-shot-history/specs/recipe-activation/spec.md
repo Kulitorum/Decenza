@@ -24,7 +24,7 @@ When a switch to another bean or to no bag, or a reload of the recipe's own prof
 - **THEN** no temperature override is armed
 
 ### Requirement: The brew temperature follows the bean
-Switching to another bean, or to no bag, SHALL return the brew temperature to the recipe's, or else the profile's. Switching to another bag of the same bean SHALL keep the brew temperature, dialed or set by a recipe that the switch turns off, with the target still following the new bag. A bag picked in Brew Settings SHALL also leave a grind typed there alone, since a bag has none. A grind or temperature not typed there SHALL follow the live setup.
+Switching to another bean, or to no bag, SHALL return the brew temperature to the recipe's, or else the profile's. Switching to another bag of the same bean SHALL keep the brew temperature, dialed or set by a recipe that the switch turns off, with the target still following the new bag.
 
 #### Scenario: Another bag of the same bean
 - **WHEN** no recipe is active, the user has dialed 90 on an 84° profile, and then selects another bag of the same bean that saves a 42 g yield
@@ -34,6 +34,9 @@ Switching to another bean, or to no bag, SHALL return the brew temperature to th
 - **WHEN** a recipe with offset +3 tied to one bag is active on an 84° profile and the user selects another bag of the same bean
 - **THEN** no recipe is active and the brew temperature is still 87
 
+### Requirement: A pick in Brew Settings replaces only what it brings
+Picking a bag, profile or equipment package in Brew Settings SHALL replace the values it brings and SHALL keep every other value typed there. Values not typed there SHALL follow the live setup. A bag brings no grind, and a temperature only with another bean.
+
 #### Scenario: The grind changed elsewhere before a bag is picked
 - **WHEN** Brew Settings is open with an untouched grind of 12, another device sets 10, and the user picks another bag there
 - **THEN** Brew Settings shows 10
@@ -42,8 +45,12 @@ Switching to another bean, or to no bag, SHALL return the brew temperature to th
 - **WHEN** the user has typed a grind and a temperature in Brew Settings and then picks another bag there
 - **THEN** the typed grind stays, and the typed temperature stays only when the bag holds the same bean
 
+#### Scenario: The dose changed elsewhere before equipment is picked
+- **WHEN** Brew Settings is open with an untouched dose of 18 g, another device sets 19 g, and the user picks another equipment package there
+- **THEN** Brew Settings shows 19 g and the package's grind
+
 ### Requirement: An edit applies only what it changed
-Editing the active recipe SHALL set the live dose when its dose changed, SHALL return the temperature to the recipe's only when its profile or temperature offset changed, and the yield only when its profile or yield changed. Editing the loaded profile SHALL replace a dialed temperature or yield only when the edit changed that value in the profile, any step's temperature and the number of steps included, and then the recipe's own applies.
+Editing the active recipe SHALL set the live dose when its dose changed, SHALL return the temperature to the recipe's only when its profile or temperature offset changed, and the yield only when its profile or yield changed. Editing the loaded profile SHALL replace a dialed yield only when the edit changed the target weight, and a dialed temperature only when it changed a step's temperature or the number of steps, and then the recipe's own applies.
 
 #### Scenario: Renaming the active recipe
 - **WHEN** the user has dialed 19 g and 45 g out on the active recipe and renames it
@@ -64,6 +71,10 @@ Editing the active recipe SHALL set the live dose when its dose changed, SHALL r
 #### Scenario: Editing one step's temperature
 - **WHEN** no recipe is active, the user has dialed a temperature, then changes one step's temperature in the loaded profile
 - **THEN** the dialed temperature is dropped and the step brews at the temperature entered
+
+#### Scenario: Editing the flow of a D-Flow profile
+- **WHEN** the user has dialed 3° above a D-Flow profile whose brew temperature is 86 and fill temperature 88, then changes its pour flow
+- **THEN** the profile's brew temperature is 88, the dialed one is 91, and the steps still brew 3° above their own temperatures
 
 ### Requirement: A recipe with no profile leaves the loaded one alone
 A recipe that names no profile SHALL NOT change the loaded profile's temperature or yield, and Brew Settings SHALL NOT offer to save either to it.

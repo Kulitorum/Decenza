@@ -14,16 +14,6 @@
  *   FrameToWrite (1), MaxFlowOrPressure (U8P4, 1), Range (U8P4, 1), [padding]
  */
 struct ProfileFrame {
-    // ADDING A FIELD HERE? Decide its fate in
-    // Profile::restoreFieldsThePluginNeverWrites() (profile.cpp) as well.
-    //
-    // That function keeps, for D-Flow/A-Flow, every frame field the plugin's
-    // update_* proc never assigns at the author's value. It works from a
-    // hand-maintained list, so a field added here and not there is silently never
-    // restored (findings DF-1, DF-2, DF-5, AF-6). The compiler will not warn;
-    // nonStockPreFillSecondFillAndPauseSurviveARegenerate and
-    // restoredFieldPartitionIsPinned (tst_profileeditorparity) will fail.
-
     // The name a generated Pressure profile's forced-rise frame(s) carry
     // (ProfileGenerator::generatePressureFrames, Profile's own settings_2a generator) and
     // what Profile::countPreinfuseFramesWithForcedRise() matches against to exclude them

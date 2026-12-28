@@ -2064,11 +2064,14 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
     // Missing from the host's reply, it would read as the same bean every time.
     QVERIFY(readSource(SrcPath::kMachineControlSource).contains(QStringLiteral("\"beanReplacements\"")));
     QString methods;
-    for (const QString& name : {QStringLiteral("function takeSnapshot("),
-                                QStringLiteral("function seedFromSnapshot("),
-                                QStringLiteral("function adoptBag("),
+    for (const QString& name : {QStringLiteral("function seedFromSnapshot("),
+                                QStringLiteral("function showValues("),
+                                QStringLiteral("function showYield("),
                                 QStringLiteral("function draftSnapshot("),
-                                QStringLiteral("function updateFromBrewSnapshot("),
+                                QStringLiteral("function reseedKeepingTyped("),
+                                QStringLiteral("function adoptBag("),
+                                QStringLiteral("function adoptProfile("),
+                                QStringLiteral("function adoptPackage("),
                                 QStringLiteral("function persistTemperature("),
                                 QStringLiteral("function persistYieldAnchor("),
                                 QStringLiteral("function trackSave("),
@@ -2105,18 +2108,20 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
             visible: true, canWriteBrew: true, staleBrewSettings: false, recipeActive: true,
             brewSnapshot: setup("opened", 7), brewDialogSnapshot: {}, brewRevision: "opened",
             yieldPersistTarget: "recipe", anchorMode: "ratio", ratio: 2.5, targetValue: 45,
+            get anchorValue() { return this.anchorMode === "ratio" ? this.ratio : this.targetValue; },
+            profileTargetWeight: 36,
             doseValue: 18.0, temperatureValue: 91, _observedBeanWeight: 18.0,
             _saveRequestId: "", _saveTarget: "", _snapshotRequestId: "", _applyRequestId: "",
             _adoptSnapshot: null, error: "", grindSetting: "", grindRpm: 0, profileTemperature: 84,
             currentProfile: {}, activeRecipe: {}, selectedProfileTitle: "", selectedRecipeName: "",
-            preferences: {dyeBeanWeight: 18.0}, _openedDraft: {}, seedYieldFromSnapshot: function() {},
+            preferences: {dyeBeanWeight: 18.0}, _openedDraft: {},
             showRecipeError: function(message) { this.error = message; },
             clearRecipeError: function() { this.error = ""; }
         };
         var log = [];
         with (root) {
             %1
-            root.updateFromBrewSnapshot = updateFromBrewSnapshot;
+            root.reseedKeepingTyped = reseedKeepingTyped;
             root.showSaveError = showSaveError;
             root.showStaleError = showStaleError;
             root.trackSave = trackSave;
@@ -2146,44 +2151,51 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
             log.push([root.staleBrewSettings, root.error, root.ratio, root.brewRevision]);
             root.staleBrewSettings = false;
 
-            // A switch inside the dialog takes over only what it replaced.
+            // Another profile brings its temperature; a ratio survives its beverage group.
             root._snapshotRequestId = "snapshot-1";
-            root._adoptSnapshot = function(snapshot) {
-                root.updateFromBrewSnapshot(snapshot);
-                root.temperatureValue = 88;
-            };
+            root._adoptSnapshot = function(snapshot) { adoptProfile(snapshot, true); };
             onCompleted("snapshot-1", "", true, "", {snapshot: setup("third", 7)});
             log.push([root.brewRevision, root.ratio, root.temperatureValue, root._adoptSnapshot]);
+            adoptProfile(setup("third", 7), false);
+            log.push([root.anchorMode, root.targetValue]);
+            root.temperatureValue = 88;
 
             // The save landed, but the recipe it was for is no longer the active one.
             persistTemperature();
             onCompleted("save-5", "", true, "", {snapshot: setup("fourth", 9)});
             log.push([root.brewRevision, root.staleBrewSettings, root.error]);
 
-            // Another bag of the same bean brings its dose; another bean its temperature too.
-            // Neither has a grind.
-            function bag(id, beans, doseG, grind) {
-                return Object.assign(setup("bag-" + id, -1), {activeBagId: id, beanReplacements: beans,
-                    doseG: doseG, temperatureC: 0, hasTemperatureOverride: false, grindSetting: grind || "12", grindRpm: 0});
+            // Each pick brings its own values. Of the rest, a typed one stays and an untyped one
+            // follows the live setup, which another device may have changed meanwhile.
+            function live(id, values) {
+                return Object.assign(setup("live-" + id, -1), {activeBagId: 4, beanReplacements: "1", doseG: 18,
+                    temperatureC: 0, hasTemperatureOverride: false, grindSetting: "12", grindRpm: 1200}, values);
             }
-            seedFromSnapshot(bag(4, "1", 18));
+            function pick(adopt, snapshot) {
+                adopt(snapshot);
+                log.push([snapshot.revision, root.doseValue, root.temperatureValue, root.grindSetting,
+                          root.grindRpm, root.anchorMode, root.anchorValue, root.staleBrewSettings]);
+            }
+            root.yieldPersistTarget = "bag";
+            seedFromSnapshot(live(0, {}));
             root.grindSetting = "9";
             root.temperatureValue = 88;
-            root._adoptSnapshot = adoptBag;
-            root._snapshotRequestId = "snapshot-2";
-            onCompleted("snapshot-2", "", true, "", {snapshot: bag(5, "1", 19)});
-            log.push([root.brewRevision, root.doseValue, root.temperatureValue, root.grindSetting, root.staleBrewSettings]);
-            root._adoptSnapshot = adoptBag;
-            root._snapshotRequestId = "snapshot-3";
-            onCompleted("snapshot-3", "", true, "", {snapshot: bag(6, "2", 20)});
-            log.push([root.brewRevision, root.doseValue, root.temperatureValue, root.grindSetting]);
+            pick(adoptBag, live(1, {activeBagId: 5, doseG: 19, grindRpm: 900}));
+            pick(adoptBag, live(2, {activeBagId: 6, doseG: 20, beanReplacements: "2"}));
 
-            // An untouched grind follows one set elsewhere while the dialog was open.
-            seedFromSnapshot(bag(6, "2", 20));
-            root._adoptSnapshot = adoptBag;
-            root._snapshotRequestId = "snapshot-4";
-            onCompleted("snapshot-4", "", true, "", {snapshot: bag(7, "2", 20, "10")});
-            log.push([root.brewRevision, root.grindSetting]);
+            seedFromSnapshot(live(3, {}));
+            pick(adoptBag, live(4, {activeBagId: 5, grindSetting: "10", hasTemperatureOverride: true, temperatureC: 90}));
+
+            // Typed is judged against the last pick, not against what the dialog opened with.
+            root.profileTemperature = 80;
+            pick(snapshot => adoptProfile(snapshot, false), live(5, {activeBagId: 5, grindSetting: "15"}));
+            root.temperatureValue = 90;
+            root.anchorMode = "absolute";
+            root.targetValue = 40;
+            pick(adoptPackage, live(6, {activeBagId: 5, grindSetting: "16", doseG: 19}));
+
+            // The bag on screen is no longer the active one.
+            pick(adoptPackage, live(7, {activeBagId: 8}));
         }
         JSON.stringify({sent: sent, log: log});
     )JS").arg(methods));
@@ -2193,8 +2205,10 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
         R"(["second","ratio",3,"context"],["second","ratio",3,"context"],["third",88,"context"]],)"
         R"("log":[["second",false,"",3,91],[18.4,"second",false],)"
         R"([false,"brewDialog.recipeUpdateBusy"],[true,"brewDialog.staleBrewSettings",3,"second"],)"
-        R"(["third",3,88,null],["fourth",true,"brewDialog.staleBrewSettings"],)"
-        R"(["bag-5",19,88,"9",false],["bag-6",20,84,"9"],["bag-7","10"]]})"));
+        R"(["third",3,84,null],["none",36],["fourth",true,"brewDialog.staleBrewSettings"],)"
+        R"(["live-1",19,88,"9",900,"none",36,false],["live-2",20,84,"9",1200,"none",36,false],)"
+        R"(["live-4",18,90,"10",1200,"none",36,false],["live-5",18,80,"15",1200,"none",36,false],)"
+        R"(["live-6",19,90,"16",1200,"absolute",40,false],["live-7",18,90,"12",1200,"absolute",40,true]]})"));
 }
 
 void TestCustomWidgetHtml::hotWaterAndFlushInputsStayBoundToSharedDrafts()

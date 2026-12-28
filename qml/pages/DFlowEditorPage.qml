@@ -107,7 +107,8 @@ ParamsProfileEditorPage {
                         newParams.rampTime = Math.round(dflowEditorPage.params.rampTime * 2)
                         newParams.rampDownEnabled = true
                     } else {
-                        newParams.rampTime = Math.round(dflowEditorPage.params.rampTime / 2)
+                        // de1app halves an integer (A_Flow/code.tcl:1177), so 7 s becomes 3 s.
+                        newParams.rampTime = Math.floor(dflowEditorPage.params.rampTime / 2)
                         newParams.rampDownEnabled = false
                     }
                     dflowEditorPage.setParams(newParams)
