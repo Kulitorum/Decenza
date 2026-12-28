@@ -25,18 +25,20 @@ struct Field {
 const QVector<Field>& fields()
 {
     const QJsonObject number{{"type", "number"}}, text{{"type", "string"}};
+    // 0 = no heating, as the steam and leak test profiles have.
+    const QJsonObject temperature{{"type", "number"}, {"minimum", 0}, {"maximum", BrewTemperature::kMaxC}};
     static const QVector<Field> all{
         {"targetWeightG", "DAPFX", "targetWeight", "target_weight", number},
         {"targetVolumeMl", "DAPFX", "targetVolume", "target_volume", {{"type", "number"}, {"description", "0 = off"}}},
         {"notes", "DAPFX", nullptr, "profile_notes", text},
         {"author", "DAPFX", nullptr, "author", text},
         {"beverageType", "DAPFX", nullptr, "beverage_type", text},
-        {"fillTemperatureC", "DA", "fillTemperature", nullptr, number},
+        {"fillTemperatureC", "DA", "fillTemperature", nullptr, temperature},
         {"infusePressureBar", "DA", "infusePressure", nullptr, {{"type", "number"}, {"description", "Soak pressure"}}},
         {"infuseTimeSec", "DA", "infuseTime", nullptr, {{"type", "number"}, {"description", "Soak time; 0 = no soak"}}},
         {"infuseWeightG", "DA", "infuseWeight", nullptr, {{"type", "number"}, {"description", "Weight that ends the soak; 0 = off"}}},
         {"infuseVolumeMl", "DA", "infuseVolume", nullptr, {{"type", "number"}, {"description", "Volume that ends the soak"}}},
-        {"pourTemperatureC", "DA", "pourTemperature", nullptr, number},
+        {"pourTemperatureC", "DA", "pourTemperature", nullptr, temperature},
         {"pourPressureBar", "DA", "pourPressure", nullptr, {{"type", "number"}, {"description", "Pressure limit of the pour"}}},
         {"pourFlowMlPerSec", "DA", "pourFlow", nullptr, number},
         {"rampTimeSec", "A", "rampTime", nullptr, number},
@@ -55,10 +57,10 @@ const QVector<Field>& fields()
         {"limiterValue", "PF", "limiterValue", nullptr, {{"type", "number"}, {"description", "Pressure profile: flow limit, mL/s. Flow profile: pressure limit, bar"}}},
         {"limiterRange", "PF", "limiterRange", nullptr, number},
         {"tempStepsEnabled", "PF", "tempStepsEnabled", nullptr, {{"type", "boolean"}, {"description", "false = tempStartC for the whole shot"}}},
-        {"tempStartC", "PF", "tempStart", nullptr, number},
-        {"tempPreinfuseC", "PF", "tempPreinfuse", nullptr, number},
-        {"tempHoldC", "PF", "tempHold", nullptr, number},
-        {"tempDeclineC", "PF", "tempDecline", nullptr, number},
+        {"tempStartC", "PF", "tempStart", nullptr, temperature},
+        {"tempPreinfuseC", "PF", "tempPreinfuse", nullptr, temperature},
+        {"tempHoldC", "PF", "tempHold", nullptr, temperature},
+        {"tempDeclineC", "PF", "tempDecline", nullptr, temperature},
         {"tankTemperatureC", "X", nullptr, "tank_desired_water_temperature", number},
         {"flowLimiterRangeMlPerSec", "X", nullptr, "maximum_flow_range_advanced", number},
         {"pressureLimiterRangeBar", "X", nullptr, "maximum_pressure_range_advanced", number},
@@ -90,6 +92,7 @@ QString failureText(const QString& reason)
         {"duplicateFailed", "Another profile has that title; choose another"},
         {"renameFailed", "Not renamed: a built-in profile cannot be, nor can a title be empty"},
         {"deleteFailed", "A built-in profile cannot be deleted; a changed copy of it, if there was one, was removed"},
+        {"profileInUse", "That profile is in use; activate another before deleting it"},
         {"loadFailed", "The profile could not be loaded; use get to see which one is active"},
         {"importFailed", "Visualizer has no such shot, or its profile could not be read"},
         {"invalidShareCode", "A share code has four characters"},
@@ -116,6 +119,8 @@ QString stepsError(const QJsonArray& steps)
             if (!step[key].isDouble()) wrong = key;
         for (const QString& key : kOptionalNumbers)
             if (step.contains(key) && !step[key].isDouble()) wrong = key;
+        const double temperatureC = step["temperature"].toDouble();
+        if (temperatureC < 0 || temperatureC > BrewTemperature::kMaxC) wrong = "temperature";
         if (step.contains("exit_if") && !step["exit_if"].isBool()) wrong = "exit_if";
         if (step["exit_if"].toBool() && (!kExits.contains(exit) || !step.contains(exit))) wrong = "exit_type";
         if (!wrong.isEmpty())
@@ -128,9 +133,9 @@ QString stepsError(const QJsonArray& steps)
 QJsonObject profileJson(const QVariantMap& detail, bool withSteps)
 {
     const Profile profile = ProfileEditModel::fromVariantMap(detail);
-    const QString editorType = profile.editorType(), filename = detail.value("_sourceFilename").toString();
+    const QString editorType = profile.editorType();
     const QVariantMap params = ProfileEditModel::paramsForProfile(profile);
-    QJsonObject o{{"filename", filename}, {"title", profile.title()}, {"editorType", editorType},
+    QJsonObject o{{"filename", detail.value("_sourceFilename").toString()}, {"title", profile.title()}, {"editorType", editorType},
                   {"readOnly", detail.value("read_only").toInt() == 1},
                   {"firstStepTemperatureC", profile.espressoTemperature()},
                   {"recommendedDoseG", profile.hasRecommendedDose() ? QJsonValue(profile.recommendedDose()) : QJsonValue()}};
@@ -145,9 +150,6 @@ QJsonObject profileJson(const QVariantMap& detail, bool withSteps)
         o["steps"] = QJsonValue::fromVariant(detail.value("steps"));
     if (params.contains("warning"))
         o["warning"] = params.value("warning").toString();
-    if (!filename.isEmpty())
-        o["_resourceLinks"] = QJsonArray{QJsonObject{{"uri", QStringLiteral("decenza://profiles/") + filename},
-                                                     {"title", profile.title()}, {"mimeType", "application/json"}}};
     return o;
 }
 
@@ -308,6 +310,9 @@ void importProfile(const McpServices& services, const QJsonObject& args, const M
         respond({{"error", "Send either shareCode or visualizerShotId"}});
         return;
     }
+    QVariantMap arguments = shareCode.isEmpty() ? QVariantMap{{"shotId", args["visualizerShotId"].toString()}}
+                                                : QVariantMap{{"shareCode", shareCode}};
+    if (!title.isEmpty()) arguments.insert("name", title);
     auto duplicate = std::make_shared<QMetaObject::Connection>();
     auto refused = std::make_shared<bool>(false);
     mcpCallService(importer, &VisualizerProfileImportStateSource::operationCompleted,
@@ -315,22 +320,18 @@ void importProfile(const McpServices& services, const QJsonObject& args, const M
             *duplicate = QObject::connect(importer, &VisualizerProfileImportStateSource::duplicateFound, importer,
                 [=](const QString& id, const QString&) {
                     if (id != requestId) return;
-                    *refused = title.isEmpty();
-                    if (*refused) importer->execute(id, "cancelPending", {});
-                    else importer->execute(id, "saveWithNewName", {{"name", title}});
+                    *refused = true;
+                    importer->execute(id, "cancelPending", {});
                 });
-            if (shareCode.isEmpty())
-                importer->execute(requestId, "importFromShotId", {{"shotId", args["visualizerShotId"].toString()}});
-            else
-                importer->execute(requestId, "importFromShareCode", {{"shareCode", shareCode}});
+            importer->execute(requestId, shareCode.isEmpty() ? "importFromShotId" : "importFromShareCode", arguments);
         },
         [=](const QString&, bool success, const QVariantMap& result, const QString& reason) {
             QObject::disconnect(*duplicate);
             if (success)
                 respond({{"success", true}, {"title", result.value("title").toString()}});
             else
-                respond({{"error", *refused ? QStringLiteral("You already have a profile with that title; send title to "
-                                                             "import it under another") : failureText(reason)}});
+                respond({{"error", *refused ? QStringLiteral("You already have a profile with that title; send a new "
+                                                             "title to import it under") : failureText(reason)}});
         });
 }
 

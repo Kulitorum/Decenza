@@ -71,14 +71,20 @@ const QVector<Name>& edits()
         {"tasteBody", "tasteBody", {{"type", "string"},
             {"enum", QJsonArray::fromStringList(QStringList{QString()} + ShotHistoryStorage::tasteBodyValues())},
             {"description", "update: empty clears it"}}},
-        {"doseG", "doseWeight", {{"type", "number"}, {"minimum", 0}}},
-        {"yieldG", "finalWeight", {{"type", "number"}, {"minimum", 0}}},
+        {"doseG", "doseWeight", {{"type", "number"}, {"minimum", 0}, {"description", "update"}}},
+        {"yieldG", "finalWeight", {{"type", "number"}, {"minimum", 0}, {"description", "update"}}},
         {"rpm", "rpm", {{"type", "integer"}, {"minimum", 0}, {"description", "update: the grinder's motor speed"}}},
-        {"barista", "barista", {{"type", "string"}}},
+        {"barista", "barista", {{"type", "string"}, {"description", "update"}}},
         {"beverageType", "beverageType", {{"type", "string"}, {"description", "update: e.g. espresso; Visualizer does not get it"}}},
-        {"drinkTdsPct", "drinkTds", {{"type", "number"}, {"minimum", 0}}},
-        {"drinkEyPct", "drinkEy", {{"type", "number"}, {"minimum", 0}}},
-        // Both a filter and an edit.
+        {"drinkTdsPct", "drinkTds", {{"type", "number"}, {"minimum", 0}, {"description", "update"}}},
+        {"drinkEyPct", "drinkEy", {{"type", "number"}, {"minimum", 0}, {"description", "update"}}},
+    };
+    return all;
+}
+
+const QVector<Name>& filtersAndEdits()
+{
+    static const QVector<Name> all{
         {"grinderSetting", "grinderSetting", {{"type", "string"}, {"description", "list: exactly this grind. update: the grind the shot used"}}},
         {"equipmentId", "equipmentId", {{"type", "integer"}, {"description", "list: this package's shots. update: the package it used; 0 clears"}}},
         {"bagId", "bagId", {{"type", "integer"}, {"description", "list: this bag's shots. update: the bag it used, with its bean; 0 clears"}}},
@@ -93,6 +99,15 @@ QVariantMap valuesFor(const QVector<Name>& names, const QJsonObject& args)
         if (const QLatin1String argument(name.argument); args.contains(argument))
             values.insert(QLatin1String(name.key), args[argument].toVariant());
     return values;
+}
+
+// The first of these names that was sent. Ignored, it would read as a filter or a change that was made.
+QString firstSent(const QVector<Name>& names, const QJsonObject& args)
+{
+    for (const Name& name : names)
+        if (args.contains(QLatin1String(name.argument)))
+            return QLatin1String(name.argument);
+    return {};
 }
 
 QString failureText(const QString& reason)
@@ -154,16 +169,18 @@ QJsonObject shotDetail(const QVariantMap& shot, bool full)
 void answerShot(HistoryStateSource* history, const QJsonObject& args, const McpRespond& respond)
 {
     withShot(history, args["shotId"].toInteger(), respond, [=](const QVariantMap& shot) {
-        QJsonObject o = shotDetail(shot, args["detail"].toString() == "full");
-        o["_resourceLinks"] = QJsonArray{
-            McpShotsHelpers::shotLink(shot.value("id").toLongLong(), shot.value("profileName").toString())};
-        respond(o);
+        respond(shotDetail(shot, args["detail"].toString() == "full"));
     });
 }
 
 void listShots(HistoryStateSource* history, const QJsonObject& args, const McpRespond& respond)
 {
-    QVariantMap filter = valuesFor(filters() + edits(), args);
+    if (const QString edit = firstSent(edits(), args); !edit.isEmpty()) {
+        respond({{"error", QStringLiteral("%1 does not filter a list; update sets it. search finds words, and the "
+                                          "min and max arguments find ranges").arg(edit)}});
+        return;
+    }
+    QVariantMap filter = valuesFor(filters() + filtersAndEdits(), args);
     for (const auto& [argument, key] : {std::pair{"after", "dateFrom"}, std::pair{"before", "dateTo"}}) {
         if (!args.contains(QLatin1String(argument)))
             continue;
@@ -186,16 +203,13 @@ void listShots(HistoryStateSource* history, const QJsonObject& args, const McpRe
                 respond({{"error", failureText(reason)}});
                 return;
             }
-            QJsonArray shots, links;
-            for (const QVariant& row : rows) {
-                const QVariantMap shot = row.toMap();
-                shots.append(McpShotsHelpers::shotRow(shot));
-                links.append(McpShotsHelpers::shotLink(shot.value("id").toLongLong(), shot.value("profileName").toString()));
-            }
+            QJsonArray shots;
+            for (const QVariant& row : rows)
+                shots.append(McpShotsHelpers::shotRow(row.toMap()));
             const qsizetype next = offset + rows.size();
             respond({{"currentDateTime", mcpLocalTime(QDateTime::currentDateTime())}, {"shots", shots},
                      {"count", rows.size()}, {"total", total}, {"offset", offset},
-                     {"nextOffset", next < total ? QJsonValue(next) : QJsonValue()}, {"_resourceLinks", links}});
+                     {"nextOffset", next < total ? QJsonValue(next) : QJsonValue()}});
         });
 }
 
@@ -286,7 +300,7 @@ void registerShotTools(McpToolRegistry* registry, const McpServices& services)
 {
     HistoryStateSource* history = services.history;
     QJsonObject properties = McpLogFilter::pageProperties();
-    for (const Name& name : filters() + edits())
+    for (const Name& name : filters() + edits() + filtersAndEdits())
         properties.insert(QLatin1String(name.argument), name.schema);
     const QJsonObject own{
         {"shotId", QJsonObject{{"type", "integer"}, {"description", "Shot id from list"}}},
@@ -329,14 +343,12 @@ void registerShotTools(McpToolRegistry* registry, const McpServices& services)
             });
         }),
         shotAction("update", "control", "shotId", [history](const QJsonObject& args, const McpRespond& respond) {
-            // Ignored, one of these would read as a change that was made.
-            for (const Name& filter : filters())
-                if (args.contains(QLatin1String(filter.argument))) {
-                    respond({{"error", QStringLiteral("Nothing was changed: %1 only filters a list. A shot's bean is "
-                                                      "set by bagId and its grinder by equipmentId").arg(filter.argument)}});
-                    return;
-                }
-            QVariantMap values = valuesFor(edits(), args);
+            if (const QString filter = firstSent(filters(), args); !filter.isEmpty()) {
+                respond({{"error", QStringLiteral("Nothing was changed: %1 only filters a list. A shot's bean is "
+                                                  "set by bagId and its grinder by equipmentId").arg(filter)}});
+                return;
+            }
+            QVariantMap values = valuesFor(edits() + filtersAndEdits(), args);
             if (values.isEmpty()) {
                 respond({{"error", "There is nothing to change; send at least one field"}});
                 return;

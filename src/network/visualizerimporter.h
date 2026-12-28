@@ -37,13 +37,11 @@ public:
     QVariantList sharedShots() const { return m_sharedShots; }
     bool isRecovering() const { return m_recovering; }
 
-    Q_INVOKABLE void importFromShotId(const QString& shotId);
-
-    // For D profile renaming.
-    Q_INVOKABLE void importFromShotIdWithName(const QString& shotId, const QString& customName);
+    // customName: the title to save under; empty keeps the profile's own.
+    Q_INVOKABLE void importFromShotId(const QString& shotId, const QString& customName = {});
 
     // shareCode is 4 characters.
-    Q_INVOKABLE void importFromShareCode(const QString& shareCode);
+    Q_INVOKABLE void importFromShareCode(const QString& shareCode, const QString& customName = {});
 
     Q_INVOKABLE void fetchSharedShots();
 
@@ -86,6 +84,7 @@ signals:
 
 private slots:
     void onFetchFinished(QNetworkReply* reply);
+    void saveImported(Profile profile);
     void onProfileFetchFinished(QNetworkReply* reply);
 
 private:
@@ -141,8 +140,7 @@ private:
         ShareCode,
         FetchList,      // Fetching list for multi-import
         FetchProfile,   // Fetching individual profile for batch import
-        BatchImport,
-        RenamedImport   // Single import with custom name (for D profiles)
+        BatchImport
     };
     RequestType m_requestType = RequestType::None;
 

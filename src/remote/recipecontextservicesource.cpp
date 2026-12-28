@@ -862,6 +862,7 @@ void NativeRecipeContextSource::executePresetEdit(QString requestId, QString dom
         finish(false, QStringLiteral("invalidPresetEdit"));
         return;
     }
+    m_suppressPreferenceRefresh = false;  // the reply's reader may select the preset
     refresh();
     finish(true, {});
 }

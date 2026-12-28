@@ -84,11 +84,6 @@ bool DecentShotUploader::isActive() const {
     return m_account->uploadsActive();
 }
 
-bool DecentShotUploader::holdsShot(QSqlDatabase& db, qint64 shotId) const {
-    DecentUploadState state;
-    return ShotHistoryStorage::loadDecentUploadStateStatic(db, shotId, &state) && state.uploaded();
-}
-
 void DecentShotUploader::noteEdited(qint64 shotId) {
     // An edit during this shot's own upload may not be in the body that went out.
     if (m_uploading && m_current.shotId == shotId) m_editedInFlight = true;

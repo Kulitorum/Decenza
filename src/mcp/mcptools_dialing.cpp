@@ -138,6 +138,12 @@ void answerGrinderCalibration(const McpServices& services, const QJsonObject& ar
         });
 }
 
+// The override, or the profile's own while there is none.
+double nextShotTemperatureC(const QVariantMap& snapshot)
+{
+    return snapshot.value(snapshot.value("hasTemperatureOverride").toBool() ? "temperatureC" : "profileTemperatureC").toDouble();
+}
+
 // What Brew Settings shows: the values in effect, and what Clear would go back to.
 QJsonObject nextShotJson(const QVariantMap& snapshot)
 {
@@ -154,7 +160,7 @@ QJsonObject nextShotJson(const QVariantMap& snapshot)
     };
     QJsonObject o{{"doseG", doseG},
                   {"grinderSetting", snapshot.value("grindSetting").toString()},
-                  {"temperatureC", snapshot.value("temperatureC").toDouble()},
+                  {"temperatureC", nextShotTemperatureC(snapshot)},
                   {"profileTitle", snapshot.value("profileTitle").toString()}};
     if (const int rpm = snapshot.value("grindRpm").toInt(); rpm > 0)
         o["rpm"] = rpm;
@@ -173,8 +179,9 @@ void editNextShot(const McpServices& services, const McpRespond& respond,
 {
     mcpMachineControl(services.machineControl, {}, "brew-settings-snapshot", {}, respond, [=](const QVariantMap& current) {
         const QVariantMap snapshot = current.value("snapshot").toMap();
-        QVariantMap fields{{"expectedRevision", current.value("revision")}, {"grindRpm", -1}};
-        for (const char* key : {"doseG", "grindSetting", "yieldMode", "yieldValue", "temperatureC"})
+        QVariantMap fields{{"expectedRevision", current.value("revision")}, {"grindRpm", -1},
+                           {"temperatureC", nextShotTemperatureC(snapshot)}};
+        for (const char* key : {"doseG", "grindSetting", "yieldMode", "yieldValue"})
             fields.insert(QLatin1String(key), snapshot.value(QLatin1String(key)));
         if (const QString error = change(snapshot, fields); !error.isEmpty()) {
             respond({{"error", error}});

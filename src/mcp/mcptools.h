@@ -10,7 +10,7 @@ class McpToolRegistry;
 void registerMcpTools(McpServer& server, const McpServices& services);
 
 // What it registers, one per mcptools_*.cpp.
-void registerMcpResources(McpResourceRegistry* registry, const McpServices& services);
+void registerMcpResources(McpResourceRegistry* registry, const McpToolRegistry* tools, const McpServices& services);
 void registerAITools(McpToolRegistry* registry, const McpServices& services);
 void registerAgentTools(McpToolRegistry* registry, const McpServices& services);
 void registerAppTools(McpToolRegistry* registry, const McpServices& services);

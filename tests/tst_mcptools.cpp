@@ -322,6 +322,7 @@ private slots:
         QVERIFY2(source > 0 && target > 0, "seed packages should be created");
 
         f.settings.dye()->setActiveEquipmentId(source);
+        f.settings.dye()->setDyeGrinderSetting("7.5");
         QSignalSpy superseded(&tools.equipment, &EquipmentStorage::packageSuperseded);
         QJsonObject args;
         args["sourcePackageId"] = source;
@@ -332,6 +333,7 @@ private slots:
         // An active recipe on the source, and the active selection, both follow the survivor.
         QCOMPARE(superseded.count(), 1);
         QCOMPARE(f.settings.dye()->activeEquipmentId(), target);
+        QCOMPARE(f.settings.dye()->dyeGrinderSetting(), QString("7.5"));
         // 0 would tell an assistant that the package holding the history is disposable.
         QCOMPARE(result["package"].toObject()["shotCount"].toInteger(), (qint64)1);
 
@@ -491,13 +493,14 @@ private slots:
         properties["floored"] = QJsonObject{{"type", "number"}, {"minimum", 0}};
         properties["listed"] = QJsonObject{{"type", "string"}, {"enum", QJsonArray{"before", "after"}}};
         properties["object"] = QJsonObject{{"type", "object"}, {"properties", properties}};
+        properties["free"] = QJsonObject{{"type", "object"}};
         f.registry.registerTool("echo", "", QJsonObject{{"type", "object"}, {"properties", properties}},
                                 [](const QJsonObject& args) { return args; }, "read");
 
         QCOMPARE(f.callTool("echo", {{"number", "18.5"}, {"integer", "3"}, {"boolean", "TRUE"}, {"string", 8.25}}),
                  QJsonObject({{"number", 18.5}, {"integer", 3}, {"boolean", true}, {"string", "8.25"}}));
-        QCOMPARE(f.callTool("echo", {{"object", QJsonObject{{"boolean", "true"}, {"other", 1}}}}),
-                 QJsonObject({{"object", QJsonObject{{"boolean", true}, {"other", 1}}}}));
+        QCOMPARE(f.callTool("echo", {{"object", QJsonObject{{"boolean", "true"}}}, {"free", QJsonObject{{"other", 1}}}}),
+                 QJsonObject({{"object", QJsonObject{{"boolean", true}}}, {"free", QJsonObject{{"other", 1}}}}));
         const QList<std::pair<QString, QJsonValue>> wrong{
             {"number", "heavy"}, {"number", QJsonValue()}, {"integer", 2.5}, {"integer", QJsonValue()},
             {"boolean", 1}, {"string", QJsonValue()}, {"string", QJsonObject()},
@@ -509,6 +512,7 @@ private slots:
         QVERIFY(f.callTool("echo", {{"object", QJsonObject{{"boolean", 1}}}})["error"].toString().contains("boolean"));
         // A misspelt or retired argument is named, not ignored, and the rest is not applied.
         QVERIFY(f.callTool("echo", {{"number", 2}, {"nubmer", 3}})["error"].toString().contains("'nubmer'"));
+        QVERIFY(f.callTool("echo", {{"object", QJsonObject{{"nubmer", 3}}}})["error"].toString().startsWith("object does not take 'nubmer'"));
         for (const double edge : {1.0, 5.0})
             QCOMPARE(f.callTool("echo", {{"ranged", edge}}), QJsonObject({{"ranged", edge}}));
         QCOMPARE(f.callTool("echo", {{"floored", 1200}}), QJsonObject({{"floored", 1200}}));

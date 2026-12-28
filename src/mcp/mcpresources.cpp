@@ -1,9 +1,10 @@
 #include "mcpagentdocs.h"
 #include "mcpresourceregistry.h"
+#include "mcptoolregistry.h"
 #include "mcptools.h"
 #include "mcptools_shots_helpers.h"
+#include "mcpworker.h"
 #include "../ai/dialing_blocks.h"
-#include "../ble/de1device.h"
 #include "../controllers/profilemanager.h"
 #include "../core/memorymonitor.h"
 #include "../core/settings.h"
@@ -64,11 +65,8 @@ QJsonObject currentBean(const SettingsDye& dye)
 
 } // namespace
 
-void registerMcpResources(McpResourceRegistry* registry, const McpServices& services)
+void registerMcpResources(McpResourceRegistry* registry, const McpToolRegistry* tools, const McpServices& services)
 {
-    const DE1Device* device = services.device;
-    const MachineState* machineState = services.machineState;
-    ProfileManager* profileManager = services.profileManager;
     const MemoryMonitor* memoryMonitor = services.memoryMonitor;
 
     // For clients that read resources rather than calling get_agent_file(topic).
@@ -88,60 +86,29 @@ void registerMcpResources(McpResourceRegistry* registry, const McpServices& serv
             });
     }
 
-    registry->registerResource(
-        "decenza://machine/state",
-        "Machine State",
-        "Current phase, connection status, and water level",
-        "application/json",
-        [device, machineState]() -> QJsonObject {
-            return {{"phase", machineState->phaseString()},
-                    {"isHeating", machineState->isHeating()},
-                    {"isReady", machineState->isReady()},
-                    {"isFlowing", machineState->isFlowing()},
-                    {"connected", device->isConnected()},
-                    {"waterLevelMl", device->waterLevelMl()},
-                    {"waterLevelMm", device->waterLevelMm()}};
+    // These are what a tool answers, so the two cannot say different things.
+    const auto fromTool = [=](const char* uri, const char* name, const char* description, const char* tool,
+                              const QJsonObject& arguments) {
+        registry->registerAsyncResource(uri, name, description, "application/json", [=](McpRespond respond) {
+            QString error;
+            const auto answer = [respond](QJsonObject o) {
+                o.remove("_resourceLinks");
+                respond(o);
+            };
+            if (!tools->callAsyncTool(tool, arguments, 0, error, answer))
+                respond({{"error", error}});
         });
-
-    registry->registerResource(
-        "decenza://machine/telemetry",
-        "Machine Telemetry",
-        "Live pressure, flow, temperature, and weight readings",
-        "application/json",
-        [device, machineState]() -> QJsonObject {
-            return {{"pressureBar", device->pressure()},
-                    {"flowMlPerSec", device->flow()},
-                    {"temperatureC", device->temperature()},
-                    {"goalPressureBar", device->goalPressure()},
-                    {"goalFlowMlPerSec", device->goalFlow()},
-                    {"goalTemperatureC", device->goalTemperature()},
-                    {"scaleWeightG", machineState->scaleWeight()},
-                    {"scaleFlowRateMlPerSec", machineState->scaleFlowRate()},
-                    {"shotTimeSec", machineState->shotTime()}};
-        });
-
-    registry->registerResource(
-        "decenza://profiles/active",
-        "Active Profile",
-        "Currently loaded profile name and settings",
-        "application/json",
-        [profileManager]() -> QJsonObject {
-            return {{"filename", profileManager->baseProfileName()},
-                    {"title", profileManager->currentProfileName()},
-                    {"targetWeightG", profileManager->profileTargetWeight()},
-                    {"targetTemperatureC", profileManager->profileTargetTemperature()}};
-        });
-
-    registry->registerAsyncResource(
-        "decenza://shots/recent",
-        "Recent Shots",
-        "Last 10 shots with summary data",
-        "application/json",
-        [services](McpRespond respond) {
-            withRecentShots(services.history, 10, respond, [=](const QJsonArray& shots) {
-                respond({{"shots", shots}, {"count", shots.size()}});
-            });
-        });
+    };
+    fromTool("decenza://machine/state", "Machine State", "Current phase, connection status, and water level",
+             "machine_status", {{"action", "state"}});
+    fromTool("decenza://machine/telemetry", "Machine Telemetry", "Live pressure, flow, temperature, and weight readings",
+             "machine_status", {{"action", "telemetry"}});
+    fromTool("decenza://profiles/active", "Active Profile", "The loaded profile and its settings",
+             "profile", {{"action", "get"}});
+    fromTool("decenza://profiles/list", "All Profiles", "List of all available profiles",
+             "profile", {{"action", "list"}});
+    fromTool("decenza://shots/recent", "Recent Shots", "Last 10 shots with summary data",
+             "shot", {{"action", "list"}, {"limit", 10}});
 
     // Clients read this at session start and re-read it after a new shot.
     registry->registerAsyncResource(
@@ -154,43 +121,31 @@ void registerMcpResources(McpResourceRegistry* registry, const McpServices& serv
                 const SettingsDye* dye = services.settings->dye();
                 QJsonObject grinder{{"brand", dye->dyeGrinderBrand()},
                                     {"model", dye->dyeGrinderModel()},
-                                    {"setting", dye->dyeGrinderSetting()},
+                                    {"grinderSetting", dye->dyeGrinderSetting()},
                                     {"packageId", dye->activeEquipmentId()},
                                     {"rpmAdjustable", dye->grinderRpmCapable(dye->dyeGrinderBrand(), dye->dyeGrinderModel())}};
                 if (dye->dyeGrinderRpm() > 0)
                     grinder["rpm"] = dye->dyeGrinderRpm();
                 respond({{"bean", currentBean(*dye)},
                          {"grinder", grinder},
-                         {"activeProfile", QJsonObject{{"name", services.profileManager->currentProfileName()},
+                         {"activeProfile", QJsonObject{{"title", services.profileManager->currentProfileName()},
                                                        {"editorType", services.profileManager->currentEditorType()}}},
                          {"machinePhase", services.machineState->phaseString()},
                          {"recentShots", shots}});
             });
         });
 
-    registry->registerResource(
-        "decenza://profiles/list",
-        "All Profiles",
-        "List of all available profiles",
-        "application/json",
-        [profileManager]() -> QJsonObject {
-            QJsonArray profiles;
-            for (const QVariant& v : profileManager->availableProfiles()) {
-                const QVariantMap profile = v.toMap();
-                profiles.append(QJsonObject{{"filename", profile["name"].toString()}, {"title", profile["title"].toString()}});
-            }
-            return {{"profiles", profiles}, {"count", profiles.size()}};
-        });
-
-    registry->registerResource(
+    registry->registerAsyncResource(
         "decenza://debug/log",
         "Debug Log",
         "Full persisted debug log with memory snapshot (survives crashes)",
         "application/json",
-        [memoryMonitor]() -> QJsonObject {
-            const WebDebugLogger* logger = WebDebugLogger::instance();
-            const QString log = logger->getPersistedLog() + memoryMonitor->toSummaryString();
-            return {{"log", log}, {"path", logger->logFilePath()}, {"lineCount", log.count('\n')}};
+        [memoryMonitor](McpRespond respond) {
+            mcpRespondFromWorker([memory = memoryMonitor->toSummaryString()]() -> QJsonObject {
+                const WebDebugLogger* logger = WebDebugLogger::instance();
+                const QString log = logger->getPersistedLog() + memory;
+                return {{"log", log}, {"path", logger->logFilePath()}, {"lineCount", log.count('\n')}};
+            }, respond);
         });
 
     registry->registerResource(

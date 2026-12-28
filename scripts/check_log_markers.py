@@ -175,7 +175,7 @@ def registered_markers():
         listed = ", ".join(f"DECENZA_LOG_MARKER_{n}" for n in undescribed)
         sys.exit(f"error: {listed} defined in {LOGTAGS} but missing from "
                  "DECENZA_LOG_SUBSYSTEMS. The marker would work everywhere in the "
-                 "code and still never appear in app action=log's description, so "
+                 "code and still never appear in app action=log_census, so "
                  "nobody would know to search for it. Add a row with a description "
                  "written for someone who has never read this code.")
 
@@ -359,7 +359,7 @@ def main():
                     failures.append(
                         f"{rel}:{n}: DECENZA_LOG_MARKER_{name} is not declared in "
                         f"src/core/logtags.h. Add it to the registry (a literal AND a row in "
-                        f"DECENZA_LOG_SUBSYSTEMS) so app action=log's description names it.")
+                        f"DECENZA_LOG_SUBSYSTEMS) so app action=log_census names it.")
 
     # Rule 4: a bracketed marker literal in QML must be one the registry declares.
     for rel, path in qml_files():

@@ -69,8 +69,10 @@ public:
             m_brew->setSelectedWaterCup(index);
         else if (operation == "select-flush-preset")
             m_brew->setSelectedFlushPreset(index);
-        else
+        else if (operation == "select-steam-pitcher")
             m_brew->setSelectedSteamCup(index < m_brew->steamPitcherCount() ? index : SettingsBrew::HeaterOffPitcherIndex);
+        else
+            qFatal("unexpected operation %s", qPrintable(operation));
         m_steam.sync();
         emit operationCompleted(requestId, operation, true, {}, {});
     }
@@ -409,6 +411,7 @@ private slots:
         const QJsonObject reply = f.call("add", kind, added);
         QCOMPARE(reply["error"].toString(), QString());
         const int index = reply["selectedIndex"].toInt();
+        QCOMPARE(f.call("list", kind)["selectedIndex"].toInt(), index);
         const auto listed = [&] { return f.call("list", kind)["presets"][index].toObject(); };
         const auto expected = [&](QJsonObject values) {
             for (auto it = edit.begin(); it != edit.end(); ++it)
@@ -433,11 +436,14 @@ private slots:
 
         QCOMPARE(f.error("select", kind, {{"index", 0}}), QString());
         QCOMPARE(f.call("list", kind)["selectedIndex"].toInt(), 0);
+        const QString selected = f.call("list", kind)["presets"][0]["name"].toString();
         QCOMPARE(f.error("move", kind, {{"index", index}, {"toIndex", 0}}), QString());
         QCOMPARE(f.call("list", kind)["presets"][0]["name"].toString(), QString("New"));
         const int count = f.call("list", kind)["count"].toInt();
         QCOMPARE(f.error("delete", kind, {{"index", 0}}), QString());
-        QCOMPARE(f.call("list", kind)["count"].toInt(), count - 1);
+        const QJsonObject left = f.call("list", kind);
+        QCOMPARE(left["count"].toInt(), count - 1);
+        QCOMPARE(left["presets"][left["selectedIndex"].toInt()]["name"].toString(), selected);
         QCOMPARE(f.error("delete", kind, {{"index", 99}}), QString("index out of range"));
         QVERIFY(f.error("delete", kind).contains("index"));
     }

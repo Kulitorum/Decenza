@@ -700,6 +700,7 @@ private slots:
             QCOMPARE(frame.temperature, 91.0);
         QCOMPARE(f.call("get")["firstStepTemperatureC"].toDouble(), 91.0);
         QVERIFY(f.error("edit", {{"firstStepTemperatureC", 300}}).contains("firstStepTemperatureC"));
+        QVERIFY(f.error("edit", {{"pourTemperatureC", 200}}).contains("pourTemperatureC"));
 
         f.profileManager.loadProfileFromJson(QJsonDocument(QJsonObject{
             {"title", "Mcp Steps"}, {"legacy_profile_type", "settings_2a"}, {"espresso_temperature", 90.0},
@@ -752,7 +753,8 @@ private slots:
         QCOMPARE(f.error("edit", {{"targetWeightG", 41}}), QString());
         QVERIFY(f.error("save").contains("cannot be changed"));
         QVERIFY(f.error("rename", {{"filename", "default"}, {"title", "Mine"}}).contains("built-in"));
-        QVERIFY(f.error("delete", {{"filename", "default"}}).contains("cannot be deleted"));
+        QVERIFY(f.error("delete", {{"filename", "default"}}).contains("in use"));
+        QVERIFY(f.error("delete", {{"filename", "best_practice_light_roast"}}).contains("cannot be deleted"));
         QVERIFY(f.error("duplicate", {{"filename", first}, {"title", "D-Flow / Mcp Second"}}).contains("Another profile"));
         QVERIFY(f.error("rename", {{"filename", "no_such"}, {"title", "Mine"}}).contains("no profile"));
 
@@ -787,7 +789,8 @@ private slots:
         QVERIFY(reply["error"].toString().contains("already have"));
 
         start({{"action", "import"}, {"visualizerShotId", "x"}, {"title", "Mine"}});
-        QCOMPARE(f.importer.calls.last(), std::pair(QString("saveWithNewName"), QVariantMap{{"name", "Mine"}}));
+        QCOMPARE(f.importer.calls.at(f.importer.calls.size() - 2),
+                 std::pair(QString("importFromShotId"), QVariantMap{{"shotId", "x"}, {"name", "Mine"}}));
         emit f.importer.operationCompleted(f.importer.id, "importFromShotId", true, {{"title", "Mine"}}, {});
         QCOMPARE(reply["title"].toString(), QString("Mine"));
     }

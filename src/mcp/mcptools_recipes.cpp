@@ -247,11 +247,8 @@ void registerRecipeTools(McpToolRegistry* registry, const McpServices& services)
                 respond(QJsonObject{{"recipes", list}, {"count", list.size()},
                                     {"autoLoadRecipeId", autoLoadId > 0 ? QJsonValue(autoLoadId) : QJsonValue()}});
             };
-            // A change still being read back would be missing from the list.
-            if (recipes->loading())
-                QObject::connect(recipes, &RecipeStateSource::loadingChanged, recipes, answer, Qt::SingleShotConnection);
-            else
-                answer();
+            recipes->refresh();  // a shot changes the counts and dates without telling the service
+            mcpWhenLoaded(recipes, answer);
         }),
         asyncAction("get", "read", [=](const QJsonObject& args, McpRespond respond) {
             answerRecipe(services, args["recipeId"].toInteger(), respond);

@@ -925,6 +925,8 @@ private slots:
         QVERIFY(rated["nextOffset"].isNull());
         QCOMPARE(rated["shots"][0]["stoppedBy"].toString(), QString("weight"));
         QVERIFY(f.error("list", {{"after", "last week"}}).contains("ISO"));
+        QVERIFY(f.error("list", {{"barista", "Sam"}}).contains("barista does not filter"));
+        QVERIFY(f.error("update", {{"shotId", 1}, {"profileName", "New"}}).contains("profileName only filters"));
         QTRY_VERIFY(f.storage.isDbWorkIdle());
     }
 

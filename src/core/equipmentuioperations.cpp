@@ -63,13 +63,12 @@ void EquipmentUiOperations::mergePackages(qint64 sourceId, qint64 targetId, cons
         emit operationCompleted(requestId, false, sourceId, QStringLiteral("unavailable"));
         return;
     }
-    const bool wasActive = m_dye && m_dye->activeEquipmentId() == sourceId;
     m_storage->requestMergePackagesWithCompletion(sourceId, targetId, this,
-        [this, wasActive, requestId](qint64, qint64 resultId, bool success, const QString& reason) {
-            if (success && wasActive)
-                activatePackage(resultId, true, requestId);
-            else
-                emit operationCompleted(requestId, success, resultId, reason);
+        [this, dye = m_dye, requestId](qint64 mergedId, qint64 resultId, bool success, const QString& reason) {
+            // Not switchToEquipment(): the grind on the dial stays.
+            if (success && dye && dye->activeEquipmentId() == mergedId)
+                dye->setActiveEquipmentId(resultId);
+            emit operationCompleted(requestId, success, resultId, reason);
         });
 }
 

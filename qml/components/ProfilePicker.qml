@@ -863,12 +863,16 @@ Item {
             }
 
             AccessibleButton {
+                readonly property bool inUse: actionsDialog.profileFilename === ProfileService.baseProfileName
                 visible: !actionsDialog.profileIsBuiltIn
+                enabled: !inUse
                 Layout.fillWidth: true
                 Layout.preferredHeight: visible ? Theme.scaled(40) : 0
                 destructive: true
-                text: TranslationManager.translate("profileselector.menu.delete", "Delete Profile")
-                accessibleName: TranslationManager.translate("profileselector.accessible.delete_permanently", "Delete profile permanently")
+                text: inUse ? TranslationManager.translate("profileselector.menu.delete_in_use", "Can't delete: in use")
+                            : TranslationManager.translate("profileselector.menu.delete", "Delete Profile")
+                accessibleName: inUse ? text
+                                      : TranslationManager.translate("profileselector.accessible.delete_permanently", "Delete profile permanently")
                 onClicked: {
                     actionsDialog.close()
                     deleteDialog.profileName = actionsDialog.profileFilename

@@ -19,6 +19,8 @@ private slots:
         QVERIFY(MqttServicePolicy::validPreferenceValue(QStringLiteral("mqttEnabled"), true));
         QVERIFY(!MqttServicePolicy::validPreferenceValue(QStringLiteral("mqttEnabled"), 1));
         QVERIFY(MqttServicePolicy::validPreferenceValue(QStringLiteral("mqttBrokerPort"), 65535));
+        // A whole number from JSON is a qlonglong.
+        QVERIFY(MqttServicePolicy::validPreferenceValue(QStringLiteral("mqttBrokerPort"), 8883LL));
         QVERIFY(!MqttServicePolicy::validPreferenceValue(QStringLiteral("mqttBrokerPort"), 65536));
         QVERIFY(MqttServicePolicy::validPreferenceValue(QStringLiteral("mqttPublishInterval"), 5000));
         QVERIFY(!MqttServicePolicy::validPreferenceValue(QStringLiteral("mqttPublishInterval"), 750));

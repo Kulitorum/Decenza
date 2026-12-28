@@ -62,7 +62,7 @@ QString VisualizerImporter::authHeader() const {
     return QString::fromLatin1(basicAuthHeader(username, password));
 }
 
-void VisualizerImporter::importFromShotId(const QString& shotId) {
+void VisualizerImporter::importFromShotId(const QString& shotId, const QString& customName) {
     if (shotId.isEmpty()) {
         m_lastError = tr_("visualizer.error.noShotId", "No shot ID provided");
         emit lastErrorChanged();
@@ -77,6 +77,7 @@ void VisualizerImporter::importFromShotId(const QString& shotId) {
 
     m_importing = true;
     m_requestType = RequestType::None;
+    m_customImportName = customName;
     emit importingChanged();
 
     QString url = QString(VISUALIZER_PROFILE_API).arg(shotId);
@@ -91,37 +92,7 @@ void VisualizerImporter::importFromShotId(const QString& shotId) {
     });
 }
 
-void VisualizerImporter::importFromShotIdWithName(const QString& shotId, const QString& customName) {
-    if (shotId.isEmpty() || customName.isEmpty()) {
-        m_lastError = tr_("visualizer.error.shotIdAndName", "Shot ID and name are required");
-        emit lastErrorChanged();
-        emit importFailed(m_lastError);
-        return;
-    }
-
-    if (m_importing) {
-        DIAG_WARN(VISUALIZER, "VisualizerImporter") << "importFromShotIdWithName: called while already importing, ignoring";
-        return;
-    }
-
-    m_importing = true;
-    m_requestType = RequestType::RenamedImport;
-    m_customImportName = customName;
-    emit importingChanged();
-
-    QString url = QString(VISUALIZER_PROFILE_API).arg(shotId);
-    DIAG_DEBUG(VISUALIZER, "VisualizerImporter") << "Fetching profile for renamed import:" << DecenzaLog::safeUrl(url);
-
-    QNetworkRequest request(url);
-    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-
-    QNetworkReply* reply = m_networkManager->get(request);
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        onFetchFinished(reply);
-    });
-}
-
-void VisualizerImporter::importFromShareCode(const QString& shareCode) {
+void VisualizerImporter::importFromShareCode(const QString& shareCode, const QString& customName) {
     QString code = shareCode.trimmed();
 
     if (code.isEmpty()) {
@@ -138,6 +109,7 @@ void VisualizerImporter::importFromShareCode(const QString& shareCode) {
 
     m_importing = true;
     m_requestType = RequestType::ShareCode;
+    m_customImportName = customName;
     emit importingChanged();
 
     QString url = QString(VISUALIZER_SHARED_API).arg(code);
@@ -276,17 +248,7 @@ void VisualizerImporter::onFetchFinished(QNetworkReply* reply) {
         m_requestType = RequestType::None;
         emit importingChanged();
 
-        QString filename = m_saveHelper->titleToFilename(profile.title());
-        ProfileSaveHelper::SaveResult result = m_saveHelper->saveProfile(profile, filename);
-        if (result == ProfileSaveHelper::SaveResult::Saved) {
-            DIAG_DEBUG(VISUALIZER, "VisualizerImporter") << "Successfully imported TCL profile:" << profile.title();
-            emit importSuccess(profile.title());
-        } else if (result == ProfileSaveHelper::SaveResult::Failed) {
-            m_lastError = tr_("visualizer.error.saveFailed", "Failed to save profile");
-            emit lastErrorChanged();
-            emit importFailed(m_lastError);
-        }
-        // PendingResolution means duplicate dialog shown, waiting for user
+        saveImported(profile);
         return;
     }
 
@@ -429,12 +391,8 @@ void VisualizerImporter::onFetchFinished(QNetworkReply* reply) {
         return;
     }
 
-    bool isRenamedImport = (m_requestType == RequestType::RenamedImport);
-    QString customName = m_customImportName;
-
     m_importing = false;
     m_requestType = RequestType::None;
-    m_customImportName.clear();
     emit importingChanged();
 
     Profile profile = parseVisualizerProfile(json);
@@ -448,26 +406,13 @@ void VisualizerImporter::onFetchFinished(QNetworkReply* reply) {
         return;
     }
 
-    if (isRenamedImport && !customName.isEmpty()) {
-        profile.setTitle(customName);
+    saveImported(profile);
+}
 
-        QString filename = m_saveHelper->titleToFilename(customName);
-        ProfileSaveHelper::SaveResult result = m_saveHelper->saveProfile(profile, filename);
-        if (result == ProfileSaveHelper::SaveResult::Saved) {
-            DIAG_DEBUG(VISUALIZER, "VisualizerImporter") << "Successfully imported renamed profile:" << customName;
-            emit importSuccess(customName);
-            fetchSharedShots();
-        } else if (result == ProfileSaveHelper::SaveResult::Failed) {
-            m_lastError = tr_("visualizer.error.saveFailed", "Failed to save profile");
-            emit lastErrorChanged();
-            emit importFailed(m_lastError);
-        }
-        // PendingResolution: duplicate dialog shown via helper signal, waiting for user
-        return;
-    }
-
-    QString filename = m_saveHelper->titleToFilename(profile.title());
-    ProfileSaveHelper::SaveResult result = m_saveHelper->saveProfile(profile, filename);
+void VisualizerImporter::saveImported(Profile profile) {
+    if (!m_customImportName.isEmpty())
+        profile.setTitle(m_customImportName);
+    const auto result = m_saveHelper->saveProfile(profile, m_saveHelper->titleToFilename(profile.title()));
     if (result == ProfileSaveHelper::SaveResult::Saved) {
         DIAG_DEBUG(VISUALIZER, "VisualizerImporter") << "Successfully imported profile:" << profile.title();
         emit importSuccess(profile.title());
@@ -477,6 +422,7 @@ void VisualizerImporter::onFetchFinished(QNetworkReply* reply) {
         emit lastErrorChanged();
         emit importFailed(m_lastError);
     }
+    // PendingResolution: the helper asked about a taken title.
 }
 
 void VisualizerImporter::onProfileFetchFinished(QNetworkReply* reply) {

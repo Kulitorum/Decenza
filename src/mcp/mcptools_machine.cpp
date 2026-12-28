@@ -182,7 +182,7 @@ void registerMachineTools(McpToolRegistry* registry, const McpServices& services
                 : phase == MachineState::Phase::HotWater ? "stop-hot-water"
                 : phase == MachineState::Phase::Flushing ? "stop-flush" : "request-idle";
             return machineState->isOperating() ? QString() : QStringLiteral("No operation in progress");
-        }).confirm(QStringLiteral("Stop the current operation"), 2),
+        }),  // never asks: water may be running
         controlAction(services, "skip_frame", "Skipped to the next profile step", "skip-frame")
             .confirm(QStringLiteral("Skip to the next profile step"), 2),
         controlAction(services, "skip_drink_step", "The drink's next step is skipped", "skip-drink-step")

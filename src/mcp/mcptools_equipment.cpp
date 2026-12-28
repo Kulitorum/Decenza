@@ -166,6 +166,7 @@ void registerEquipmentTools(McpToolRegistry* registry, const McpServices& servic
     const QVector<McpToolAction> equipmentActions{
         McpRegistryHelpers::asyncAction("list", "read", [equipment](const QJsonObject& args, McpRespond respond) {
             const bool includeRetired = args["includeRetired"].toBool();
+            equipment->refresh();  // a shot changes the counts without telling the service
             mcpWhenLoaded(equipment, [=] {
                 const auto answer = [=](const QVariantList& retired, const QString& error) {
                     if (!error.isEmpty()) {

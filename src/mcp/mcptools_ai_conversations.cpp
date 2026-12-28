@@ -11,6 +11,12 @@
 #include <QSettings>
 #include <QString>
 
+static QJsonObject identity(const AIManager::ConversationEntry& entry, const QString& lastUpdated)
+{
+    return {{"beanBrand", entry.beanBrand}, {"beanType", entry.beanType}, {"profileName", entry.profileName},
+            {"equipment", entry.equipmentLabel}, {"lastUpdated", lastUpdated}};
+}
+
 QVector<McpToolAction> aiConversationActions(AIManager* aiManager)
 {
     const QVector<McpToolAction> advisorActions{
@@ -38,16 +44,10 @@ QVector<McpToolAction> aiConversationActions(AIManager* aiManager)
                 const QString lastUpdated = entry.timestamp > 0
                     ? mcpLocalTime(QDateTime::fromSecsSinceEpoch(entry.timestamp)) : QString();
 
-                QJsonObject convObj{
-                    {"key", entry.key},
-                    {"label", label},
-                    {"beanBrand", entry.beanBrand},
-                    {"beanType", entry.beanType},
-                    {"profileName", entry.profileName},
-                    {"equipment", entry.equipmentLabel},
-                    {"messageCount", msgCount},
-                    {"lastUpdated", lastUpdated}
-                };
+                QJsonObject convObj = identity(entry, lastUpdated);
+                convObj["key"] = entry.key;
+                convObj["label"] = label;
+                convObj["messageCount"] = msgCount;
                 if (corrupted) convObj["corrupted"] = true;
                 conversations.append(convObj);
             }
@@ -84,13 +84,7 @@ QVector<McpToolAction> aiConversationActions(AIManager* aiManager)
 
             return QJsonObject{
                 {"key", key},
-                {"metadata", QJsonObject{
-                    {"beanBrand", entry.beanBrand},
-                    {"beanType", entry.beanType},
-                    {"profileName", entry.profileName},
-                    {"equipment", entry.equipmentLabel},
-                    {"lastUpdated", lastUpdated}
-                }},
+                {"metadata", identity(entry, lastUpdated)},
                 {"systemPrompt", settings.value(prefix + "systemPrompt").toString()},
                 {"messages", msgDoc.array()}
             };

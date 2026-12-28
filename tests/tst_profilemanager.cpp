@@ -1221,21 +1221,17 @@ private slots:
 
     // === MCP resource: decenza://profiles/active ===
 
-    void mcpResourceActiveProfile() {
-        McpTestFixture f;
-        loadDFlowProfile(f, "D-Flow / Espresso", 40.0, 91.5);
-
-        McpServices services;
-        services.profileManager = &f.profileManager;
+    void mcpResourceGivesTheToolsAnswer() {
+        McpToolRegistry tools;
+        tools.registerActionTool("profile", "stand-in", QJsonObject{{"type", "object"}, {"properties", QJsonObject{}}},
+            {McpRegistryHelpers::syncAction("get", "read",
+                [](const QJsonObject&) -> QJsonObject { return {{"title", "D-Flow / Espresso"}}; })});
         McpResourceRegistry resources;
-        registerMcpResources(&resources, services);
+        registerMcpResources(&resources, &tools, {});
         QString error;
-        const QJsonObject result = resources.readResource("decenza://profiles/active", error);
-        QVERIFY2(error.isEmpty(), qPrintable(error));
-        QCOMPARE(result["title"].toString(), "D-Flow / Espresso");
-        QVERIFY(result.contains("filename"));  // empty here: this profile was never a file
-        QCOMPARE(result["targetWeightG"].toDouble(), 40.0);
-        QCOMPARE(result["targetTemperatureC"].toDouble(), 91.5);
+        QJsonObject result;
+        QVERIFY(resources.readAsyncResource("decenza://profiles/active", error, [&](QJsonObject r) { result = r; }));
+        QCOMPARE(result, (QJsonObject{{"title", "D-Flow / Espresso"}}));
     }
 
     // === QML binding smoke test ===

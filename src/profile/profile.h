@@ -161,10 +161,8 @@ public:
     static constexpr double kDefaultRecommendedDose = 18.0;
 
     bool hasRecommendedDose() const { return m_hasRecommendedDose; }
-    void setHasRecommendedDose(bool enabled) { m_hasRecommendedDose = enabled; }
 
     double recommendedDose() const { return m_recommendedDose; }
-    void setRecommendedDose(double dose) { m_recommendedDose = dose; }
 
     // === Flow/Pressure Limits ===
     double maximumPressure() const { return m_maximumPressure; }

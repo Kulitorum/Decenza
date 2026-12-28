@@ -578,18 +578,17 @@ T.Page {
         // Loaded verbatim, never re-derived against the profile temp, so a profile
         // temperature edit cannot manufacture a phantom offset (recipe-relative-temp-offset).
         fTempDeltaC = r.tempOffsetC || 0
-        // Tea edits an ABSOLUTE temperature but stores the offset. Edit/clone/promote
-        // all load here (never via applyDetailsPrefill), so seed it or the save would
-        // discard the stored temperature. Unresolvable profile → 0; the save path
-        // then keeps fLoadedTempOffsetC.
-        fTeaTempC = (r.drinkType && String(r.drinkType).indexOf("tea") === 0
-                     && fProfileTempC > 0) ? fProfileTempC + (r.tempOffsetC || 0) : 0
         fGrind = r.grindPinned || ""
         fRpmPinned = r.rpmPinned || 0
         _grindUserEdited = true
         applySteamJson(r.steamJson || "")
         applyHotWaterJson(r.hotWaterJson || "")
         fDrinkType = DrinkType.fromRecipeMap(r)
+        // Tea edits an ABSOLUTE temperature but stores the offset. Edit/clone/promote
+        // all load here (never via applyDetailsPrefill), so seed it or the save would
+        // discard the stored temperature. Unresolvable profile → 0; the save path
+        // then keeps fLoadedTempOffsetC.
+        fTeaTempC = isTeaDrink && fProfileTempC > 0 ? fProfileTempC + fLoadedTempOffsetC : 0
         // Loading an existing recipe counts as "already filled" — a later async
         // history reply must not overwrite the saved numbers.
         _detailsUserEdited = true

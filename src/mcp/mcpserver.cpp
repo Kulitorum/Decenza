@@ -1443,6 +1443,8 @@ QJsonObject McpServer::handleToolsCall(const QJsonObject& params, McpSession* se
     const QString confirmed = arguments.take("confirmed").toVariant().toString();
     if (const QString refused = m_toolRegistry->refusal(toolName, arguments); !refused.isEmpty())
         return buildToolCallResponse(QJsonObject{{"error", refused}}, protocolVersion);
+    if (const QString refused = m_toolRegistry->accessRefusal(toolName, arguments, accessLevel); !refused.isEmpty())
+        return registryErrorResult(refused, McpRegistryFailure::AccessDenied);
     if (needsChatConfirmation(toolName, arguments) && confirmed.toLower() != QLatin1String("true")) {
         QJsonObject confirmPayload;
         confirmPayload["needs_confirmation"] = true;

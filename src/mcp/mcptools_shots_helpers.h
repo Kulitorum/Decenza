@@ -118,10 +118,4 @@ inline QJsonObject shotRow(const QVariantMap& shot)
     return o;
 }
 
-inline QJsonObject shotLink(qint64 shotId, const QString& profileName)
-{
-    return {{"uri", QStringLiteral("decenza://shots/%1").arg(shotId)}, {"mimeType", "application/json"},
-            {"title", profileName.isEmpty() ? QStringLiteral("Shot") : profileName}};
-}
-
 } // namespace McpShotsHelpers

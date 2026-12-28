@@ -312,8 +312,9 @@ QVector<Group> settingGroups(const McpServices& services)
          {{"aiProvider", "ai.aiProvider", "openai, anthropic, gemini, openrouter or ollama"},
           {"ollamaModel", "ai.ollamaModel", "model used with ollama"},
           {"ollamaEndpoint", "ai.ollamaEndpoint", "http(s) address"},
-          {"openaiEndpoint", "ai.openaiEndpoint", "http(s) address, empty for the default"},
-          {"anthropicEndpoint", "ai.anthropicEndpoint", "http(s) address, empty for the default"},
+          // Read only: the saved key goes wherever these point.
+          {"openaiEndpoint", "ai.openaiEndpoint", "", 1, ""},
+          {"anthropicEndpoint", "ai.anthropicEndpoint", "", 1, ""},
           {"tasteIntakeOnAsk", "ai.tasteIntakeOnAsk", "ask how the shot tasted first"},
           {"remindNextShotChanges", "ai.remindNextShotChanges", "remind what to change by hand"},
           {"discussShotApp", "aiNetwork.discussShotApp", "0 Claude, 1 Claude web, 2 ChatGPT, 3 Gemini, 4 Grok, "
@@ -363,7 +364,6 @@ QVector<Group> settingGroups(const McpServices& services)
          {{"temperatureUnit", "app.temperatureUnit", "celsius or fahrenheit, on screen only"},
           {"configurePageScale", "app.configurePageScale", "show each page's size controls"},
           {"launcherMode", "app.launcherMode", "run as the tablet's home screen"},
-          {"screenCaptureEnabled", "app.screenCaptureEnabled", "allow screenshots from the web page"},
           {"shotServerEnabled", "network.shotServerEnabled", "the app's web pages; turning it off ends this connection"},
           {"exportShotsToFile", "network.exportShotsToFile", "also save each shot as a file"},
           {"autoCheckUpdates", "app.autoCheckUpdates", ""},

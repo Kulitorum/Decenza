@@ -103,7 +103,6 @@ BLEManager::BLEManager(QObject* parent)
     : QObject(parent)
 {
     s_instance = this;
-    m_appStartTime = QDateTime::currentDateTime();
 
     // Discovery agent is created lazily in ensureDiscoveryAgent() to avoid
     // initializing CoreBluetooth (and triggering TCC privacy checks) when

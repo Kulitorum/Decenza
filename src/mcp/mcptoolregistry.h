@@ -229,21 +229,6 @@ public:
         m_tools[name] = tool;
     }
 
-    void registerAsyncTool(const QString& name, const QString& description,
-                           const QJsonObject& inputSchema, McpAsyncToolHandler handler,
-                           const QString& category, McpToolTier tier = McpTierStandard)
-    {
-        McpToolDefinition tool;
-        tool.name = name;
-        tool.description = description;
-        tool.inputSchema = inputSchema;
-        tool.asyncHandler = handler;
-        tool.isAsync = true;
-        tool.category = category;
-        tool.tier = tier;
-        m_tools[name] = tool;
-    }
-
     // Dispatch is uniformly ASYNC so a family mixing sync and async verbs needs no
     // special case; a sync action's result goes to respond() inline, on the main
     // thread.
@@ -322,13 +307,23 @@ public:
     }
 
     // Why this call cannot run: an unknown or missing action, one the connected machine lacks, or a
-    // wrong argument. Asked before any confirmation, so nobody approves what would then be refused.
+    // wrong argument. Asked, with accessRefusal(), before any confirmation, so nobody approves what
+    // would then be refused.
     QString refusal(const QString& name, const QJsonObject& args) const
     {
         QString error;
         if (const auto it = m_tools.constFind(name); it != m_tools.constEnd())
             checkedArguments(it.value(), args, error);
         return error;
+    }
+
+    // Empty for an unregistered tool: dispatch reports that.
+    QString accessRefusal(const QString& name, const QJsonObject& args, int accessLevel) const
+    {
+        const int needed = categoryMinLevel(categoryFor(name, args));
+        if (!m_tools.contains(name) || needed <= accessLevel) return {};
+        return QStringLiteral("Access level insufficient: this needs '%1' in Settings > AI > MCP")
+            .arg(levelName(needed));
     }
 
     // Tools above the access level are still listed so the AI knows they exist;
@@ -345,7 +340,6 @@ public:
     // No `icons` here at any protocol version: see iconDataUri() above.
     QJsonArray listTools(int accessLevel, const QString& protocolVersion) const
     {
-        static const char* levelNames[] = {"Monitor", "Control", "Full"};
         const bool emitSchemaDialect = protocolVersion >= QStringLiteral("2025-11-25");
 
         QList<const McpToolDefinition*> ordered;
@@ -372,9 +366,8 @@ public:
             // this server negotiates.
             toolJson["title"] = McpRegistryHelpers::deriveTitle(tool.name);
             if (required > accessLevel) {
-                int reqClamped = qBound(0, required, 2);
                 toolJson["description"] = QString("[DISABLED — requires '%1' access level in Settings > AI > MCP] ")
-                    .arg(levelNames[reqClamped]) + tool.description;
+                    .arg(levelName(required)) + tool.description;
             } else {
                 toolJson["description"] = tool.description;
             }
@@ -405,8 +398,8 @@ public:
             if (failureOut) *failureOut = McpRegistryFailure::WrongDispatch;
             return {};
         }
-        if (categoryMinLevel(categoryFor(name, arguments)) > accessLevel) {
-            errorOut = "Access level insufficient";
+        if (const QString refused = accessRefusal(name, arguments, accessLevel); !refused.isEmpty()) {
+            errorOut = refused;
             if (failureOut) *failureOut = McpRegistryFailure::AccessDenied;
             return {};
         }
@@ -436,8 +429,8 @@ public:
             if (failureOut) *failureOut = McpRegistryFailure::WrongDispatch;
             return false;
         }
-        if (categoryMinLevel(categoryFor(name, arguments)) > accessLevel) {
-            errorOut = "Access level insufficient";
+        if (const QString refused = accessRefusal(name, arguments, accessLevel); !refused.isEmpty()) {
+            errorOut = refused;
             if (failureOut) *failureOut = McpRegistryFailure::AccessDenied;
             return false;
         }
@@ -475,22 +468,29 @@ private:
     }
 
     // An argument the tool does not declare is refused: ignored, a misspelt or retired one would
-    // read as a change that was made.
+    // read as a change that was made. The same goes for a name inside an object argument.
+    static QString undeclaredArguments(const QString& owner, const QJsonObject& args, const QJsonObject& schema)
+    {
+        const QJsonObject properties = schema["properties"].toObject();
+        if (properties.isEmpty() || schema["additionalProperties"].toBool())
+            return {};
+        QStringList unknown;
+        for (const QString& key : args.keys()) {
+            if (!properties.contains(key))
+                unknown << QLatin1Char('\'') + key + QLatin1Char('\'');
+            else if (const QString inner = undeclaredArguments(key, args[key].toObject(), properties[key].toObject());
+                     !inner.isEmpty())
+                return inner;
+        }
+        return unknown.isEmpty() ? QString() : QStringLiteral("%1 does not take %2; nothing was changed. It takes: %3")
+            .arg(owner, unknown.join(QStringLiteral(", ")), properties.keys().join(QStringLiteral(", ")));
+    }
+
     static QJsonObject checkedArguments(const McpToolDefinition& tool, const QJsonObject& args, QString& error)
     {
-        const QJsonObject properties = tool.inputSchema["properties"].toObject();
-        if (!properties.isEmpty() && !tool.inputSchema["additionalProperties"].toBool()) {
-            QStringList unknown;
-            for (const QString& key : args.keys())
-                if (!properties.contains(key))
-                    unknown << QLatin1Char('\'') + key + QLatin1Char('\'');
-            if (!unknown.isEmpty()) {
-                error = QStringLiteral("%1 does not take %2; nothing was changed. It takes: %3")
-                            .arg(tool.name, unknown.join(QStringLiteral(", ")),
-                                 properties.keys().join(QStringLiteral(", ")));
-                return {};
-            }
-        }
+        error = undeclaredArguments(tool.name, args, tool.inputSchema);
+        if (!error.isEmpty())
+            return {};
         if (tool.actions.isEmpty())
             return typedArguments(args, tool.inputSchema, error);
         const QString requested = args["action"].toString();
@@ -575,6 +575,11 @@ private:
         if (category == "control") return 1;
         if (category == "settings") return 2;
         return 3; // unknown category — deny
+    }
+
+    static QString levelName(int level)
+    {
+        return QStringList{"Monitor", "Control", "Full"}.at(qBound(0, level, 2));
     }
 
     // The strictest verb of a merged tool. This is what an unresolvable `action`

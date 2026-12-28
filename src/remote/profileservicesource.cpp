@@ -431,6 +431,8 @@ void NativeProfileServiceSource::execute(QString requestId, QString operation,
     } else if (operation == QLatin1String("load")) {
         success = fields.isEmpty() && m_profiles.loadProfile(filename);
         if (!success) reason = QStringLiteral("loadFailed");
+    } else if (operation == QLatin1String("delete") && filename == m_profiles.baseProfileName()) {
+        reason = QStringLiteral("profileInUse");
     } else if (operation == QLatin1String("delete")) {
         success = fields.isEmpty() && m_profiles.deleteProfile(filename);
         if (!success) reason = QStringLiteral("deleteFailed");

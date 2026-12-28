@@ -79,8 +79,7 @@ public:
         qsizetype lineCount;
     };
 
-    // Session-boundary index for the persisted log (app action=log's sessions/session
-    // modes), cached on the file's size + mtime and rebuilt only when either
+    // Session-boundary index for the persisted log (app action=log_sessions and log's `session`), cached on the file's size + mtime and rebuilt only when either
     // changes.
     QList<SessionBoundary> sessionIndex(qsizetype* totalLines = nullptr) const;
 
@@ -120,7 +119,7 @@ public:
     explicit WebDebugLogger(const QString& testLogFilePath, QObject* parent = nullptr);
 
     // Test-only: point instance() at a test-owned object, so a real
-    // registerDebugTools() handler under test reads test-controlled content.
+    // registerAppTools() handler under test reads test-controlled content.
     // Does not take ownership; pass nullptr to restore no singleton.
     static void installForTesting(WebDebugLogger* instance);
 

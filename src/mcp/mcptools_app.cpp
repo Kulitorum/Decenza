@@ -3,6 +3,7 @@
 #include "mcplogfilter.h"
 #include "mcptoolregistry.h"
 #include "mcptools.h"
+#include "mcpworker.h"
 #include "version.h"
 #include "../core/deviceinfo.h"
 #include "../core/fddiagnostics.h"
@@ -108,7 +109,7 @@ LogScope scopeFor(const WebDebugLogger& log, const QJsonObject& args)
     return scope;
 }
 
-QJsonObject readLog(const WebDebugLogger& log, const MemoryMonitor* memory, const QJsonObject& args)
+QJsonObject readLog(const WebDebugLogger& log, const QString& memorySummary, const QJsonObject& args)
 {
     const LogScope scope = scopeFor(log, args);
     if (!scope.error.isEmpty())
@@ -119,7 +120,7 @@ QJsonObject readLog(const WebDebugLogger& log, const MemoryMonitor* memory, cons
     if (!scope.session.isEmpty())
         o["session"] = scope.session;
     if (!o["hasMore"].toBool())
-        o["memorySummary"] = memory->toSummaryString();
+        o["memorySummary"] = memorySummary;
     return o;
 }
 
@@ -192,7 +193,10 @@ void checkUpdates(UpdateStateSource* updates, const McpRespond& respond)
             || snapshot.value("firmware").toMap().value("state").toInt() == int(FirmwareUpdater::State::Checking);
     };
     mcpCallService(updates, &UpdateStateSource::operationCompleted,
-        [=](const QString& id) { updates->execute(id, "checkAll", {}); },
+        [=](const QString& id) {
+            updates->execute(id + "-firmware", "checkFirmware", {});  // checkAll leaves out the machine's
+            updates->execute(id, "checkAll", {});
+        },
         [=](const QString&, bool success, const QVariantMap&, const QString& reason) {
             if (!success) {
                 respond({{"error", reason}});
@@ -215,6 +219,7 @@ void checkUpdates(UpdateStateSource* updates, const McpRespond& respond)
 
 void registerAppTools(McpToolRegistry* registry, const McpServices& services)
 {
+    using McpRegistryHelpers::asyncAction;
     using McpRegistryHelpers::syncAction;
     QJsonObject properties = McpLogFilter::pageProperties();
     properties["session"] = QJsonObject{{"type", "integer"},
@@ -225,11 +230,19 @@ void registerAppTools(McpToolRegistry* registry, const McpServices& services)
     const WebDebugLogger* log = WebDebugLogger::instance();
     const QVector<McpToolAction> appActions{
         syncAction("info", "read", [services](const QJsonObject&) { return appInfo(services); }),
-        syncAction("log", "read", [=](const QJsonObject& args) { return readLog(*log, services.memoryMonitor, args); }),
-        syncAction("log_sessions", "read", [=](const QJsonObject&) { return listSessions(*log); }),
-        syncAction("log_census", "read", [=](const QJsonObject& args) { return logCensus(*log, args); }),
+        // The log can be 2 MB, so a thread reads it.
+        asyncAction("log", "read", [=](const QJsonObject& args, McpRespond respond) {
+            const QString memory = services.memoryMonitor->toSummaryString();
+            mcpRespondFromWorker([=] { return readLog(*log, memory, args); }, respond);
+        }),
+        asyncAction("log_sessions", "read", [=](const QJsonObject&, McpRespond respond) {
+            mcpRespondFromWorker([=] { return listSessions(*log); }, respond);
+        }),
+        asyncAction("log_census", "read", [=](const QJsonObject& args, McpRespond respond) {
+            mcpRespondFromWorker([=] { return logCensus(*log, args); }, respond);
+        }),
         syncAction("open_files", "read", [](const QJsonObject&) { return FdDiagnostics::snapshot(); }),
-        McpRegistryHelpers::asyncAction("check_updates", "read", [services](const QJsonObject&, McpRespond respond) {
+        asyncAction("check_updates", "read", [services](const QJsonObject&, McpRespond respond) {
             checkUpdates(services.updates, respond);
         }),
     };

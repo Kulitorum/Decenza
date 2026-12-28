@@ -241,14 +241,6 @@ void VisualizerUploader::attemptSavedShot(qint64 shotId, Send how)
     });
 }
 
-bool VisualizerUploader::holdsShot(QSqlDatabase& db, qint64 shotId) const
-{
-    QSqlQuery query(db);
-    query.prepare(QStringLiteral("SELECT visualizer_id FROM shots WHERE id = :id"));
-    query.bindValue(QStringLiteral(":id"), shotId);
-    return query.exec() && query.next() && !query.value(0).toString().isEmpty();
-}
-
 void VisualizerUploader::clearJobDirty()
 {
     if (m_jobDirtySeq >= 0)

@@ -144,8 +144,8 @@ tool does not declare is refused by name, as is a wrong type or a value outside 
 - Dispatch is uniformly **async** even when every verb is synchronous, so a family that mixes the
   two needs no special case. A sync verb responds inline.
 - `categoryFor(tool, args)` and `confirmationFor(tool, args)` **fail closed**: an `action` the
-  registry cannot resolve is gated as the tool's strictest verb, and confirmed if ANY verb would
-  confirm. The handler's "valid actions are…" error comes after that gate, not instead of it.
+  registry cannot resolve is gated as the tool's strictest verb. `refusal()` and `accessRefusal()` run
+  before the confirmation, so nobody is asked to approve a call that would then be refused.
 - Handlers still **never** inspect `confirmed` — the server strips it before dispatch. A
   handler-side check is unreachable-true and was the bug shipped in PR Kulitorum/Decenza#1219.
 
@@ -167,7 +167,7 @@ security and remote access.
 |-------|------|-------------|
 | 0 | None | All allowed commands execute immediately |
 | 1 | Dangerous Only | Machine starts ask on the machine; deletes, resets, profile and settings changes ask in the chat |
-| 2 | All Control | The rest of the `machine` tool asks too |
+| 2 | All Control | The rest of the `machine` tool asks too, except `stop`, which never does |
 
 An action's category (`read` 0, `control` 1, `settings` 2) is the lowest access level that may use it;
 `McpToolRegistry::categoryFor(tool, args)` answers for the access check and the rate limiter both. Categories
@@ -658,6 +658,8 @@ When a detector's `checked` (or `hasData`) flag is `false`, the detector was sup
 The four legacy badge booleans (`channelingDetected`, `grindIssueDetected`, `skipFirstFrameDetected`, `pourTruncatedDetected`) remain available for backwards compatibility and are computed identically — `detectorResults` is a superset. The historical fifth (`temperatureUnstable`) and its `tempStability` block were removed end-to-end (see openspec change `remove-temperature-unstable-badge`).
 
 ## Resources (SSE Notifications)
+
+The machine, profile and shot resources serve what the matching tool answers (`fromTool` in `mcpresources.cpp`).
 
 | URI | Description | Notification Trigger |
 |-----|-------------|---------------------|

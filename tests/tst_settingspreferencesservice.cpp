@@ -29,12 +29,14 @@
 #include "weather/weathermanager.h"
 #include "mcp/mcptools.h"
 #include "mocks/ScriptedNetworkAccessManager.h"
+#include "mocks/McpTestFixture.h"
 #include "mocks/mcpcall.h"
 #include <QGeoPositionInfo>
 #include <QLocale>
 #include <QUrlQuery>
 #include "rep_aisettingsservice_source.h"
 #include "rep_languageservice_source.h"
+#include "rep_machinecontrolservice_source.h"
 #include "rep_shotuploadservice_source.h"
 #include "rep_steamservice_source.h"
 #include "remote/historyservicesource.h"
@@ -49,6 +51,19 @@ QString requestId()
 {
     return QUuid::createUuid().toString(QUuid::WithoutBraces).toLower();
 }
+
+// Brew Settings as its service describes it: `snapshot` is what the dialog opens with.
+struct FakeBrewDialog final : MachineControlStateSimpleSource
+{
+    QVariantMap snapshot;
+    QVariantMap applied;
+    void execute(QString requestId, QString operation, QVariantMap fields, QString) override
+    {
+        if (operation == "brew-settings-apply")
+            applied = fields;
+        emit operationCompleted(requestId, operation, true, {}, {{"snapshot", snapshot}, {"revision", "r1"}});
+    }
+};
 
 // The services behind the few settings the preferences and brew services do not hold.
 struct FakeSteam final : SteamStateSimpleSource
@@ -385,6 +400,48 @@ private:
 
 private slots:
     void init() { QTest::failOnWarning(); }
+
+    // With no temperature of its own, the next shot brews at the profile's, and a change to something
+    // else must send that rather than the empty override.
+    void nextShotKeepsWhatWasNotChanged_data()
+    {
+        QTest::addColumn<bool>("overridden");
+        QTest::addColumn<double>("temperatureC");
+        QTest::newRow("the profile's") << false << 92.0;
+        QTest::newRow("its own") << true << 94.5;
+    }
+    void nextShotKeepsWhatWasNotChanged()
+    {
+        QFETCH(bool, overridden);
+        QFETCH(double, temperatureC);
+        McpTestFixture f;
+        FakeBrewDialog dialog;
+        dialog.snapshot = {{"doseG", 18.0}, {"grindSetting", "8"}, {"grindRpm", 0}, {"yieldMode", "ratio"}, {"yieldValue", 2.0},
+                           {"hasTemperatureOverride", overridden}, {"temperatureC", overridden ? 94.5 : 0.0},
+                           {"profileTemperatureC", 92.0}, {"activeRecipeId", -1},
+                           {"brewDialog", QVariantMap{{"activeBaselineYieldSource", "profile"}, {"activeBaselineYieldValue", 36.0},
+                                                      {"activeBaselineTemperatureC", 92.0}}}};
+        McpServices services;
+        services.machineControl = &dialog;
+        services.machineState = &f.machineState;
+        services.profileManager = &f.profileManager;
+        registerDialingTools(&f.registry, services);
+        const auto call = [&](const QString& action, QJsonObject args = {}) {
+            args["action"] = action;
+            return callMcpTool(f.registry, "dialing", args);
+        };
+
+        const QJsonObject now = call("get_next_shot");
+        QCOMPARE(now["temperatureC"].toDouble(), temperatureC);
+        QCOMPARE(now["stopAtG"].toDouble(), 36.0);
+
+        QVERIFY(call("set_next_shot", {{"doseG", 17.5}})["success"].toBool());
+        QCOMPARE(dialog.applied, (QVariantMap{{"expectedRevision", "r1"}, {"doseG", 17.5}, {"grindSetting", "8"}, {"grindRpm", -1},
+                                              {"yieldMode", "ratio"}, {"yieldValue", 2.0}, {"temperatureC", temperatureC}}));
+        QVERIFY(call("clear_next_shot")["success"].toBool());
+        QCOMPARE(dialog.applied.value("temperatureC").toDouble(), 92.0);
+        QCOMPARE(dialog.applied.value("yieldMode").toString(), QString("none"));
+    }
 
     // A name the services do not hold would be missing from the tool without a word, and a value they
     // report but refuse back could not be changed.

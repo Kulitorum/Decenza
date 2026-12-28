@@ -73,7 +73,7 @@ struct Recipe {
     // migration 34.
     double yieldValue = 0;    // 0 = unset (grams when absolute, multiplier when ratio)
     QString yieldMode = QStringLiteral("none");
-    // Temperature as a SIGNED DELTA against the profile's espresso_temperature
+    // Temperature as a SIGNED DELTA against the profile's first step
     // (recipe-relative-temp-offset); 0 = brew at the profile's own temperature.
     // The effective brew temperature is always computed profileTemp + offset at
     // use time, so editing the profile's temperature moves the recipe with it.
@@ -372,7 +372,7 @@ public:
     // rows whose temp_offset_c is NULL (the unconverted marker migration 31's
     // ADD COLUMN leaves behind, and the marker unconverted-source imports
     // set), so it is idempotent and safe to run every launch until no NULLs
-    // remain. offset = legacy absolute − the profile's espresso_temperature,
+    // remain. offset = legacy absolute − the profile's first-step temperature,
     // resolved from profileTempsByTitle (the caller's snapshot of the profile
     // catalog) with the recipe's embedded profile_json as fallback;
     // unresolvable → 0 (logged), |offset| < 0.05 → 0. Returns false when the pass could not run

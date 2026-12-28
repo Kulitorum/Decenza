@@ -15,7 +15,7 @@ void registerMcpTools(McpServer& server, const McpServices& services)
                                      registerProfileTools, registerRecipeTools, registerSettingsTools,
                                      registerShotTools})
         registerTools(server.toolRegistry(), services);
-    registerMcpResources(server.resourceRegistry(), services);
+    registerMcpResources(server.resourceRegistry(), server.toolRegistry(), services);
     MCP_LOG_TAGGED("Server", QStringLiteral("Registered %1 tools and %2 resources")
                        .arg(server.toolRegistry()->listTools(2, QStringLiteral("2025-11-25")).size())
                        .arg(server.resourceRegistry()->listResources(QStringLiteral("2025-11-25")).size()));

@@ -196,7 +196,7 @@ QString VisualizerProfileImportService::importFromShotId(const QString& shotId)
 QString VisualizerProfileImportService::importFromShotIdWithName(const QString& shotId,
                                                                   const QString& name)
 {
-    return execute(QStringLiteral("importFromShotIdWithName"),
+    return execute(QStringLiteral("importFromShotId"),
                    {{QStringLiteral("shotId"), shotId}, {QStringLiteral("name"), name}});
 }
 

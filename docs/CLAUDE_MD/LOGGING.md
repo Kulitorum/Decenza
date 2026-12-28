@@ -197,11 +197,11 @@ Two edits in `src/core/logtags.h`:
 
 1. A `DECENZA_LOG_MARKER_<NAME>` literal.
 2. A row in `DECENZA_LOG_SUBSYSTEMS(X)` — marker plus a description **written for
-   someone who has never read the code**, because it reaches the `app` action=log tool
-   description verbatim.
+   someone who has never read the code**, because `app` action=log_census answers
+   with it verbatim.
 
 Then a helper header aliasing `DECENZA_SUBSYS_LOG*` for the new marker, following one
-of the four above. Do not restate the marker list anywhere else: the MCP description
+of the four above. Do not restate the marker list anywhere else: the MCP census
 and `scripts/check_log_markers.py` both derive from the registry, and a copy is free
 to drift.
 

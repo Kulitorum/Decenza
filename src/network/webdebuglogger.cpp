@@ -484,8 +484,10 @@ WebDebugLogger::PersistedLogReader WebDebugLogger::persistedLogReader(qint64 max
 
 QStringList WebDebugLogger::getPersistedLogChunk(qsizetype offset, qsizetype limit, qsizetype* totalLines) const
 {
+    QMutexLocker locker(m_fileMutex.get());  // a trim rewrites the file
     QFile file(m_logFilePath);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        locker.unlock();
         // Distinct from a genuinely empty log. QFileInfo's stat-based size()/mtime()
         // (sessionIndex()'s cache key) can succeed even when the file can't be
         // opened, so this warning is the only sign the persisted log is unreadable.

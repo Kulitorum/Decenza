@@ -162,12 +162,12 @@ bool NativeMqttServiceSource::setPreference(const QVariantMap& arguments, QStrin
             return false;
         }
     } else if (name == QLatin1String("mqttBrokerPort")) {
-        if (!MqttServicePolicy::boundedInt(value, 1, 65535, &intValue)) {
+        if (!ServiceValue::boundedInteger(value, 1, 65535, &intValue)) {
             *reason = QStringLiteral("invalidValue");
             return false;
         }
     } else if (name == QLatin1String("mqttPublishInterval")) {
-        if (!MqttServicePolicy::boundedInt(value, 100, 5000, &intValue)
+        if (!ServiceValue::boundedInteger(value, 100, 5000, &intValue)
             || (intValue != 100 && intValue != 500 && intValue != 1000 && intValue != 5000)) {
             *reason = QStringLiteral("invalidValue");
             return false;
@@ -198,8 +198,7 @@ bool NativeMqttServiceSource::setPreference(const QVariantMap& arguments, QStrin
         QJsonObject candidate;
         if (mqtt->mqttCaCertificate().trimmed() != stringValue.trimmed())
             candidate.insert(QStringLiteral("mqttCaCertificate"), stringValue.trimmed());
-        if (!mqtt->passwordExposingChanges(candidate).isEmpty()
-            && passwordConfirmation != mqtt->mqttPassword()) {
+        if (!mqtt->allowsChanges(candidate, passwordConfirmation)) {
             *reason = QStringLiteral("passwordReentryRequired");
             return false;
         }
@@ -212,7 +211,7 @@ bool NativeMqttServiceSource::setPreference(const QVariantMap& arguments, QStrin
         const bool hasRecommendedPort = arguments.contains(QStringLiteral("recommendedPort"));
         if (hasRecommendedPort) {
             if (name != QLatin1String("mqttUseTls")
-                || !MqttServicePolicy::boundedInt(arguments.value(QStringLiteral("recommendedPort")),
+                || !ServiceValue::boundedInteger(arguments.value(QStringLiteral("recommendedPort")),
                                                   1, 65535, &recommendedPort)
                 || (boolValue && recommendedPort != 8883)
                 || (!boolValue && recommendedPort != 1883)
@@ -230,8 +229,7 @@ bool NativeMqttServiceSource::setPreference(const QVariantMap& arguments, QStrin
         }
         if (hasRecommendedPort)
             candidate.insert(QStringLiteral("mqttBrokerPort"), recommendedPort);
-        if (!mqtt->passwordExposingChanges(candidate).isEmpty()
-            && passwordConfirmation != mqtt->mqttPassword()) {
+        if (!mqtt->allowsChanges(candidate, passwordConfirmation)) {
             *reason = QStringLiteral("passwordReentryRequired");
             return false;
         }

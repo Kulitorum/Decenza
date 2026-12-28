@@ -1974,7 +1974,7 @@ target_link_libraries(tst_systemlogservice PRIVATE decenza_serviceoperationtestl
 add_decenza_test(tst_webrequestguard tst_webrequestguard.cpp)
 target_link_libraries(tst_webrequestguard PRIVATE decenza_webrequestguardlib)
 
-# --- tst_mcplogfilter: shared filter/tail helpers for debug_get_log / shots_get_debug_log ---
+# --- tst_mcplogfilter: the filter and tail helpers of the two log tools ---
 # (mcplogfilter.h is header-only — nothing to link beyond decenza_testlib's Qt Core.)
 add_decenza_test(tst_mcplogfilter
     tst_mcplogfilter.cpp
@@ -2580,17 +2580,18 @@ add_decenza_test(tst_settingspreferencesservice
     ${CMAKE_SOURCE_DIR}/src/weather/weathermanager.cpp
     ${CMAKE_SOURCE_DIR}/src/core/permissionrequests.cpp
     ${CMAKE_SOURCE_DIR}/src/remote/remoteservice.h
+    ${CMAKE_SOURCE_DIR}/src/mcp/mcptools_dialing.cpp
     ${CMAKE_SOURCE_DIR}/src/mcp/mcptools_settings.cpp
-    ${CMAKE_SOURCE_DIR}/src/mcp/mcptoolregistry.h
+    ${MCP_MOC_HEADERS}
 )
 decenza_link_rep_sources(tst_settingspreferencesservice
     aisettingsservice backupservice calibrationservice flowcalibrationservice languageservice
-    mqttservice settingspreferencesservice shotuploadservice steamservice thememanagementservice)
+    machinecontrolservice mqttservice settingspreferencesservice shotuploadservice steamservice thememanagementservice)
 qt6_add_repc_replicas(tst_settingspreferencesservice ${CMAKE_SOURCE_DIR}/src/remote/settingspreferencesservice.rep)
 target_include_directories(tst_settingspreferencesservice PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${CMAKE_BINARY_DIR}" "${CMAKE_SOURCE_DIR}/src/remote")
 target_link_libraries(tst_settingspreferencesservice PRIVATE decenza_serviceoperationtestlib Qt6::RemoteObjects Qt6::Qml Qt6::Positioning decenza_appserviceslib decenza_a11ylib)
 target_sources(tst_settingspreferencesservice PRIVATE
-    ${CMAKE_BINARY_DIR}/version_code.cpp)
+    ${CMAKE_BINARY_DIR}/version_code.cpp ${PROFILES_QRC})
 target_link_libraries(tst_settingspreferencesservice PRIVATE decenza_aimanagertestlib decenza_servicelib)
 
 

@@ -77,6 +77,11 @@ NAMED_BUILDER = re.compile(r'\b(?!sync|async)\w+Action\(\s*(?:\w+,\s*)?"([a-z_0-
 SETTINGS_BUILDER = re.compile(r'\b([gs]et)Action\(groups\)')
 ACTION_TOOL_START = re.compile(r'QVector<McpToolAction>\s+(\w+)\s*\{')
 VALID_CATEGORIES = {"read", "control", "settings"}
+# Verbs that move water or cannot be undone, and the confirmation each must ask for.
+MUST_CONFIRM = ((re.compile(r"start_(?!timer)|purge_"), ".confirmAtMachine("),
+                (re.compile(r"delete$|merge$|reset_(?!timer)|clear_"), ".confirm("))
+# A preset is a few typed values, and its page asks nothing either.
+UNCONFIRMED = {("presetActions", "delete")}
 # `serverInfo.version` and the surface it was recorded against, both in mcpserver.h.
 # A client caches the tool list it fetched at initialize and refreshes only on
 # reconnect, so a surface that moves without the version moving leaves no way to tell
@@ -114,6 +119,7 @@ def scan(repo_root: Path):
     properties = []     # (text, file, line)
     data_uris = []      # (file, line)
     actions = []        # (family, action, category, file, line)
+    unconfirmed = []    # (family, action, call, file, line)
 
     paths = sorted({p for glob in TOOLS_GLOBS for p in repo_root.glob(glob)})
     for path in paths:
@@ -144,7 +150,17 @@ def scan(repo_root: Path):
                 category = match.group(2) if pattern is ACTION_BUILDER else "read"
                 actions.append((family, match.group(1), category, rel, line))
 
-    return tools, properties, data_uris, actions
+        declared = sorted((m for pattern in (ACTION_BUILDER, NAMED_BUILDER) for m in pattern.finditer(source)),
+                          key=lambda m: m.start())
+        for match, following in zip(declared, declared[1:] + [None]):
+            line = source.count("\n", 0, match.start()) + 1
+            family = next((name for pos, name in reversed(family_starts) if pos < match.start()), "<unknown>")
+            body = source[match.end():following.start() if following else len(source)]
+            for verb, call in MUST_CONFIRM:
+                if verb.match(match.group(1)) and call not in body and (family, match.group(1)) not in UNCONFIRMED:
+                    unconfirmed.append((family, match.group(1), call, rel, line))
+
+    return tools, properties, data_uris, actions, unconfirmed
 
 
 def surface_fingerprint(tools, actions, bindings) -> str:
@@ -192,7 +208,7 @@ def estimate_payload_bytes(tools, properties) -> int:
 def main() -> int:
     verbose = "--verbose" in sys.argv
     repo_root = Path(__file__).resolve().parent.parent
-    tools, properties, data_uris, actions = scan(repo_root)
+    tools, properties, data_uris, actions, unconfirmed = scan(repo_root)
 
     violations = []
 
@@ -239,6 +255,9 @@ def main() -> int:
                 f"which is not one of {sorted(VALID_CATEGORIES)}. An unrecognised category is "
                 f"denied at every access level, so that verb would never work for anyone."
             )
+
+    for family, action, call, path, line in unconfirmed:
+        violations.append(f"{path}:{line}: action `{family}.{action}` must ask first: add `{call}\"…\")`.")
 
     seen_actions = {}
     for family, action, _category, path, line in actions:

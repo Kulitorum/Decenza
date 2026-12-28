@@ -1,5 +1,7 @@
 #pragma once
 
+#include "servicevalue.h"
+
 #include <QMetaType>
 #include <QString>
 #include <QVariant>
@@ -48,15 +50,6 @@ public:
         return true;
     }
 
-    static bool boundedInt(const QVariant& value, int min, int max, int* out)
-    {
-        if (value.metaType().id() != QMetaType::Int) return false;
-        const int v = value.toInt();
-        if (v < min || v > max) return false;
-        *out = v;
-        return true;
-    }
-
     static bool validPreferenceValue(const QString& name, const QVariant& value)
     {
         bool boolValue = false;
@@ -65,9 +58,9 @@ public:
         if (!supportedPreference(name)) return false;
         if (isBoolPreference(name)) return exactBool(value, &boolValue);
         if (name == QLatin1String("mqttBrokerPort"))
-            return boundedInt(value, 1, 65535, &intValue);
+            return ServiceValue::boundedInteger(value, 1, 65535, &intValue);
         if (name == QLatin1String("mqttPublishInterval"))
-            return boundedInt(value, 100, 5000, &intValue)
+            return ServiceValue::boundedInteger(value, 100, 5000, &intValue)
                 && (intValue == 100 || intValue == 500 || intValue == 1000 || intValue == 5000);
         const int limit = name == QLatin1String("mqttCaCertificate") ? 65536
             : name == QLatin1String("mqttPassword") ? 4096 : 256;

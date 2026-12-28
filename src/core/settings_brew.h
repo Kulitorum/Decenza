@@ -241,6 +241,8 @@ public:
     // Keep selections on the same preset when the array changes.
     static int shiftedForRemoval(int index, int removedIndex);
     static int shiftedForMove(int index, int from, int to);
+    // For lists with no "Heater off": a deleted selection passes to the preset that took its place.
+    static int selectionAfterRemoval(int index, int removedIndex, qsizetype remaining);
 
     // A recipe with no pitcher leaves the current selection unchanged.
     int resolveRecipePitcherOverride(int recipeIndex);

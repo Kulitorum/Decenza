@@ -245,7 +245,7 @@ The fallback only affects the persisted `finalWeightG` (and therefore the shot r
 - Two reset actions in the same card:
   - **Reset profile** — clears every basket bucket for the active profile and scale, plus their pending batches. Visible when that scope has DATA to clear, NOT when its tier happens to be winning: gating on the tier hid it exactly when the number came from a global tier, leaving the full wipe as the only button on the card, one tap, no confirmation. A per-BASKET reset was built and removed — the card names one basket at a time, so a third button bought a granularity nobody asked for.
   - **Reset all** — clears every SAW key (global pool, all per-pair history + batch, all bootstrap values, the basket-seed flag, hot-water SAW offset). **Behind a confirmation**, unlike the scoped reset: it discards months of learning for every profile and scale the user owns.
-- MCP tools: `calibration` action=reset_all_stop_at_weight (existing, now clears the new keys too) and `calibration` action=reset_profile_stop_at_weight (new, takes optional `profileFilename` and `scaleType` arguments).
+- MCP tools: `calibration` action=reset_all_stop_at_weight, and action=reset_profile_stop_at_weight with optional `filename` and `scaleType`.
 
 ## Logging
 

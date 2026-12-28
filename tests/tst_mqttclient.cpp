@@ -360,8 +360,7 @@ private slots:
     }
 
     void changesThatWouldExposeTheStoredPasswordAreFlagged() {
-        // The web page asks for the password again before these, and MCP refuses them:
-        // either would otherwise hand the stored password to a broker nobody vetted, or
+        // Any of these without the password typed again would hand the stored password to a broker nobody vetted, or
         // send it in the clear.
         Settings settings;
         SettingsMqtt* m = settings.mqtt();
@@ -374,6 +373,10 @@ private slots:
 
         m->setMqttPassword(QStringLiteral("secret"));
         QCOMPARE(m->passwordExposingChanges(risky).size(), 4);
+        for (auto it = risky.begin(); it != risky.end(); ++it) {
+            QVERIFY2(!m->allowsChanges({{it.key(), it.value()}}, {}), qPrintable(it.key()));
+            QVERIFY(m->allowsChanges({{it.key(), it.value()}}, "secret"));
+        }
 
         // Same values, or turning TLS ON, expose nothing.
         const QJsonObject harmless{{"mqttBrokerHost", "broker.lan"}, {"mqttBrokerPort", m->mqttBrokerPort()},

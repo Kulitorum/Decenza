@@ -1011,19 +1011,18 @@ private slots:
     void asyncToolCallMarksErrorPayloadAsFailed()
     {
         McpServer server;
-        server.toolRegistry()->registerAsyncTool(
+        server.toolRegistry()->registerActionTool(
             "stub_async_failing_tool",
             "Responds with an error payload",
             QJsonObject{{"type", "object"}, {"properties", QJsonObject{}}},
-            [](const QJsonObject&, std::function<void(QJsonObject)> respond) {
+            {McpRegistryHelpers::asyncAction("fail", "read", [](const QJsonObject&, std::function<void(QJsonObject)> respond) {
                 respond(QJsonObject{{"error", "Could not open shot database"}});
-            },
-            "read");
+            })});
 
         const QString sid = openSession(server, "2025-11-25");
         QJsonObject params;
         params["name"] = "stub_async_failing_tool";
-        params["arguments"] = QJsonObject{};
+        params["arguments"] = QJsonObject{{"action", "fail"}};
         auto resp = sendHttp(server, "POST", rpcBody("tools/call", params, 2), sid);
 
         QCOMPARE(resp.statusCode, 200);
@@ -1829,17 +1828,16 @@ private slots:
     void deferredModernResponseIsStillFramedAsModern()
     {
         McpServer server;
-        server.toolRegistry()->registerAsyncTool(
-            "shots_list", "An async tool",
+        server.toolRegistry()->registerActionTool(
+            "shot", "An async tool",
             QJsonObject{{"type", "object"}, {"properties", QJsonObject{}}},
-            [](const QJsonObject&, std::function<void(QJsonObject)> respond) {
+            {McpRegistryHelpers::asyncAction("list", "read", [](const QJsonObject&, std::function<void(QJsonObject)> respond) {
                 respond(QJsonObject{{"ok", true}});
-            },
-            "read");
+            })});
 
         QJsonObject params;
-        params["name"] = "shots_list";
-        params["arguments"] = QJsonObject{};
+        params["name"] = "shot";
+        params["arguments"] = QJsonObject{{"action", "list"}};
         auto resp = sendHttp(server, "POST", modernBody("tools/call", params, 62));
 
         QCOMPARE(resp.statusCode, 200);
@@ -2485,6 +2483,11 @@ private slots:
         QVERIFY2(erase.contains("needs_confirmation"), qPrintable(erase));
         QVERIFY2(erase.contains("stub_family.erase"), qPrintable(erase));
         QVERIFY2(erase.contains("Erase the stub"), qPrintable(erase));
+
+        // Nobody is asked to approve what the access level would then refuse.
+        settings.mcp()->setMcpAccessLevel(1);
+        QCOMPARE(callStubAction(server, sid, QJsonObject{{"action", "erase"}}).jsonBody["error"].toObject()["message"].toString(),
+                 QString("Access level insufficient: this needs 'Full' in Settings > AI > MCP"));
 
         // A read verb is not confirmed, and one that cannot run is refused without asking.
         QVERIFY(!confirmationPayloadText(

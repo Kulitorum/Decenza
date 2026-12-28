@@ -155,11 +155,22 @@ The server SHALL offer one tool per subject, with the operation as its `action`:
 | `debug_get_log`, `debug_get_fds`, `app_get_info` | `app` |
 
 ### Requirement: The assistant cannot change its own limits
-No tool SHALL change the assistant's access level, its confirmation level or whether MCP is on, nor read or change a password, API key, sign-in, web security or remote access setting.
+No tool SHALL change the assistant's access level, its confirmation level or whether MCP is on, nor read or change a password, API key, sign-in, web security or remote access setting. The OpenAI and Anthropic addresses, where a saved key is sent, SHALL be readable and not changeable.
 
 #### Scenario: Turning off confirmations
 - **WHEN** a client calls `settings` action=set with `mcpConfirmationLevel`
 - **THEN** the call is refused as an unknown setting and the level is unchanged
+
+### Requirement: Nobody approves what cannot run
+A call that names no valid action, sends an undeclared or wrong argument (inside an object too), or needs a higher access level SHALL be refused before any confirmation is asked. The refusal SHALL name the argument or the access level needed. `machine` action=stop SHALL never ask.
+
+#### Scenario: A delete at Control access
+- **WHEN** a client at Control access calls `recipe` action=delete
+- **THEN** the reply says it needs Full access, and no confirmation is asked
+
+#### Scenario: Stopping at the strictest confirmation level
+- **WHEN** water is running and a client calls `machine` action=stop with every control set to ask
+- **THEN** the machine stops at once
 
 ### Requirement: What only some machines have is offered only on those machines
 An action for something only some machines have, and the arguments only it takes, SHALL be listed only while the connected machine has it, as the app's machine layer reports. A call to one otherwise SHALL be refused, saying why, with nothing sent to the machine.
@@ -274,13 +285,13 @@ A value SHALL have the same name, unit and format in every tool, in arguments an
 - **WHEN** a client sends `profile` action=favorite with `favorite: true` for a favorite
 - **THEN** it stays a favorite
 
-### Requirement: A read links the resources it returns
+### Requirement: A resource serves the matching tool's answer
 
-A tool that returns one shot or profile, or a page of shots, SHALL emit a `resource_link` content block for each, beside the inline payload. Machine state reads SHALL link `decenza://machine/state`.
+The machine, profile and recent-shot resources SHALL serve what the matching tool answers. `machine_status` SHALL emit a `resource_link` content block to its resource beside the inline payload, and no tool SHALL link a resource that cannot be read.
 
-#### Scenario: Shot detail tool emits link
-- **WHEN** a client calls `shot` action=get
-- **THEN** the response `content[]` includes a `resource_link` to that shot's `decenza://shots/` resource beside the shot
+#### Scenario: The active profile as a resource
+- **WHEN** a client reads `decenza://profiles/active`
+- **THEN** it holds what `profile` action=get returns
 
 #### Scenario: Machine state read emits link
 - **WHEN** a client calls `machine_status` action=state
@@ -322,7 +333,7 @@ The index of runs in the app log SHALL be cached on the file's size and modifica
 - **THEN** the next call reflects them
 
 ### Requirement: A saved profile never replaces another
-`profile` SHALL name a new file from its title, and SHALL refuse a title whose file another profile has, with nothing written. Saving without a title SHALL write the active profile's own file, and SHALL be refused for a built-in. Every action that changes the active profile or a file SHALL need confirmation, except copying one and choosing favorites and the auto-load profile.
+`profile` SHALL name a new file from its title, and SHALL refuse a title whose file another profile has, with nothing written. Saving without a title SHALL write the active profile's own file, and SHALL be refused for a built-in. Every action that changes the active profile or a file SHALL need confirmation, except copying one and choosing favorites and the auto-load profile. The profile in use SHALL not be deletable, by a client or in the app.
 
 #### Scenario: Save As under a name in use
 - **WHEN** a client saves with a title whose file another profile has
