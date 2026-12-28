@@ -26,7 +26,7 @@ The `connectionStatus` widget SHALL be merged into `machineStatus`: they render 
 
 ### Requirement: Machine status counts down a warm-up
 
-While the machine heats after leaving Sleep, the `machineStatus` widget SHALL show the time left until Ready beside its "Heating" text, as minutes and seconds, in the app and in the web client. The time left SHALL be the median duration of this machine's recorded warm-ups that started within 10 °C of the first group temperature reported after leaving Sleep, less the time since. With no such warm-up, or no time left, the widget SHALL show "Heating" alone.
+While the machine heats after leaving Sleep, the `machineStatus` widget SHALL show the time left until Ready beside "Heating", as minutes and seconds, in the app and in the web client. It SHALL count down from the median of this machine's recorded warm-ups that started within 10 °C of the first group temperature reported, or, with none, from the time the latest colder one still needed at that temperature. With neither, or no time left, it SHALL show "Heating" alone.
 
 #### Scenario: A warm-up like an earlier one
 
@@ -40,7 +40,12 @@ While the machine heats after leaving Sleep, the `machineStatus` widget SHALL sh
 
 #### Scenario: Half-warm machine with only cold starts recorded
 
-- **WHEN** the machine leaves Sleep at 55 °C and every recorded warm-up started near 20 °C
+- **WHEN** the machine leaves Sleep at 55 °C and the latest colder warm-up began to warm after 15 seconds, passed 55 °C at 65 seconds and was Ready at 130
+- **THEN** the widget SHALL count down from 1:20 beside "Heating"
+
+#### Scenario: Colder than every recorded warm-up
+
+- **WHEN** the machine leaves Sleep at 20 °C and every recorded warm-up started near 55 °C
 - **THEN** the widget SHALL show "Heating" with no time
 
 #### Scenario: Warm-up takes longer than expected
@@ -55,7 +60,7 @@ While the machine heats after leaving Sleep, the `machineStatus` widget SHALL sh
 
 ### Requirement: Finished warm-ups are recorded with their starting temperature
 
-When a warm-up reaches Ready, the app SHALL record its duration with its starting group temperature, keeping the last ten. A warm-up interrupted by sleep, a disconnect, a tank refill or an operation, and a machine that is Ready within a second of waking, SHALL NOT be recorded.
+When a warm-up reaches Ready, the app SHALL record its duration with its starting group temperature, and the times at which the group began to warm, passed each further 10 °C and was Ready, keeping the last ten. A warm-up interrupted by sleep, a disconnect, a tank refill or an operation, and a machine that is Ready within a second of waking, SHALL NOT be recorded.
 
 #### Scenario: The next countdown uses the last warm-up
 
