@@ -95,7 +95,7 @@ set(shared_qml_files
     KeyboardAwareContainer.qml SuggestionField.qml SelectionDialog.qml CardTapArea.qml BeanThumbnail.qml FavoritesRowAction.qml
     AddLabel.qml BeanBaseDetailsPopup.qml BeanBaseSearchBar.qml ChangeBeansDialog.qml DatePickerDialog.qml
     EquipmentInfoDialog.qml EquipmentSummary.qml FavoritesListView.qml GeniusGrindDialog.qml GrindField.qml GrindPickerDialog.qml GrindSuggestionRequest.qml
-    GrindRowSource.qml GrindCalibrationSection.qml HideKeyboardButton.qml KbDerivedFromLabel.qml ProfileCard.qml ProfileDialInDiffBlock.qml
+    GrindRowSource.qml GrindCalibrationSection.qml HideKeyboardButton.qml TapFocus.js KbDerivedFromLabel.qml ProfileCard.qml ProfileDialInDiffBlock.qml
     ProfileFavoritesOrderDialog.qml ProfileGraph.qml ProfileInfoButton.qml ProfileInfoDialog.qml ProfileInfoView.qml ProfileKnowledgeDialog.qml ProfilePicker.qml
     ProfilePreviewPopup.qml RatioPresetDialog.qml RatioChoiceDialog.qml WaterRatioDialog.qml WaterVesselDialog.qml WaterAmountModeSelector.qml RecipeDrinkCard.qml SearchField.qml ShotPlanText.qml
     SortControls.qml StyledComboBox.qml StyledIconButton.qml StyledTextField.qml SwitchEquipmentDialog.qml

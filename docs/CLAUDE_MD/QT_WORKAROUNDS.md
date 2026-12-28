@@ -20,7 +20,7 @@ Last checked against Qt 6.12.1 (2026-12-15); the bugs we filed, and their fixes,
 | `qml/components/SharedTextField.qml`, `src/core/accessiblevaluechange.*` | Wasm: programmatic text changes (TextUpdated) never reach the shadow input | QTBUG-151711 | Fixed (6.12.2). Delete `AccessibleValueChange` at the upgrade |
 | `qml/pages/settings/StringBrowserPage.qml` (row role) | Wasm: a ListItem's NameChanged replaces its div's content, removing a nested editor | QTBUG-151770 | Fixed (6.12.2). Revert the row to `Accessible.ListItem` |
 | `qml/components/SharedSuggestionFieldChrome.qml` | Wasm: accessible children of an EditableText land inside its `<input>` and are lost | QTBUG-152558 | Reported |
-| `qml/components/SharedSuggestionField.qml` (iOS tap) | iOS: `QIOSTapRecognizer`'s queued block reads a stale `_focusView` and crashes | QTBUG-146020 | Reported |
+| `qml/components/TapFocus.js` (`leaveField`) | iOS: `QIOSTapRecognizer`'s queued block reads a stale `_focusView` and crashes | QTBUG-146020 | Reported. On a fix, make `leaveField` call its action directly, or inline it at its callers |
 | `src/remote/systemlogservice.cpp` | QtRO: a second in-process replica of a live source gets no signals | QTBUG-152550 | Reported |
 | `src/remote/remoteservice.h` | QtRO: an in-process replica never reaches `State::Valid` | QTBUG-152555 | Reported |
 | `src/remote/localfileselection.cpp` | Wasm: `weblocalfile:` QFile reads block the main thread (`suspendExclusive`), and since 6.12.1 `open()` fails without JSPI or asyncify | None: feature request, not filed | |
