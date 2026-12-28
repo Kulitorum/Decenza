@@ -13,6 +13,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSet>
+#include <utility>
 
 static QString advancedStepsError(const QJsonValue& value)
 {
@@ -55,6 +56,32 @@ static QString advancedStepsError(const QJsonValue& value)
         }
     }
     return {};
+}
+
+// What ProfileManager::uploadProfile() reads. `notes` alone: it wins over profile_notes.
+static const QSet<QString>& advancedEditKeys()
+{
+    static const QSet<QString> keys{
+        "title", "beverage_type", "author", "notes", "espresso_temperature", "target_weight",
+        "target_volume", "tank_desired_water_temperature", "maximum_flow_range_advanced",
+        "maximum_pressure_range_advanced", "preinfuse_frame_count", "steps"};
+    return keys;
+}
+
+// Where an edit just uploaded has got to.
+static QString uploadNote(const ProfileManager& profiles)
+{
+    if (profiles.isShotLatched())
+        return mcpShotInProgressNote();
+    switch (profiles.uploadState()) {
+    case ProfileManager::UploadState::Sent:
+        return QStringLiteral("Uploaded to machine.");
+    case ProfileManager::UploadState::WaitingForMachine:
+        return QStringLiteral("The machine is busy; the profile uploads when it is idle again.");
+    case ProfileManager::UploadState::NotConnected:
+        break;
+    }
+    return QStringLiteral("The machine is not connected; the profile uploads when it is.");
 }
 
 void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileManager)
@@ -111,7 +138,7 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
 
             QJsonArray profiles;
             QJsonArray links;
-            QVariantList all = profileManager->availableProfiles();
+            const QVariantList all = profileManager->allProfilesList();
             for (const QVariant& v : all) {
                 QVariantMap pm = v.toMap();
                 const QString filename = pm["name"].toString();
@@ -427,7 +454,7 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
 
             QString editorType = profileManager->currentEditorType();
 
-            QStringList ignoredKeys;      // see the params path below
+            QStringList ignoredKeys;      // not a field of this editor type
             QStringList retiredKeys;      // recognised once, now replaced by `dose`
 
             QJsonObject remaining = args;
@@ -471,15 +498,15 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
                 result["saved"] = saved;
                 if (saved || readOnly || !hasFile) {
                     result["success"] = true;
-                    result["message"] = saved
-                        ? QStringLiteral("Profile temperature saved and uploaded to machine.")
+                    result["message"] = uploadNote(*profileManager) + (saved
+                        ? QStringLiteral(" Profile temperature saved.")
                         : readOnly
-                            ? QStringLiteral("Uploaded to machine. This profile is read-only: save a copy "
+                            ? QStringLiteral(" This profile is read-only: save a copy "
                                              "with profiles_save (filename + title) to keep it.")
-                            : QStringLiteral("Uploaded to machine. Call profiles_save to persist.");
+                            : QStringLiteral(" Call profiles_save to persist."));
                 } else {
                     result["success"] = false;
-                    result["error"] = QStringLiteral("The temperature was uploaded to the machine, but saving the "
+                    result["error"] = QStringLiteral("The temperature is set for the next shot, but saving the "
                                                      "profile failed.");
                 }
                 return result;
@@ -523,13 +550,34 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
                 doseApplied = true;
             }
 
-            // Every key was a retired spelling. Falling through would still run
-            // uploadProfile(), dirtying the profile and rewriting _current.json
-            // for an edit that changed nothing.
+            // The schema offers both spellings; uploadProfile() reads the profile's own.
+            if (editorType == QLatin1String("advanced")) {
+                for (const auto& [camel, snake] : {std::pair{"targetWeight", "target_weight"},
+                                                   std::pair{"targetVolume", "target_volume"}}) {
+                    if (remaining.contains(QLatin1String(camel)))
+                        remaining.insert(QLatin1String(snake), remaining.take(QLatin1String(camel)));
+                }
+            }
+
+            // Reported, or an edit the editor drops reads as one that took effect (e.g.
+            // the removed fillPressure/fillFlow/fillTimeout/infuseEnabled).
+            QVariantMap currentParams = editorType == QLatin1String("advanced")
+                ? QVariantMap() : profileManager->getOrConvertProfileParams();
             int actionableKeys = 0;
-            for (auto it = remaining.begin(); it != remaining.end(); ++it)
-                if (it.key() != QLatin1String("confirmed"))
+            for (const QString& key : remaining.keys()) {
+                if (key == QLatin1String("confirmed"))
+                    continue;
+                if (editorType == QLatin1String("advanced") ? advancedEditKeys().contains(key)
+                                                            : currentParams.contains(key)) {
                     actionableKeys++;
+                } else {
+                    ignoredKeys << key;
+                    remaining.remove(key);
+                }
+            }
+
+            // Falling through would still dirty the profile and rewrite _current.json
+            // for an edit that changed nothing.
             if (!doseApplied && actionableKeys == 0 && !retiredKeys.isEmpty()) {
                 result["success"] = false;
                 result["retiredFields"] = QJsonArray::fromStringList(retiredKeys);
@@ -538,6 +586,16 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
                                    "Use 'dose' (grams, 0-100), which sets the value and enables "
                                    "the recommendation, on every editor type.")
                         .arg(retiredKeys.join(QStringLiteral(", ")));
+                return result;
+            }
+
+            if (!doseApplied && actionableKeys == 0 && !ignoredKeys.isEmpty()) {
+                result["success"] = false;
+                result["ignoredFields"] = QJsonArray::fromStringList(ignoredKeys);
+                result["error"] =
+                    QStringLiteral("Nothing was changed: %1 not recognised for this %2 profile. "
+                                   "Call profiles_get_params to see its fields.")
+                        .arg(ignoredKeys.join(QStringLiteral(", ")), editorType);
                 return result;
             }
 
@@ -552,13 +610,8 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
                 profileManager->uploadCurrentProfile();  // MCP is one-shot, upload immediately
             } else {
                 // Same path as DFlowEditorPage/SimpleProfileEditorPage.
-                QVariantMap currentParams = profileManager->getOrConvertProfileParams();
-                // An unrecognised key is dropped by ProfileParams::fromVariantMap;
-                // report it (e.g. the removed fillPressure/fillFlow/fillTimeout/
-                // infuseEnabled) rather than implying the edit took effect.
                 for (auto it = remaining.begin(); it != remaining.end(); ++it) {
                     if (it.key() == "confirmed") continue;
-                    if (!currentParams.contains(it.key())) ignoredKeys << it.key();
                     currentParams[it.key()] = it.value().toVariant();
                 }
                 profileManager->uploadProfileFromParams(currentParams);
@@ -585,12 +638,10 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
             if (!retiredKeys.isEmpty())
                 caveats << QStringLiteral("%1 no longer set the per-profile dose (use 'dose')")
                                .arg(retiredKeys.join(QStringLiteral(", ")));
-            result["message"] = caveats.isEmpty()
-                ? QStringLiteral("Profile updated and uploaded to machine. "
-                                 "Call profiles_save to persist.")
-                : QStringLiteral("Profile updated and uploaded to machine, but %1. "
-                                 "Call profiles_save to persist.")
-                      .arg(caveats.join(QStringLiteral("; ")));
+            QString message = QStringLiteral("Profile updated. ") + uploadNote(*profileManager);
+            if (!caveats.isEmpty())
+                message += QStringLiteral(" But %1.").arg(caveats.join(QStringLiteral("; ")));
+            result["message"] = message + QStringLiteral(" Call profiles_save to persist.");
             if (!ignoredKeys.isEmpty())
                 result["ignoredFields"] = QJsonArray::fromStringList(ignoredKeys);
             result["modified"] = true;
@@ -848,7 +899,8 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
             }
 
             result["success"] = true;
-            result["message"] = "Profile created: " + title;
+            result["message"] = "Profile created: " + title + "."
+                + (profileManager->isShotLatched() ? QLatin1Char(' ') + mcpShotInProgressNote() : QString());
             result["editorType"] = editorType;
             result["filename"] = profileManager->baseProfileName();
             return result;

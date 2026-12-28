@@ -277,9 +277,7 @@ ProfileManager::ProfileManager(Settings* settings, DE1Device* device,
         }
         // Persisted brew overrides survive the restart; same-as-default noise is dropped.
         resetBrewOverridesForLoadedProfile();
-        if (m_machineState) {
-            m_machineState->setTargetWeight(targetWeight());
-        }
+        syncMachineStateToCurrentProfile();
         if (m_currentProfile.mode() == Profile::Mode::FrameBased) {
             uploadCurrentProfile();
         }
@@ -349,14 +347,13 @@ QString ProfileManager::currentEditorType() const {
 double ProfileManager::targetWeight() const {
     // MID-SHOT THE RESOLVED TARGET IS FROZEN (add-yield-ratio-anchor
     // Decision 9). Every input to the resolution stays live during a shot (a
-    // bean switch's clearBrewOverrides, a recipe activation, an MCP/web anchor
+    // bean switch's reset, a recipe activation, an MCP/web anchor
     // write, a profile load), and each re-resolve reaches MachineState and,
     // through main.cpp's forwarder, the WeightProcessor with no phase gate: a
     // bean switch during a pour dropped a 45 g target to 36 g and cut the shot
-    // short. This covers only paths that resolve through here; a direct
-    // MachineState::setTargetWeight() bypasses the latch, which is how the
-    // deliberate mid-shot +10 g bump works. Any new caller must route through
-    // targetWeight() unless it means to override a shot in flight.
+    // short. A direct MachineState::setTargetWeight() bypasses the latch, which is
+    // how the deliberate mid-shot +10 g bump works, and pushing this value mid-shot
+    // would undo that bump: push with syncMachineStateToCurrentProfile().
     return m_shotLatched ? m_latchedTargetG : configuredTargetWeight();
 }
 
@@ -425,6 +422,9 @@ void ProfileManager::latchForShot() {
         m_latchedFlowCalibration =
             m_settings->calibration()->effectiveFlowCalibration(m_baseProfileName);
     }
+    m_shotProfile = m_currentProfile;
+    m_shotBaseProfileName = m_baseProfileName;
+    m_latchedTemperatureC = getGroupTemperature();
     m_shotSnapshotValid = true;
     // main.cpp configures the WeightProcessor from machineState.targetWeight()
     // while the shot record reads latchedTargetG(); pushing here makes them
@@ -458,16 +458,6 @@ void ProfileManager::releaseShotLatch() {
             .arg(m_latchedTargetG, 0, 'f', 1).arg(resolved, 0, 'f', 1);
     syncMachineStateToCurrentProfile();
     emit targetWeightChanged();
-}
-
-void ProfileManager::setTargetWeight(double weight) {
-    if (m_currentProfile.targetWeight() != weight) {
-        m_currentProfile.setTargetWeight(weight);
-        if (m_machineState) {
-            m_machineState->setTargetWeight(weight);
-        }
-        emit targetWeightChanged();
-    }
 }
 
 BrewSettingsSnapshot ProfileManager::brewSettingsSnapshot() const {
@@ -664,18 +654,6 @@ void ProfileManager::applyTemperatureOverride(double temperatureC) {
     uploadCurrentProfile();
 }
 
-void ProfileManager::clearBrewOverrides(double baselineTemperatureC) {
-    const double uploadedTemperatureC = getGroupTemperature();
-    if (m_settings) {
-        m_settings->brew()->clearAllBrewOverrides();
-        armBrewTemperature(baselineTemperatureC);
-    }
-    uploadIfTemperatureChanged(uploadedTemperatureC);
-    // MachineState sync happens via brewOverridesChanged signal connection
-    DIAG_DEBUG(PROFILES, "ProfileManager") << "Brew overrides cleared, target=" << m_currentProfile.targetWeight()
-             << "g, temperature=" << getGroupTemperature() << "C";
-}
-
 void ProfileManager::resetBrewOverridesForLoadedProfile() {
     if (!m_settings)
         return;
@@ -694,9 +672,9 @@ void ProfileManager::resetBrewOverridesForLoadedProfile() {
         m_brewProfileTitle = m_currentProfile.title();
     }
     if (m_startupLoadDone) {
-        ++m_brewLoadGeneration;
         if (maintenance || returningFromMaintenance)
             return;
+        ++m_brewLoadGeneration;
         // Every normal runtime profile load takes this branch. Clear what
         // the outgoing profile owned — temperature and an ABSOLUTE yield
         // anchor. A ratio carries only within a beverage group (see
@@ -1410,14 +1388,6 @@ bool ProfileManager::loadProfile(const QString& profileName) {
     if (resolvedName.endsWith(QLatin1String(".json"), Qt::CaseInsensitive))
         resolvedName = resolvedName.chopped(5);
 
-    // So a stale retry from the previous profile doesn't count toward the new
-    // profile's attempt budget. Not in uploadCurrentProfile(): the retry timer
-    // calls it, so resetting there would make kMaxUploadRetryAttempts unreachable.
-    m_profileUploadRetryTimer.stop();
-    m_profileUploadRetryAttempts = 0;
-    m_lastUploadFailureReason.clear();
-    updateProfileUploadRetrying();
-
     // A title (MQTT publishes titles) or a filename.
     for (auto it = m_profileTitles.begin(); it != m_profileTitles.end(); ++it) {
         if (it.value() == profileName) {
@@ -1493,6 +1463,15 @@ bool ProfileManager::loadProfile(const QString& profileName) {
                                       candidate.malformedValues());
         return false;
     }
+
+    // After the refusal, which leaves the current profile's retry to run.
+    // So a stale retry from the previous profile doesn't count toward the new
+    // profile's attempt budget. Not in uploadCurrentProfile(): the retry timer
+    // calls it, so resetting there would make kMaxUploadRetryAttempts unreachable.
+    m_profileUploadRetryTimer.stop();
+    m_profileUploadRetryAttempts = 0;
+    m_lastUploadFailureReason.clear();
+    updateProfileUploadRetrying();
 
     // Upgrade the STORED encoding to canonical, if that is lossless. On
     // `candidate`, before the mutations below, with two exclusions the parity
@@ -1692,22 +1671,34 @@ bool ProfileManager::loadProfileFromJson(const QString& jsonContent) {
     return true;
 }
 
-bool ProfileManager::persistCurrentProfile() {
-    if (m_currentProfile.title().isEmpty() || m_currentProfile.steps().isEmpty())
-        return false;
-    // Don't shadow an installed profile.
-    if (!findProfileByTitle(m_currentProfile.title()).isEmpty())
-        return false;
-
-    QString filename = titleToFilename(m_currentProfile.title());
-    QString path = downloadedProfilesPath() + "/" + filename + ".json";
-    if (!m_currentProfile.saveToFile(path)) {
-        DIAG_WARN(PROFILES, "ProfileManager") << "persistCurrentProfile: failed to save" << m_currentProfile.title();
+bool ProfileManager::loadProfileByTitleOrJson(const QString& title, const QString& json) {
+    const QString installed = findProfileByTitle(title);
+    if (!installed.isEmpty())
+        return loadProfile(installed);
+    if (json.isEmpty()) {
+        DIAG_WARN(PROFILES, "ProfileManager") << "loadProfileByTitleOrJson: no profile titled" << title
+                   << "and no stored copy";
         return false;
     }
-    DIAG_DEBUG(PROFILES, "ProfileManager") << "persisted shot profile" << m_currentProfile.title() << "to downloaded folder";
+
+    const Profile stored = Profile::loadFromJsonString(json);
+    const QString filename = titleToFilename(stored.title());
+    if (stored.title().isEmpty() || !stored.isValid()) {
+        DIAG_WARN(PROFILES, "ProfileManager") << "loadProfileByTitleOrJson: refusing the stored copy of" << title
+                   << "-" << stored.validationErrors().join(QStringLiteral("; "));
+        emit profileRefusedUnreadable(filename, title, stored.unsupportedStepKeys(), stored.malformedValues());
+        return false;
+    }
+    // Installed first, so it is current by name and the next launch finds it.
+    const QString own = findProfileByTitle(stored.title());
+    if (!own.isEmpty())
+        return loadProfile(own);
+    if (!stored.saveToFile(downloadedProfilesPath() + "/" + filename + ".json")) {
+        DIAG_WARN(PROFILES, "ProfileManager") << "loadProfileByTitleOrJson: could not install" << stored.title();
+        return loadProfileFromJson(json);
+    }
     refreshProfiles();
-    return true;
+    return loadProfile(filename);
 }
 
 void ProfileManager::refreshProfiles() {
@@ -2113,6 +2104,12 @@ void ProfileManager::uploadCurrentProfile() {
     }
 }
 
+ProfileManager::UploadState ProfileManager::uploadState() const {
+    if (!m_device || !m_device->isConnected() || m_device->awaitingModel())
+        return UploadState::NotConnected;
+    return m_profileUploadPending ? UploadState::WaitingForMachine : UploadState::Sent;
+}
+
 void ProfileManager::uploadProfile(const QVariantMap& profileData) {
     if (profileData.contains("title")) {
         m_currentProfile.setTitle(profileData["title"].toString());
@@ -2131,19 +2128,21 @@ void ProfileManager::uploadProfile(const QVariantMap& profileData) {
         m_currentProfile.setProfileNotes(profileData["profile_notes"].toString());
     }
     if (profileData.contains("espresso_temperature")) {
-        double newTemp = profileData["espresso_temperature"].toDouble();
+        const double newTemp = profileData["espresso_temperature"].toDouble();
+        const bool changed = qAbs(newTemp - m_currentProfile.espressoTemperature()) > 0.001;
         m_currentProfile.setEspressoTemperature(newTemp);
-        // Any live override is now stale, so clear it (uploadCurrentProfile
-        // must not re-delta it).
-        if (m_settings) {
+        // A changed value makes any live override stale (uploadCurrentProfile must not
+        // re-delta it). The same value sent along with another edit does not.
+        if (changed && m_settings) {
             m_settings->brew()->clearTemperatureOverride();
             ++m_brewLoadGeneration;
         }
     }
     if (profileData.contains("target_weight")) {
-        double newWeight = profileData["target_weight"].toDouble();
+        const double newWeight = profileData["target_weight"].toDouble();
+        const bool changed = qAbs(newWeight - m_currentProfile.targetWeight()) > 0.001;
         m_currentProfile.setTargetWeight(newWeight);
-        if (m_settings) {
+        if (changed && m_settings) {
             m_settings->brew()->setBrewYieldOverride(0);
             ++m_brewLoadGeneration;
         }
@@ -2264,14 +2263,16 @@ bool ProfileManager::saveProfileAs(const QString& filename, const QString& title
 
     QString oldFilename = m_baseProfileName;
 
-    // User copies are always editable.
-    m_currentProfile.setReadOnly(0);
+    // A failed save must not rename the loaded profile. User copies are always editable.
+    Profile copy = m_currentProfile;
+    copy.setReadOnly(0);
+    copy.setTitle(title);
 
-    m_currentProfile.setTitle(title);
-
-    const bool success = persistUserProfile(filename, m_currentProfile);
+    const bool success = persistUserProfile(filename, copy);
 
     if (success) {
+        m_currentProfile.setReadOnly(0);
+        m_currentProfile.setTitle(title);
         m_baseProfileName = filename;
         if (m_settings) {
             m_settings->app()->setCurrentProfile(filename);

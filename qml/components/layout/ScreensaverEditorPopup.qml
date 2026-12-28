@@ -784,10 +784,6 @@ DecenzaDialog {
                             // As ShotPlanItem: the active store's yield/temp are the
                             // baseline, not overrides (yield ladder: recipe -> bag -> profile).
                             baselineYieldG: MainController.activeBaselineYieldG
-                            recipeBaselineTemp: (RecipeService.activeRecipeId >= 0
-                                                 && ProfileManager.profileTargetTemperature > 0
-                                                 && Math.abs(MainController.activeRecipeTempOffsetC) > 0.05)
-                                                ? ProfileManager.profileTargetTemperature + MainController.activeRecipeTempOffsetC : 0
                             // As ShotPlanItem: no 3-line budget for fragments with a stale stacked flag.
                             maxLines: popup.shotPlanStacked && popup.shotPlanSentence ? 3 : 2
                             Accessible.ignored: true

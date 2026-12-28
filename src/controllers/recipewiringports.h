@@ -41,9 +41,6 @@ struct LiveStatePort {
     virtual QString currentProfileTitle() const = 0;
     virtual bool steamPitcherDiverged(const QString& steamJson) const = 0;
     virtual bool waterVesselDiverged(const QString& hotWaterJson) const = 0;
-    // A runtime profile load skipped its yield restore because the recipe row
-    // had not arrived yet.
-    virtual bool yieldRestorePending() const = 0;
 };
 
 // Actions the controller decides on but does not carry out itself.
@@ -64,8 +61,8 @@ struct SideEffectPort {
     // pitcherGone picks the word in the log ("pitcher" vs "water vessel").
     virtual void deactivateForIngredientDivergence(qint64 recipeId, bool pitcherGone) = 0;
 
-    // Re-seed the brew overrides from the recipe; upload the profile if its
-    // temperature changed.
-    virtual void applyRecipeBrewOverridesAndUpload(const QVariantMap& recipe) = 0;
-    virtual void restoreYieldAnchorAfterProfileLoad() = 0;
+    // BrewBaselineArmer::reset() and rowLanded(). Both read the recipe back from
+    // the controller, so call them once the new row is cached.
+    virtual void resetBrewToBaseline() = 0;
+    virtual void recipeRowLanded() = 0;
 };

@@ -1166,7 +1166,7 @@ int main(int argc, char *argv[])
                                                 "serving %2 — learning under the former")
                                      .arg(sawScaleKeyForShot, liveScaleType));
                          }
-                         const QString profileFilename = mainController.profileManager()->baseProfileName();
+                         const QString profileFilename = mainController.profileManager()->shotBaseProfileName();
                          // Same latch-or-live rule as the scale key above.
                          const QString basketKey = sawBasketKeyForShot.isEmpty()
                                                        ? settings.calibration()->currentBasketKey()
@@ -1285,6 +1285,7 @@ int main(int argc, char *argv[])
                          // anchor write, profile load) can reach the worker through
                          // the ungated forwarder below and move the live SAW target.
                          mainController.profileManager()->latchForShot();
+                         timingController.setCurrentProfile(&mainController.profileManager()->shotProfile());
 
                          double targetWeight = machineState.appStopWeight();
                          QString scaleType = machineState.activeScaleType();
@@ -1401,16 +1402,10 @@ int main(int argc, char *argv[])
     // flow having started, so a cycle aborted during preheat would freeze
     // targetWeight() for the rest of the session. Idempotent.
     //
-    // Ordering: release runs BEFORE the save path on every shot, guaranteed by
-    // delivery mode, not settling. MachineState::updatePhase() emits
-    // espressoCycleEnded SYNCHRONOUSLY; shotEnded, which reaches onShotEnded via
-    // ShotTimingController::endShot() -> shotProcessingReady, it emits inside a
-    // Qt::QueuedConnection invokeMethod. SAW settling widens the gap to ~1.4 s but
-    // does not establish it: with no SAW trigger, endShot() emits immediately.
-    //
-    // Harmless for the yield snapshot, which survives release. It is why
-    // ProfileManager's flow-calibration latch, which does NOT survive, is taken
-    // in onShotEnded() rather than cleared here.
+    // The save can run on either side of this: a weight-stopped shot settles first,
+    // one that ended by itself can save while the machine is still in Ending. So
+    // the save reads ProfileManager's shot snapshot, which survives release, and
+    // takes the consumable flow-calibration latch in onShotEnded().
     QObject::connect(&machineState, &MachineState::espressoCycleEnded,
                      [&weightProcessor, &mainController, &machineState]() {
                          mainController.profileManager()->releaseShotLatch();
@@ -1450,9 +1445,8 @@ int main(int argc, char *argv[])
 
     // Forward live SAW target changes (the mid-shot SAW adjustment buttons) to the worker.
     // Pre-shot forwarding is harmless: configure() overwrites m_targetWeight at shot start.
-    // Ladder writes cannot reach this mid-shot, since targetWeight() answers with the target
-    // latched at espressoCycleStarted; MainController::bumpTargetWeight writes MachineState
-    // directly, so it still flows.
+    // Ladder writes cannot reach this mid-shot: ProfileManager pushes nothing while a shot is
+    // latched. MainController::bumpTargetWeight writes MachineState directly, so it still flows.
     QObject::connect(&machineState, &MachineState::targetWeightChanged,
                      [&weightProcessor, &machineState]() {
                          const double w = machineState.appStopWeight();

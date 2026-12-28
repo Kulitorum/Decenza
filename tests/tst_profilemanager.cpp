@@ -27,6 +27,7 @@
 #include <limits>
 
 #include "mocks/McpTestFixture.h"
+#include "controllers/brewbaselinearmer.h"
 #include "core/settings_ai.h"
 #include "core/settings_app.h"
 #include "core/settings_brew.h"
@@ -164,6 +165,49 @@ private:
             emit f.device.profileUploaded(true, QString());
         f.transport.clearWrites();
     }
+
+    // One rule arms the baseline (recipe, else bag, else profile) on every path that
+    // clears it. MainController only forwards these signals to BrewBaselineArmer.
+    struct BaselineFixture {
+        McpTestFixture f;
+        QVariantMap recipe;
+        std::unique_ptr<BrewBaselineArmer> armer;
+        SettingsDye* dye = f.settings.dye();
+        SettingsBrew* brew = f.settings.brew();
+
+        // An 84 °C / 36 g profile, 18 g in, no bag. `recipeId` 0 for no recipe.
+        explicit BaselineFixture(int recipeId = 0, const QVariantMap& row = {}) : recipe(row)
+        {
+            loadDFlowProfile(f, "Test", 36.0, 84.0);
+            brew->clearAllBrewOverrides();
+            dye->setActiveBagId(-1);
+            dye->setDyeBeanWeight(18.0);
+            dye->setActiveRecipeId(recipeId > 0 ? recipeId : -1);
+            armer = std::make_unique<BrewBaselineArmer>(&f.settings, &f.profileManager,
+                                                        [this] { return recipe; });
+            QObject::connect(dye, &SettingsDye::activeBagIdChanged, &f.profileManager,
+                             [this] { armer->reset(); });
+            QObject::connect(dye, &SettingsDye::activeBagYieldSpecChanged, &f.profileManager,
+                             [this] { armer->rowLanded(); });
+            settleUploads(f);
+        }
+        ~BaselineFixture()
+        {
+            QObject::disconnect(dye, nullptr, &f.profileManager, nullptr);
+            dye->setActiveBagId(-1);
+            dye->setActiveRecipeId(-1);
+            brew->clearAllBrewOverrides();
+        }
+        void bagRowLands(double value, const QString& mode)
+        {
+            dye->refreshBagCaches({{QStringLiteral("yieldValue"), value}, {QStringLiteral("yieldMode"), mode}});
+        }
+        static QVariantMap row(const QString& yieldMode, double yieldValue, double offsetC)
+        {
+            return {{"name", "R"}, {"profileTitle", "Test"}, {"yieldMode", yieldMode},
+                    {"yieldValue", yieldValue}, {"tempOffsetC", offsetC}};
+        }
+    };
 
 private slots:
     void initTestCase() {
@@ -752,15 +796,6 @@ private slots:
         QVERIFY(f.profileManager.isProfileModified());
     }
 
-    void setTargetWeightEmitsSignal() {
-        McpTestFixture f;
-        loadDFlowProfile(f);
-
-        QSignalSpy spy(&f.profileManager, &ProfileManager::targetWeightChanged);
-        f.profileManager.setTargetWeight(45.0);
-        QVERIFY(spy.count() >= 1);
-    }
-
     // === BLE upload ===
 
     void uploadCurrentProfileWritesBLE() {
@@ -1080,7 +1115,7 @@ private slots:
             "loadProfileFromJson", "refreshProfiles",
             "addFrame", "deleteFrame", "moveFrameUp", "moveFrameDown",
             "duplicateFrame", "setFrameProperty", "getFrameAt", "frameCount",
-            "activateBrewWithOverrides", "clearBrewOverrides", "previousProfileName",
+            "activateBrewWithOverrides", "previousProfileName",
             "currentProfileName", "baseProfileName", "profileModified",
             "targetWeight", "brewByRatioActive", "brewByRatioDose", "brewByRatio",
             "availableProfiles", "selectedProfiles", "allBuiltInProfiles",
@@ -2138,7 +2173,7 @@ private slots:
     // Regression: latching only the DOSE was not enough. Every other input
     // stayed live, and each one re-resolves straight through main.cpp's
     // ungated forwarder into the running WeightProcessor. A bean switch
-    // mid-pour (clearBrewOverrides) dropped a live 45 g target to the
+    // mid-pour dropped a live 45 g target to the
     // profile's 36 g and cut the shot short — observed on a real pour, not
     // hypothetical. Every arm below is one of those paths.
     // add-shot-flow-calibration: the shot record stores the flow calibration
@@ -2220,6 +2255,7 @@ private slots:
     // push of the edited stop targets would end the running pour.
     void shotLatchHoldsTheStopTargetsThroughAProfileEdit() {
         McpTestFixture f;
+        f.settings.brew()->clearAllBrewOverrides();  // the store outlives a fixture
         loadAdvancedProfile(f);
         QVariantMap edited = f.profileManager.getCurrentProfile();
         edited["target_volume"] = 80.0;
@@ -2384,6 +2420,50 @@ private slots:
         QCOMPARE(f.profileManager.targetWeight(), 36.0);
     }
 
+    // History, SAW learning and flow calibration describe the shot that ran, and all of
+    // them read after it ended. MCP can load or edit a profile at any point before that.
+    void shotSnapshotKeepsTheProfileThatRan() {
+        McpTestFixture f;
+        loadDFlowProfile(f, "Ran", 36.0, 84.0);
+        QCOMPARE(f.profileManager.shotProfile().title(), QStringLiteral("Ran"));  // before any shot
+        f.settings.brew()->setTemperatureOverride(87.0);
+        const QString ranName = f.profileManager.baseProfileName();
+        f.profileManager.latchForShot();
+
+        loadDFlowProfile(f, "Loaded during the shot", 20.0, 93.0);
+        f.profileManager.m_baseProfileName = QStringLiteral("loaded_during_the_shot");
+        for (const bool ended : {false, true}) {
+            if (ended) f.profileManager.releaseShotLatch();
+            QCOMPARE(f.profileManager.shotProfile().title(), QStringLiteral("Ran"));
+            QCOMPARE(f.profileManager.shotProfile().targetWeight(), 36.0);
+            QCOMPARE(f.profileManager.shotBaseProfileName(), ranName);
+            QCOMPARE(f.profileManager.shotTemperatureC(), 87.0);
+        }
+        QCOMPARE(f.profileManager.currentProfile().title(), QStringLiteral("Loaded during the shot"));
+
+        f.profileManager.latchForShot();
+        QCOMPARE(f.profileManager.shotProfile().title(), QStringLiteral("Loaded during the shot"));
+        f.profileManager.releaseShotLatch();
+    }
+
+    // MainController cannot be linked here, so hold its shot-time code to the snapshot by
+    // source: one live read is enough to save a shot under a profile it never ran.
+    void shotRecordingReadsOnlyTheShotsProfile() {
+        QFile f(QStringLiteral(DECENZA_SOURCE_DIR "/src/controllers/maincontroller.cpp"));
+        QVERIFY(f.open(QIODevice::ReadOnly | QIODevice::Text));
+        const QString src = QString::fromUtf8(f.readAll());
+        for (const char* name : {"computeAutoFlowCalibration", "markLiveShotStop", "onShotEnded",
+                                 "onShotSampleReceived"}) {
+            const qsizetype at = src.indexOf(QStringLiteral("\nvoid MainController::%1(").arg(QLatin1String(name)));
+            const qsizetype end = src.indexOf(QStringLiteral("\n}\n"), at);
+            QVERIFY2(at >= 0 && end > at, name);
+            const QString body = src.mid(at, end - at);
+            QVERIFY2(body.contains(QStringLiteral("shotProfile()")), name);
+            QVERIFY2(!body.contains(QStringLiteral("currentProfile")), name);
+            QVERIFY2(!body.contains(QStringLiteral("->baseProfileName()")), name);
+        }
+    }
+
     // The latch must NOT swallow the deliberate mid-shot +10 g bump, which
     // writes MachineState directly and never routes through targetWeight().
     void shotLatchDoesNotBlockDirectMachineStateWrites() {
@@ -2454,6 +2534,8 @@ private slots:
         // A cleaning run neither uses nor clears the ratio, and is not a group change.
         f.settings.brew()->setBrewRatioAnchor(3.0);
         f.settings.brew()->setTemperatureOverride(90.0);
+        // Nothing was cleared, so nothing is owed a baseline afterwards.
+        const quint64 beforeRun = f.profileManager.brewLoadGeneration();
         loadDFlowProfile(f, "Clean", 0.0, 93.0, false, QStringLiteral("cleaning"));
         QCOMPARE(f.settings.brew()->brewYieldMode(), QStringLiteral("ratio"));
         QCOMPARE(f.profileManager.targetWeight(), 0.0);
@@ -2463,6 +2545,7 @@ private slots:
         loadDFlowProfile(f, "Filter", 250.0, 93.0, false, QStringLiteral("pourover"));
         QCOMPARE(f.profileManager.getGroupTemperature(), 90.0);
         QCOMPARE(f.profileManager.targetWeight(), 54.0);  // 3 x 18
+        QCOMPARE(f.profileManager.brewLoadGeneration(), beforeRun);
         // A different profile after a run is a normal switch.
         loadDFlowProfile(f, "Clean", 0.0, 93.0, false, QStringLiteral("cleaning"));
         loadDFlowProfile(f, "Filter 2", 250.0, 93.0, false, QStringLiteral("filter"));
@@ -2474,49 +2557,256 @@ private slots:
         QCOMPARE(f.profileManager.targetWeight(), 288.0);  // 16 x 18
     }
 
-    void clearBrewOverridesResetsToProfileDefaults() {
-        McpTestFixture f;
-        loadDFlowProfile(f, "Test", 36.0, 93.0);
+    void baselineResetWithNoRecipeFollowsTheProfile() {
+        BaselineFixture b;
+        b.f.profileManager.activateBrewWithOverrides(20.0, 50.0, 96.0, "15");
+        settleUploads(b.f);
 
-        // Activate with different values
-        f.profileManager.activateBrewWithOverrides(20.0, 50.0, 96.0, "15");
-        QVERIFY(f.settings.brew()->hasBrewYieldOverride());
-        QVERIFY(f.settings.brew()->hasTemperatureOverride());
+        b.armer->reset();
 
-        // Clear genuinely clears (fix-recipe-grind-integrity Bug A: the flags
-        // go false, not merely the values resyncing) — the EFFECTIVE values
-        // then follow the profile defaults.
-        // The machine holds 96 °C frames, so the reset has to re-send them.
-        settleUploads(f);
-        f.profileManager.clearBrewOverrides(93.0);
-
-        QVERIFY(!f.settings.brew()->hasBrewYieldOverride());
-        QVERIFY(!f.settings.brew()->hasTemperatureOverride());
-        QCOMPARE(f.profileManager.targetWeight(), 36.0);
-        QCOMPARE(f.profileManager.getGroupTemperature(), 93.0);
-        QVERIFY(!f.transport.writes.isEmpty());
+        QVERIFY(!b.brew->hasBrewYieldOverride());
+        QVERIFY(!b.brew->hasTemperatureOverride());
+        QCOMPARE(b.f.profileManager.targetWeight(), 36.0);
+        QCOMPARE(b.f.profileManager.getGroupTemperature(), 84.0);
+        QVERIFY(!b.f.transport.writes.isEmpty());  // the machine held 96 °C frames
     }
 
-    // Finishing a bag moves its active recipe to the next one, and that bag
-    // switch resets the overrides: the recipe's own temperature must survive.
-    void clearBrewOverridesKeepsTheRecipeTemperature() {
+    // The recipe stays active through a bag switch, including to no bag at all: its last
+    // bag finished with no successor, or was deleted.
+    void baselineBagSwitchKeepsTheRecipesBrew_data() {
+        QTest::addColumn<int>("bagId");
+        QTest::newRow("another bag") << 5;
+        QTest::newRow("no bag") << -1;
+    }
+    void baselineBagSwitchKeepsTheRecipesBrew() {
+        QFETCH(int, bagId);
+        BaselineFixture b(7, BaselineFixture::row(QStringLiteral("ratio"), 2.5, 3.0));
+        b.dye->setActiveBagId(4);
+        QCOMPARE(b.f.profileManager.getGroupTemperature(), 87.0);
+        settleUploads(b.f);
+
+        b.dye->setActiveBagId(bagId);
+        QCOMPARE(b.f.profileManager.targetWeight(), 45.0);
+        QCOMPARE(b.brew->brewYieldMode(), QStringLiteral("ratio"));
+        QCOMPARE(b.f.profileManager.getGroupTemperature(), 87.0);
+        QVERIFY(b.f.transport.writes.isEmpty());  // the machine already holds 87 °C frames
+
+        // The bag's own yield never outranks the recipe's.
+        if (bagId > 0) b.bagRowLands(40.0, QStringLiteral("absolute"));
+        QCOMPARE(b.f.profileManager.targetWeight(), 45.0);
+    }
+
+    void baselineBagYieldWaitsForItsRow() {
+        BaselineFixture b(7, BaselineFixture::row(QStringLiteral("none"), 0.0, 3.0));
+        b.dye->setActiveBagId(4);
+        b.bagRowLands(40.0, QStringLiteral("absolute"));
+        QCOMPARE(b.f.profileManager.targetWeight(), 40.0);
+
+        // Not the outgoing bag's 40 g, and the temperature does not wait.
+        b.dye->setActiveBagId(5);
+        QVERIFY(!b.brew->hasBrewYieldOverride());
+        QCOMPARE(b.f.profileManager.getGroupTemperature(), 87.0);
+        b.bagRowLands(42.0, QStringLiteral("absolute"));
+        QCOMPARE(b.f.profileManager.targetWeight(), 42.0);
+
+        // A reload of the same bag (a dose stamp, Update Bag) undoes nothing the user
+        // chose since (#1960).
+        b.brew->setBrewYieldOverride(52.0);
+        b.bagRowLands(44.0, QStringLiteral("absolute"));
+        QCOMPARE(b.f.profileManager.targetWeight(), 52.0);
+        b.brew->setBrewYieldOverride(0);
+        b.bagRowLands(44.0, QStringLiteral("absolute"));
+        QCOMPARE(b.f.profileManager.targetWeight(), 36.0);
+
+        // Nor does the row of a bag whose shot is being replayed.
+        b.dye->setActiveBagId(6);
+        b.brew->setBrewYieldOverride(0);
+        b.armer->settle();
+        b.bagRowLands(44.0, QStringLiteral("absolute"));
+        QCOMPARE(b.f.profileManager.targetWeight(), 36.0);
+    }
+
+    void baselineWaitsForTheRecipeRow() {
+        // Launch: overrides persisted, so the rows arriving change nothing.
+        BaselineFixture b(7);
+        b.bagRowLands(0.0, QStringLiteral("none"));
+        const QVariantMap row = BaselineFixture::row(QStringLiteral("absolute"), 42.0, 3.0);
+        b.recipe = row;
+        b.armer->rowLanded();
+        QCOMPARE(b.f.profileManager.targetWeight(), 36.0);
+        QCOMPARE(b.f.profileManager.getGroupTemperature(), 84.0);
+
+        // A profile load before the row arrives is owed both.
+        b.recipe.clear();
+        b.armer->profileLoaded();
+        QCOMPARE(b.f.profileManager.targetWeight(), 36.0);
+        b.recipe = row;
+        b.armer->rowLanded();
+        QCOMPARE(b.f.profileManager.targetWeight(), 42.0);
+        QCOMPARE(b.f.profileManager.getGroupTemperature(), 87.0);
+    }
+
+    // The recipe lost its profile: what it designed is no longer the espresso setup's.
+    void baselineOfAHotWaterRecipeIsTheBags() {
+        QVariantMap row = BaselineFixture::row(QStringLiteral("absolute"), 42.0, 3.0);
+        BaselineFixture b(7, row);
+        b.dye->setActiveBagId(4);
+        b.bagRowLands(40.0, QStringLiteral("absolute"));
+        QCOMPARE(b.f.profileManager.targetWeight(), 42.0);
+
+        row["profileTitle"] = QString();
+        b.recipe = row;
+        b.armer->reset();
+        QCOMPARE(b.f.profileManager.targetWeight(), 40.0);
+        QCOMPARE(b.f.profileManager.getGroupTemperature(), 84.0);
+    }
+
+    void baselineSkipsACleaningRun() {
+        BaselineFixture b(7, BaselineFixture::row(QStringLiteral("absolute"), 42.0, 3.0));
+        loadDFlowProfile(b.f, "Clean", 0.0, 93.0, false, QStringLiteral("cleaning"));
+        b.armer->reset();
+        QVERIFY(!b.brew->hasBrewYieldOverride());
+        QVERIFY(!b.brew->hasTemperatureOverride());
+
+        loadDFlowProfile(b.f, "Test", 36.0, 84.0);
+        settleUploads(b.f);
+        b.armer->rowLanded();
+        QCOMPARE(b.f.profileManager.targetWeight(), 42.0);
+        QCOMPARE(b.f.profileManager.getGroupTemperature(), 87.0);
+        QVERIFY(!b.f.transport.writes.isEmpty());  // the load sent 84 °C frames
+
+        // Back at the profile's own values by choice: a run afterwards re-arms nothing.
+        b.brew->clearAllBrewOverrides();
+        b.armer->rowLanded();
+        QVERIFY(!b.brew->hasBrewYieldOverride());
+        QVERIFY(!b.brew->hasTemperatureOverride());
+    }
+
+    // The override stood through the run, so the load back sent the machine 87 °C frames.
+    void baselineActivationAfterACleaningRunUploads() {
+        BaselineFixture b;
+        b.brew->setTemperatureOverride(87.0);
+        loadDFlowProfile(b.f, "Clean", 0.0, 93.0, false, QStringLiteral("cleaning"));
+        loadDFlowProfile(b.f, "Test", 36.0, 84.0);
+        QCOMPARE(b.f.profileManager.getGroupTemperature(), 87.0);
+        settleUploads(b.f);
+
+        b.armer->activate(BaselineFixture::row(QStringLiteral("none"), 0.0, 0.0), QStringLiteral("none"), 0.0,
+                          [](std::function<void()> write) { write(); });
+        QCOMPARE(b.f.profileManager.getGroupTemperature(), 84.0);
+        QVERIFY(!b.f.transport.writes.isEmpty());
+    }
+
+    // The same recipe tapped twice: the bag it selected is active but not read yet.
+    void baselineActivatedAgainBeforeItsBagLands() {
+        BaselineFixture b(7, BaselineFixture::row(QStringLiteral("none"), 0.0, 3.0));
+        b.dye->setActiveBagId(4);
+        b.armer->activate(b.recipe, QStringLiteral("none"), 0.0, [](std::function<void()> write) { write(); });
+        QVERIFY(!b.brew->hasBrewYieldOverride());
+        // Dialed while the row is on its way: only what stands empty is filled.
+        b.brew->setTemperatureOverride(90.0);
+        b.bagRowLands(40.0, QStringLiteral("absolute"));
+        QCOMPARE(b.f.profileManager.targetWeight(), 40.0);
+        QCOMPARE(b.f.profileManager.getGroupTemperature(), 90.0);
+    }
+
+    // An override is a departure from the recipe or bag, whichever side of the profile's
+    // own value it falls on.
+    void yieldDepartsFromTheBaseline_data() {
+        using namespace BrewBaseline;
+        QTest::addColumn<double>("value");
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<double>("baseline");
+        QTest::addColumn<QString>("baselineMode");
+        QTest::addColumn<bool>("departs");
+        QTest::newRow("the profile's 36 g over a recipe's 42 g") << 36.0 << "absolute" << 42.0 << "absolute" << true;
+        QTest::newRow("the recipe's own grams") << 42.05 << "absolute" << 42.0 << "absolute" << false;
+        QTest::newRow("36 g over 1:2 of 18 g") << 36.0 << "absolute" << 2.0 << "ratio" << true;
+        QTest::newRow("ratio within 0.1 g") << 2.005 << "ratio" << 2.0 << "ratio" << false;
+        QTest::newRow("ratio past 0.1 g") << 2.01 << "ratio" << 2.0 << "ratio" << true;
+    }
+    void yieldDepartsFromTheBaseline() {
+        QFETCH(double, value);
+        QFETCH(QString, mode);
+        QFETCH(double, baseline);
+        QFETCH(QString, baselineMode);
+        QFETCH(bool, departs);
+        QCOMPARE(BrewBaseline::yieldDeparts(value, mode, {baseline, baselineMode, BrewBaseline::sourceRecipe()}, 18.0),
+                 departs);
+    }
+
+    // MCP and the editors send the whole profile map: a value that did not change is not
+    // a new choice, so it leaves the session's override standing.
+    void uploadProfileClearsOnlyTheOverrideItsValueReplaces() {
         McpTestFixture f;
         loadDFlowProfile(f, "Test", 36.0, 84.0);
-        f.profileManager.applyTemperatureOverride(87.0);
-        settleUploads(f);
-
-        f.profileManager.clearBrewOverrides(87.0);
-        QVERIFY(f.settings.brew()->hasTemperatureOverride());
+        f.settings.brew()->setTemperatureOverride(87.0);
+        f.settings.brew()->setBrewYieldOverride(42.0);
+        QVariantMap map = f.profileManager.getCurrentProfile();
+        map["notes"] = "changed";
+        f.profileManager.uploadProfile(map);
         QCOMPARE(f.profileManager.getGroupTemperature(), 87.0);
-        // Already on the machine: nothing to re-send.
-        QVERIFY(f.transport.writes.isEmpty());
+        QCOMPARE(f.profileManager.targetWeight(), 42.0);
 
-        // A one-off tweak goes back to the recipe's, not the profile's.
-        f.profileManager.applyTemperatureOverride(90.0);
-        f.profileManager.clearBrewOverrides(87.0);
+        map["target_weight"] = 40.0;
+        f.profileManager.uploadProfile(map);
         QCOMPARE(f.profileManager.getGroupTemperature(), 87.0);
+        QCOMPARE(f.profileManager.targetWeight(), 40.0);
+    }
 
-        // 0 means unset (a replayed import records none), never "brew at 0 °C".
+    // A shot or recipe carries a copy of its profile for when it is not installed.
+    void aStoredProfileCopyIsInstalledAndCurrent() {
+        clearTestProfileStore();
+        McpTestFixture f;
+        loadDFlowProfile(f, "Stored Copy", 40.0, 88.0);
+        const QString json = QString::fromUtf8(f.profileManager.currentProfile().toJson().toJson());
+        loadDFlowProfile(f, "Test", 36.0, 84.0);
+
+        QVERIFY(f.profileManager.loadProfileByTitleOrJson("Stored Copy", json));
+        QCOMPARE(f.profileManager.currentProfile().title(), QStringLiteral("Stored Copy"));
+        // By filename, or the next launch loads the profile from before.
+        QCOMPARE(f.settings.app()->currentProfile(), f.profileManager.findProfileByTitle("Stored Copy"));
+        QVERIFY(!f.settings.app()->currentProfile().isEmpty());
+
+        // An unreadable copy is refused and leaves the current profile alone.
+        ScopedWarningFilter refusal("loadProfileByTitleOrJson");
+        QVERIFY(!f.profileManager.loadProfileByTitleOrJson("Gone", QStringLiteral(R"({"title":"Gone"})")));
+        QVERIFY(!f.profileManager.loadProfileByTitleOrJson("Gone", QString()));
+        QCOMPARE(f.profileManager.currentProfile().title(), QStringLiteral("Stored Copy"));
+        clearTestProfileStore();
+    }
+
+    // Activation: the recipe is not active yet and its bag's row is still on its way.
+    void baselineActivationArmsTheYieldAfterTheDose_data() {
+        QTest::addColumn<QVariantMap>("recipe");
+        QTest::addColumn<double>("target");
+        QTest::newRow("ratio") << BaselineFixture::row(QStringLiteral("ratio"), 2.0, 3.0) << 40.0;
+        QTest::newRow("grams") << BaselineFixture::row(QStringLiteral("absolute"), 42.0, 3.0) << 42.0;
+        QTest::newRow("the profile's own grams") << BaselineFixture::row(QStringLiteral("absolute"), 36.0, 3.0) << 36.0;
+        QTest::newRow("none: the bag's") << BaselineFixture::row(QStringLiteral("none"), 0.0, 3.0) << 60.0;
+    }
+    void baselineActivationArmsTheYieldAfterTheDose() {
+        QFETCH(QVariantMap, recipe);
+        QFETCH(double, target);
+        BaselineFixture b;
+        b.brew->setBrewRatioAnchor(3.5);
+        std::function<void()> yieldWrite = [] {};
+        b.armer->activate(recipe, QStringLiteral("ratio"), 3.0,
+                          [&](std::function<void()> write) { yieldWrite = std::move(write); });
+        QVERIFY(!b.brew->hasBrewYieldOverride());
+        QCOMPARE(b.f.profileManager.getGroupTemperature(), 87.0);
+
+        b.dye->setDyeBeanWeight(20.0);
+        yieldWrite();
+        QCOMPARE(b.f.profileManager.targetWeight(), target);
+        QCOMPARE(b.brew->hasBrewYieldOverride(), target != 36.0);
+    }
+
+    // 0 means unset (a replayed import records none), never "brew at 0 °C".
+    void armBrewTemperatureTreatsZeroAsUnset() {
+        McpTestFixture f;
+        loadDFlowProfile(f, "Test", 36.0, 84.0);
+        f.settings.brew()->setTemperatureOverride(87.0);
         QVERIFY(!f.profileManager.armBrewTemperature(0.0));
         QVERIFY(!f.settings.brew()->hasTemperatureOverride());
     }
@@ -3220,16 +3510,6 @@ private slots:
     }
 
     // === Signal precision ===
-
-    void setTargetWeightSameValueNoSignal() {
-        McpTestFixture f;
-        loadDFlowProfile(f, "Test", 36.0);
-
-        QSignalSpy spy(&f.profileManager, &ProfileManager::targetWeightChanged);
-        f.profileManager.setTargetWeight(36.0);  // Same as profile default
-
-        QCOMPARE(spy.count(), 0);
-    }
 
     void uploadProfileDoubleCallEmitsOnce() {
         McpTestFixture f;

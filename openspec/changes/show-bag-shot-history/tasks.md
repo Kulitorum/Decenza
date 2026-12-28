@@ -22,3 +22,9 @@
 - [x] 3.8 Hold a running shot's stop targets through a profile edit, show the new target after an editor save, and ignore the yield and offset left in a hot water recipe.
 - [x] 3.9 Build and run the full suite with 3.8.
 - [x] 3.10 Check in the running app (simulator): the Shot Plan target after an editor save, Brew Settings and the Shot Plan with a hot water recipe that kept a yield and offset, and recipe activation.
+- [x] 3.11 Arm the brew baseline in one class for every bag, recipe and profile change, record a shot with the profile it ran, accept Brew Settings' own save, and tell MCP clients when an edit waits for the shot.
+- [x] 3.12 Build and run the full suite with 3.11.
+- [x] 3.13 Check in the running app (simulator): a profile edit during a shot and the profile that shot saves, clearing the bag under a recipe with no bean, and saving a temperature to a recipe that uses its bag's yield.
+- [x] 3.14 Move Brew Settings' saves to the host, base the override highlight on what will brew, leave the setup alone through a cleaning run, stop on a profile that cannot be loaded, and correct the MCP profile replies.
+- [x] 3.15 Build and run the full suite with 3.14.
+- [x] 3.16 Check in the running app (simulator): two saves in one Brew Settings opening, a save after weighing beans, a change from elsewhere still refused, and the highlight at the profile's own temperature under a recipe, before and after a cleaning run.

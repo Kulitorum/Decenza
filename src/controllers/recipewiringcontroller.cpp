@@ -1,5 +1,6 @@
 #include "recipewiringcontroller.h"
 
+#include "../core/brewbaseline.h"
 #include "../core/drinktypes.h"
 #include "../history/recipestorage.h"  // Recipe:: divergence statics
 
@@ -96,10 +97,10 @@ void RecipeWiringController::refreshFromRow(qint64 recipeId, const QVariantMap& 
     // A rename or bag relink must leave a manually chosen pitcher alone.
     const bool steamChanged = m_activeRecipe.isEmpty()
         || m_activeRecipe.value("steamJson") != recipe.value("steamJson");
+    const bool designedBrew = !BrewBaseline::brewDesign(m_activeRecipe).isEmpty();
     m_activeRecipe = recipe;
     m_activeRecipe.insert(QStringLiteral("resolvedBagId"), resolvedBagId);
-    if (m_state.yieldRestorePending())
-        m_effects.restoreYieldAnchorAfterProfileLoad();
+    const bool designsBrew = !BrewBaseline::brewDesign(m_activeRecipe).isEmpty();
     // Claim the dose rung from the row we just read (dose-source-precedence).
     // The ONLY path that arms it on the startup restore or re-arms it after an
     // external edit; without it a profile load would stamp its own dose over
@@ -107,23 +108,21 @@ void RecipeWiringController::refreshFromRow(qint64 recipeId, const QVariantMap& 
     // activation does: their leaf dose is not a shot dose.
     m_dial.setActiveRecipe(
         static_cast<int>(recipeId),
-        m_activeRecipe.value(QStringLiteral("profileTitle")).toString().trimmed().isEmpty()
-            ? 0.0
-            : m_activeRecipe.value(QStringLiteral("doseG")).toDouble());
+        designsBrew ? m_activeRecipe.value(QStringLiteral("doseG")).toDouble() : 0.0);
     m_effects.publishRefreshedRecipe(steamChanged);
     // Re-seed the brew overrides from the edited recipe, exactly as
     // re-activating it would (add-yield-ratio-anchor): an edit changes the
     // recipe's DESIGN, and the live setup must follow it, or the plan reads
     // the recipe as an override of itself.
     //
-    // Re-seed, NOT a bare wipe, which would drop the brew to the profile
-    // (targetWeight() resolves the session anchor; it never re-reads the
-    // recipe). Only on an actual external edit — our own stamps return in
+    // Only on an actual external edit — our own stamps return in
     // onRecipeUpdated, so a write-through can't wipe the user's dialed tweak.
-    // Profile-less (hot-water) recipes own no profile to override.
-    if (refreshDial
-        && !m_activeRecipe.value(QStringLiteral("profileTitle")).toString().trimmed().isEmpty())
-        m_effects.applyRecipeBrewOverridesAndUpload(m_activeRecipe);
+    // A recipe that is and was hot water only leaves the espresso setup alone;
+    // one that just lost its profile hands it back to the bag and profile.
+    if (refreshDial && (designedBrew || designsBrew))
+        m_effects.resetBrewToBaseline();
+    else
+        m_effects.recipeRowLanded();
 
     // Mirror an edited grind/rpm onto the live dial, as applyActivatedRecipe's
     // grind push does: grind-less drink types (tea) and an empty grind leave

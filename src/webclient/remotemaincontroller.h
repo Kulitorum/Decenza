@@ -24,7 +24,6 @@ class RemoteMainController final : public RemoteMachineUiSource
     Q_PROPERTY(bool temperatureIsRealOverride READ temperatureIsRealOverride NOTIFY temperatureIsRealOverrideChanged FINAL)
     Q_PROPERTY(bool yieldIsRealOverride READ yieldIsRealOverride NOTIFY yieldIsRealOverrideChanged FINAL)
     Q_PROPERTY(double activeBaselineYieldG READ activeBaselineYieldG NOTIFY activeBaselineYieldGChanged FINAL)
-    Q_PROPERTY(double activeRecipeTempOffsetC READ activeRecipeTempOffsetC NOTIFY activeRecipeTempOffsetCChanged FINAL)
     Q_PROPERTY(double filteredGoalPressure READ filteredGoalPressure NOTIFY filteredGoalPressureChanged FINAL)
     Q_PROPERTY(double filteredGoalFlow READ filteredGoalFlow NOTIFY filteredGoalFlowChanged FINAL)
 
@@ -37,7 +36,6 @@ public:
     bool temperatureIsRealOverride() const { return machineUi().temperatureIsRealOverride; }
     bool yieldIsRealOverride() const { return machineUi().yieldIsRealOverride; }
     double activeBaselineYieldG() const { return machineUi().activeBaselineYieldG; }
-    double activeRecipeTempOffsetC() const { return machineUi().activeRecipeTempOffsetC; }
     double filteredGoalPressure() const { return machineUi().filteredGoalPressure; }
     double filteredGoalFlow() const { return machineUi().filteredGoalFlow; }
 
@@ -50,7 +48,6 @@ signals:
     void temperatureIsRealOverrideChanged();
     void yieldIsRealOverrideChanged();
     void activeBaselineYieldGChanged();
-    void activeRecipeTempOffsetCChanged();
     void filteredGoalPressureChanged();
     void filteredGoalFlowChanged();
     void equipmentStorageChanged();

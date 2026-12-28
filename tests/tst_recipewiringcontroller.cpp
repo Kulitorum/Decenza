@@ -67,11 +67,9 @@ struct FakeLiveState : LiveStatePort {
     QString title;
     bool steamDiverges = false;
     bool vesselDiverges = false;
-    bool yieldPending = false;
     QString currentProfileTitle() const override { return title; }
     bool steamPitcherDiverged(const QString&) const override { return steamDiverges; }
     bool waterVesselDiverged(const QString&) const override { return vesselDiverges; }
-    bool yieldRestorePending() const override { return yieldPending; }
 };
 
 struct FakeEffects : SideEffectPort {
@@ -84,10 +82,9 @@ struct FakeEffects : SideEffectPort {
     int ingredientDivergenceDeactivates = 0;
     bool lastIngredientPitcherGone = false;
     int steamApplies = 0;
-    int brewOverrideUploads = 0;
-    bool overrideArmed = false;      // whether applyRecipeBrewOverridesAndUpload uploads
-    int yieldRestores = 0;
-    // Optional shared order log: records the brew-override upload so an ordering
+    int brewResets = 0;
+    int recipeRowLandings = 0;
+    // Optional shared order log: records the brew reset so an ordering
     // test can prove it fires BEFORE the grind push (Flow-3 sequence).
     QStringList* seq = nullptr;
 
@@ -105,14 +102,12 @@ struct FakeEffects : SideEffectPort {
         ++ingredientDivergenceDeactivates;
         lastIngredientPitcherGone = pitcherGone;
     }
-    void applyRecipeBrewOverridesAndUpload(const QVariantMap&) override {
+    void resetBrewToBaseline() override {
         if (onApplyOverrides) onApplyOverrides();
-        if (overrideArmed) {
-            ++brewOverrideUploads;
-            if (seq) seq->append(QStringLiteral("override"));
-        }
+        ++brewResets;
+        if (seq) seq->append(QStringLiteral("override"));
     }
-    void restoreYieldAnchorAfterProfileLoad() override { ++yieldRestores; }
+    void recipeRowLanded() override { ++recipeRowLandings; }
 };
 
 // A coffee recipe row with a profile and a pinned grind, matching the loaded
@@ -268,6 +263,21 @@ private slots:
         tea.insert("profileTitle", QString());   // tea is profile-less
         deliverEdit(c, 7, tea);
         QCOMPARE(dial.grindWrites, 0);
+        QCOMPARE(effects.brewResets, 0);  // nor the espresso setup it never designed
+    }
+
+    // Changed to hot water only: the yield and temperature it had armed are no longer
+    // its to set, so the setup goes back to the bag and the profile.
+    void losingItsProfileHandsTheBrewBack() {
+        auto* c = make();
+        dial.recipeId = 7;
+        c->onRecipeReady(7, coffeeRow(7, "3.2"));
+        QCOMPARE(effects.brewResets, 0);
+        QVariantMap hotWater = coffeeRow(7, "3.2");
+        hotWater.insert("drinkType", "tea");
+        hotWater.insert("profileTitle", QString());
+        deliverEdit(c, 7, hotWater);
+        QCOMPARE(effects.brewResets, 1);
     }
 
     void emptyGrindEditLeavesDialUntouched() {
@@ -508,14 +518,13 @@ private slots:
     void editAppliesBrewOverridesThenGrind() {
         auto* c = make();
         dial.recipeId = 7;
-        effects.overrideArmed = true;
         QStringList seq;
         dial.seq = &seq;
         effects.seq = &seq;
         deliverEdit(c, 7, coffeeRow(7, "3.2"));
         // Both effects fired for the same edit: the brew-override upload AND the
         // grind push. The dose rung + steam re-assert come between, unchanged.
-        QCOMPARE(effects.brewOverrideUploads, 1);
+        QCOMPARE(effects.brewResets, 1);
         QCOMPARE(dial.grindWrites, 1);
         QCOMPARE(effects.steamApplies, 1);
         // And in THAT order — the override+upload must precede the grind push,
@@ -536,13 +545,13 @@ private slots:
         QCOMPARE(dial.lastSetActiveRecipeDose, 19.5);  // from the edited row
     }
 
-    // --- Yield restore fires when pending on a re-read ----------------------
-    void yieldRestoreRunsWhenPending() {
+    // --- A plain re-read reports the row; only an edit resets the brew -------
+    void reReadReportsTheRowWithoutResettingTheBrew() {
         auto* c = make();
         dial.recipeId = 7;
-        state.yieldPending = true;
         c->onRecipeReady(7, coffeeRow(7, "3.0"));
-        QCOMPARE(effects.yieldRestores, 1);
+        QCOMPARE(effects.recipeRowLandings, 1);
+        QCOMPARE(effects.brewResets, 0);
     }
 
     // --- Request-scoped (web) edits: snapshot, then recipeChanged ------------

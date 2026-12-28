@@ -74,13 +74,11 @@ function _build(input, translate, formatValue, sep, blockSep) {
     var profileText = _has(input, "profile") && input.profileName ? input.profileName : ""
     var recipeText = _has(input, "recipe") && input.recipeName.length > 0 ? input.recipeName : ""
     var anchorText = profileText !== "" ? profileText : recipeText
-    var tempOverride = input.tempOverridden
-        && Math.abs(input.overrideTemp - input.tempHlBaseline) > 0.1
     var yieldBaseline = input.baselineYieldG > 0 ? input.baselineYieldG : input.profileYield
     var yieldOverride = input.yieldOverridden && yieldBaseline > 0
         && Math.abs(input.targetWeight - yieldBaseline) > 0.1
     var temp = input.temperatureText !== ""
-        ? formatValue(input.temperatureText, true, tempOverride) : ""
+        ? formatValue(input.temperatureText, true, input.tempOverridden) : ""
     var roasterText = _has(input, "roaster") && input.roasterBrand ? input.roasterBrand : ""
     var coffeeText = _has(input, "coffee") && input.coffeeName ? input.coffeeName : ""
     var grindText = ""

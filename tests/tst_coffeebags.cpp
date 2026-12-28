@@ -3222,21 +3222,18 @@ private slots:
         dye.setDyeGrinderSetting(QStringLiteral("10"));
         dye.setDyeGrinderRpm(600);
         dye.setBagStorage(&storage);
-        QSignalSpy yieldApplied(&dye, &SettingsDye::activeBagYieldSpecApplied);
         const QVariantMap patch{{"bagId", bag.id}, {"beanBrand", "New"}, {"beanType", "Coffee"}};
         QVERIFY(dye.applyShotReviewPatch(patch, bag.toVariantMap()));
         QCOMPARE(dye.activeBagId(), int(bag.id));
         QCOMPARE(dye.dyeBeanWeight(), 19.0);
         QCOMPARE(dye.dyeGrinderSetting(), QStringLiteral("10"));
         QCOMPARE(dye.dyeGrinderRpm(), 600);
-        QCOMPARE(yieldApplied.count(), 0);
         emit storage.bagReady(bag.id, bag.toVariantMap());
         emit storage.bagUpdateCommitted(bag.id, bag.toVariantMap());
         emit storage.bagUpdateFinished(bag.id, true);
         drainDbWork(storage);
         QCOMPARE(dye.dyeBeanWeight(), 19.0);
         QCOMPARE(dye.dyeGrinderSetting(), QStringLiteral("10"));
-        QCOMPARE(yieldApplied.count(), 0);
         drainDbWork(storage);
         withRawDb(path, "review_bag_check", [&](QSqlDatabase& db) {
             const CoffeeBag stored = CoffeeBagStorage::loadBagStatic(db, bag.id);
@@ -3263,13 +3260,12 @@ private slots:
         drainDbWork(storage);
         QCOMPARE(dye.dyeBeanWeight(), 17.0);
         QCOMPARE(dye.dyeGrinderSetting(), QStringLiteral("10"));
-        QCOMPARE(yieldApplied.count(), 0);
         clearDyeSettings();
     }
 
     // SettingsDye is the bag-as-bean-state orchestrator. This drives the real
     // async apply chain (setActiveBagId -> bagReady -> applyActiveBag ->
-    // activeBagYieldSpecApplied) using only the public API
+    // activeBagYieldSpecChanged) using only the public API
     // (add-yield-ratio-anchor).
     void settingsDyeYieldSpecPath() {
         // Isolate from any developer/CI dye state in the test app's QSettings.
@@ -3293,20 +3289,30 @@ private slots:
         SettingsDye dye;
         dye.setBagStorage(&storage);
 
-        // Selecting the anchored bag re-applies its spec and exposes it.
-        QSignalSpy specSpy(&dye, &SettingsDye::activeBagYieldSpecApplied);
+        // Selecting the anchored bag exposes its spec, announced once it is readable.
+        QString modeAtSignal;
+        bool loadedAtSignal = false;
+        connect(&dye, &SettingsDye::activeBagYieldSpecChanged, this, [&] {
+            modeAtSignal = dye.activeBagYieldMode();
+            loadedAtSignal = dye.activeBagLoaded();
+        });
         dye.setActiveBagId(static_cast<int>(bagRatio));
-        QTRY_VERIFY(specSpy.count() >= 1);
-        QCOMPARE(specSpy.last().at(0).toDouble(), 3.0);
-        QCOMPARE(specSpy.last().at(1).toString(), QString("ratio"));
+        QVERIFY(!dye.activeBagLoaded());
+        QTRY_VERIFY(dye.activeBagLoaded());
+        QCOMPARE(modeAtSignal, QString("ratio"));
+        QVERIFY(loadedAtSignal);
         QCOMPARE(dye.activeBagYieldValue(), 3.0);
         QCOMPARE(dye.activeBagYieldMode(), QString("ratio"));
 
-        // Switching to the plain bag emits mode "none" (follow the profile).
-        specSpy.clear();
+        // The switch itself already drops the outgoing bag's spec, before anyone hears of
+        // it. A dose typed meanwhile does not make the row read as landed.
+        QString modeAtSwitch;
+        connect(&dye, &SettingsDye::activeBagIdChanged, this, [&] { modeAtSwitch = dye.activeBagYieldMode(); });
         dye.setActiveBagId(static_cast<int>(bagPlain));
-        QTRY_VERIFY(specSpy.count() >= 1);
-        QCOMPARE(specSpy.last().at(1).toString(), QString("none"));
+        QCOMPARE(modeAtSwitch, QString("none"));
+        dye.setDyeBeanWeight(17.3);
+        QVERIFY(!dye.activeBagLoaded());
+        QTRY_VERIFY(dye.activeBagLoaded());
         QCOMPARE(dye.activeBagYieldMode(), QString("none"));
 
         drainDbWork(storage);
@@ -3357,10 +3363,9 @@ private slots:
     }
 
     // A reload of the SAME active bag (post-shot dose stamp, bag-dialog or MCP
-    // edit) refreshes the yield cache but must NOT re-arm the session anchor:
-    // that is how a Brew Settings 52 g went back to the bag's 42 g after every
-    // shot (#1960). Only a bag CHANGE arms it.
-    void settingsDyeSameBagReloadDoesNotRearmYield() {
+    // edit) refreshes the yield cache; only a bag CHANGE makes it read as not
+    // loaded, which is what BrewBaselineArmer waits on.
+    void settingsDyeBagLoadedFollowsSwitches() {
         clearDyeSettings();
 
         const QString path = freshDb();
@@ -3380,13 +3385,12 @@ private slots:
 
         SettingsDye dye;
         dye.setBagStorage(&storage);
-        QSignalSpy appliedSpy(&dye, &SettingsDye::activeBagYieldSpecApplied);
         QSignalSpy changedSpy(&dye, &SettingsDye::activeBagYieldSpecChanged);
         QSignalSpy readySpy(&storage, &CoffeeBagStorage::bagReady);
         QSignalSpy committedSpy(&storage, &CoffeeBagStorage::bagUpdateCommitted);
 
         dye.setActiveBagId(static_cast<int>(bagA));
-        QTRY_COMPARE(appliedSpy.count(), 1);
+        QTRY_VERIFY(dye.activeBagLoaded());
         QCOMPARE(readySpy.count(), 1);
 
         // The post-shot stamp is reconciled from the committed row directly;
@@ -3396,7 +3400,7 @@ private slots:
         QTRY_COMPARE(committedSpy.size(), 1);
         QTRY_VERIFY(storage.isDbWorkIdle());
         QCOMPARE(readySpy.size(), readyBeforeUpdate);
-        QCOMPARE(appliedSpy.count(), 1);
+        QVERIFY(dye.activeBagLoaded());
         QCOMPARE(dye.activeBagYieldValue(), 42.0);
 
         // An external yield edit still lands in the cache — and its NOTIFY
@@ -3408,33 +3412,26 @@ private slots:
         QTRY_COMPARE(committedSpy.size(), 2);
         QTRY_VERIFY(storage.isDbWorkIdle());
         QCOMPARE(readySpy.size(), readyBeforeUpdate);
-        QCOMPARE(appliedSpy.count(), 1);
         QCOMPARE(dye.activeBagYieldValue(), 50.0);
         QVERIFY(changedSpy.count() > changedBefore);
 
-        // A bag CHANGE arms, in both directions.
-        dye.setActiveBagId(static_cast<int>(bagB));
-        QTRY_COMPARE(appliedSpy.count(), 2);
-        QCOMPARE(appliedSpy.last().at(0).toDouble(), 36.0);
-        dye.setActiveBagId(static_cast<int>(bagA));
-        QTRY_COMPARE(appliedSpy.count(), 3);
-        QCOMPARE(appliedSpy.last().at(0).toDouble(), 50.0);
-
         // Two switches before the first row lands: B's row is dropped as stale
-        // and A's must still apply as a switch — the activeBagIdChanged clear
-        // has already wiped the session anchor.
+        // and A's still has to load, though A was the bag loaded before.
         dye.setActiveBagId(static_cast<int>(bagB));
         dye.setActiveBagId(static_cast<int>(bagA));
-        QTRY_COMPARE(readySpy.count(), 5);
-        QCOMPARE(appliedSpy.count(), 4);
+        QVERIFY(!dye.activeBagLoaded());
+        QTRY_COMPARE(readySpy.count(), 3);
+        QVERIFY(dye.activeBagLoaded());
+        QCOMPARE(dye.activeBagYieldValue(), 50.0);
 
-        // A historical-shot load with no matched bag drops the link
-        // keep-fields; re-selecting the bag afterwards is a switch.
+        // No bag has nothing to wait for; re-selecting the bag is a switch.
         dye.setActiveBagKeepFields(-1);
+        QVERIFY(dye.activeBagLoaded());
+        QCOMPARE(dye.activeBagYieldMode(), QStringLiteral("none"));
         dye.setActiveBagId(static_cast<int>(bagA));
-        QTRY_COMPARE(appliedSpy.count(), 5);
-        QCOMPARE(readySpy.count(), 6);
-        QCOMPARE(appliedSpy.last().at(0).toDouble(), 50.0);
+        QVERIFY(!dye.activeBagLoaded());
+        QTRY_VERIFY(dye.activeBagLoaded());
+        QCOMPARE(dye.activeBagYieldValue(), 50.0);
 
         drainDbWork(storage);
         clearDyeSettings();
@@ -3463,7 +3460,6 @@ private slots:
         dye.setBagStorage(&storage);
         QSignalSpy readySpy(&storage, &CoffeeBagStorage::bagReady);
         QSignalSpy committedSpy(&storage, &CoffeeBagStorage::bagUpdateCommitted);
-        QSignalSpy appliedSpy(&dye, &SettingsDye::activeBagYieldSpecApplied);
 
         // The recipe's package is active before its bag is selected keep-fields,
         // so nothing writes the package onto the row.
@@ -3472,14 +3468,12 @@ private slots:
         QTRY_COMPARE(readySpy.count(), 1);
         QCOMPARE(dye.activeEquipmentId(), 26);
 
-        // The post-shot stamp reloads the row: its empty package must not win,
-        // and the bag's yield is not armed over the recipe's either.
+        // The post-shot stamp reloads the row: its empty package must not win.
         storage.requestUpdateBag(bagNoPackage, {{QStringLiteral("doseWeightG"), 18.0}});
         QTRY_COMPARE(committedSpy.size(), 1);
         QTRY_VERIFY(storage.isDbWorkIdle());
         QCOMPARE(readySpy.count(), 1);
         QCOMPARE(dye.activeEquipmentId(), 26);
-        QCOMPARE(appliedSpy.count(), 0);
 
         // A real bag switch also keeps the current equipment.
         dye.setActiveBagId(-1);

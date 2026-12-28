@@ -568,10 +568,11 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     m_settings->dye()->setEquipmentStorage(m_equipmentStorage);
 
 
-    // Wired BEFORE the clearBrewOverrides connection below on purpose: the
-    // deactivate-on-bag-swap watcher inside must see the swap first, so the
-    // override reset that follows a bag change cannot be stamped onto a
-    // recipe the user is in the act of leaving (add-recipes).
+    // Recipe connections are wired BEFORE the baseline reset below on purpose:
+    // the deactivate-on-bag-swap watcher must see the swap first, or the reset
+    // arms the baseline of the recipe the user is leaving.
+    m_brewBaseline = std::make_unique<BrewBaselineArmer>(
+        m_settings, m_profileManager, [this] { return m_recipeWiring.activeRecipe(); });
     m_recipeStorage = new RecipeStorage(this);
     m_recipeStorage->setProfileBrewSnapshotProvider([this] {
         return m_profileManager->recipeBrewDefaultsSnapshot();
@@ -586,73 +587,18 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     requestRecipeTempOffsetConversion();
     setupRecipeConnections();
 
-    // Switching beans resets the brew overrides to the baseline — a new coffee
-    // starts from the profile + bean, or from a recipe that stays active (a
-    // finished bag's recipe moving to its successor, a recipe with no bean),
-    // not the previous coffee's manual tweaks (the bag's own dose is applied by
-    // SettingsDye when the bag loads). Loading a favorite or historical shot
-    // is NOT affected: applyLoadedShotMetadata re-applies that shot's saved
-    // overrides AFTER the bag change (this is a synchronous direct
-    // connection), so the loaded settings win.
+    // Switching beans resets the brew to the baseline, not the previous coffee's
+    // manual tweaks. A replayed shot arms its own values after its bag change,
+    // and activation arms the recipe's once the recipe is the active one.
     connect(m_settings->dye(), &SettingsDye::activeBagIdChanged, this, [this]() {
-        if (!m_profileManager || m_applyingShotReview)
-            return;
-        // Mid-activation the cached recipe is still the one being left.
-        m_profileManager->clearBrewOverrides(m_applyingRecipe
-            ? m_profileManager->profileTargetTemperature() : activeBaselineTemperatureC());
+        if (!m_applyingRecipe && !m_applyingShotReview)
+            m_brewBaseline->reset();
     });
-
-    // A bean switch carries the bag's yield spec; a same-bag reload, an
-    // Update Bag write and a keep-fields load (historical/favorite shot,
-    // recipe activation) do not (#1960). A switch's reset has already run, so a
-    // bag with a saved anchor re-establishes it (idle brew-settings widget turns
-    // yellow); a bag whose mode is "none" leaves the yield the profile's.
-    //
-    // This walks the FULL ladder (recipe -> bag -> profile) rather than just
-    // vetoing the bag while a recipe is active: the activeBagIdChanged clear
-    // above has already wiped the session anchor, so whatever this handler
-    // declines to arm is gone, and targetWeight() would drop to the profile
-    // while every surface still renders the recipe's ratio.
-    //
-    // Picking another bag deactivates a bean-linked recipe before this fires,
-    // so it lands in the no-recipe branch. The recipe branches serve a recipe
-    // with NO bean link, one that moved with its finished bag, and the spec's
-    // "recipe mode none falls through to the bag" rung.
-    connect(m_settings->dye(), &SettingsDye::activeBagYieldSpecApplied, this,
-            [this](double value, const QString& mode) {
-        if (!m_settings || !m_settings->brew())
-            return;
-        if (m_settings->dye()->activeRecipeId() >= 0) {
-            if (m_recipeWiring.activeRecipe().isEmpty()) {
-                // A recipe is active BY ID but its row hasn't arrived yet:
-                // STARTUP, where the bag's async read is enqueued before the
-                // recipe's. Nothing has cleared the session anchor — restored
-                // from settings, it already IS the recipe's — so arming the
-                // bag's would demote a ratio recipe to its bean's grams on
-                // every launch. The recipe's own load path owns re-seeding.
-                return;
-            }
-            const QVariantMap design = activeBrewDesign();
-            const QString recipeMode = YieldSpec::normalizedMode(design.value("yieldMode").toString());
-            const double recipeValue = design.value("yieldValue").toDouble();
-            if (YieldSpec::isSet(recipeMode) && recipeValue > 0) {
-                // Recipe outranks bag — re-arm the RECIPE's own anchor, which
-                // the bag-switch clear just wiped.
-                m_settings->brew()->setBrewYieldAnchor(recipeValue, recipeMode);
-                return;
-            }
-            // The recipe designs no yield: the ladder falls through to the
-            // bag rung below, exactly as with no recipe active.
-        }
-        // An anchor already standing wins: at launch it was restored from
-        // settings and nothing cleared it (a switch clears first, so a switch
-        // always lands here empty). The bag's spec fills an empty session; it
-        // never replaces one (#1960 across a relaunch).
-        if (m_settings->brew()->hasBrewYieldOverride())
-            return;
-        if (value > 0 && mode != QLatin1String("none"))
-            m_settings->brew()->setBrewYieldAnchor(value, mode);
+    connect(m_settings->dye(), &SettingsDye::activeBagYieldSpecChanged, this, [this]() {
+        if (!m_applyingRecipe)
+            m_brewBaseline->rowLanded();
     });
+    m_brewBaseline->rowLanded();  // no bag to wait for: nothing is due after launch
 
     // Coffee Management sync needs the local DB to read the uploaded shot's
     // bag and persist the remote ids back onto it.
@@ -791,10 +737,23 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     m_mqttClient = new MqttClient(m_device, m_machineState, m_settings, m_settings->mqtt(), this);
     m_mqttClient->setMainController(this);
 
-    connect(m_mqttClient, &MqttClient::profileSelectRequested, this, [this](const QString& profileName) {
-        DIAG_DEBUG(NETWORK, "MainController") << "MQTT profile selection requested:" << profileName;
-        m_profileManager->loadProfile(profileName);
-    });
+    // The Home Assistant select sends a title, the profile/set topic a filename or a
+    // title. An unknown name is refused here: loadProfile() would load the default.
+    auto selectProfile = [this](const QString& name) {
+        QString filename = m_profileManager->findProfileByTitle(name);
+        if (filename.isEmpty()) {
+            filename = name;
+            if (filename.endsWith(QLatin1String(".json"), Qt::CaseInsensitive))
+                filename.chop(5);
+            if (!m_profileManager->profileExists(filename)) {
+                DIAG_WARN(NETWORK, "MainController") << "MQTT profile select: no profile named" << name;
+                return;
+            }
+        }
+        m_profileManager->loadProfile(filename);
+    };
+    connect(m_mqttClient, &MqttClient::profileSelectRequested, this, selectProfile);
+    connect(m_mqttClient, &MqttClient::profileTitleSelectRequested, this, selectProfile);
 
     connect(m_profileManager, &ProfileManager::currentProfileChanged, this, [this]() {
         if (m_mqttClient) {
@@ -831,15 +790,6 @@ MainController::MainController(QNetworkAccessManager* networkManager,
         m_device->stopOperation();
     });
 
-    // Profile picked by title in the Home Assistant select.
-    connect(m_mqttClient, &MqttClient::profileTitleSelectRequested, this, [this](const QString& title) {
-        const QString filename = m_profileManager->findProfileByTitle(title);
-        if (filename.isEmpty()) {
-            DIAG_WARN(NETWORK, "MainController") << "MQTT profile select: no profile titled" << title;
-            return;
-        }
-        m_profileManager->loadProfile(filename);
-    });
     // In the profile page's "Recently used" order, which moves with the profile list,
     // the current profile and every saved shot.
     auto pushProfileTitles = [this]() {
@@ -958,8 +908,7 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     // The bag rung of the yield-baseline ladder: a bean switch, an Update Bag
     // write, or the keep-fields cache refresh on recipe activation all move
     // the baseline spec even with no recipe active. activeBagYieldSpecChanged
-    // covers every one (activeBagYieldSpecApplied deliberately skips the
-    // keep-fields path, so it is the wrong signal to hang this on).
+    // covers every one.
     connect(m_settings->dye(), &SettingsDye::activeBagYieldSpecChanged, this,
             &MainController::brewBaselineChanged);
     connect(m_settings->dye(), &SettingsDye::activeBagIdChanged, this, &MainController::brewBaselineChanged);
@@ -1197,17 +1146,14 @@ void MainController::applyLoadedShotMetadata(qint64 shotId, const ShotRecord& sh
         return;
     }
 
-    QString filename = m_profileManager->findProfileByTitle(shotRecord.summary.profileName);
-    DIAG_DEBUG(STORAGE, "MainController") << "applyLoadedShotMetadata: profileTitle=" << shotRecord.summary.profileName
-             << "filename=" << filename;
-    if (!filename.isEmpty()) {
-        m_profileManager->loadProfile(filename);
-    } else if (!shotRecord.profileJson.isEmpty()) {
-        m_profileManager->loadProfileFromJson(shotRecord.profileJson);
-        // Persist to downloaded folder so the profile is available by name on next startup
-        m_profileManager->persistCurrentProfile();
-    } else {
+    const QString profileTitle = shotRecord.summary.profileName;
+    if (m_profileManager->findProfileByTitle(profileTitle).isEmpty() && shotRecord.profileJson.isEmpty()) {
         DIAG_WARN(STORAGE, "MainController") << "applyLoadedShotMetadata: No profile data available for shot";
+    } else if (!m_profileManager->loadProfileByTitleOrJson(profileTitle, shotRecord.profileJson)) {
+        // Before anything else changes: this shot's dose and yield on another profile
+        // would be neither setup.
+        finishShotMetadataLoad(shotId, false, requestId);
+        return;
     }
 
     if (m_settings) {
@@ -1291,6 +1237,7 @@ void MainController::applyLoadedShotMetadata(qint64 shotId, const ShotRecord& sh
             // from the recipe or bean, so the replay brews what it was pulled with.
             m_settings->brew()->setBrewYieldOverride(0);
         }
+        m_brewBaseline->settle();
 
         DIAG_DEBUG(STORAGE, "MainController") << "Loaded shot metadata - brand:" << shotRecord.summary.beanBrand
                  << "type:" << shotRecord.summary.beanType
@@ -1651,11 +1598,11 @@ void MainController::setupRecipeConnections() {
             deactivateRecipe();
         if (loaded) {
             // Reloading or editing the recipe's own profile keeps the recipe
-            // active but cleared its temperature with the other overrides.
-            if (!m_settings->brew()->hasTemperatureOverride()
-                && m_profileManager->armBrewTemperature(activeBaselineTemperatureC()))
-                m_profileManager->uploadCurrentProfile();
-            restoreYieldAnchorAfterProfileLoad();
+            // active but dropped its overrides.
+            m_brewBaseline->profileLoaded();
+        } else {
+            // Back from a cleaning run, which a new bag or recipe waited out.
+            m_brewBaseline->rowLanded();
         }
     });
     // Deleting a profile is the one lifecycle event that changes what a title
@@ -1919,9 +1866,9 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
     // loadProfile resets brew overrides to the profile defaults; the recipe's
     // own overrides re-apply below.
     //
-    // The profile IS the drink — if neither the titled profile is installed
-    // nor a JSON fallback exists, activation must FAIL before any state
-    // changes, not light up the pill on the previously loaded profile.
+    // The profile IS the drink — if it cannot be loaded, activation must FAIL
+    // before any other state changes, not light up the pill on the previously
+    // loaded profile.
     //
     // Exception (add-recipe-wizard-tea): a PROFILE-LESS recipe — no title,
     // hot-water block present — is a valid hot-water drink (tea). It skips
@@ -1931,11 +1878,12 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
     const QString profileJson = recipe.value("profileJson").toString();
     const bool profileLess = profileTitle.trimmed().isEmpty()
         && Recipe::hotWaterActive(recipe.value("hotWaterJson").toString());
-    const QString filename = profileLess ? QString()
-                                         : m_profileManager->findProfileByTitle(profileTitle);
-    if (filename.isEmpty() && profileJson.isEmpty() && !profileLess) {
-        DIAG_WARN(RECIPES, "MainController") << "applyActivatedRecipe: no profile data for recipe" << recipeId
-                   << "(title" << profileTitle << "not installed, no JSON) - activation failed";
+    // Set before the load: the profile watcher must not end the outgoing recipe.
+    m_applyingRecipe = true;
+    if (!profileLess && !m_profileManager->loadProfileByTitleOrJson(profileTitle, profileJson)) {
+        m_applyingRecipe = false;
+        DIAG_WARN(RECIPES, "MainController") << "applyActivatedRecipe: recipe" << recipeId << "names"
+                   << profileTitle << "which is missing or unreadable - activation failed";
         // Name the profile: it is the value the user must change in the editor.
         emit recipeActivationFailed(recipeId, recipe.value(QStringLiteral("name")).toString(),
                                     profileTitle);
@@ -1944,20 +1892,10 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
     }
 
     const quint64 applyGeneration = m_recipeApplyQueue.begin();
-    m_applyingRecipe = true;
     // Drop a leaked self-write count and edit-refresh flag from a prior
     // recipe, so neither swallows this recipe's first edit or pushes a stale
     // grind onto its first read.
     m_recipeWiring.onActivationStarting();
-
-    if (!profileLess) {
-        if (!filename.isEmpty()) {
-            m_profileManager->loadProfile(filename);
-        } else {
-            m_profileManager->loadProfileFromJson(profileJson);
-            m_profileManager->persistCurrentProfile();
-        }
-    }
 
     if (m_settings) {
         auto* dye = m_settings->dye();
@@ -1968,6 +1906,7 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
         // bean-less recipe CLEARS the active bag, so the session is not
         // attributed to whatever bag was active (fix-recipe-grind-integrity).
         // m_applyingRecipe keeps the clear from self-deactivating us.
+        const int previousBagId = dye->activeBagId();
         if (linkedBagId > 0) {
             dye->setActiveBagKeepFields(static_cast<int>(linkedBagId));
         } else {
@@ -1996,13 +1935,21 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
         // are leaving.
         const double doseG = recipe.value("doseG").toDouble();
         if (doseG > 0 && !profileLess) {
-            queueRecipeBrewWrite([doseG](Settings* settings) {
-                settings->dye()->setDyeBeanWeight(doseG);
+            m_recipeApplyQueue.writeLater(this, [target = QPointer<SettingsDye>(dye), doseG] {
+                if (target) target->setDyeBeanWeight(doseG);
             });
         }
 
-        if (!profileLess)
-            applyRecipeBrewOverridesAndUpload(recipe, linkedBag);
+        // The keep-fields bag's row is still on its way, so its yield comes from the
+        // activation bundle; an empty one means the bag was already active.
+        if (!profileLess) {
+            m_brewBaseline->activate(
+                recipe,
+                linkedBag.isEmpty() ? dye->activeBagYieldMode()
+                                    : YieldSpec::normalizedMode(linkedBag.value("yieldMode").toString()),
+                linkedBag.isEmpty() ? dye->activeBagYieldValue() : linkedBag.value("yieldValue").toDouble(),
+                [this](std::function<void()> write) { m_recipeApplyQueue.writeLater(this, std::move(write)); });
+        }
 
         // The pitcher preset IS the steam spec: duration/flow/temperature live on it.
         const QJsonObject steam = SteamHeaterPolicy::recipeSteam(recipe);
@@ -2075,6 +2022,9 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
         // (dose-source-precedence).
         dye->setActiveRecipe(static_cast<int>(recipeId),
                              profileLess ? 0.0 : recipe.value("doseG").toDouble());
+        // Hot water leaves the espresso setup alone, except for the bag it changed.
+        if (profileLess && dye->activeBagId() != previousBagId)
+            m_brewBaseline->reset();
     } else {
         m_recipeWiring.setActiveRecipeCache(recipe, linkedBagId);
     }
@@ -2097,92 +2047,6 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
         refreshRecipeWater();
         emit recipeActivated(recipeId, true);
     });
-}
-
-void MainController::queueRecipeBrewWrite(std::function<void(Settings*)> write)
-{
-    QPointer<Settings> settings(m_settings);
-    m_recipeApplyQueue.writeLater(this, [settings, operation = std::move(write)] {
-        if (settings) operation(settings);
-    });
-}
-
-// Replaces whatever was armed. Shared by activation and the active-recipe edit
-// refresh, so an edited recipe never reads as an "override" of itself while the
-// shot still targets the old value.
-//
-// `linkedBag` is the activation bundle's bag snapshot; an empty map resolves the
-// bag rung from the live dye cache instead (the edit refresh and the same-id
-// re-activation both do).
-//
-// Uploads on a temperature CHANGE, not when one is armed: a recipe with no offset
-// arms nothing, yet replaces an override that a cleaning run or an edit left behind.
-void MainController::applyRecipeBrewOverridesAndUpload(const QVariantMap& recipe,
-                                                       const QVariantMap& linkedBag)
-{
-    if (!m_settings || !m_profileManager)
-        return;
-    const double uploadedTemperatureC = m_profileManager->getGroupTemperature();
-    // Activation reflects ONLY this recipe's own overrides: clear
-    // whatever session anchor was armed before, unconditionally. The
-    // loadProfile reset keeps a ratio anchor within a beverage group, and
-    // the bag-switch clear doesn't fire when the recipe's bag is already
-    // active, so a stale ratio would leak into a yield-less recipe.
-    m_settings->brew()->clearAllBrewOverrides();
-    // The recipe's yield spec applies VERBATIM (add-yield-ratio-anchor). A
-    // ratio is always a deliberate anchor, even when it derives exactly the
-    // profile's target. Its write is QUEUED, like the dose write, so its
-    // first resolution multiplies the recipe's own dose. An absolute yield
-    // doesn't depend on the dose, so it stays synchronous, with the "a value
-    // matching the profile default is not an override" rule. Mode "none"
-    // falls through to the bag's spec, then the profile.
-    const double yieldValue = recipe.value("yieldValue").toDouble();
-    const QString yieldMode = YieldSpec::normalizedMode(recipe.value("yieldMode").toString());
-    if (yieldMode == YieldSpec::modeRatio() && yieldValue > 0) {
-        queueRecipeBrewWrite([yieldValue](Settings* settings) {
-            settings->brew()->setBrewRatioAnchor(yieldValue);
-        });
-    } else if (yieldMode == YieldSpec::modeAbsolute() && yieldValue > 0
-               && qAbs(yieldValue - m_profileManager->currentProfile().targetWeight()) > 0.1) {
-        m_settings->brew()->setBrewYieldOverride(yieldValue);
-    } else if (!YieldSpec::isSet(yieldMode) || yieldValue <= 0) {
-        // The recipe designs no yield: fall through to its linked bag's
-        // spec. The keep-fields bag selection does NOT re-arm the session
-        // from the bag, so it is applied here from the bundle's bag snapshot
-        // (or the dye cache when that map is empty). Armed like a manual
-        // bean switch — verbatim, no profile-default comparison — and QUEUED
-        // so a bag ratio resolves against the recipe's queued dose.
-        double bagValue = linkedBag.value("yieldValue").toDouble();
-        QString bagMode = YieldSpec::normalizedMode(
-            linkedBag.value("yieldMode").toString());
-        if (linkedBag.isEmpty() && m_settings) {
-            bagValue = m_settings->dye()->activeBagYieldValue();
-            bagMode = m_settings->dye()->activeBagYieldMode();
-        }
-        if (YieldSpec::isSet(bagMode) && bagValue > 0) {
-            queueRecipeBrewWrite([bagValue, bagMode](Settings* settings) {
-                settings->brew()->setBrewYieldAnchor(bagValue, bagMode);
-            });
-        }
-    }
-    // Temperature is a stored OFFSET against the profile
-    // (recipe-relative-temp-offset): the brew temperature is computed
-    // profileTemp + offset at activation, so the recipe follows any
-    // later profile temperature edit. Offset 0 is unambiguous "brew at
-    // the profile's temperature" — no coincidental-default comparison.
-    const double tempOffsetC = recipe.value("tempOffsetC").toDouble();
-    const double profileTempC = m_profileManager->currentProfile().espressoTemperature();
-    m_profileManager->armBrewTemperature(BrewBaseline::temperatureC(recipe, profileTempC));
-    if (qAbs(tempOffsetC) > 0.05 && profileTempC <= 0) {
-        // A real offset with no profile temperature to anchor on: the
-        // shot brews at whatever the machine holds, so say so.
-        DIAG_WARN(RECIPES, "MainController") << "applyActivatedRecipe: recipe" << recipe.value("name").toString()
-                   << "has temp offset" << tempOffsetC
-                   << "but the loaded profile reports no espresso_temperature"
-                   << "- skipping the temperature override";
-    }
-
-    m_profileManager->uploadIfTemperatureChanged(uploadedTemperatureC);
 }
 
 // Recipe-aware brew baseline (#1485): a recipe's own yield/temp are the
@@ -2220,31 +2084,6 @@ QString MainController::yieldPersistTarget() const {
                                        bagIdIsSet(m_settings->dye()->activeBagId()));
 }
 
-void MainController::restoreYieldAnchorAfterProfileLoad() {
-    if (!m_settings || !m_profileManager || m_settings->brew()->hasBrewYieldOverride())
-        return;
-    m_yieldRestorePending = false;
-    if (m_settings->dye()->activeRecipeId() >= 0 && m_recipeWiring.activeRecipe().isEmpty()) {
-        // Startup restore: the recipe row hasn't arrived, so the ladder has no top
-        // rung yet. recipeReady runs this again when it lands.
-        m_yieldRestorePending = true;
-        DIAG_INFO(PROFILES, "MainController") << "yield restore deferred until recipe"
-                                               << m_settings->dye()->activeRecipeId() << "loads";
-        return;
-    }
-    const Profile& profile = m_profileManager->currentProfile();
-    if (Profile::isMaintenanceBeverageType(profile.beverageType()))
-        return;  // a cleaning run has no weight stop to seed
-    const BrewBaseline::Yield anchor =
-        BrewBaseline::anchorToRestore(resolveBaselineYield(), profile.targetWeight());
-    if (!YieldSpec::isSet(anchor.mode))
-        return;
-    m_settings->brew()->setBrewYieldAnchor(anchor.value, anchor.mode);
-    DIAG_INFO(PROFILES, "MainController").noquote()
-        << QString("restored the %1's %2 yield %3 after loading '%4'")
-               .arg(anchor.source, anchor.mode, QString::number(anchor.value, 'f', 1), profile.title());
-}
-
 double MainController::activeBaselineYieldG() const {
     const BrewBaseline::Yield baseline = resolveBaselineYield();
     const double dose = m_profileManager ? m_profileManager->brewByRatioDose() : 0.0;
@@ -2253,29 +2092,22 @@ double MainController::activeBaselineYieldG() const {
 }
 
 bool MainController::temperatureIsRealOverride() const {
-    if (!m_settings || !m_settings->brew()->hasTemperatureOverride())
+    if (!m_settings || !m_profileManager->brewOverridesApply())
         return false;
-    return qAbs(m_settings->brew()->temperatureOverride() - activeBaselineTemperatureC()) > 0.1;
+    return qAbs(m_profileManager->getGroupTemperature() - activeBaselineTemperatureC()) > 0.1;
 }
 
+// What will brew, not whether an override is set: a session put back to the profile's
+// own value holds no override, yet departs from a recipe or bag that designs another.
 bool MainController::yieldIsRealOverride() const {
-    // Compare like with like (add-yield-ratio-anchor): the session anchor
-    // against the baseline spec in the SAME unit. A mode difference alone is
-    // a real override (an armed ratio deviates from an absolute baseline
-    // even when the derived grams coincide). Same-mode ratio deviations
-    // convert through the dose so the tolerance is the single 0.1 g rule.
-    if (!m_settings || !m_settings->brew()->hasBrewYieldOverride())
+    if (!m_settings || !m_profileManager->brewOverridesApply())
         return false;
-    SettingsBrew* brew = m_settings->brew();
-    const QString baselineMode = activeBaselineYieldMode();
-    if (brew->brewYieldMode() != baselineMode)
-        return true;
-    const double delta = qAbs(brew->brewYieldOverride() - activeBaselineYieldValue());
-    if (baselineMode == YieldSpec::modeRatio()) {
-        const double dose = m_profileManager ? m_profileManager->brewByRatioDose() : 0.0;
-        return dose > 0 ? delta * dose > 0.1 : delta > 0.005;
-    }
-    return delta > 0.1;
+    const SettingsBrew* brew = m_settings->brew();
+    const bool set = brew->hasBrewYieldOverride();
+    return BrewBaseline::yieldDeparts(
+        set ? brew->brewYieldOverride() : m_profileManager->profileTargetWeight(),
+        set ? brew->brewYieldMode() : YieldSpec::modeAbsolute(),
+        resolveBaselineYield(), m_profileManager->brewByRatioDose());
 }
 
 void MainController::deactivateRecipe() {
@@ -2291,6 +2123,8 @@ void MainController::deactivateRecipe() {
     // Leave the current pitcher selected when the recipe ends.
     setRecipeSteamPitcherOverride(SettingsBrew::NoStandingPitcher);
     applySteamSettings();
+    // The baseline no longer waits for the recipe's row.
+    m_brewBaseline->rowLanded();
 }
 
 void MainController::loadAutoLoadRecipeIfNeeded() {
@@ -2338,7 +2172,6 @@ void MainController::requestRecipe(qint64 recipeId) { m_recipeStorage->requestRe
 
 // LiveStatePort
 QString MainController::currentProfileTitle() const { return m_profileManager->currentProfile().title(); }
-bool MainController::yieldRestorePending() const { return m_yieldRestorePending; }
 
 bool MainController::steamPitcherDiverged(const QString& steamJson) const {
     auto* brew = m_settings->brew();
@@ -2402,9 +2235,8 @@ void MainController::deactivateForIngredientDivergence(qint64 recipeId, bool pit
     deactivateRecipe();
 }
 
-void MainController::applyRecipeBrewOverridesAndUpload(const QVariantMap& recipe) {
-    applyRecipeBrewOverridesAndUpload(recipe, {});
-}
+void MainController::resetBrewToBaseline() { m_brewBaseline->reset(); }
+void MainController::recipeRowLanded() { m_brewBaseline->rowLanded(); }
 
 QString MainController::currentSteamSpecJson() const {
     if (!m_settings)
@@ -3144,7 +2976,7 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
         return;
     }
 
-    const QString profileName = m_profileManager->baseProfileName();
+    const QString profileName = m_profileManager->shotBaseProfileName();
     if (profileName.isEmpty()) {
         CAL_DETAIL("AutoFlow") << "skipped (no profile name set)";
         return;
@@ -3390,7 +3222,7 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
     // classifyAutoFlowCalWindow() uses the shot's PhaseMarker stream to find the
     // frames the window touched; with no markers (very short shots, legacy
     // data) it reports fallback to the profile-level scan.
-    const auto& steps = m_profileManager->currentProfile().steps();
+    const auto& steps = m_profileManager->shotProfile().steps();
     QList<FrameTransition> transitions;
     {
         const auto& markers = m_shotDataModel->phaseMarkersList();
@@ -3421,7 +3253,7 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
         // preinfusion frames, which are almost always flow-controlled even on
         // pressure profiles. Shares isActiveFlowFrame()/pickClosestFlowTarget()
         // with classifyAutoFlowCalWindow() so the two paths cannot drift.
-        int preinfuseCount = m_profileManager->currentProfile().preinfuseFrameCount();
+        int preinfuseCount = m_profileManager->shotProfile().preinfuseFrameCount();
         QList<int> remainingIndices;
         for (qsizetype i = preinfuseCount; i < steps.size(); ++i) {
             remainingIndices.append(static_cast<int>(i));
@@ -3630,7 +3462,7 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
              << "alpha:" << kAutoFlowCalBatchEmaAlpha
              << "mode:" << windowModeLabel << ")";
 
-    emit flowCalibrationAutoUpdated(m_profileManager->currentProfile().title(), oldValue, computed);
+    emit flowCalibrationAutoUpdated(m_profileManager->shotProfile().title(), oldValue, computed);
 
     // Helps new profiles converge faster.
     updateGlobalFromPerProfileMedian();
@@ -3738,7 +3570,7 @@ void MainController::setTimingController(ShotTimingController* controller)
 void MainController::markLiveShotStop()
 {
     if (!m_shotDataModel || !m_profileManager) return;
-    const Profile& profile = m_profileManager->currentProfile();
+    const Profile& profile = m_profileManager->shotProfile();
     const double endSec = m_timingController && m_timingController->extractionDuration() > 0
         ? m_timingController->extractionDuration() : m_shotDataModel->rawTime();
     const double targetAtStop = m_timingController ? m_timingController->targetWeightAtStop() : 0.0;
@@ -4087,7 +3919,6 @@ void MainController::onEspressoCycleStarted() {
     // happen BEFORE clearing the model or resetting m_extractionStarted, otherwise
     // the previous shot's data is lost.
     if (m_timingController) {
-        m_timingController->setCurrentProfile(m_profileManager->currentProfilePtr());
         m_timingController->startShot();
     } else {
         DIAG_WARN(SHOT, "MainController") << "No timing controller!";
@@ -4180,11 +4011,7 @@ void MainController::onShotEnded() {
     double shotYieldAnchorValue = 0.0;
 
     if (m_settings) {
-        if (m_settings->brew()->hasTemperatureOverride()) {
-            shotTemperatureOverride = m_settings->brew()->temperatureOverride();
-        } else {
-            shotTemperatureOverride = m_profileManager->currentProfile().espressoTemperature();
-        }
+        shotTemperatureOverride = m_profileManager->shotTemperatureC();
 
         // Yield: the shot's START-OF-SHOT snapshot — the resolved grams that
         // ran (yield_override stays the resolved-grams column every detector
@@ -4200,10 +4027,10 @@ void MainController::onShotEnded() {
             shotTargetWeight = m_profileManager->latchedTargetG();
             shotYieldMode = m_profileManager->latchedYieldMode();
             shotYieldAnchorValue = m_profileManager->latchedYieldAnchorValue();
-        } else if (m_profileManager->currentProfile().targetWeight() > 0) {
+        } else if (m_profileManager->shotProfile().targetWeight() > 0) {
             // No snapshot (a shot that never signalled cycle-start): fall
             // back to the profile default.
-            shotTargetWeight = m_profileManager->currentProfile().targetWeight();
+            shotTargetWeight = m_profileManager->shotProfile().targetWeight();
         }
     }
 
@@ -4224,7 +4051,7 @@ void MainController::onShotEnded() {
     // Machine maintenance cycles must not pollute shot history or post-shot review.
     // Shared tier (also gates the Visualizer and MCP uploads and the Shot Plan warning).
     if (m_profileManager) {
-        const QString beverageType = m_profileManager->currentProfile().beverageType();
+        const QString beverageType = m_profileManager->shotProfile().beverageType();
         if (Profile::isMaintenanceBeverageType(beverageType)) {
             // Log the skip — this gate has no other user-visible trace.
             DIAG_INFO(SHOT, "MainController") << "Skipping shot history for maintenance profile, beverage_type:" << beverageType;
@@ -4242,8 +4069,8 @@ void MainController::onShotEnded() {
         : m_shotDataModel->rawTime();
 
     double doseWeight = m_settings->dye()->dyeBeanWeight();
-    if (doseWeight <= 0 && m_profileManager->currentProfile().hasRecommendedDose())
-        doseWeight = m_profileManager->currentProfile().recommendedDose();
+    if (doseWeight <= 0 && m_profileManager->shotProfile().hasRecommendedDose())
+        doseWeight = m_profileManager->shotProfile().recommendedDose();
 
     // Get final weight from timing controller (post-settling weight for SAW shots includes
     // drip after stop; for non-SAW shots this is the instantaneous weight at stop time).
@@ -4271,7 +4098,7 @@ void MainController::onShotEnded() {
 
     const double verdictTargetG = liveStopTargetG > 0.0 ? liveStopTargetG : shotTargetWeight;
     const decenza::ShotYield shotYield = decenza::resolveShotYield(
-        duration, finalWeight, m_profileManager->currentProfile().targetWeight(),
+        duration, finalWeight, m_profileManager->shotProfile().targetWeight(),
         verdictTargetG);
     finalWeight = shotYield.recordedG;
 
@@ -4436,7 +4263,7 @@ void MainController::onShotEnded() {
 
             waterSaveDispatched = true;
             m_shotHistory->saveShot(
-                m_shotDataModel, m_profileManager->currentProfilePtr(),
+                m_shotDataModel, &m_profileManager->shotProfile(),
                 duration, finalWeight, doseWeight,
                 metadata, debugLog,
                 shotTemperatureOverride, shotTargetWeight, stoppedBy);
@@ -4457,7 +4284,7 @@ void MainController::onShotEnded() {
 
     // The Shot Map is public: a simulated shot must not reach it.
     if (m_shotReporter && m_shotReporter->isEnabled() && !m_device->simulationMode()) {
-        m_shotReporter->reportShot(m_profileManager->currentProfile().title(),
+        m_shotReporter->reportShot(m_profileManager->shotProfile().title(),
                                    QStringLiteral("Decent %1").arg(m_device->model().name()));
     }
 
@@ -4490,7 +4317,7 @@ void MainController::loadPriorShot()
     // + 1: startShot() may have just saved the last shot, in this same second.
     m_shotHistory->requestPriorShotCurves(m_priorShotRequest,
                                           choice == QLatin1String("best") ? PriorShot::Best : PriorShot::Previous,
-                                          m_profileManager->currentProfile(), buildShotMetadataFromSettings(),
+                                          m_profileManager->shotProfile(), buildShotMetadataFromSettings(),
                                           m_espressoStartedAt + 1);
 }
 
@@ -4814,7 +4641,7 @@ void MainController::onShotSampleReceived(const ShotSample& sample) {
     bool isFlowMode = false;
     {
         int fi = sample.frameNumber;
-        const auto& steps = m_profileManager->currentProfile().steps();
+        const auto& steps = m_profileManager->shotProfile().steps();
         if (fi >= 0 && fi < steps.size()) {
             isFlowMode = steps[fi].isFlowControl();
             if (isFlowMode) {
@@ -4858,7 +4685,7 @@ void MainController::onShotSampleReceived(const ShotSample& sample) {
         QString frameName;
         int frameIndex = sample.frameNumber;
 
-        const auto& steps = m_profileManager->currentProfile().steps();
+        const auto& steps = m_profileManager->shotProfile().steps();
         if (frameIndex >= 0 && frameIndex < steps.size()) {
             frameName = steps[frameIndex].name;
         }

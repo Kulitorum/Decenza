@@ -508,3 +508,9 @@ private:
 
     QHash<QString, McpToolDefinition> m_tools;
 };
+
+// For a brew or profile change made while ProfileManager::isShotLatched().
+inline QString mcpShotInProgressNote()
+{
+    return QStringLiteral("A shot is in progress and keeps its target; the change applies to the next shot.");
+}

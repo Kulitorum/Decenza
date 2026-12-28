@@ -130,9 +130,7 @@ void SettingsDye::applyBagRow(qint64 bagId, const QVariantMap& bag)
             m_activeBagOpenedDate = opened;
             emit activeBagChanged();
         }
-        // Recipe activation must not have the bag's spec re-armed over the recipe's.
         refreshBagCaches(bag);
-        m_appliedBagId = activeBagId();
         return;
     }
     applyActiveBag(bag);
@@ -631,12 +629,31 @@ int SettingsDye::activeBagId() const {
     return m_settings.value("dye/activeBagId", -1).toInt();
 }
 
+// Before activeBagIdChanged, so no listener reads the previous bag's dose or yield as
+// this one's. A set bag stays unresolved until its row lands, or a profile load in the
+// window writes its own dose straight through onto the new bag's stored doseWeightG.
+void SettingsDye::clearBagDesign(bool resolved)
+{
+    m_activeBagYieldValue = 0;
+    m_activeBagYieldMode = YieldSpec::modeNone();
+    m_activeBagDoseG = 0;
+    m_activeBagDoseResolved = resolved;
+    m_loadedBagId = -1;
+    emit activeBagYieldSpecChanged();
+}
+
+bool SettingsDye::activeBagLoaded() const
+{
+    return !bagIdIsSet(activeBagId()) || m_loadedBagId == activeBagId();
+}
+
 void SettingsDye::setActiveBagId(int bagId) {
     if (activeBagId() == bagId)
         return;
     m_reviewProtectedBagId = -1;
     m_reviewProtectedBag.clear();
     m_settings.setValue("dye/activeBagId", bagId);
+    clearBagDesign(!bagIdIsSet(bagId));
     emit activeBagIdChanged();
 
     if (!bagIdIsSet(bagId)) {
@@ -646,23 +663,10 @@ void SettingsDye::setActiveBagId(int bagId) {
         m_activeBagDefrostDate.clear();
         m_activeBagStorageHint.clear();
         m_activeBagOpenedDate.clear();
-        m_activeBagYieldValue = 0;
-        m_activeBagYieldMode = QStringLiteral("none");
-        m_activeBagDoseG = 0;
-        m_activeBagDoseResolved = true;
-        m_appliedBagId = -1;
-        emit activeBagYieldSpecChanged();
         emit activeBagChanged();
         return;
     }
 
-    // Unanswerable until this bag's row lands, or a profile load in the window writes its
-    // own dose straight through onto the new bag's stored doseWeightG.
-    m_activeBagDoseG = 0;
-    m_activeBagDoseResolved = false;
-    // The next row applies as a switch even if it is the previous bag's (A -> B -> A
-    // before B's row arrives) or a keep-fields read is in flight.
-    m_appliedBagId = -1;
     m_keepFieldsOnNextApply = false;
 
     if (m_bagStorage) {
@@ -685,21 +689,14 @@ void SettingsDye::setActiveBagKeepFields(int bagId)
         m_activeBagDefrostDate.clear();
         m_activeBagStorageHint.clear();
         m_activeBagOpenedDate.clear();
-        m_activeBagYieldValue = 0;
-        m_activeBagYieldMode = QStringLiteral("none");
-        m_activeBagDoseG = 0;
-        m_activeBagDoseResolved = true;
-        m_appliedBagId = -1;
-        emit activeBagYieldSpecChanged();
+        clearBagDesign(true);
         emit activeBagIdChanged();
         emit activeBagChanged();
         return;
     }
     m_settings.setValue("dye/activeBagId", bagId);
+    clearBagDesign(false);
     emit activeBagIdChanged();
-    m_activeBagDoseG = 0;               // see setActiveBagId: unresolved until the row lands
-    m_activeBagDoseResolved = false;
-    m_appliedBagId = -1;
 
     if (m_bagStorage) {
         m_keepFieldsOnNextApply = true;
@@ -756,7 +753,6 @@ bool SettingsDye::applyShotReviewPatch(const QVariantMap& patch, const QVariantM
     m_reviewProtectedBagId = bagId > 0 ? bagId : -1;
     m_reviewProtectedBag = bagId > 0 ? committedBag : QVariantMap();
     m_keepFieldsOnNextApply = false;
-    m_appliedBagId = bagId > 0 ? bagId : -1;
     if (bagId > 0) {
         m_activeBagFrozenDate = committedBag.value(QStringLiteral("frozenDate")).toString();
         m_activeBagDefrostDate = committedBag.value(QStringLiteral("defrostDate")).toString();
@@ -766,9 +762,7 @@ bool SettingsDye::applyShotReviewPatch(const QVariantMap& patch, const QVariantM
     } else {
         m_activeBagFrozenDate.clear(); m_activeBagDefrostDate.clear();
         m_activeBagStorageHint.clear(); m_activeBagOpenedDate.clear();
-        m_activeBagYieldValue = 0; m_activeBagYieldMode = QStringLiteral("none");
-        m_activeBagDoseG = 0; m_activeBagDoseResolved = true;
-        emit activeBagYieldSpecChanged();
+        clearBagDesign(true);
     }
     if (bagId > 0) {
         applyBagBean(committedBag);
@@ -793,9 +787,6 @@ bool SettingsDye::applyShotReviewPatch(const QVariantMap& patch, const QVariantM
 
 void SettingsDye::applyActiveBag(const QVariantMap& bag)
 {
-    const bool bagChanged = m_appliedBagId != activeBagId();
-    m_appliedBagId = activeBagId();
-
     m_applyingBag = true;
 
     // Including empties: an absent roast date must not show the previous bean's.
@@ -823,16 +814,13 @@ void SettingsDye::applyActiveBag(const QVariantMap& bag)
         m_activeBagOpenedDate = opened;
         emit activeBagChanged();
     }
-
-    // Drives the session anchor (Settings.brew), not the DYE drink weight.
-    if (bagChanged)
-        emit activeBagYieldSpecApplied(m_activeBagYieldValue, m_activeBagYieldMode);
 }
 
 // Whether or not the row is APPLIED: a keep-fields load or same-bag reload must still
 // not leave these describing the previous row.
 void SettingsDye::refreshBagCaches(const QVariantMap& bag)
 {
+    m_loadedBagId = activeBagId();
     m_activeBagYieldValue = bag.value("yieldValue", 0.0).toDouble();
     m_activeBagYieldMode = YieldSpec::normalizedMode(bag.value("yieldMode").toString());
     if (m_activeBagYieldValue <= 0)

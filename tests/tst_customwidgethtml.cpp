@@ -122,7 +122,7 @@ private slots:
     void recipeEquipmentChangeRefreshesGrindDefault();
     void recipeDraftKeepsOptionalBlocksAndClonesSavedSettings();
     void recipeWaterPreviewPassesSelectedProfileRecommendation();
-    void brewDialogOwnSaveRebasesOnlyAcknowledgedFields();
+    void brewDialogAdoptsItsOwnSaveAndKeepsTheDraft();
     void hotWaterAndFlushInputsStayBoundToSharedDrafts();
     void grindDialInUsesOneCombinedPreferenceRequest();
     void profileEditorsRetainDraftsAcrossActivation();
@@ -2056,171 +2056,86 @@ void TestCustomWidgetHtml::sharedMediaImportRunsShippingAdmissionCancelAndComple
     QCOMPARE(result.property(QStringLiteral("released")).property(0).toString(), QStringLiteral("opaque-complete-lease"));
 }
 
-void TestCustomWidgetHtml::brewDialogOwnSaveRebasesOnlyAcknowledgedFields()
+void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
 {
     const QString src = readSource(SrcPath::kBrewDialog);
     QVERIFY2(!src.isEmpty(), "could not read BrewDialog.qml");
     QString methods;
-    for (const QString& name : {QStringLiteral("function canRebaseSnapshot("),
-                                QStringLiteral("function updateFromBrewSnapshot(")}) {
+    for (const QString& name : {QStringLiteral("function updateFromBrewSnapshot("),
+                                QStringLiteral("function persistYieldAnchor("),
+                                QStringLiteral("function trackSave("),
+                                QStringLiteral("function showSaveError("),
+                                QStringLiteral("function showStaleError("),
+                                QStringLiteral("function onPreferencesChanged("),
+                                QStringLiteral("function onCompleted(requestId, operation, success, message, result)")}) {
         const QString function = liftFunction(src, name);
         QVERIFY2(!function.isEmpty(), qPrintable(name + " missing from BrewDialog.qml"));
         methods += function + QLatin1Char('\n');
     }
 
     QJSEngine engine;
-    const QString harness = QString::fromUtf8(R"JS(
-        var TranslationManager = { translate: function(key, fallback) { return fallback; } };
-        var previous = {
-            revision: "old",
-            activeBagId: 4,
-            activeBagYieldValue: 100,
-            activeBagYieldMode: "absolute",
-            activeRecipeId: 7,
-            doseG: 18,
-            grindSetting: "3.2",
-            profileTargetWeightG: 36,
-            profileTemperatureC: 92,
-            yieldMode: "none",
-            yieldValue: 0,
-            hasTemperatureOverride: true,
-            temperatureC: 90,
-            brewDialog: {
-                activeBaselineYieldValue: 36,
-                activeBaselineYieldMode: "absolute",
-                activeBaselineTemperatureC: 90,
-                activeBaselineYieldSource: "recipe",
-                yieldPersistTarget: "recipe",
-                activeRecipe: {name: "Cappuccino", yieldValue: 36,
-                               yieldMode: "absolute"}
-            }
-        };
+    const QJSValue result = engine.evaluate(QString::fromUtf8(R"JS(
+        var TranslationManager = { translate: function(key, fallback) { return key; } };
+        var SteamService = {state: {controlContextId: "context"}};
+        var RecipeContext = {preferences: {dyeBeanWeight: 18.0}};
+        var sent = [];
+        var MachineControlService = {saveBrewYield: function(revision, mode, value) {
+            sent.push([revision, mode, value]);
+            return "save-" + sent.length;
+        }};
+        function setup(revision, recipeId) {
+            return {revision: revision, activeRecipeId: recipeId, activeBagId: 4,
+                    brewDialog: {yieldPersistTarget: "recipe"}};
+        }
         var root = {
-            brewSnapshot: previous,
-            brewDialogSnapshot: previous.brewDialog,
-            brewRevision: previous.revision,
-            staleBrewSettings: true,
-            _openedBagId: 4,
-            doseValue: 19.5,
-            targetValue: 155,
-            ratio: 2.4,
-            anchorMode: "absolute",
-            yieldPersistTarget: "bag",
-            recipeErrorText: "old error",
-            showRecipeError: function(message) { this.recipeErrorText = message; }
+            visible: true, canWriteBrew: true, staleBrewSettings: false,
+            brewSnapshot: setup("opened", 7), brewDialogSnapshot: {}, brewRevision: "opened",
+            yieldPersistTarget: "recipe", anchorMode: "ratio", ratio: 2.5, targetValue: 45,
+            doseValue: 18.0, temperatureValue: 91, _observedBeanWeight: 18.0,
+            _saveRequestId: "", _saveTarget: "", _snapshotRequestId: "", _applyRequestId: "",
+            error: "",
+            showRecipeError: function(message) { this.error = message; },
+            clearRecipeError: function() { this.error = ""; }
         };
-        // Match QML's unqualified property lookup on the enclosing object.
+        var log = [];
         with (root) {
             %1
-            root.canRebaseSnapshot = canRebaseSnapshot;
             root.updateFromBrewSnapshot = updateFromBrewSnapshot;
+            root.showSaveError = showSaveError;
+            root.showStaleError = showStaleError;
+            root.trackSave = trackSave;
+
+            // Two saves in one opening: the second goes out on the first one's revision,
+            // and neither touches what the user has dialed.
+            persistYieldAnchor();
+            onCompleted("save-1", "", true, "", {snapshot: setup("first", 7)});
+            root.ratio = 3;
+            persistYieldAnchor();
+            onCompleted("save-2", "", true, "", {snapshot: setup("second", 7)});
+            log.push([root.brewRevision, root.staleBrewSettings, root.error, root.ratio, root.temperatureValue]);
+
+            // #2463: a capture moves the dose and nothing else.
+            RecipeContext.preferences.dyeBeanWeight = 18.4;
+            onPreferencesChanged();
+            log.push([root.doseValue, root.brewRevision, root.staleBrewSettings]);
+
+            // Failing to save is not a conflict, and the dialog stays usable.
+            persistYieldAnchor();
+            onCompleted("save-3", "", false, "", {status: "busy"});
+            log.push([root.staleBrewSettings, root.error]);
+
+            // The host saw a change from elsewhere: the draft stays for review.
+            persistYieldAnchor();
+            onCompleted("save-4", "", false, "", {status: "conflict"});
+            log.push([root.staleBrewSettings, root.error, root.ratio, root.brewRevision]);
         }
-        (function() {
-            var ownWrite = JSON.parse(JSON.stringify(previous));
-            ownWrite.revision = "own-write";
-            ownWrite.yieldMode = "absolute";
-            ownWrite.yieldValue = 155;
-            ownWrite.brewDialog.activeRecipe.yieldValue = 155;
-            ownWrite.brewDialog.activeBaselineYieldValue = 155;
-            root.updateFromBrewSnapshot(ownWrite, false, "recipe-yield",
-                                        {yieldValue: 155, yieldMode: "absolute"});
-            var rebased = !root.staleBrewSettings && root.brewRevision === "own-write"
-                          && root.doseValue === 19.5 && root.targetValue === 155;
-
-            var concurrentWrite = JSON.parse(JSON.stringify(ownWrite));
-            concurrentWrite.revision = "other-write";
-            concurrentWrite.grindSetting = "4.1";
-            root.updateFromBrewSnapshot(concurrentWrite, false, "recipe-yield",
-                                        {yieldValue: 155, yieldMode: "absolute"});
-            var unrelatedYieldWriteRejected = root.staleBrewSettings
-                                               && root.brewRevision === "own-write";
-
-            var temperaturePrevious = JSON.parse(JSON.stringify(ownWrite));
-            temperaturePrevious.revision = "before-temp";
-            root.brewSnapshot = temperaturePrevious;
-            root.brewRevision = "before-temp";
-            root.staleBrewSettings = true;
-            var ownTemperatureWrite = JSON.parse(JSON.stringify(temperaturePrevious));
-            ownTemperatureWrite.revision = "own-temp-write";
-            ownTemperatureWrite.hasTemperatureOverride = true;
-            ownTemperatureWrite.temperatureC = 94;
-            ownTemperatureWrite.brewDialog.activeBaselineTemperatureC = 94;
-            root.updateFromBrewSnapshot(ownTemperatureWrite, false,
-                                        "recipe-temperature", {tempOffsetC: 2});
-            var rebasedTemperature = !root.staleBrewSettings
-                && root.brewRevision === "own-temp-write"
-                && root.doseValue === 19.5 && root.targetValue === 155;
-
-            var concurrentTemperatureWrite = JSON.parse(JSON.stringify(ownTemperatureWrite));
-            concurrentTemperatureWrite.revision = "other-temp-write";
-            concurrentTemperatureWrite.doseG = 19;
-            root.updateFromBrewSnapshot(concurrentTemperatureWrite, false,
-                                        "recipe-temperature", {tempOffsetC: 2});
-            var rejectedTemperature = root.staleBrewSettings
-                                      && root.brewRevision === "own-temp-write"
-                                      && root.doseValue === 19.5;
-
-            // #2463: a dose captured while the dialog is open.
-            root.brewSnapshot = ownTemperatureWrite;
-            root.brewRevision = "own-temp-write";
-            root.staleBrewSettings = false;
-            var captured = JSON.parse(JSON.stringify(ownTemperatureWrite));
-            captured.revision = "captured-dose";
-            captured.doseG = 18.4;
-            captured.activeRecipeDoseG = 18.4;
-            captured.doseLadderResolved = true;
-            root.updateFromBrewSnapshot(captured, false, "dose", {doseG: 18.4});
-            var rebasedDose = !root.staleBrewSettings && root.brewRevision === "captured-dose";
-
-            var doseAndGrind = JSON.parse(JSON.stringify(captured));
-            doseAndGrind.revision = "dose-and-grind";
-            doseAndGrind.doseG = 18.6;
-            doseAndGrind.grindSetting = "5.0";
-            root.updateFromBrewSnapshot(doseAndGrind, false, "dose", {doseG: 18.6});
-            return {
-                rebasedDose: rebasedDose,
-                doseWithOtherChangeRejected: root.staleBrewSettings
-                                             && root.brewRevision === "captured-dose",
-                rebasedOwnWrite: rebased,
-                unrelatedWriteRejected: unrelatedYieldWriteRejected
-                                         && root.doseValue === 19.5,
-                unrelatedWriteError: root.recipeErrorText.length > 0,
-                rebasedTemperatureWrite: rebasedTemperature,
-                unrelatedTemperatureWriteRejected: rejectedTemperature
-            };
-        })()
-    )JS").arg(methods);
-    const QJSValue result = engine.evaluate(harness);
+        JSON.stringify({sent: sent, log: log});
+    )JS").arg(methods));
     QVERIFY2(!result.isError(), qPrintable(result.toString()));
-    QVERIFY(result.property(QStringLiteral("rebasedOwnWrite")).toBool());
-    QVERIFY(result.property(QStringLiteral("unrelatedWriteRejected")).toBool());
-    QVERIFY(result.property(QStringLiteral("unrelatedWriteError")).toBool());
-    QVERIFY(result.property(QStringLiteral("rebasedTemperatureWrite")).toBool());
-    QVERIFY(result.property(QStringLiteral("unrelatedTemperatureWriteRejected")).toBool());
-    QVERIFY(result.property(QStringLiteral("rebasedDose")).toBool());
-    QVERIFY(result.property(QStringLiteral("doseWithOtherChangeRejected")).toBool());
-
-    // The handler that starts a dose rebase, and leaves an open-time seed alone.
-    const QString onPreferences = liftFunction(src, QStringLiteral("function onPreferencesChanged("));
-    QVERIFY2(!onPreferences.isEmpty(), "onPreferencesChanged missing from BrewDialog.qml");
-    QJSEngine triggerEngine;
-    const QJSValue trigger = triggerEngine.evaluate(QString::fromUtf8(R"JS(
-        var requests = [];
-        var RecipeContext = {preferences: {dyeBeanWeight: 18.4}};
-        var root = {visible: true, _observedBeanWeight: 18.0, doseValue: 18.0,
-                    _snapshotRequestId: "", staleBrewSettings: false,
-                    requestBrewSnapshot: function(seed, kind, expected) {
-                        requests.push([seed, kind, expected.doseG]);
-                    }};
-        %1
-        onPreferencesChanged();
-        root._snapshotRequestId = "seed";
-        RecipeContext.preferences.dyeBeanWeight = 18.6;
-        onPreferencesChanged();
-        JSON.stringify({requests: requests, dose: root.doseValue});
-    )JS").arg(onPreferences));
-    QVERIFY2(!trigger.isError(), qPrintable(trigger.toString()));
-    QCOMPARE(trigger.toString(), QStringLiteral(R"({"requests":[[false,"dose",18.4]],"dose":18.6})"));
+    QCOMPARE(result.toString(), QStringLiteral(
+        R"({"sent":[["opened","ratio",2.5],["first","ratio",3],["second","ratio",3],["second","ratio",3]],)"
+        R"("log":[["second",false,"",3,91],[18.4,"second",false],)"
+        R"([false,"brewDialog.recipeUpdateBusy"],[true,"brewDialog.staleBrewSettings",3,"second"]]})"));
 }
 
 void TestCustomWidgetHtml::hotWaterAndFlushInputsStayBoundToSharedDrafts()

@@ -38,7 +38,7 @@ DecenzaDialog {
     // header frame) or Accessible properties (Dialog doesn't derive from Item).
 
     property double temperatureValue: 0
-    property double profileTemperature: 0
+    readonly property double profileTemperature: Number(brewSnapshot.profileTemperatureC || 0)
 
     // Empty-scale virtual zero from the bean capture, so "Weigh" stores the cup as
     // a delta and a non-zeroed scale doesn't bake an offset into the cup weight.
@@ -53,7 +53,7 @@ DecenzaDialog {
     // Seeded from the persisted session anchor (brewYieldMode); mutated ONLY by
     // the user editing a row, never by a dose capture.
     property double targetValue: doseValue * ratio
-    property double profileTargetWeight: 0
+    readonly property double profileTargetWeight: Number(brewSnapshot.profileTargetWeightG || 0)
     property string anchorMode: "none"
 
     // The host snapshot is the commit baseline for this dialog. User edits stay
@@ -63,34 +63,26 @@ DecenzaDialog {
     property string brewRevision: ""
     property bool brewSnapshotLoading: false
     property string _snapshotRequestId: ""
-    property string _rebaseOnSnapshot: ""
-    property var _rebaseExpectation: ({})
     property string _applyRequestId: ""
-    property string _profileTemperatureRequestId: ""
-    property double _profileTemperatureTarget: 0
+    // The Update button in flight, and where it saves: "recipe", "bag" or "profile".
+    property string _saveRequestId: ""
+    property string _saveTarget: ""
     property string _lastDialogLoadedProfileFilename: ""
     property string _originalProfileFilename: ""
     property var _profileLoadRequests: ({})
     property var _preferenceRequests: ({})
-    property var _recipeUpdateRequests: ({})
-    property var _bagUpdateRequests: ({})
     property var _queuedPreferences: ({})
     property string _preferenceWriteId: ""
     property string _preferenceWriteName: ""
     property var _pendingProfileSeed: ({})
     property string _pendingRecipeSwitchId: ""
     property var _pendingRecipeSwitches: ({})
-    property var _recipeEditableBaseline: ({})
     property var _openedDraft: ({})
-    property var _recipeEditableBaselineId: -1
-    property var _openedBagId: -1
-    property var _openedBagYield: ({})
     property double _observedBeanWeight: 0
     property bool _applyPending: false
     property bool staleBrewSettings: false
-    readonly property bool hostWritePending: _applyPending || _profileTemperatureRequestId.length > 0
+    readonly property bool hostWritePending: _applyPending || _saveRequestId.length > 0
         || _pendingRecipeSwitchId.length > 0 || Object.keys(_profileLoadRequests).length > 0
-        || Object.keys(_recipeUpdateRequests).length > 0 || Object.keys(_bagUpdateRequests).length > 0
     readonly property bool canWriteBrew: MachineControlService.ready && !hostWritePending
         && !brewSnapshotLoading && !staleBrewSettings && brewRevision.length === 64
 
@@ -203,12 +195,10 @@ DecenzaDialog {
     // The DESTINATION store's own spec (not the ladder baseline). A mode change
     // alone enables the button: it changes behaviour on the next dose change even
     // when the gram value is identical.
-    readonly property double storedYieldValue: yieldPersistTarget === "recipe"
-        ? Number(activeRecipe.yieldValue || 0)
-        : Number(RecipeContext.preferences.activeBagYieldValue || 0)
-    readonly property string storedYieldMode: yieldPersistTarget === "recipe"
-        ? (activeRecipe.yieldMode || "none")
-        : (RecipeContext.preferences.activeBagYieldMode || "none")
+    readonly property double storedYieldValue: Number((yieldPersistTarget === "recipe"
+        ? (brewDialogSnapshot.activeRecipe || ({})).yieldValue : brewSnapshot.activeBagYieldValue) || 0)
+    readonly property string storedYieldMode: (yieldPersistTarget === "recipe"
+        ? (brewDialogSnapshot.activeRecipe || ({})).yieldMode : brewSnapshot.activeBagYieldMode) || "none"
     readonly property bool yieldPersistEnabled: {
         if (yieldPersistTarget === "" || anchorMode === "none")
             return false
@@ -223,50 +213,41 @@ DecenzaDialog {
         return Math.abs(shown - storedYieldValue) > 0.1
     }
     function persistYieldAnchor() {
-        if (!canWriteBrew)
-            return
-        var value = anchorMode === "ratio" ? ratio : targetValue
-        if (yieldPersistTarget === "recipe") {
-            const id = Number(brewSnapshot.activeRecipeId || -1)
-            if (id < 0 || id !== RecipeService.activeRecipeId
-                    || id !== _recipeEditableBaselineId || Object.keys(_recipeEditableBaseline).length === 0) {
-                staleBrewSettings = true
-                showRecipeError(TranslationManager.translate("brewDialog.staleBrewSettings", "Brew settings changed elsewhere. Review your values and try again."))
-                return
-            }
-            const requestId = RecipeService.requestUpdateRecipe(
-                id, {"yieldValue": value, "yieldMode": anchorMode}, _recipeEditableBaseline)
-            if (requestId) {
-                const requests = Object.assign({}, _recipeUpdateRequests)
-                requests[requestId] = {
-                    kind: "recipe-yield",
-                    patch: {yieldValue: value, yieldMode: anchorMode}
-                }
-                _recipeUpdateRequests = requests
-            }
-        } else if (yieldPersistTarget === "bag") {
-            const bagId = _openedBagId
-            if (bagId < 0 || Number(preferences.activeBagId || -1) !== bagId) {
-                staleBrewSettings = true
-                showRecipeError(TranslationManager.translate("brewDialog.staleBrewSettings", "Brew settings changed elsewhere. Review your values and try again."))
-                return
-            }
-            if (Object.keys(_openedBagYield).length !== 2) {
-                showRecipeError(TranslationManager.translate("brewDialog.bagUpdateFailed", "Couldn't save to the beans"))
-                return
-            }
-            const requestId = BagService.requestUpdateBag(
-                bagId, {"yieldValue": value, "yieldMode": anchorMode},
-                _openedBagYield, bagId)
-            if (requestId) {
-                const requests = Object.assign({}, _bagUpdateRequests)
-                requests[requestId] = {
-                    yieldValue: value,
-                    yieldMode: anchorMode
-                }
-                _bagUpdateRequests = requests
-            }
-        }
+        if (canWriteBrew)
+            trackSave(yieldPersistTarget, MachineControlService.saveBrewYield(
+                brewRevision, anchorMode, anchorMode === "ratio" ? ratio : targetValue,
+                SteamService.state.controlContextId))
+    }
+
+    function persistTemperature() {
+        if (canWriteBrew)
+            trackSave(recipeActive ? "recipe" : "profile", MachineControlService.saveBrewTemperature(
+                brewRevision, temperatureValue, SteamService.state.controlContextId))
+    }
+
+    function trackSave(target, requestId) {
+        _saveTarget = target
+        _saveRequestId = requestId
+        if (!requestId)
+            showSaveError("")
+    }
+
+    function showSaveError(status) {
+        if (status === "conflict")
+            showStaleError()
+        else if (_saveTarget === "profile")
+            showRecipeError(TranslationManager.translate("brewDialog.profileTemperatureFailed", "Couldn't save the profile temperature"))
+        else if (_saveTarget === "bag")
+            showRecipeError(TranslationManager.translate("brewDialog.bagUpdateFailed", "Couldn't save to the beans"))
+        else
+            showRecipeError(status === "busy"
+                ? TranslationManager.translate("brewDialog.recipeUpdateBusy", "The database was busy — tap Update Recipe again.")
+                : TranslationManager.translate("brewDialog.recipeUpdateFailed", "Couldn't save to the recipe"))
+    }
+
+    function showStaleError() {
+        staleBrewSettings = true
+        showRecipeError(TranslationManager.translate("brewDialog.staleBrewSettings", "Brew settings changed elsewhere. Review your values and try again."))
     }
 
     // Writes ONLY local root.* values, never Settings, so re-seeding can't stamp
@@ -274,8 +255,6 @@ DecenzaDialog {
     function seedFromSnapshot(snapshot) {
         if (!snapshot || !snapshot.revision)
             return
-        profileTemperature = Number(snapshot.profileTemperatureC || 0)
-        profileTargetWeight = Number(snapshot.profileTargetWeightG || 0)
         temperatureValue = snapshot.hasTemperatureOverride
             ? Number(snapshot.temperatureC || 0) : profileTemperature
         doseValue = Number(snapshot.doseG) > 0 ? Number(snapshot.doseG) : 18.0
@@ -284,12 +263,6 @@ DecenzaDialog {
         selectedProfileTitle = currentProfile.title || ""
         selectedRecipeName = recipeActive ? (activeRecipe.name || "") : ""
         staleBrewSettings = false
-        _openedBagId = Number(snapshot.activeBagId || -1)
-        _openedBagYield = {
-            yieldValue: Number(snapshot.activeBagYieldValue || 0),
-            yieldMode: snapshot.activeBagYieldMode || "none"
-        }
-        captureRecipeEditableBaseline()
         _observedBeanWeight = Number(preferences.dyeBeanWeight || 0)
         seedYieldFromSnapshot(snapshot)
         _openedDraft = draftSnapshot()
@@ -304,22 +277,6 @@ DecenzaDialog {
             temperatureValue: temperatureValue,
             grindSetting: grindSetting,
             grindRpm: grindRpm
-        }
-    }
-
-    function captureRecipeEditableBaseline() {
-        const id = Number(brewSnapshot.activeRecipeId || -1)
-        _recipeEditableBaselineId = -1
-        _recipeEditableBaseline = ({})
-        if (id < 0) {
-            _recipeEditableBaselineId = -1
-            _recipeEditableBaseline = ({})
-            return
-        }
-        const row = recipeForId(id)
-        if (Number(row.id) === id) {
-            _recipeEditableBaselineId = id
-            _recipeEditableBaseline = RecipeService.editableSnapshot(row)
         }
     }
 
@@ -362,7 +319,7 @@ DecenzaDialog {
         }
     }
 
-    function requestBrewSnapshot(seed, rebaseKind, rebaseExpectation) {
+    function requestBrewSnapshot(seed) {
         if (!MachineControlService.ready) {
             brewSnapshotLoading = false
             showRecipeError(TranslationManager.translate("brewDialog.serviceUnavailable", "Brew settings are unavailable. Reconnect and try again."))
@@ -377,31 +334,15 @@ DecenzaDialog {
         }
         _snapshotRequestId = id
         _seedOnSnapshot = seed
-        _rebaseOnSnapshot = rebaseKind || ""
-        _rebaseExpectation = rebaseExpectation || ({})
     }
 
     property bool _seedOnSnapshot: false
 
-    function updateFromBrewSnapshot(snapshot, seed, rebaseKind, rebaseExpectation) {
+    function updateFromBrewSnapshot(snapshot, seed) {
         if (!snapshot || !snapshot.revision)
             return
         const previousRecipeId = Number(brewSnapshot.activeRecipeId || -1)
-        const previousBagId = _openedBagId
-        rebaseKind = rebaseKind || ""
-        if (!seed && rebaseKind.length > 0) {
-            if (!canRebaseSnapshot(brewSnapshot, snapshot, rebaseKind,
-                                   rebaseExpectation || ({}))) {
-                staleBrewSettings = true
-                showRecipeError(TranslationManager.translate("brewDialog.staleBrewSettings", "Brew settings changed elsewhere. Review your values and try again."))
-                return
-            }
-            brewSnapshot = snapshot
-            brewDialogSnapshot = snapshot.brewDialog || ({})
-            brewRevision = snapshot.revision
-            staleBrewSettings = false
-            return
-        }
+        const previousBagId = Number(brewSnapshot.activeBagId || -1)
         brewSnapshot = snapshot
         brewDialogSnapshot = snapshot.brewDialog || ({})
         brewRevision = snapshot.revision
@@ -415,102 +356,6 @@ DecenzaDialog {
                     || (target === "bag" && Number(snapshot.activeBagId) !== previousBagId))
                 staleBrewSettings = true
         }
-    }
-
-    function canRebaseSnapshot(previous, next, kind, expected) {
-        if (!previous || !previous.revision || !next || !next.revision)
-            return false
-        const allowed = {
-            "recipe-yield": ["brewDialog.activeBaselineYieldValue", "brewDialog.activeBaselineYieldMode",
-                             "brewDialog.activeRecipe.yieldValue", "brewDialog.activeRecipe.yieldMode",
-                             "yieldValue", "yieldMode"],
-            "bag-yield": ["activeBagYieldValue", "activeBagYieldMode",
-                           "brewDialog.activeBaselineYieldValue", "brewDialog.activeBaselineYieldMode"],
-            "recipe-temperature": ["brewDialog.activeBaselineTemperatureC",
-                                   "yieldValue", "yieldMode",
-                                   "hasTemperatureOverride", "temperatureC"],
-            "profile-temperature": ["profileTemperatureC", "profileContentSha256",
-                                     "hasTemperatureOverride", "temperatureC",
-                                     "profileLoadGeneration", "brewDialog.activeBaselineTemperatureC"],
-            // A dose write also stamps the active recipe's and bag's dose rung.
-            "dose": ["doseG", "activeRecipeDoseG", "doseLadderResolved"]
-        }[kind]
-        if (!allowed)
-            return false
-        const left = JSON.parse(JSON.stringify(previous))
-        const right = JSON.parse(JSON.stringify(next))
-        delete left.revision
-        delete right.revision
-        for (let i = 0; i < allowed.length; i++) {
-            const path = allowed[i].split(".")
-            let lhs = left
-            let rhs = right
-            for (let j = 0; j < path.length - 1; j++) {
-                lhs = lhs && lhs[path[j]]
-                rhs = rhs && rhs[path[j]]
-            }
-            if (lhs)
-                delete lhs[path[path.length - 1]]
-            if (rhs)
-                delete rhs[path[path.length - 1]]
-        }
-        if (JSON.stringify(left) !== JSON.stringify(right))
-            return false
-        const dialog = next.brewDialog || ({})
-        const activeRecipe = dialog.activeRecipe || ({})
-        const recipeYieldMode = activeRecipe.yieldMode || "none"
-        const recipeYieldValue = Number(activeRecipe.yieldValue || 0)
-        const profileTarget = Number(next.profileTargetWeightG || 0)
-        var appliedYieldMode = "none"
-        var appliedYieldValue = 0
-        if (recipeYieldMode === "ratio" && recipeYieldValue > 0) {
-            appliedYieldMode = "ratio"
-            appliedYieldValue = recipeYieldValue
-        } else if (recipeYieldMode === "absolute" && recipeYieldValue > 0
-                   && Math.abs(recipeYieldValue - profileTarget) > 0.1) {
-            appliedYieldMode = "absolute"
-            appliedYieldValue = recipeYieldValue
-        }
-        if (kind === "recipe-yield")
-            return Number(activeRecipe.yieldValue) === Number(expected.yieldValue)
-                && activeRecipe.yieldMode === expected.yieldMode
-                && Number(dialog.activeBaselineYieldValue) === Number(expected.yieldValue)
-                && dialog.activeBaselineYieldMode === expected.yieldMode
-                && next.yieldMode === appliedYieldMode
-                && Math.abs(Number(next.yieldValue) - appliedYieldValue) < 0.001
-        if (kind === "bag-yield")
-            return Number(next.activeBagYieldValue) === Number(expected.yieldValue)
-                && next.activeBagYieldMode === expected.yieldMode
-                && Number(dialog.activeBaselineYieldValue) === Number(expected.yieldValue)
-                && dialog.activeBaselineYieldMode === expected.yieldMode
-        if (kind === "recipe-temperature") {
-            const profileTemperature = Number(next.profileTemperatureC)
-            const tempOffset = Number(expected.tempOffsetC)
-            const shouldOverrideTemperature = profileTemperature > 0 && Math.abs(tempOffset) > 0.05
-            const expectedTemperature = shouldOverrideTemperature
-                ? profileTemperature + tempOffset : 0
-            return next.yieldMode === appliedYieldMode
-                && Math.abs(Number(next.yieldValue) - appliedYieldValue) < 0.001
-                && next.hasTemperatureOverride === shouldOverrideTemperature
-                && Math.abs(Number(next.temperatureC) - expectedTemperature) < 0.001
-                && Math.abs(Number(dialog.activeBaselineTemperatureC)
-                            - (profileTemperature > 0 ? profileTemperature + tempOffset : profileTemperature)) < 0.001
-        }
-        if (kind === "dose")
-            return Math.abs(Number(next.doseG) - Number(expected.doseG)) < 0.001
-        if (kind === "profile-temperature")
-            return Math.abs(Number(next.profileTemperatureC) - Number(expected.valueC)) < 0.001
-                && next.hasTemperatureOverride === false
-                && Math.abs(Number(dialog.activeBaselineTemperatureC) - Number(expected.valueC)) < 0.001
-        return false
-    }
-
-    function advanceRecipeBaseline(patch) {
-        if (_recipeEditableBaselineId < 0 || Object.keys(_recipeEditableBaseline).length === 0)
-            return
-        const updated = Object.assign({}, _recipeEditableBaseline)
-        Object.keys(patch).forEach(function(key) { updated[key] = patch[key] })
-        _recipeEditableBaseline = updated
     }
 
     function queuePreferenceWrite(name, value) {
@@ -571,13 +416,8 @@ DecenzaDialog {
             const beanWeight = Number(RecipeContext.preferences.dyeBeanWeight || 0)
             if (beanWeight !== root._observedBeanWeight) {
                 root._observedBeanWeight = beanWeight
-                if (beanWeight > 0) {
+                if (beanWeight > 0)
                     root.doseValue = beanWeight
-                    // The dose is in the brew revision, so without a rebase OK reports a
-                    // conflict (#2463). A request in flight is left alone; a seed reads the new dose.
-                    if (!root._snapshotRequestId && !root.staleBrewSettings)
-                        root.requestBrewSnapshot(false, "dose", {doseG: beanWeight})
-                }
             }
         }
         function onPreferenceCompleted(requestId, name, success, currentPreferences, reason) {
@@ -644,11 +484,7 @@ DecenzaDialog {
         _applyPending = false
         _applyRequestId = ""
         _pendingRecipeSwitchId = ""
-        _rebaseOnSnapshot = ""
-        _rebaseExpectation = ({})
         brewRevision = ""
-        _recipeEditableBaselineId = -1
-        _recipeEditableBaseline = ({})
         if (RecipeService.ready)
             RecipeService.requestInventory()
         requestBrewSnapshot(true)
@@ -658,14 +494,10 @@ DecenzaDialog {
         // Late replies from a previous opening must not seed or dismiss a new draft.
         _snapshotRequestId = ""
         _seedOnSnapshot = false
-        _rebaseOnSnapshot = ""
-        _rebaseExpectation = ({})
         _pendingProfileSeed = ({})
         _applyRequestId = ""
         _applyPending = false
-        _profileTemperatureRequestId = ""
-        _recipeUpdateRequests = ({})
-        _bagUpdateRequests = ({})
+        _saveRequestId = ""
         _pendingRecipeSwitches = ({})
         _profileLoadRequests = ({})
     }
@@ -674,37 +506,11 @@ DecenzaDialog {
         target: RecipeService
         function onInventoryReady(recipes) {
             root.recipeChoices = recipes
-            if (root.visible && root._recipeEditableBaselineId < 0)
-                root.captureRecipeEditableBaseline()
         }
         function onRecipesChanged() {
             root.recipeChoices = RecipeService.recipes
-            if (root.visible && root._recipeEditableBaselineId < 0)
-                root.captureRecipeEditableBaseline()
         }
         function onOperationCompleted(requestId, operation, success, resultId, reason) {
-            if (root._recipeUpdateRequests[requestId] !== undefined) {
-                const update = root._recipeUpdateRequests[requestId]
-                const requests = Object.assign({}, root._recipeUpdateRequests)
-                delete requests[requestId]
-                root._recipeUpdateRequests = requests
-                if (!success && root.visible) {
-                    if (reason === "conflict") {
-                        root.staleBrewSettings = true
-                        root.showRecipeError(TranslationManager.translate("brewDialog.staleBrewSettings", "Brew settings changed elsewhere. Review your values and try again."))
-                    } else {
-                        root.showRecipeError(reason === "busy"
-                            ? TranslationManager.translate("brewDialog.recipeUpdateBusy", "The database was busy — tap Update Recipe again.")
-                            : TranslationManager.translate("brewDialog.recipeUpdateFailed", "Couldn't save to the recipe"))
-                    }
-                } else if (success && root.visible) {
-                    root.staleBrewSettings = true
-                    root.advanceRecipeBaseline(update.patch)
-                    root.clearRecipeError()
-                    root.requestBrewSnapshot(false, update.kind, update.patch)
-                }
-                return
-            }
             if (root._pendingRecipeSwitches[requestId] !== undefined) {
                 const pending = root._pendingRecipeSwitches[requestId]
                 const switches = Object.assign({}, root._pendingRecipeSwitches)
@@ -747,56 +553,22 @@ DecenzaDialog {
     }
 
     Connections {
-        target: BagService
-        function onOperationCompleted(requestId, operation, bagId, success, result, reason) {
-            if (root._bagUpdateRequests[requestId] === undefined)
-                return
-            const update = root._bagUpdateRequests[requestId]
-            const requests = Object.assign({}, root._bagUpdateRequests)
-            delete requests[requestId]
-            root._bagUpdateRequests = requests
-            if (!root.visible)
-                return
-            if (!success) {
-                const stale = reason === "conflict" || reason === "staleData"
-                if (stale)
-                    root.staleBrewSettings = true
-                root.showRecipeError(stale
-                    ? TranslationManager.translate("brewDialog.staleBrewSettings", "Brew settings changed elsewhere. Review your values and try again.")
-                    : TranslationManager.translate("brewDialog.bagUpdateFailed", "Couldn't save to the beans"))
-            } else {
-                root.staleBrewSettings = true
-                root.clearRecipeError()
-                root.requestBrewSnapshot(false, "bag-yield", update)
-            }
-        }
-    }
-
-    Connections {
         target: MachineControlService
         function onCompleted(requestId, operation, success, message, result) {
             if (requestId === root._snapshotRequestId) {
                 root._snapshotRequestId = ""
                 root.brewSnapshotLoading = false
                 if (!success || !result.snapshot) {
-                    root._rebaseOnSnapshot = ""
-                    root._rebaseExpectation = ({})
                     if (root.visible)
                         root.showRecipeError(TranslationManager.translate("brewDialog.snapshotFailed", "Couldn't read current brew settings"))
                     return
                 }
                 const seed = root._seedOnSnapshot
-                const rebaseKind = root._rebaseOnSnapshot
-                const rebaseExpectation = root._rebaseExpectation
                 root._seedOnSnapshot = false
-                root._rebaseOnSnapshot = ""
-                root._rebaseExpectation = ({})
-                root.updateFromBrewSnapshot(result.snapshot, seed, rebaseKind, rebaseExpectation)
+                root.updateFromBrewSnapshot(result.snapshot, seed)
                 if (Object.keys(root._pendingProfileSeed).length > 0) {
                     const pending = root._pendingProfileSeed
                     root._pendingProfileSeed = ({})
-                    root.profileTemperature = Number(result.snapshot.profileTemperatureC || 0)
-                    root.profileTargetWeight = Number(result.snapshot.profileTargetWeightG || 0)
                     root.temperatureValue = root.profileTemperature
                     const newGroup = root.currentProfile.beverageGroup || ""
                     if (!(root.anchorMode === "ratio" && pending.groupBefore === newGroup))
@@ -813,31 +585,26 @@ DecenzaDialog {
                     root.accept()
                 } else if (root.visible) {
                     if (result.status === "conflict")
-                        root.staleBrewSettings = true
-                    root.showRecipeError(result.status === "conflict"
-                        ? TranslationManager.translate("brewDialog.staleBrewSettings", "Brew settings changed elsewhere. Review your values and try again.")
-                        : TranslationManager.translate("brewDialog.applyFailed", "Couldn't apply brew settings"))
+                        root.showStaleError()
+                    else
+                        root.showRecipeError(TranslationManager.translate("brewDialog.applyFailed", "Couldn't apply brew settings"))
                 }
                 return
             }
-            if (requestId === root._profileTemperatureRequestId) {
-                root._profileTemperatureRequestId = ""
-                if (success) {
-                    root.staleBrewSettings = true
-                    if (result.snapshot)
-                        root.updateFromBrewSnapshot(result.snapshot, false, "profile-temperature",
-                                                    {valueC: root._profileTemperatureTarget})
-                    if (root.visible && result.saved === false && !root.staleBrewSettings)
-                        root.showRecipeError(TranslationManager.translate("brewDialog.profileTemperatureAppliedNotSaved", "Temperature applied, but the profile could not be saved to disk."))
-                    else if (root.visible && !root.staleBrewSettings)
-                        root.clearRecipeError()
-                } else if (root.visible) {
-                    if (result.status === "conflict")
-                        root.staleBrewSettings = true
-                    root.showRecipeError(result.status === "conflict"
-                        ? TranslationManager.translate("brewDialog.staleBrewSettings", "Brew settings changed elsewhere. Review your values and try again.")
-                        : TranslationManager.translate("brewDialog.profileTemperatureFailed", "Couldn't save the profile temperature"))
+            if (requestId === root._saveRequestId) {
+                root._saveRequestId = ""
+                if (!root.visible)
+                    return
+                if (!success) {
+                    root.showSaveError(result.status)
+                    return
                 }
+                // The host's own account of what the save changed; the draft stays.
+                root.updateFromBrewSnapshot(result.snapshot, false)
+                if (result.saved === false)
+                    root.showRecipeError(TranslationManager.translate("brewDialog.profileTemperatureAppliedNotSaved", "Temperature applied, but the profile could not be saved to disk."))
+                else
+                    root.clearRecipeError()
             }
         }
     }
@@ -931,8 +698,6 @@ DecenzaDialog {
                     accessibleName: TranslationManager.translate("brewDialog.clearAllOverrides", "Clear all overrides")
                     onClicked: {
                         // Reset to the latest host snapshot, not a stale open-time copy.
-                        root.profileTemperature = Number(root.brewSnapshot.profileTemperatureC || 0)
-                        root.profileTargetWeight = Number(root.brewSnapshot.profileTargetWeightG || 0)
                         root.doseValue = Number(root.brewSnapshot.doseG) > 0 ? Number(root.brewSnapshot.doseG) : 18.0
                         root.selectedProfileTitle = root.currentProfile.title || ""
                         root.grindSetting = root.brewSnapshot.grindSetting || ""
@@ -1336,43 +1101,7 @@ DecenzaDialog {
                         // profile (hot water only) has no temperature to save.
                         enabled: tempInput.overridden && root.canWriteBrew
                                  && (!root.recipeActive || (root.activeRecipe.profileTitle || "").trim() !== "")
-                        onClicked: {
-                            if (root.recipeActive) {
-                                // Persist the OFFSET, never the absolute
-                                // (recipe-relative-temp-offset); activation recomputes
-                                // profileTemp + offset at apply time.
-                                let newOffset = root.temperatureValue - root.profileTemperature
-                                if (Math.abs(newOffset) < 0.05)
-                                    newOffset = 0
-                                const id = RecipeService.activeRecipeId
-                                if (id < 0 || id !== root._recipeEditableBaselineId
-                                        || Number(root.brewSnapshot.activeRecipeId) !== id
-                                        || Object.keys(root._recipeEditableBaseline).length === 0) {
-                                    root.staleBrewSettings = true
-                                    root.showRecipeError(TranslationManager.translate("brewDialog.staleBrewSettings", "Brew settings changed elsewhere. Review your values and try again."))
-                                    return
-                                }
-                                const requestId = RecipeService.requestUpdateRecipe(
-                                    id, {"tempOffsetC": newOffset}, root._recipeEditableBaseline)
-                                if (requestId) {
-                                    const requests = Object.assign({}, root._recipeUpdateRequests)
-                                    requests[requestId] = {
-                                        kind: "recipe-temperature",
-                                        patch: {tempOffsetC: newOffset}
-                                    }
-                                    root._recipeUpdateRequests = requests
-                                }
-                            } else {
-                                const requestId = MachineControlService.updateProfileTemperature(
-                                    root.brewRevision, root.temperatureValue,
-                                    SteamService.state.controlContextId)
-                                if (requestId) {
-                                    root._profileTemperatureRequestId = requestId
-                                    root._profileTemperatureTarget = root.temperatureValue
-                                } else
-                                    root.showRecipeError(TranslationManager.translate("brewDialog.profileTemperatureFailed", "Couldn't save the profile temperature"))
-                            }
-                        }
+                        onClicked: root.persistTemperature()
                     }
                 }
 

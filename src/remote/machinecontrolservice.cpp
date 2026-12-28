@@ -289,11 +289,20 @@ QString MachineControlService::applyBrewSettings(const QString& expectedRevision
     return send(QStringLiteral("brew-settings-apply"), fields, expectedContextId);
 }
 
-QString MachineControlService::updateProfileTemperature(const QString& expectedRevision,
-                                                        double valueC,
-                                                        const QString& expectedContextId)
+QString MachineControlService::saveBrewYield(const QString& expectedRevision,
+                                             const QString& yieldMode, double yieldValue,
+                                             const QString& expectedContextId)
 {
-    return send(QStringLiteral("brew-settings-update-profile-temperature"),
+    return send(QStringLiteral("brew-settings-save-yield"),
+                {{QStringLiteral("expectedRevision"), expectedRevision},
+                 {QStringLiteral("yieldMode"), yieldMode},
+                 {QStringLiteral("yieldValue"), yieldValue}}, expectedContextId);
+}
+
+QString MachineControlService::saveBrewTemperature(const QString& expectedRevision, double valueC,
+                                                   const QString& expectedContextId)
+{
+    return send(QStringLiteral("brew-settings-save-temperature"),
                 {{QStringLiteral("expectedRevision"), expectedRevision},
                  {QStringLiteral("valueC"), valueC}}, expectedContextId);
 }

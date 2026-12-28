@@ -36,13 +36,13 @@ inline QVariantMap brewDesign(const QVariantMap& activeRecipe)
 
 // Value and mode come from ONE rung: pairing a recipe's "ratio" with a bag's
 // 40 g would target 40 x the dose.
-inline Yield resolveYield(const QVariantMap& activeRecipe, const QString& bagMode,
+inline Yield resolveYield(const QVariantMap& design, const QString& bagMode,
                           double bagValue, double profileTargetG)
 {
-    if (!activeRecipe.isEmpty()) {
+    if (!design.isEmpty()) {
         const QString mode = YieldSpec::normalizedMode(
-            activeRecipe.value(QStringLiteral("yieldMode")).toString());
-        const double value = activeRecipe.value(QStringLiteral("yieldValue")).toDouble();
+            design.value(QStringLiteral("yieldMode")).toString());
+        const double value = design.value(QStringLiteral("yieldValue")).toDouble();
         if (YieldSpec::isSet(mode) && value > 0.0)
             return {value, mode, sourceRecipe()};
     }
@@ -52,12 +52,25 @@ inline Yield resolveYield(const QVariantMap& activeRecipe, const QString& bagMod
 }
 
 // The recipe stores a signed offset against its profile's temperature.
-inline double temperatureC(const QVariantMap& activeRecipe, double profileTempC)
+inline double temperatureC(const QVariantMap& design, double profileTempC)
 {
-    const double offset = activeRecipe.value(QStringLiteral("tempOffsetC")).toDouble();
+    const double offset = design.value(QStringLiteral("tempOffsetC")).toDouble();
     if (qAbs(offset) > 0.05 && profileTempC > 0)
         return profileTempC + offset;
     return profileTempC;
+}
+
+// Whether brewing to {value, mode} departs from the baseline. Different modes always
+// do: a ratio follows the dose even where the grams coincide. Ratios convert through
+// the dose, so the tolerance is the one 0.1 g rule.
+inline bool yieldDeparts(double value, const QString& mode, const Yield& baseline, double doseG)
+{
+    if (mode != baseline.mode)
+        return true;
+    const double delta = qAbs(value - baseline.value);
+    if (mode != YieldSpec::modeRatio())
+        return delta > 0.1;
+    return doseG > 0 ? delta * doseG > 0.1 : delta > 0.005;
 }
 
 // Where Update Recipe / Update Bag writes: the store `shown` came from. When the
@@ -71,7 +84,7 @@ inline QString persistTarget(const Yield& shown, bool recipeActive, bool bagActi
     return recipeActive ? sourceRecipe() : QString();
 }
 
-// The anchor to arm after a profile load left none: whatever the recipe or bag
+// The anchor BrewBaselineArmer arms: whatever the recipe or bag
 // designs, except a recipe's gram yield equal to the profile's own target,
 // which is not an override (the activation rule).
 inline Yield anchorToRestore(const Yield& baseline, double profileTargetG)

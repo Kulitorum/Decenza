@@ -758,9 +758,9 @@ void registerRecipeTools(McpToolRegistry* registry, ShotHistoryStorage* shotHist
                         respond(QJsonObject{{"activated", true}, {"recipeId", recipeId}});
                     } else if (!missingProfile->isEmpty()) {
                         respond(QJsonObject{{"error",
-                            QString("Recipe %1 names profile \"%2\", which is not installed and the "
-                                    "recipe carries no stored copy of it. Pick an installed profile "
-                                    "for the recipe, or import that profile.")
+                            QString("Recipe %1 names profile \"%2\", which is not installed or could "
+                                    "not be read. Pick an installed profile for the recipe, or "
+                                    "import that profile.")
                                 .arg(recipeId).arg(*missingProfile)}});
                     } else {
                         respond(QJsonObject{{"error", QString("Recipe %1 not found or activation failed").arg(recipeId)}});

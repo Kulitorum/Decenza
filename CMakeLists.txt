@@ -824,6 +824,8 @@ set(SOURCES
     src/core/stableweightcapture.cpp
     src/core/stableweightcapture.h
     src/controllers/maincontroller.cpp
+    src/controllers/brewbaselinearmer.cpp
+    src/controllers/brewbaselinearmer.h
     src/controllers/recipewiringcontroller.cpp
     src/controllers/recipewiringcontroller.h
     src/controllers/recipewiringports.h

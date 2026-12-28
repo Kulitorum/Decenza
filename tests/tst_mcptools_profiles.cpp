@@ -256,6 +256,29 @@ private slots:
         QVERIFY(result.contains("profiles"));
         QVERIFY(result["profiles"].isArray());
         QVERIFY(result.contains("count"));
+
+        bool builtInReadOnly = false;
+        for (const QJsonValue& profile : result["profiles"].toArray())
+            if (profile["filename"].toString() == "default")
+                builtInReadOnly = profile["readOnly"].toBool();
+        QVERIFY(builtInReadOnly);
+    }
+
+    // The schema's own spelling takes effect, and a field the editor drops is not success.
+    void editAdvancedReadsItsSchemaAndReportsTheRest()
+    {
+        McpTestFixture f;
+        registerProfileTools(&f.registry, &f.profileManager);
+        loadAdvancedProfile(f, "Advanced Edit");
+
+        QJsonObject result = f.callTool("profiles_edit_params", {{"targetWeight", 41.0}, {"pourFlow", 2.0}});
+        QVERIFY(result["success"].toBool());
+        QCOMPARE(f.profileManager.profileTargetWeight(), 41.0);
+        QCOMPARE(result["ignoredFields"].toArray(), QJsonArray{"pourFlow"});
+
+        result = f.callTool("profiles_edit_params", {{"pourFlow", 2.0}});
+        QVERIFY(!result["success"].toBool());
+        QVERIFY(result["error"].toString().contains("pourFlow"));
     }
 
     // ===== profiles_get_active =====
@@ -517,6 +540,32 @@ private slots:
         QVERIFY(!f.settings.brew()->hasTemperatureOverride());
         // The saved temperature is the user's choice: nothing re-seeds over it.
         QCOMPARE(f.profileManager.brewLoadGeneration(), generation);
+    }
+
+    // Nothing is uploaded mid-shot, so the reply must not say it was.
+    void editDuringAShotSaysItWaits()
+    {
+        McpTestFixture f;
+        registerProfileTools(&f.registry, &f.profileManager);
+        loadDFlowProfile(f, "Mcp Edit During Shot", 36.0, 93.0, /*withInfuse=*/true);
+        const QJsonObject weight{{"targetWeight", 20.0}};
+        const QJsonObject temperature{{"espressoTemperature", 91.0}};
+        const auto edited = [&](const QJsonObject& args) {
+            return f.callTool("profiles_edit_params", args)["message"].toString();
+        };
+        QVERIFY(edited(weight).contains("Uploaded to machine"));
+
+        f.transport.setConnectedSim(false);
+        QVERIFY(edited(weight).contains("not connected"));
+        f.transport.setConnectedSim(true);
+
+        f.profileManager.latchForShot();
+        for (const QJsonObject& args : {weight, temperature}) {
+            const QString message = f.callTool("profiles_edit_params", args)["message"].toString();
+            QVERIFY2(message.contains("applies to the next shot"), qPrintable(message));
+            QVERIFY2(!message.contains("ploaded to machine"), qPrintable(message));
+        }
+        f.profileManager.releaseShotLatch();
     }
 };
 

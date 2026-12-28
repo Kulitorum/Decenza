@@ -142,7 +142,7 @@ QJsonObject brewStateAfterSet(ProfileManager* profileManager, Settings* settings
     if (args.contains("espressoTemperature") && !brew->hasTemperatureOverride())
         notes << QStringLiteral("espressoTemperature equals the profile's own temperature, so no override is needed.");
     if (profileManager->isShotLatched())
-        notes << QStringLiteral("A shot is in progress and keeps its target; the change applies to the next shot.");
+        notes << mcpShotInProgressNote();
     if (!notes.isEmpty())
         state["note"] = notes.join(QLatin1Char(' '));
     return state;
@@ -508,7 +508,10 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                                                     "is active now."}});
                     return;
                 }
-                respond(QJsonObject{{"success", true}, {"message", "Profile activated: " + filename}});
+                QString message = "Profile activated: " + filename + ".";
+                if (profileManager->isShotLatched())
+                    message += QLatin1Char(' ') + mcpShotInProgressNote();
+                respond(QJsonObject{{"success", true}, {"message", message}});
             }, Qt::QueuedConnection);
         },
         "settings", McpTierCore);

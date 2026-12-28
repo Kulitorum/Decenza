@@ -26,11 +26,6 @@ LayoutWidgetItem {
     // passed unconditionally: a bean's own anchor is its design too, and Brew Settings'
     // Clear/Update gate on the same ladder.
     readonly property double _baselineYieldG: MainController.activeBaselineYieldG
-    readonly property double _recipeBaselineTemp:
-        (RecipeService.activeRecipeId >= 0
-         && ProfileManager.profileTargetTemperature > 0
-         && Math.abs(MainController.activeRecipeTempOffsetC || 0) > 0.05)
-            ? ProfileManager.profileTargetTemperature + MainController.activeRecipeTempOffsetC : 0
 
     readonly property bool _steamContext: showSteamPlan && (
         Theme.currentOperationMode === "steam"
@@ -112,7 +107,6 @@ LayoutWidgetItem {
             sentence: root.sentence
             yieldTargetOnly: root.yieldTargetOnly
             baselineYieldG: root._baselineYieldG
-            recipeBaselineTemp: root._recipeBaselineTemp
             maxLines: 1
             onClicked: root.openBrewSettings()
         }
@@ -140,7 +134,6 @@ LayoutWidgetItem {
             sentence: root.sentence
             yieldTargetOnly: root.yieldTargetOnly
             baselineYieldG: root._baselineYieldG
-            recipeBaselineTemp: root._recipeBaselineTemp
             stacked: root.stacked
             // Gated on sentence: a stale stacked flag must not widen fragment mode's budget.
             maxLines: root.stacked && root.sentence ? 3 : 2
