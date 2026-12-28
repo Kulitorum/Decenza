@@ -208,7 +208,7 @@ A figure keyed on provider rather than model was once wrong by 5–8× in QML; k
 
 #### How to re-run the model comparison
 
-**Don't start from scratch — the harness is `tools/ai_model_eval/`.** Read its `README.md` before any catalog change: it holds the method (capture real prompts via `ai_advisor_invoke` `dryRun`, replay byte-for-byte in each provider's request shape, blind the judging), the scenario manifest with what each shot is known to discriminate, and the findings log from each run. A comparison costs about $1 in API spend; the method is the part that took real work to get right.
+**Don't start from scratch — the harness is `tools/ai_model_eval/`.** Read its `README.md` before any catalog change: it holds the method (capture real prompts via `ai_advisor` action=invoke `dryRun`, replay byte-for-byte in each provider's request shape, blind the judging), the scenario manifest with what each shot is known to discriminate, and the findings log from each run. A comparison costs about $1 in API spend; the method is the part that took real work to get right.
 
 Two traps it documents, both of which silently void a run: an emission test over a shot with **no taste feedback** measures the taste gate rather than emission (the model correctly asks a question and correctly omits the block), and printing per-model cost **breaks the blind** because the cheapest response is unmistakable.
 
@@ -261,7 +261,7 @@ This prevents the AI from flagging intentional profile behaviors as problems (e.
 
 ## Shared Infrastructure: In-App AI and MCP
 
-Both the in-app AI advisor and the MCP `dialing_get_context` tool use the same underlying components. Changes to shared code benefit both paths equally.
+Both the in-app AI advisor and the MCP `dialing` action=context tool use the same underlying components. Changes to shared code benefit both paths equally.
 
 ### Shared Components
 
@@ -290,16 +290,16 @@ Three consequences worth knowing before touching this area:
 | Aspect | In-App AI | MCP |
 |--------|-----------|-----|
 | **Multi-turn** | Yes (conversation history, shot-to-shot deltas) | No (single tool call, LLM manages context) |
-| **`currentDateTime`** | Not in user prompt (cache stability) | Included at top level of `dialing_get_context` response |
-| **Wrapper fields** | `shotId` lives only on `ai_advisor_invoke` (not in the user prompt itself) | `shotId` shipped at top level |
+| **`currentDateTime`** | Not in user prompt (cache stability) | Included at top level of `dialing` action=context response |
+| **Wrapper fields** | `shotId` lives only on `ai_advisor` action=invoke (not in the user prompt itself) | `shotId` shipped at top level |
 
-The context blocks ship in **both** the in-app advisor's user prompt and `dialing_get_context`'s response, produced by shared helpers in `src/ai/dialing_blocks.h` so the two surfaces cannot drift. See openspec change `add-dialing-blocks-to-advisor`. The exact set is listed under "How the In-App Advisor Enriches the User Prompt" below — one list, because two counts in one file is how this section came to say "four" while the assembler built six.
+The context blocks ship in **both** the in-app advisor's user prompt and `dialing` action=context's response, produced by shared helpers in `src/ai/dialing_blocks.h` so the two surfaces cannot drift. See openspec change `add-dialing-blocks-to-advisor`. The exact set is listed under "How the In-App Advisor Enriches the User Prompt" below — one list, because two counts in one file is how this section came to say "four" while the assembler built six.
 
 ### How the In-App Advisor Enriches the User Prompt
 
 **One payload, one assembler.** Both surfaces send the model the same JSON object, built by the same code — they share a system prompt (`ShotSummarizer::shotAnalysisSystemPrompt`, reached in-app through `AIConversation::multiShotSystemPrompt`) that names the structured blocks by field path, so a second format would be a prompt describing a payload nobody sends. The in-app surface used to send prose instead; that renderer is gone.
 
-The shot's own payload is a `QJsonObject` from `ShotSummarizer::buildUserPromptObject(summary)`. The DB-backed context blocks — `dialInSessions` (or `noDialInHistory` in its place), `bestRecentShot`, `grinderContext`, `grinderCalibration`, `recentAdvice` — come from **one** assembler, `DialingBlocks::buildAdvisorContextBlocks(db, shot, shotId, turns)`, which both `ai_advisor_invoke` and `AIManager::requestRecentShotContext` call on a background thread. `AIManager::enrichUserPromptObject` owns the merge and adds `sawPrediction` from `m_settings` / `m_profileManager` (main-thread only). Empty blocks are suppressed — no key, no `null` placeholder.
+The shot's own payload is a `QJsonObject` from `ShotSummarizer::buildUserPromptObject(summary)`. The DB-backed context blocks — `dialInSessions` (or `noDialInHistory` in its place), `bestRecentShot`, `grinderContext`, `grinderCalibration`, `recentAdvice` — come from **one** assembler, `DialingBlocks::buildAdvisorContextBlocks(db, shot, shotId, turns)`, which both `ai_advisor` action=invoke and `AIManager::requestRecentShotContext` call on a background thread. `AIManager::enrichUserPromptObject` owns the merge and adds `sawPrediction` from `m_settings` / `m_profileManager` (main-thread only). Empty blocks are suppressed — no key, no `null` placeholder.
 
 For the in-app conversation, `AIManager::buildConversationUserPromptFor(conversation, shot, question, shotLabel)` assembles the finished turn: that payload plus `question`, `shotLabel`, and `changesFromPreviousShotInConversation` (what moved since the previous shot in this thread, `anyChange: false` when nothing did). **The question is a field, not text wrapped around the object.** The question-recovery heuristic in `getConversationText` and the brace-matching JSON scanner in `extractShotFields` existed only to undo the old wrapping and are deleted — stored content parses with a plain `QJsonDocument::fromJson`. Nothing had to be kept for old conversations: 2.0.4 cleared them once when the key changed.
 
@@ -309,7 +309,7 @@ For the in-app conversation, `AIManager::buildConversationUserPromptFor(conversa
 
 **A conversation is stored whole and shortened only as it is sent.** `AIConversation::requestMessages()` replaces all but the last two exchanges with a line per shot. A question is saved with its answer, so one that failed stays in memory for Retry and is never stored, and the first answer in the app is what puts the conversation on the saved list. The shot's payload stays attached until a question about that shot is answered.
 
-Note: `dialing_get_context` (the MCP read tool) calls the same `DialingBlocks::buildAdvisorContextBlocks` assembler, with `GrinderCalibration::Omit` (#1164) and no `recentAssistantTurns` — an MCP client owns its own conversation, so prior turns are already in its context. It does **not** go through `enrichUserPromptObject`: it assembles its own response envelope (the blocks plus `currentBean`, `profile`, `tastingFeedback`, `shotAnalysis`, and its own `sawPrediction`). The block-level shape is shared by construction; the wrapper envelope is not.
+Note: `dialing` action=context (the MCP read tool) calls the same `DialingBlocks::buildAdvisorContextBlocks` assembler, with `GrinderCalibration::Omit` (#1164) and no `recentAssistantTurns` — an MCP client owns its own conversation, so prior turns are already in its context. It does **not** go through `enrichUserPromptObject`: it assembles its own response envelope (the blocks plus `currentBean`, `profile`, `tastingFeedback`, `shotAnalysis`, and its own `sawPrediction`). The block-level shape is shared by construction; the wrapper envelope is not.
 
 ### Structured `nextShot` output (issue #1054)
 
@@ -325,7 +325,7 @@ The shot-analysis system prompt asks the model to append a fenced ` ```json ` bl
 
 The parsed object is persisted on the assistant message as `structuredNext` alongside `role` / `content` in `AIConversation::m_messages`. `AIConversation::latestReply()` reads it for the next-shot strip and `loadRecentAssistantTurnsForKey()` for `recentAdvice`. Older saved conversations (no `structuredNext` key) load cleanly and count as giving no recommendation.
 
-`ai_advisor_invoke` (MCP) parses the trailing block from the assistant response and surfaces it as a top-level `structuredNext` field in the tool result envelope, alongside `response`. The field is **omitted** (no `null`) when the response carries no recommendation.
+`ai_advisor` action=invoke (MCP) parses the trailing block from the assistant response and surfaces it as a top-level `structuredNext` field in the tool result envelope, alongside `response`. The field is **omitted** (no `null`) when the response carries no recommendation.
 
 This block is the load-bearing precondition for #1053's closed-loop coaching — `recentAdvice[].structuredNext` is read straight back from this stored field, with `expectedDurationSec` / `expectedFlowMlPerSec` driving the `outcomeInPredictedRange` computation.
 

@@ -22,7 +22,7 @@ UGS is a **relative scale**, not a unit of grinder adjustment. Mapping UGS dista
 - Hand grinders that step by letter (A, B, C…) or unlabelled detents make UGS arithmetic meaningless. Only direction translates ("finer" / "coarser"); fractional UGS distances do not.
 - Two users on the same profile but different grinders may have grinder settings 4× apart for the same UGS position.
 
-**Operational rule**: treat UGS distance as **directional information** ("D-Flow is finer than Adaptive v2"). Never translate a UGS distance into a grinder-click count or absolute setting. Concrete grinder numbers must come from `shots_list` history, never from UGS arithmetic. If the user wants magnitude, either cite a specific reference shot or stay qualitative ("a touch coarser", "meaningfully coarser").
+**Operational rule**: treat UGS distance as **directional information** ("D-Flow is finer than Adaptive v2"). Never translate a UGS distance into a grinder-click count or absolute setting. Concrete grinder numbers must come from `shot` action=list history, never from UGS arithmetic. If the user wants magnitude, either cite a specific reference shot or stay qualitative ("a touch coarser", "meaningfully coarser").
 
 ### Canonical UGS positions (from the UGS chart)
 
@@ -48,7 +48,7 @@ UGS is a **relative scale**, not a unit of grinder adjustment. Mapping UGS dista
 
 ### Inferred positions (not in the UGS chart)
 
-These positions are **not** from the UGS calculator. They are reasoned estimates from profile mechanics, citations, and observed user shot history. Treat them as approximate and verify against the user's `shots_list` history when available.
+These positions are **not** from the UGS calculator. They are reasoned estimates from profile mechanics, citations, and observed user shot history. Treat them as approximate and verify against the user's `shot` action=list history when available.
 
 | UGS (est.) | Profile | Rationale |
 |------------|---------|-----------|
@@ -60,7 +60,7 @@ These positions are **not** from the UGS calculator. They are reasoned estimates
 | ~1.25 | Classic Italian / Gentler 8.4 Bar / Italian Australian | Constant-pressure family, behaves like Flat 9 Bar. `[SRC:bc-classic-italian]` |
 | ~5–7 | Hendon Turbo, TurboBloom, Nu Skool | High-flow turbo territory. |
 
-For any profile not listed here or in the UGS chart, say so plainly and lean on `shots_list` history.
+For any profile not listed here or in the UGS chart, say so plainly and lean on `shot` action=list history.
 
 ### Roast-level transitions on the same profile
 
@@ -73,8 +73,8 @@ When the user changes the **roast** of their bean while staying on the same prof
 ### How to use this ordering
 
 1. **When the user transitions between profiles**, name the direction qualitatively and the UGS gap as relative context ("D-Flow at UGS 0.5 → Blooming Espresso at UGS -0.5 is about 1 UGS step finer — significantly finer; plan 3+ shots to dial in"). Do NOT translate the UGS gap into grinder clicks or microns — UGS is a relative scale that requires anchor calibration to map onto any specific grinder.
-2. **When the user transitions between roasts on the same profile**, state the direction the roast change implies, then ground it in their actual shot history by calling `shots_list` filtered by `profileName`. The user's own past pulls on similar roast levels are a stronger anchor than this ordering.
-3. **Concrete grinder numbers come from shot history, not from this table.** When recommending magnitude, either cite a specific reference shot from `shots_list` ("you pulled this profile at grinder setting 7 on a similar bean") or stay qualitative ("a touch coarser", "noticeably coarser"). Never recommend "X UGS coarser" as a grinder-click instruction.
+2. **When the user transitions between roasts on the same profile**, state the direction the roast change implies, then ground it in their actual shot history by calling `shot` action=list filtered by `profileName`. The user's own past pulls on similar roast levels are a stronger anchor than this ordering.
+3. **Concrete grinder numbers come from shot history, not from this table.** When recommending magnitude, either cite a specific reference shot from `shot` action=list ("you pulled this profile at grinder setting 7 on a similar bean") or stay qualitative ("a touch coarser", "noticeably coarser"). Never recommend "X UGS coarser" as a grinder-click instruction.
 
 Sources: positions taken verbatim from the UGS calculator's profile list `[SRC:ugs-chart]` (Mark Palmos, https://videoblurb.com; see GitHub issue #500). Profiles outside the UGS chart are inferred from the qualitative relationships documented in the per-profile sections below.
 

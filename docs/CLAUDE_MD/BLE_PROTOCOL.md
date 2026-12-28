@@ -402,7 +402,7 @@ everything:
 | Android, Windows, Linux | vendored mjansson/mdns | `QHostInfo` cannot enumerate services at all |
 
 macOS compiles **both** and picks at runtime
-(`MdnsResolver::setBrowseBackend()`, exposed via the `devices_wifi_browse` MCP
+(`MdnsResolver::setBrowseBackend()`, exposed via the `devices` action=browse_wifi MCP
 tool), so the mjansson path — which ships to Android and desktop but is
 developed on a Mac — can be compared against Bonjour on the same LAN.
 

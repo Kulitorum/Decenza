@@ -77,19 +77,9 @@ src/
 │   ├── mcpsession.h        # Per-connection session state
 │   ├── mcptoolregistry.h   # Tool registration and dispatch
 │   ├── mcpresourceregistry.h # Resource registration
-│   ├── mcptools_shots.*    # Shot history tools
-│   ├── mcptools_profiles.* # Profile read/write tools
-│   ├── mcptools_machine.*  # Machine state tools
-│   ├── mcptools_control.*  # Shot control tools
-│   ├── mcptools_devices.*  # BLE device tools
-│   ├── mcptools_scale.*    # Scale tools
-│   ├── mcptools_settings.* # Settings tools
-│   ├── mcptools_dialing.*  # Dialing assistant tools
-│   ├── mcptools_bags.*     # Bag tools
-│   ├── mcptools_equipment.* # Equipment tool
-│   ├── mcptools_recipes.*  # Recipe tools
-│   ├── mcptools_write.*    # Write/update tools
-│   └── mcptools_agent.*    # Agent coordination tools
+│   ├── mcpservices.h       # What a tool may call: the services the screens use
+│   ├── mcptools.*          # The one registration
+│   └── mcptools_*.cpp      # One file per subject; see MCP_SERVER.md
 ├── models/
 │   ├── shotdatamodel.*     # Shot data for graphing (live + history)
 │   ├── shotcomparisonmodel.* # Side-by-side shot comparison data
