@@ -69,6 +69,7 @@ QVariantMap brewSettingsSnapshotMap(const BrewSettingsSnapshot& snapshot,
 {
     QVariantMap result{
         {QStringLiteral("activeBagId"), snapshot.activeBagId},
+        {QStringLiteral("beanReplacements"), QString::number(snapshot.beanReplacements)},
         {QStringLiteral("activeRecipeId"), snapshot.activeRecipeId},
         {QStringLiteral("activeEquipmentId"), snapshot.activeEquipmentId},
         {QStringLiteral("activeBagYieldMode"), snapshot.activeBagYieldMode},

@@ -276,9 +276,30 @@ private slots:
         QCOMPARE(f.profileManager.profileTargetWeight(), 41.0);
         QCOMPARE(result["ignoredFields"].toArray(), QJsonArray{"pourFlow"});
 
+        result = f.callTool("profiles_edit_params", {{"targetVolume", 55.0}});
+        QVERIFY(result["success"].toBool());
+        QCOMPARE(f.profileManager.currentProfile().targetVolume(), 55.0);
+
+        // The machine brews the frames, so they move with the profile's temperature.
+        const double frameC = f.profileManager.currentProfile().steps().first().temperature;
+        const double profileC = f.profileManager.currentProfile().espressoTemperature();
+        result = f.callTool("profiles_edit_params", {{"espresso_temperature", profileC + 2.0}});
+        QVERIFY(result["success"].toBool());
+        QCOMPARE(f.profileManager.currentProfile().espressoTemperature(), profileC + 2.0);
+        QCOMPARE(f.profileManager.currentProfile().steps().first().temperature, frameC + 2.0);
+        QVERIFY(f.callTool("profiles_edit_params", {{"espresso_temperature", 300.0}}).contains("error"));
+        QCOMPARE(f.profileManager.currentProfile().espressoTemperature(), profileC + 2.0);
+
         result = f.callTool("profiles_edit_params", {{"pourFlow", 2.0}});
         QVERIFY(!result["success"].toBool());
         QVERIFY(result["error"].toString().contains("pourFlow"));
+
+        // Every editor's parameters share one struct, so the field exists there too.
+        loadDFlowProfile(f, "D-Flow / Test", 36.0, 93.0, /*withInfuse=*/true);
+        result = f.callTool("profiles_edit_params", {{"pourFlow", 2.5}, {"holdFlow", 1.0}, {"editorType", "flow"}});
+        QVERIFY(result["success"].toBool());
+        QCOMPARE(result["ignoredFields"].toArray(), (QJsonArray{"editorType", "holdFlow"}));
+        QCOMPARE(f.profileManager.currentEditorType(), QStringLiteral("dflow"));
     }
 
     // ===== profiles_get_active =====

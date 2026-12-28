@@ -74,11 +74,13 @@ DecenzaDialog {
     property var _queuedPreferences: ({})
     property string _preferenceWriteId: ""
     property string _preferenceWriteName: ""
-    property var _pendingProfileSeed: ({})
     property string _pendingRecipeSwitchId: ""
     property var _pendingRecipeSwitches: ({})
     property var _openedDraft: ({})
     property double _observedBeanWeight: 0
+    // From the live preferences: the snapshot does not follow a dose capture.
+    readonly property double liveDose: Number(preferences.dyeBeanWeight) > 0
+        ? Number(preferences.dyeBeanWeight) : 18.0
     property bool _applyPending: false
     property bool staleBrewSettings: false
     readonly property bool hostWritePending: _applyPending || _saveRequestId.length > 0
@@ -250,11 +252,20 @@ DecenzaDialog {
         showRecipeError(TranslationManager.translate("brewDialog.staleBrewSettings", "Brew settings changed elsewhere. Review your values and try again."))
     }
 
+    function takeSnapshot(snapshot) {
+        brewSnapshot = snapshot
+        brewDialogSnapshot = snapshot.brewDialog || ({})
+        brewRevision = snapshot.revision
+    }
+
+    // Replaces the draft with the live setup.
     // Writes ONLY local root.* values, never Settings, so re-seeding can't stamp
     // dose/grind on a just-activated recipe.
     function seedFromSnapshot(snapshot) {
         if (!snapshot || !snapshot.revision)
             return
+        takeSnapshot(snapshot)
+        clearRecipeError()
         temperatureValue = snapshot.hasTemperatureOverride
             ? Number(snapshot.temperatureC || 0) : profileTemperature
         doseValue = Number(snapshot.doseG) > 0 ? Number(snapshot.doseG) : 18.0
@@ -266,6 +277,18 @@ DecenzaDialog {
         _observedBeanWeight = Number(preferences.dyeBeanWeight || 0)
         seedYieldFromSnapshot(snapshot)
         _openedDraft = draftSnapshot()
+    }
+
+    // A bag brings its dose and yield, and another bean the baseline temperature. It has no
+    // grind, so that part of the draft stays, as does the temperature for the same bean.
+    function adoptBag(snapshot) {
+        const sameBean = snapshot.beanReplacements === brewSnapshot.beanReplacements
+        const draft = draftSnapshot()
+        seedFromSnapshot(snapshot)
+        grindSetting = draft.grindSetting
+        grindRpm = draft.grindRpm
+        if (sameBean)
+            temperatureValue = draft.temperatureValue
     }
 
     function draftSnapshot() {
@@ -319,7 +342,9 @@ DecenzaDialog {
         }
     }
 
-    function requestBrewSnapshot(seed) {
+    // Reads the live setup again after a switch. `adopt(snapshot)` takes over only what the
+    // switch replaced and leaves the rest of the draft; without it the draft is replaced.
+    function requestBrewSnapshot(adopt) {
         if (!MachineControlService.ready) {
             brewSnapshotLoading = false
             showRecipeError(TranslationManager.translate("brewDialog.serviceUnavailable", "Brew settings are unavailable. Reconnect and try again."))
@@ -333,29 +358,22 @@ DecenzaDialog {
             return
         }
         _snapshotRequestId = id
-        _seedOnSnapshot = seed
+        _adoptSnapshot = adopt || null
     }
 
-    property bool _seedOnSnapshot: false
+    property var _adoptSnapshot: null
 
-    function updateFromBrewSnapshot(snapshot, seed) {
+    // Keeps the draft.
+    function updateFromBrewSnapshot(snapshot) {
         if (!snapshot || !snapshot.revision)
             return
         const previousRecipeId = Number(brewSnapshot.activeRecipeId || -1)
         const previousBagId = Number(brewSnapshot.activeBagId || -1)
-        brewSnapshot = snapshot
-        brewDialogSnapshot = snapshot.brewDialog || ({})
-        brewRevision = snapshot.revision
-        if (seed) {
-            staleBrewSettings = false
-            recipeErrorText = ""
-            seedFromSnapshot(snapshot)
-        } else {
-            const target = yieldPersistTarget
-            if ((target === "recipe" && Number(snapshot.activeRecipeId) !== previousRecipeId)
-                    || (target === "bag" && Number(snapshot.activeBagId) !== previousBagId))
-                staleBrewSettings = true
-        }
+        takeSnapshot(snapshot)
+        const target = yieldPersistTarget
+        if ((target === "recipe" && Number(snapshot.activeRecipeId) !== previousRecipeId)
+                || (target === "bag" && Number(snapshot.activeBagId) !== previousBagId))
+            showStaleError()
     }
 
     function queuePreferenceWrite(name, value) {
@@ -487,14 +505,13 @@ DecenzaDialog {
         brewRevision = ""
         if (RecipeService.ready)
             RecipeService.requestInventory()
-        requestBrewSnapshot(true)
+        requestBrewSnapshot()
     }
 
     onClosed: {
         // Late replies from a previous opening must not seed or dismiss a new draft.
         _snapshotRequestId = ""
-        _seedOnSnapshot = false
-        _pendingProfileSeed = ({})
+        _adoptSnapshot = null
         _applyRequestId = ""
         _applyPending = false
         _saveRequestId = ""
@@ -520,7 +537,7 @@ DecenzaDialog {
                     root._pendingRecipeSwitchId = ""
                 if (root.visible) {
                     if (success)
-                        root.requestBrewSnapshot(true)
+                        root.requestBrewSnapshot()
                     else {
                         root.selectedRecipeName = root.activeRecipe.name || ""
                         root.showRecipeError(TranslationManager.translate("brewDialog.recipeSwitchFailed", "Couldn't switch to that recipe"))
@@ -547,8 +564,13 @@ DecenzaDialog {
             }
             if (!root.visible)
                 return
-            root._pendingProfileSeed = pending
-            root.requestBrewSnapshot(false)
+            root.requestBrewSnapshot(function(snapshot) {
+                root.updateFromBrewSnapshot(snapshot)
+                root.temperatureValue = root.profileTemperature
+                const newGroup = root.currentProfile.beverageGroup || ""
+                if (!(root.anchorMode === "ratio" && pending.groupBefore === newGroup))
+                    root.seedYieldFromSnapshot(snapshot)
+            })
         }
     }
 
@@ -563,17 +585,12 @@ DecenzaDialog {
                         root.showRecipeError(TranslationManager.translate("brewDialog.snapshotFailed", "Couldn't read current brew settings"))
                     return
                 }
-                const seed = root._seedOnSnapshot
-                root._seedOnSnapshot = false
-                root.updateFromBrewSnapshot(result.snapshot, seed)
-                if (Object.keys(root._pendingProfileSeed).length > 0) {
-                    const pending = root._pendingProfileSeed
-                    root._pendingProfileSeed = ({})
-                    root.temperatureValue = root.profileTemperature
-                    const newGroup = root.currentProfile.beverageGroup || ""
-                    if (!(root.anchorMode === "ratio" && pending.groupBefore === newGroup))
-                        root.seedYieldFromSnapshot(result.snapshot)
-                }
+                const adopt = root._adoptSnapshot
+                root._adoptSnapshot = null
+                if (adopt)
+                    adopt(result.snapshot)
+                else
+                    root.seedFromSnapshot(result.snapshot)
                 return
             }
             if (requestId === root._applyRequestId) {
@@ -581,7 +598,7 @@ DecenzaDialog {
                 root._applyPending = false
                 if (success) {
                     if (result.snapshot)
-                        root.updateFromBrewSnapshot(result.snapshot, false)
+                        root.updateFromBrewSnapshot(result.snapshot)
                     root.accept()
                 } else if (root.visible) {
                     if (result.status === "conflict")
@@ -600,10 +617,10 @@ DecenzaDialog {
                     return
                 }
                 // The host's own account of what the save changed; the draft stays.
-                root.updateFromBrewSnapshot(result.snapshot, false)
+                root.updateFromBrewSnapshot(result.snapshot)
                 if (result.saved === false)
                     root.showRecipeError(TranslationManager.translate("brewDialog.profileTemperatureAppliedNotSaved", "Temperature applied, but the profile could not be saved to disk."))
-                else
+                else if (!root.staleBrewSettings)
                     root.clearRecipeError()
             }
         }
@@ -625,6 +642,12 @@ DecenzaDialog {
 
     SwitchEquipmentDialog {
         id: switchEquipmentDialog
+        // A package brings its own grind; the rest of the draft stays.
+        onPackageSaved: root.requestBrewSnapshot(function(snapshot) {
+            root.updateFromBrewSnapshot(snapshot)
+            root.grindSetting = snapshot.grindSetting || ""
+            root.grindRpm = Number(snapshot.grindRpm || 0)
+        })
     }
 
     EquipmentInfoDialog {
@@ -697,8 +720,7 @@ DecenzaDialog {
                     text: TranslationManager.translate("brewDialog.clear", "Clear")
                     accessibleName: TranslationManager.translate("brewDialog.clearAllOverrides", "Clear all overrides")
                     onClicked: {
-                        // Reset to the latest host snapshot, not a stale open-time copy.
-                        root.doseValue = Number(root.brewSnapshot.doseG) > 0 ? Number(root.brewSnapshot.doseG) : 18.0
+                        root.doseValue = root.liveDose
                         root.selectedProfileTitle = root.currentProfile.title || ""
                         root.grindSetting = root.brewSnapshot.grindSetting || ""
                         root.grindRpm = Number(root.brewSnapshot.grindRpm || 0)
@@ -943,6 +965,7 @@ DecenzaDialog {
             ChangeBeansDialog {
                 id: brewChangeBeansDialog
                 context: "brew"
+                onBagSelected: root.requestBrewSnapshot(root.adoptBag)
             }
         }
 
@@ -992,7 +1015,7 @@ DecenzaDialog {
                     enabled: !root.brewSnapshotLoading
                     text: TranslationManager.translate("brewDialog.reloadCurrent", "Reload")
                     accessibleName: TranslationManager.translate("brewDialog.reloadCurrentAccessible", "Discard local changes and reload current brew settings")
-                    onClicked: root.requestBrewSnapshot(true)
+                    onClicked: root.requestBrewSnapshot()
                 }
             }
 
@@ -1158,7 +1181,7 @@ DecenzaDialog {
                     SettingsSearch.keywords: ["brew", "coffee", "dose", "beans"]
                     Layout.fillWidth: true
                     // Overridden ⟺ differs from the bag's remembered dose, else 18 g.
-                    readonly property bool overridden: Math.abs(root.doseValue - (Number(root.preferences.dyeBeanWeight) > 0 ? Number(root.preferences.dyeBeanWeight) : 18)) > 0.05
+                    readonly property bool overridden: Math.abs(root.doseValue - root.liveDose) > 0.05
                     value: root.doseValue
                     from: 1
                     to: 50

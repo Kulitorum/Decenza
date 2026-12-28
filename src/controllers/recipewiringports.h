@@ -17,6 +17,7 @@ struct DialPort {
     virtual qint64 activeBagId() const = 0;
     virtual qint64 activeEquipmentId() const = 0;
 
+    virtual void setDose(double doseG) = 0;
     virtual void setGrinderSetting(const QString& value) = 0;
     virtual void setGrinderRpm(int rpm) = 0;
 
@@ -61,8 +62,7 @@ struct SideEffectPort {
     // pitcherGone picks the word in the log ("pitcher" vs "water vessel").
     virtual void deactivateForIngredientDivergence(qint64 recipeId, bool pitcherGone) = 0;
 
-    // BrewBaselineArmer::reset() and rowLanded(). Both read the recipe back from
-    // the controller, so call them once the new row is cached.
-    virtual void resetBrewToBaseline() = 0;
-    virtual void recipeRowLanded() = 0;
+    // BrewBaselineArmer::reset(). It reads the recipe back from the controller, so call
+    // it once the new row is cached, with neither set when the row changed neither.
+    virtual void resetBrewToBaseline(bool temperature, bool yield) = 0;
 };

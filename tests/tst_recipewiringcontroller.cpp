@@ -32,13 +32,18 @@ struct FakeDial : DialPort {
     int lastSetActiveRecipeId = 0;
     double lastSetActiveRecipeDose = -1;
     // Optional shared order log (see FakeEffects): records the grind push so an
-    // ordering test can pin it relative to the brew-override upload.
+    // ordering test can pin it relative to the brew reset.
     QStringList* seq = nullptr;
     std::function<void()> onSetActiveRecipe;
 
     qint64 activeRecipeId() const override { return recipeId; }
     qint64 activeBagId() const override { return bagId; }
     qint64 activeEquipmentId() const override { return equipmentId; }
+    QVector<double> doses;
+    void setDose(double doseG) override {
+        doses.append(doseG);
+        if (seq) seq->append(QStringLiteral("dose"));
+    }
     void setGrinderSetting(const QString& value) override {
         grind = value; ++grindWrites;
         if (seq) seq->append(QStringLiteral("grind"));
@@ -82,8 +87,9 @@ struct FakeEffects : SideEffectPort {
     int ingredientDivergenceDeactivates = 0;
     bool lastIngredientPitcherGone = false;
     int steamApplies = 0;
-    int brewResets = 0;
-    int recipeRowLandings = 0;
+    int brewReads = 0;  // every row it was told of
+    int temperatureResets = 0;
+    int yieldResets = 0;
     // Optional shared order log: records the brew reset so an ordering
     // test can prove it fires BEFORE the grind push (Flow-3 sequence).
     QStringList* seq = nullptr;
@@ -102,12 +108,13 @@ struct FakeEffects : SideEffectPort {
         ++ingredientDivergenceDeactivates;
         lastIngredientPitcherGone = pitcherGone;
     }
-    void resetBrewToBaseline() override {
+    void resetBrewToBaseline(bool temperature, bool yield) override {
         if (onApplyOverrides) onApplyOverrides();
-        ++brewResets;
-        if (seq) seq->append(QStringLiteral("override"));
+        ++brewReads;
+        temperatureResets += temperature;
+        yieldResets += yield;
+        if (seq) seq->append(QStringLiteral("brew"));
     }
-    void recipeRowLanded() override { ++recipeRowLandings; }
 };
 
 // A coffee recipe row with a profile and a pinned grind, matching the loaded
@@ -263,7 +270,7 @@ private slots:
         tea.insert("profileTitle", QString());   // tea is profile-less
         deliverEdit(c, 7, tea);
         QCOMPARE(dial.grindWrites, 0);
-        QCOMPARE(effects.brewResets, 0);  // nor the espresso setup it never designed
+        QCOMPARE(effects.temperatureResets + effects.yieldResets, 0);  // nor the espresso setup it never designed
     }
 
     // Changed to hot water only: the yield and temperature it had armed are no longer
@@ -272,12 +279,13 @@ private slots:
         auto* c = make();
         dial.recipeId = 7;
         c->onRecipeReady(7, coffeeRow(7, "3.2"));
-        QCOMPARE(effects.brewResets, 0);
+        QCOMPARE(effects.temperatureResets + effects.yieldResets, 0);
         QVariantMap hotWater = coffeeRow(7, "3.2");
         hotWater.insert("drinkType", "tea");
         hotWater.insert("profileTitle", QString());
         deliverEdit(c, 7, hotWater);
-        QCOMPARE(effects.brewResets, 1);
+        QCOMPARE(effects.temperatureResets, 1);
+        QCOMPARE(effects.yieldResets, 1);
     }
 
     void emptyGrindEditLeavesDialUntouched() {
@@ -514,23 +522,56 @@ private slots:
         QCOMPARE(dial.rpmWrites, 0);
     }
 
-    // --- Ordering: Flow-3 brew-override upload before the grind push --------
-    void editAppliesBrewOverridesThenGrind() {
+    // --- Ordering: dose, then the brew reset, then the grind push -----------
+    // The reset arms a ratio over the dose and reads the recipe, so both are the edit's.
+    void editAppliesDoseThenBrewThenGrind() {
         auto* c = make();
         dial.recipeId = 7;
         QStringList seq;
         dial.seq = &seq;
         effects.seq = &seq;
-        deliverEdit(c, 7, coffeeRow(7, "3.2"));
-        // Both effects fired for the same edit: the brew-override upload AND the
-        // grind push. The dose rung + steam re-assert come between, unchanged.
-        QCOMPARE(effects.brewResets, 1);
+        QString recipeAtReset;
+        effects.onApplyOverrides = [&] { recipeAtReset = c->activeRecipe().value("name").toString(); };
+        auto row = coffeeRow(7, "3.2");
+        row.insert("name", "Edited");
+        deliverEdit(c, 7, row);
+        QCOMPARE(recipeAtReset, QStringLiteral("Edited"));
+        QCOMPARE(effects.temperatureResets, 1);
+        QCOMPARE(effects.yieldResets, 1);
         QCOMPARE(dial.grindWrites, 1);
         QCOMPARE(effects.steamApplies, 1);
-        // And in THAT order — the override+upload must precede the grind push,
-        // exactly as the original inline code ran them (swapping them passes the
-        // three counts above but fails here).
-        QCOMPARE(seq, (QStringList{QStringLiteral("override"), QStringLiteral("grind")}));
+        QCOMPARE(seq, (QStringList{QStringLiteral("dose"), QStringLiteral("brew"), QStringLiteral("grind")}));
+    }
+
+    // A rename must not undo a dose or yield the user dialed.
+    void anEditReachesTheSetupOnlyWithWhatItChanged() {
+        auto* c = make();
+        dial.recipeId = 7;
+        auto row = coffeeRow(7, "3.2");
+        c->onRecipeReady(7, row);
+        QVERIFY(dial.doses.isEmpty());       // a restore keeps the persisted dose
+        row["name"] = "Weekend";
+        deliverEdit(c, 7, row);
+        QVERIFY(dial.doses.isEmpty());
+        QCOMPARE(effects.brewReads, 2);
+        QCOMPARE(effects.temperatureResets + effects.yieldResets, 0);
+
+        row["doseG"] = 19.5;
+        deliverEdit(c, 7, row);
+        QCOMPARE(dial.doses, QVector<double>{19.5});
+        QCOMPARE(effects.temperatureResets + effects.yieldResets, 0);
+
+        row["yieldMode"] = "absolute";
+        row["yieldValue"] = 44.0;
+        deliverEdit(c, 7, row);
+        QCOMPARE(effects.yieldResets, 1);
+        QCOMPARE(effects.temperatureResets, 0);
+
+        row["tempOffsetC"] = 2.0;
+        deliverEdit(c, 7, row);
+        QCOMPARE(dial.doses.size(), 1);
+        QCOMPARE(effects.temperatureResets, 1);
+        QCOMPARE(effects.yieldResets, 1);
     }
 
     // --- Bug B2: the re-read's dose rung uses the freshly-read row -----------
@@ -550,8 +591,8 @@ private slots:
         auto* c = make();
         dial.recipeId = 7;
         c->onRecipeReady(7, coffeeRow(7, "3.0"));
-        QCOMPARE(effects.recipeRowLandings, 1);
-        QCOMPARE(effects.brewResets, 0);
+        QCOMPARE(effects.brewReads, 1);
+        QCOMPARE(effects.temperatureResets + effects.yieldResets, 0);
     }
 
     // --- Request-scoped (web) edits: snapshot, then recipeChanged ------------

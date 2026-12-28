@@ -587,12 +587,16 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     requestRecipeTempOffsetConversion();
     setupRecipeConnections();
 
-    // Switching beans resets the brew to the baseline, not the previous coffee's
-    // manual tweaks. A replayed shot arms its own values after its bag change,
-    // and activation arms the recipe's once the recipe is the active one.
+    // The yield follows the bag; a dialed temperature follows the bean, so it survives
+    // another bag of the same one. A replayed shot arms its own values after its bag
+    // change, and activation arms the recipe's once the recipe is the active one.
     connect(m_settings->dye(), &SettingsDye::activeBagIdChanged, this, [this]() {
         if (!m_applyingRecipe && !m_applyingShotReview)
-            m_brewBaseline->reset();
+            m_brewBaseline->reset(false, true);
+    });
+    connect(m_settings->dye(), &SettingsDye::activeBeanReplaced, this, [this]() {
+        if (!m_applyingRecipe && !m_applyingShotReview)
+            m_brewBaseline->reset(true, false);
     });
     connect(m_settings->dye(), &SettingsDye::activeBagYieldSpecChanged, this, [this]() {
         if (!m_applyingRecipe)
@@ -827,7 +831,8 @@ MainController::MainController(QNetworkAccessManager* networkManager,
         if (m_shotDataModel && request == m_priorShotRequest)
             m_shotDataModel->setPriorShot(curves);
     });
-    connect(m_settings->graph(), &SettingsGraph::priorShotChanged, this, &MainController::loadPriorShot);
+    connect(m_settings->graph(), &SettingsGraph::priorShotChanged, this,
+            [this] { loadPriorShot(m_profileManager->shotProfile()); });
     // Not before the startup migrations are done: ShotHistoryStorage reports ready only then.
     if (m_shotHistory->isReady())
         m_recipeStorage->requestInventory();
@@ -1907,6 +1912,7 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
         // attributed to whatever bag was active (fix-recipe-grind-integrity).
         // m_applyingRecipe keeps the clear from self-deactivating us.
         const int previousBagId = dye->activeBagId();
+        const bool sameBean = dye->holdsBean(linkedBag);
         if (linkedBagId > 0) {
             dye->setActiveBagKeepFields(static_cast<int>(linkedBagId));
         } else {
@@ -2024,7 +2030,7 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
                              profileLess ? 0.0 : recipe.value("doseG").toDouble());
         // Hot water leaves the espresso setup alone, except for the bag it changed.
         if (profileLess && dye->activeBagId() != previousBagId)
-            m_brewBaseline->reset();
+            m_brewBaseline->reset(!sameBean, true);
     } else {
         m_recipeWiring.setActiveRecipeCache(recipe, linkedBagId);
     }
@@ -2158,6 +2164,7 @@ void MainController::stampActiveRecipe(const QString& field, const QVariant& val
 qint64 MainController::activeRecipeId() const { return m_settings->dye()->activeRecipeId(); }
 qint64 MainController::activeBagId() const { return m_settings->dye()->activeBagId(); }
 qint64 MainController::activeEquipmentId() const { return m_settings->dye()->activeEquipmentId(); }
+void MainController::setDose(double doseG) { m_settings->dye()->setDyeBeanWeight(doseG); }
 void MainController::setGrinderSetting(const QString& value) { m_settings->dye()->setDyeGrinderSetting(value); }
 void MainController::setGrinderRpm(int rpm) { m_settings->dye()->setDyeGrinderRpm(rpm); }
 void MainController::setActiveRecipe(int recipeId, double doseG) {
@@ -2235,8 +2242,7 @@ void MainController::deactivateForIngredientDivergence(qint64 recipeId, bool pit
     deactivateRecipe();
 }
 
-void MainController::resetBrewToBaseline() { m_brewBaseline->reset(); }
-void MainController::recipeRowLanded() { m_brewBaseline->rowLanded(); }
+void MainController::resetBrewToBaseline(bool temperature, bool yield) { m_brewBaseline->reset(temperature, yield); }
 
 QString MainController::currentSteamSpecJson() const {
     if (!m_settings)
@@ -3952,7 +3958,8 @@ void MainController::onEspressoCycleStarted() {
         m_shotDataModel->clear();
     }
     m_espressoStartedAt = QDateTime::currentSecsSinceEpoch();
-    loadPriorShot();
+    // latchForShot() runs after this, so shotProfile() is still the last shot's.
+    loadPriorShot(m_profileManager->currentProfile());
 
     // The dose feeds puck absorption compensation.
     if (m_flowScale) {
@@ -4306,7 +4313,7 @@ void MainController::onShotEnded() {
     m_extractionStarted = false;
 }
 
-void MainController::loadPriorShot()
+void MainController::loadPriorShot(const Profile& profile)
 {
     ++m_priorShotRequest;
     if (m_shotDataModel)
@@ -4317,7 +4324,7 @@ void MainController::loadPriorShot()
     // + 1: startShot() may have just saved the last shot, in this same second.
     m_shotHistory->requestPriorShotCurves(m_priorShotRequest,
                                           choice == QLatin1String("best") ? PriorShot::Best : PriorShot::Previous,
-                                          m_profileManager->shotProfile(), buildShotMetadataFromSettings(),
+                                          profile, buildShotMetadataFromSettings(),
                                           m_espressoStartedAt + 1);
 }
 

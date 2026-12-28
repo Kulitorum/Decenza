@@ -39,9 +39,13 @@ void SettingsDye::setBagStorage(CoffeeBagStorage* storage)
                 ++m_committedBagUpdateRows[bagId];
                 if (bagId != activeBagId()) return;
                 if (m_pendingSelfWrites == 0) {
-                    if (bagId == m_reviewProtectedBagId) refreshReviewProtectedBag(bagId);
+                    if (bagId == m_reviewProtectedBagId) applyReviewProtectedBagUpdate(bagId, bag);
                     else applyBagRow(bagId, bag);
-                } else if (m_pendingSelfWrites == 1 && m_pendingBagFields.isEmpty()) {
+                    return;
+                }
+                // None of our own writes carries a yield, so the row's is current.
+                refreshBagYield(bag);
+                if (m_pendingSelfWrites == 1 && m_pendingBagFields.isEmpty()) {
                     // Our only write: the edit may have stored something else
                     // (a rename drops a borrowed Bean Base link).
                     applyBagBean(bag);
@@ -647,6 +651,23 @@ bool SettingsDye::activeBagLoaded() const
     return !bagIdIsSet(activeBagId()) || m_loadedBagId == activeBagId();
 }
 
+bool SettingsDye::holdsBean(const QVariantMap& bag) const
+{
+    const CoffeeBag other = CoffeeBag::fromVariantMap(bag);
+    CoffeeBag current;
+    current.kind = other.kind;  // the setup records none
+    current.beanBaseId = dyeBeanBaseId();
+    current.roasterName = dyeBeanBrand();
+    current.coffeeName = dyeBeanType();
+    return CoffeeBagStorage::sameBeanMatch(current, other) > 0;
+}
+
+void SettingsDye::announceBeanReplaced()
+{
+    ++m_beanReplacements;
+    emit activeBeanReplaced();
+}
+
 void SettingsDye::setActiveBagId(int bagId) {
     if (activeBagId() == bagId)
         return;
@@ -664,6 +685,7 @@ void SettingsDye::setActiveBagId(int bagId) {
         m_activeBagStorageHint.clear();
         m_activeBagOpenedDate.clear();
         emit activeBagChanged();
+        announceBeanReplaced();
         return;
     }
 
@@ -787,6 +809,7 @@ bool SettingsDye::applyShotReviewPatch(const QVariantMap& patch, const QVariantM
 
 void SettingsDye::applyActiveBag(const QVariantMap& bag)
 {
+    const bool beanReplaced = !activeBagLoaded() && !holdsBean(bag);
     m_applyingBag = true;
 
     // Including empties: an absent roast date must not show the previous bean's.
@@ -814,6 +837,8 @@ void SettingsDye::applyActiveBag(const QVariantMap& bag)
         m_activeBagOpenedDate = opened;
         emit activeBagChanged();
     }
+    if (beanReplaced)
+        announceBeanReplaced();
 }
 
 // Whether or not the row is APPLIED: a keep-fields load or same-bag reload must still
@@ -821,14 +846,19 @@ void SettingsDye::applyActiveBag(const QVariantMap& bag)
 void SettingsDye::refreshBagCaches(const QVariantMap& bag)
 {
     m_loadedBagId = activeBagId();
+    refreshBagYield(bag);
+    const double dose = bag.value("doseWeightG", 0.0).toDouble();
+    m_activeBagDoseG = dose > 0 ? dose : 0;
+    m_activeBagDoseResolved = true;
+}
+
+void SettingsDye::refreshBagYield(const QVariantMap& bag)
+{
     m_activeBagYieldValue = bag.value("yieldValue", 0.0).toDouble();
     m_activeBagYieldMode = YieldSpec::normalizedMode(bag.value("yieldMode").toString());
     if (m_activeBagYieldValue <= 0)
         m_activeBagYieldMode = YieldSpec::modeNone();
     emit activeBagYieldSpecChanged();
-    const double dose = bag.value("doseWeightG", 0.0).toDouble();
-    m_activeBagDoseG = dose > 0 ? dose : 0;
-    m_activeBagDoseResolved = true;
 }
 
 // `bag` is the active bag's row, or empty when there is none.

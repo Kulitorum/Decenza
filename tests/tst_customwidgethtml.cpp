@@ -2061,7 +2061,12 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
     const QString src = readSource(SrcPath::kBrewDialog);
     QVERIFY2(!src.isEmpty(), "could not read BrewDialog.qml");
     QString methods;
-    for (const QString& name : {QStringLiteral("function updateFromBrewSnapshot("),
+    for (const QString& name : {QStringLiteral("function takeSnapshot("),
+                                QStringLiteral("function seedFromSnapshot("),
+                                QStringLiteral("function adoptBag("),
+                                QStringLiteral("function draftSnapshot("),
+                                QStringLiteral("function updateFromBrewSnapshot("),
+                                QStringLiteral("function persistTemperature("),
                                 QStringLiteral("function persistYieldAnchor("),
                                 QStringLiteral("function trackSave("),
                                 QStringLiteral("function showSaveError("),
@@ -2079,21 +2084,29 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
         var SteamService = {state: {controlContextId: "context"}};
         var RecipeContext = {preferences: {dyeBeanWeight: 18.0}};
         var sent = [];
-        var MachineControlService = {saveBrewYield: function(revision, mode, value) {
-            sent.push([revision, mode, value]);
-            return "save-" + sent.length;
-        }};
+        var MachineControlService = {
+            saveBrewYield: function(revision, mode, value, context) {
+                sent.push([revision, mode, value, context]);
+                return "save-" + sent.length;
+            },
+            saveBrewTemperature: function(revision, temperatureC, context) {
+                sent.push([revision, temperatureC, context]);
+                return "save-" + sent.length;
+            }
+        };
         function setup(revision, recipeId) {
             return {revision: revision, activeRecipeId: recipeId, activeBagId: 4,
                     brewDialog: {yieldPersistTarget: "recipe"}};
         }
         var root = {
-            visible: true, canWriteBrew: true, staleBrewSettings: false,
+            visible: true, canWriteBrew: true, staleBrewSettings: false, recipeActive: true,
             brewSnapshot: setup("opened", 7), brewDialogSnapshot: {}, brewRevision: "opened",
             yieldPersistTarget: "recipe", anchorMode: "ratio", ratio: 2.5, targetValue: 45,
             doseValue: 18.0, temperatureValue: 91, _observedBeanWeight: 18.0,
             _saveRequestId: "", _saveTarget: "", _snapshotRequestId: "", _applyRequestId: "",
-            error: "",
+            _adoptSnapshot: null, error: "", grindSetting: "", grindRpm: 0, profileTemperature: 84,
+            currentProfile: {}, activeRecipe: {}, selectedProfileTitle: "", selectedRecipeName: "",
+            preferences: {dyeBeanWeight: 18.0}, _openedDraft: {}, seedYieldFromSnapshot: function() {},
             showRecipeError: function(message) { this.error = message; },
             clearRecipeError: function() { this.error = ""; }
         };
@@ -2128,14 +2141,50 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
             persistYieldAnchor();
             onCompleted("save-4", "", false, "", {status: "conflict"});
             log.push([root.staleBrewSettings, root.error, root.ratio, root.brewRevision]);
+            root.staleBrewSettings = false;
+
+            // A switch inside the dialog takes over only what it replaced.
+            root._snapshotRequestId = "snapshot-1";
+            root._adoptSnapshot = function(snapshot) {
+                root.updateFromBrewSnapshot(snapshot);
+                root.temperatureValue = 88;
+            };
+            onCompleted("snapshot-1", "", true, "", {snapshot: setup("third", 7)});
+            log.push([root.brewRevision, root.ratio, root.temperatureValue, root._adoptSnapshot]);
+
+            // The save landed, but the recipe it was for is no longer the active one.
+            persistTemperature();
+            onCompleted("save-5", "", true, "", {snapshot: setup("fourth", 9)});
+            log.push([root.brewRevision, root.staleBrewSettings, root.error]);
+
+            // Another bag of the same bean brings its dose; another bean its temperature too.
+            // Neither has a grind.
+            function bag(id, beans, doseG) {
+                return Object.assign(setup("bag-" + id, -1), {activeBagId: id, beanReplacements: beans,
+                    doseG: doseG, temperatureC: 0, hasTemperatureOverride: false, grindSetting: "12", grindRpm: 0});
+            }
+            root.brewSnapshot = bag(4, "1", 18);
+            root.grindSetting = "9";
+            root.temperatureValue = 88;
+            root._adoptSnapshot = adoptBag;
+            root._snapshotRequestId = "snapshot-2";
+            onCompleted("snapshot-2", "", true, "", {snapshot: bag(5, "1", 19)});
+            log.push([root.brewRevision, root.doseValue, root.temperatureValue, root.grindSetting, root.staleBrewSettings]);
+            root._adoptSnapshot = adoptBag;
+            root._snapshotRequestId = "snapshot-3";
+            onCompleted("snapshot-3", "", true, "", {snapshot: bag(6, "2", 20)});
+            log.push([root.brewRevision, root.doseValue, root.temperatureValue, root.grindSetting]);
         }
         JSON.stringify({sent: sent, log: log});
     )JS").arg(methods));
     QVERIFY2(!result.isError(), qPrintable(result.toString()));
     QCOMPARE(result.toString(), QStringLiteral(
-        R"({"sent":[["opened","ratio",2.5],["first","ratio",3],["second","ratio",3],["second","ratio",3]],)"
+        R"({"sent":[["opened","ratio",2.5,"context"],["first","ratio",3,"context"],)"
+        R"(["second","ratio",3,"context"],["second","ratio",3,"context"],["third",88,"context"]],)"
         R"("log":[["second",false,"",3,91],[18.4,"second",false],)"
-        R"([false,"brewDialog.recipeUpdateBusy"],[true,"brewDialog.staleBrewSettings",3,"second"]]})"));
+        R"([false,"brewDialog.recipeUpdateBusy"],[true,"brewDialog.staleBrewSettings",3,"second"],)"
+        R"(["third",3,88,null],["fourth",true,"brewDialog.staleBrewSettings"],)"
+        R"(["bag-5",19,88,"9",false],["bag-6",20,84,"9"]]})"));
 }
 
 void TestCustomWidgetHtml::hotWaterAndFlushInputsStayBoundToSharedDrafts()

@@ -562,7 +562,7 @@ private slots:
 
 private:
     // Replaces the earlier shot behind the live graph with the one chosen in settings.
-    void loadPriorShot();
+    void loadPriorShot(const Profile& profile);
     struct EndedEspressoOperation {
         qint64 operationId = 0;
         QString stopReason;
@@ -781,6 +781,7 @@ private:
     qint64 activeRecipeId() const override;
     qint64 activeBagId() const override;
     qint64 activeEquipmentId() const override;
+    void setDose(double doseG) override;
     void setGrinderSetting(const QString& value) override;
     void setGrinderRpm(int rpm) override;
     void setActiveRecipe(int recipeId, double doseG) override;
@@ -799,8 +800,7 @@ private:
     void deactivateForProfileDivergence(qint64 recipeId, const QString& recipeProfileTitle,
                                         const QString& loadedProfileTitle) override;
     void deactivateForIngredientDivergence(qint64 recipeId, bool pitcherGone) override;
-    void resetBrewToBaseline() override;
-    void recipeRowLanded() override;
+    void resetBrewToBaseline(bool temperature, bool yield) override;
 
     // THE single ShotSettings write for every steam entry point. The four
     // non-steam fields are read live from Settings here, so no caller can push

@@ -182,8 +182,8 @@ void BagService::requestBag(qint64 bagId)
 
 void BagService::requestCreateBag(const QVariantMap& bag) { send(QStringLiteral("create"), -1, bag); }
 QString BagService::requestUpdateBag(qint64 bagId, const QVariantMap& fields,
-                                     const QVariantMap& expectedEditable, qint64 expectedActiveBagId)
-{ return send(QStringLiteral("update"), bagId, fields, expectedEditable, expectedActiveBagId); }
+                                     const QVariantMap& expectedEditable)
+{ return send(QStringLiteral("update"), bagId, fields, expectedEditable); }
 void BagService::requestMarkEmpty(qint64 bagId) { send(QStringLiteral("markEmpty"), bagId, {}); }
 void BagService::requestMarkAiPageSearched(qint64 bagId)
 { send(QStringLiteral("markAiPageSearched"), bagId, {}); }
@@ -192,14 +192,12 @@ void BagService::requestActivateBag(qint64 bagId) { send(QStringLiteral("activat
 void BagService::requestDeleteBag(qint64 bagId) { send(QStringLiteral("delete"), bagId, {}); }
 
 QString BagService::send(const QString& operation, qint64 bagId, const QVariantMap& fields,
-                         const QVariantMap& expectedEditable,
-                         qint64 expectedActiveBagId)
+                         const QVariantMap& expectedEditable)
 {
     const QString uiRequestId = ServiceOperation::newId();
     const QString requestId = m_operation.begin(operation, bagId, uiRequestId, ready());
     if (!requestId.isEmpty()) {
-        m_state->execute(requestId, operation, bagId, fields,
-                         expectedEditable, expectedActiveBagId);
+        m_state->execute(requestId, operation, bagId, fields, expectedEditable);
     }
     return uiRequestId;
 }

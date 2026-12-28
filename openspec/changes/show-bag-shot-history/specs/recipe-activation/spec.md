@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: A recipe that stays active keeps its temperature and yield
-When a bag switch, or a reload or edit of the recipe's own profile, leaves the recipe active, the brew temperature SHALL be the profile's temperature plus the recipe's `tempOffsetC`, as at activation, and the target SHALL be the recipe's saved yield when it has one. A temperature the user saves into the profile on its own SHALL be brewed as saved until the next such event.
+When a switch to another bean or to no bag, or a reload of the recipe's own profile, leaves the recipe active, the brew temperature SHALL be the profile's temperature plus the recipe's `tempOffsetC`, as at activation. After any bag switch or such a reload the target SHALL be the recipe's saved yield when it has one. A temperature the user saves into the profile on its own SHALL be brewed as saved until the next such event.
 
 #### Scenario: The active recipe moves to the next bag
 - **WHEN** a recipe with offset +3 is active on an 84° profile and its bag is finished with another open bag of the same bean
@@ -22,6 +22,40 @@ When a bag switch, or a reload or edit of the recipe's own profile, leaves the r
 #### Scenario: Replaying a shot pulled at the profile's temperature
 - **WHEN** a shot with no temperature override is loaded while such a recipe stays active
 - **THEN** no temperature override is armed
+
+### Requirement: A dialed temperature follows the bean
+Switching to another bean, or to no bag, SHALL return the brew temperature to the recipe's, or else the profile's. Switching to another bag of the same bean SHALL keep a dialed temperature, with the target still following the new bag. A bag picked in Brew Settings SHALL also leave a grind typed there alone, since a bag has none.
+
+#### Scenario: Another bag of the same bean
+- **WHEN** no recipe is active, the user has dialed 90 on an 84° profile, and then selects another bag of the same bean that saves a 42 g yield
+- **THEN** the brew temperature is still 90 and the target is 42 g
+
+#### Scenario: Picking a bag inside Brew Settings
+- **WHEN** the user has typed a grind and a temperature in Brew Settings and then picks another bag there
+- **THEN** the typed grind stays, and the typed temperature stays only when the bag holds the same bean
+
+### Requirement: An edit applies only what it changed
+Editing the active recipe SHALL set the live dose when its dose changed, SHALL return the temperature to the recipe's only when its profile or temperature offset changed, and the yield only when its profile or yield changed. Editing the loaded profile SHALL replace a dialed temperature or yield only when the edit changed that value in the profile, any step's temperature included, and then the recipe's own applies.
+
+#### Scenario: Renaming the active recipe
+- **WHEN** the user has dialed 19 g and 45 g out on the active recipe and renames it
+- **THEN** the dose is still 19 g and the target 45 g
+
+#### Scenario: Changing the active recipe's dose
+- **WHEN** the active recipe's dose is changed from 18 g to 20 g
+- **THEN** the live dose is 20 g and a dialed temperature stays
+
+#### Scenario: Changing the active recipe's yield
+- **WHEN** the user has dialed 90° on the active recipe, then changes the recipe's yield to 44 g
+- **THEN** the target is 44 g and the temperature is still 90°
+
+#### Scenario: Editing only the profile's target weight
+- **WHEN** the user has dialed a temperature, then changes the loaded profile's target weight and saves it
+- **THEN** the dialed temperature stays
+
+#### Scenario: Editing one step's temperature
+- **WHEN** no recipe is active, the user has dialed a temperature, then changes one step's temperature in the loaded profile
+- **THEN** the dialed temperature is dropped and the step brews at the temperature entered
 
 ### Requirement: A recipe with no profile leaves the loaded one alone
 A recipe that names no profile SHALL NOT change the loaded profile's temperature or yield, and Brew Settings SHALL NOT offer to save either to it.
@@ -88,5 +122,5 @@ When a bag switch, a recipe activation, a recipe edit, or a reload or edit of th
 - **THEN** the brew temperature is 84 and the machine receives it
 
 #### Scenario: Switching beans with no recipe
-- **WHEN** no recipe is active, the user has dialed 90 on an 84° profile, and then selects another bag
+- **WHEN** no recipe is active, the user has dialed 90 on an 84° profile, and then selects a bag of another bean
 - **THEN** the brew temperature is 84 and the machine receives it

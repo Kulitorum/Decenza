@@ -62,6 +62,7 @@ struct ProfileInfo {
 struct BrewSettingsSnapshot {
     QString revision;
     qint64 activeBagId = 0;
+    quint64 beanReplacements = 0;
     qint64 activeRecipeId = 0;
     qint64 activeEquipmentId = 0;
     QString activeBagYieldMode;
@@ -632,6 +633,7 @@ private:
     // which a read-only query wants.
     Profile loadProfileByFilename(const QString& filename, bool* found = nullptr) const;
     bool persistUserProfile(const QString& filename, const Profile& profile);
+    bool filenameTaken(const QString& filename) const;
 
     static QVariantMap dialInDiffFor(const Profile& p);
 
@@ -670,7 +672,11 @@ private:
     // temperature and an absolute yield, and a ratio when the beverage group
     // changes; a maintenance profile clears nothing. During startup, persisted
     // overrides survive unless they equal the incoming profile's own defaults.
-    void resetBrewOverridesForLoadedProfile();
+    void resetBrewOverridesForLoadedProfile(const QString& outgoingName);
+    // An edited temperature (any step's: the override shifts them all) or yield replaces
+    // the override dialed over it; the other override stays. Call once the edit is in
+    // m_currentProfile.
+    void clearOverridesReplacedByEdit(const Profile& before);
     // Apply the loaded profile's recommended dose to the live dose — but only
     // when the dose ladder names the profile as the owner, i.e. no active
     // recipe or bag supplies one (dose-source-precedence). Also a no-op during
@@ -735,7 +741,7 @@ private:
     double m_latchedTemperatureC = 0.0;
     quint64 m_brewLoadGeneration = 0;
     QString m_brewBeverageGroup;  // Profile::beverageGroup of the last loaded drink profile
-    QString m_brewProfileTitle;   // title of the last loaded drink profile
+    QString m_brewProfileName;    // filename of the drink profile a cleaning run interrupted
     bool m_maintenanceSinceBrewLoad = false;  // the last load was cleaning/descale/calibrate
     QString m_latchedYieldMode = QStringLiteral("none");
     double m_latchedYieldAnchorValue = 0.0;

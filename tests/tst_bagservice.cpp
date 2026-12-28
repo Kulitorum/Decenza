@@ -72,7 +72,6 @@ public:
         QString operation;
         qint64 bagId;
         QVariantMap expectedEditable;
-        qint64 expectedActiveBagId = -1;
     };
     QList<Call> calls;
     QStringList finishedCountRequestIds;
@@ -83,11 +82,10 @@ public:
     { finishedCountRequestIds.append(std::move(requestId)); }
     void requestBag(QString, qint64) override {}
     void execute(QString requestId, QString operation, qint64 bagId,
-                 QVariantMap, QVariantMap expectedEditable,
-                 qint64 expectedActiveBagId) override
+                 QVariantMap, QVariantMap expectedEditable) override
     {
         calls.append({std::move(requestId), std::move(operation), bagId,
-                      std::move(expectedEditable), expectedActiveBagId});
+                      std::move(expectedEditable)});
     }
 };
 
@@ -252,6 +250,7 @@ private slots:
         QCOMPARE(activated.first().at(0).toLongLong(), createdId);
         QVERIFY(activated.first().at(1).toBool());
         QCOMPARE(dye.activeBagId(), static_cast<int>(createdId));
+        QVERIFY(dye.activeBagLoaded());   // the reply waits for the bag's row
         QTRY_COMPARE_WITH_TIMEOUT(service->activeBagId(), createdId, 5000);
         const auto activeCreatedBag = [service, createdId] {
             for (const QVariant& value : service->bags()) {
@@ -313,7 +312,7 @@ private slots:
             extra.insert("roasterName", "Fixture");
             if (!extra.contains("coffeeName")) extra.insert("coffeeName", "Guji");
             extra.insert("roastDate", date);
-            source.execute(QString::number(++serial), "create", -1, extra, {}, -1);
+            source.execute(QString::number(++serial), "create", -1, extra, {});
         };
         create("2025-01-01", {{"openedDate", "2025-01-02"}});
         QTRY_COMPARE(source.inventory().size(), 1);
@@ -348,10 +347,10 @@ private slots:
         QCOMPARE(second.value("id").toLongLong(), secondId);
 
         // A second client changes one bag while the choice is on screen.
-        source.execute("rename", "update", secondId, {{"coffeeName", "Changed"}}, {}, -1);
+        source.execute("rename", "update", secondId, {{"coffeeName", "Changed"}}, {});
         QTRY_COMPARE(done.size(), 9);
         QVERIFY(done.last().at(3).toBool());
-        source.execute("stale", "update", secondId, {{"inInventory", false}}, second, -1);
+        source.execute("stale", "update", secondId, {{"inInventory", false}}, second);
         QTRY_COMPARE(done.size(), 10);
         QVERIFY(!done.last().at(3).toBool());
         std::function<void()> resume;
@@ -359,7 +358,7 @@ private slots:
             QCOMPARE(id, firstId);
             resume = std::move(complete);
         });
-        source.execute("finish", "update", firstId, {{"inInventory", false}}, old, -1);
+        source.execute("finish", "update", firstId, {{"inInventory", false}}, old);
         QTRY_VERIFY(bool(resume));
         QCOMPARE(done.size(), 10);
         resume();
@@ -368,12 +367,12 @@ private slots:
         QVERIFY(done.last().at(3).toBool());
     }
 
-    void nativeSourceGuardsYieldUpdateByActiveBagAndStoredFields()
+    void yieldUpdateReachesTheActiveBagBeforeItsReply()
     {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
         qint64 linkedBagId = -1;
-        const QString databasePath = directory.filePath(QStringLiteral("bags-yield-cas.sqlite"));
+        const QString databasePath = directory.filePath(QStringLiteral("bags-yield.sqlite"));
         QVERIFY(prepareBagDatabase(databasePath, &linkedBagId));
         clearDyeSettings();
 
@@ -396,7 +395,6 @@ private slots:
         QSignalSpy created(service, &BagService::bagCreated);
         QSignalSpy activated(service, &BagService::bagActivated);
         QSignalSpy updated(service, &BagService::bagUpdated);
-        QSignalSpy failed(service, &BagService::operationFailed);
         QSignalSpy completed(service, &BagService::operationCompleted);
         service->requestCreateBag({
             {QStringLiteral("roasterName"), QStringLiteral("Fixture roaster")},
@@ -415,13 +413,10 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(completed.size(), 2, 5000);
         completed.clear();
 
-        const QVariantMap opened{{QStringLiteral("yieldValue"), 30.0},
-                                 {QStringLiteral("yieldMode"), QStringLiteral("absolute")}};
         QSignalSpy committedRows(&storage, &CoffeeBagStorage::bagUpdateCommitted);
         const qsizetype committedBeforeUpdate = committedRows.size();
         const QString successRequestId = service->requestUpdateBag(bagId,
-            {{QStringLiteral("yieldValue"), 45.0}, {QStringLiteral("yieldMode"), QStringLiteral("ratio")}},
-            opened, bagId);
+            {{QStringLiteral("yieldValue"), 45.0}, {QStringLiteral("yieldMode"), QStringLiteral("ratio")}});
         QTRY_COMPARE_WITH_TIMEOUT(updated.size(), 1, 5000);
         QVERIFY(updated.last().at(1).toBool());
         QTRY_COMPARE_WITH_TIMEOUT(completed.size(), 1, 5000);
@@ -435,52 +430,14 @@ private slots:
         QCOMPARE(dye.activeBagYieldValue(), 45.0);
         QCOMPARE(dye.activeBagYieldMode(), QStringLiteral("ratio"));
 
-        // A stale dialog from the same selected bag cannot overwrite the new spec.
-        const QString staleRequestId = service->requestUpdateBag(bagId,
-            {{QStringLiteral("yieldValue"), 31.0}, {QStringLiteral("yieldMode"), QStringLiteral("absolute")}},
-            opened, bagId);
-        QTRY_COMPARE_WITH_TIMEOUT(updated.size(), 2, 5000);
-        QVERIFY(!updated.last().at(1).toBool());
-        QCOMPARE(failed.last().at(2).toString(), QStringLiteral("staleData"));
-        QTRY_COMPARE_WITH_TIMEOUT(completed.size(), 2, 5000);
-        QCOMPARE(completed.last().at(0).toString(), staleRequestId);
-        QVERIFY(!completed.last().at(3).toBool());
-        QCOMPARE(completed.last().at(5).toString(), QStringLiteral("staleData"));
-        QCOMPARE(dye.activeBagYieldValue(), 45.0);
-
-        // The captured active-bag identity is checked before dispatch as well.
         dye.setActiveBagId(static_cast<int>(linkedBagId));
-        const QString wrongActiveBagRequestId = service->requestUpdateBag(bagId,
-            {{QStringLiteral("yieldValue"), 32.0}, {QStringLiteral("yieldMode"), QStringLiteral("absolute")}},
-            {{QStringLiteral("yieldValue"), 45.0},
-                    {QStringLiteral("yieldMode"), QStringLiteral("ratio")}}, bagId);
-        QTRY_COMPARE_WITH_TIMEOUT(updated.size(), 3, 5000);
-        QVERIFY(!updated.last().at(1).toBool());
-        QCOMPARE(failed.last().at(2).toString(), QStringLiteral("staleData"));
-        QTRY_COMPARE_WITH_TIMEOUT(completed.size(), 3, 5000);
-        QCOMPARE(completed.last().at(0).toString(), wrongActiveBagRequestId);
-        QVERIFY(!completed.last().at(3).toBool());
-
-        QTRY_VERIFY_WITH_TIMEOUT(storage.isDbWorkIdle(), 5000);
-        bool inspected = false;
-        storage.requestBagWithCompletion(bagId, &storage,
-            [&](qint64 resultId, bool success, const QVariantMap& bag, const QString&) {
-                QCOMPARE(resultId, bagId);
-                QVERIFY(success);
-                QCOMPARE(bag.value(QStringLiteral("yieldValue")).toDouble(), 45.0);
-                QCOMPARE(bag.value(QStringLiteral("yieldMode")).toString(), QStringLiteral("ratio"));
-                inspected = true;
-            });
-        QTRY_VERIFY_WITH_TIMEOUT(inspected, 5000);
-
-        // The ordinary Beans editor can save yield fields on an inactive bag.
-        // Active-bag CAS is opt-in for BrewDialog and must not change that flow.
+        // The Beans editor can save yield fields on an inactive bag.
         const QString inactiveEditId = service->requestUpdateBag(bagId,
             {{QStringLiteral("yieldValue"), 52.0},
              {QStringLiteral("yieldMode"), QStringLiteral("absolute")} });
-        QTRY_COMPARE_WITH_TIMEOUT(updated.size(), 4, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(updated.size(), 2, 5000);
         QVERIFY(updated.last().at(1).toBool());
-        QTRY_COMPARE_WITH_TIMEOUT(completed.size(), 4, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(completed.size(), 2, 5000);
         QCOMPARE(completed.last().at(0).toString(), inactiveEditId);
         QVERIFY(completed.last().at(3).toBool());
         QCOMPARE(dye.activeBagId(), static_cast<int>(linkedBagId));
@@ -488,9 +445,9 @@ private slots:
         const QString malformedYieldId = service->requestUpdateBag(bagId,
             {{QStringLiteral("yieldValue"), QStringLiteral("not-a-number")},
              {QStringLiteral("yieldMode"), QStringLiteral("absolute")} });
-        QTRY_COMPARE_WITH_TIMEOUT(updated.size(), 5, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(updated.size(), 3, 5000);
         QVERIFY(!updated.last().at(1).toBool());
-        QTRY_COMPARE_WITH_TIMEOUT(completed.size(), 5, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(completed.size(), 3, 5000);
         QCOMPARE(completed.last().at(0).toString(), malformedYieldId);
         QVERIFY(!completed.last().at(3).toBool());
         QCOMPARE(completed.last().at(5).toString(), QStringLiteral("invalidFields"));
@@ -506,29 +463,6 @@ private slots:
             });
         QTRY_VERIFY_WITH_TIMEOUT(finalRowRead, 5000);
 
-        // Update Bag clamps to the range the session resolves within, so the bag
-        // never stores a design the brewed shot cannot match (1:150 against a
-        // 1:100 session bound); a value of 0 or less clears the anchor.
-        dye.setActiveBagId(static_cast<int>(bagId));
-        QTRY_COMPARE_WITH_TIMEOUT(dye.activeBagYieldValue(), 52.0, 5000);
-        struct Clamp { double value; QString mode; double storedValue; QString storedMode; };
-        QVariantMap expected{{QStringLiteral("yieldValue"), 52.0},
-                             {QStringLiteral("yieldMode"), QStringLiteral("absolute")}};
-        for (const Clamp& c : {Clamp{150.0, "ratio", 100.0, "ratio"},
-                               Clamp{0.1, "ratio", 0.5, "ratio"},
-                               Clamp{900.0, "absolute", 500.0, "absolute"},
-                               Clamp{-5.0, "absolute", 0.0, "none"}}) {
-            const qsizetype before = completed.size();
-            service->requestUpdateBag(bagId,
-                {{QStringLiteral("yieldValue"), c.value}, {QStringLiteral("yieldMode"), c.mode}},
-                expected, bagId);
-            QTRY_COMPARE_WITH_TIMEOUT(completed.size(), before + 1, 5000);
-            QVERIFY(completed.last().at(3).toBool());
-            QCOMPARE(dye.activeBagYieldValue(), c.storedValue);
-            QCOMPARE(dye.activeBagYieldMode(), c.storedMode);
-            expected = {{QStringLiteral("yieldValue"), c.storedValue},
-                        {QStringLiteral("yieldMode"), c.storedMode}};
-        }
         QTRY_VERIFY_WITH_TIMEOUT(storage.isDbWorkIdle(), 5000);
     }
 

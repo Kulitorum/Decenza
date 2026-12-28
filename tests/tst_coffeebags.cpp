@@ -3260,6 +3260,22 @@ private slots:
         drainDbWork(storage);
         QCOMPARE(dye.dyeBeanWeight(), 17.0);
         QCOMPARE(dye.dyeGrinderSetting(), QStringLiteral("10"));
+
+        // Brew Settings answers from the completion, so the saved yield must show by then,
+        // also while a dose the user just set is still on its way to the bag.
+        for (const double yieldG : {42.0, 44.0}) {
+            updateDone = false;
+            storage.requestUpdateBagWithCompletion(bag.id, {{"yieldValue", yieldG}, {"yieldMode", "absolute"}},
+                &storage, [&](qint64, bool success, const QString&, const QString&) {
+                    QVERIFY(success);
+                    QCOMPARE(dye.activeBagYieldValue(), yieldG);
+                    updateDone = true;
+                });
+            if (yieldG > 43.0) dye.setDyeBeanWeight(20);
+            QTRY_VERIFY(updateDone);
+            drainDbWork(storage);
+        }
+        QCOMPARE(dye.dyeBeanWeight(), 20.0);
         clearDyeSettings();
     }
 

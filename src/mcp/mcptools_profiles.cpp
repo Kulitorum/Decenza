@@ -59,13 +59,44 @@ static QString advancedStepsError(const QJsonValue& value)
 }
 
 // What ProfileManager::uploadProfile() reads. `notes` alone: it wins over profile_notes.
-static const QSet<QString>& advancedEditKeys()
+static QStringList advancedEditKeys()
 {
-    static const QSet<QString> keys{
+    return {
         "title", "beverage_type", "author", "notes", "espresso_temperature", "target_weight",
         "target_volume", "tank_desired_water_temperature", "maximum_flow_range_advanced",
         "maximum_pressure_range_advanced", "preinfuse_frame_count", "steps"};
+}
+
+// What each other editor displays: the fields profiles_get_params returns and
+// profiles_edit_params accepts. fillPressure, fillFlow, fillTimeout and infuseEnabled are
+// deliberately absent: neither plugin exposes them, and writing them rewrote frame fields
+// the plugins preserve. See ProfileParams.
+static QStringList editorParamKeys(const QString& editorType)
+{
+    QStringList keys{"targetWeight", "targetVolume"};
+    if (editorType == QLatin1String("dflow") || editorType == QLatin1String("aflow")) {
+        keys += QStringList{"fillTemperature", "infusePressure", "infuseTime", "infuseWeight", "infuseVolume",
+                            "pourTemperature", "pourPressure", "pourFlow"};
+        if (editorType == QLatin1String("aflow"))
+            keys += QStringList{"rampTime", "rampDownEnabled", "flowExtractionUp", "secondFillEnabled"};
+        return keys;
+    }
+    keys += QStringList{"preinfusionTime", "preinfusionFlowRate", "preinfusionStopPressure", "holdTime",
+                        "simpleDeclineTime", "tempStart", "tempPreinfuse", "tempHold", "tempDecline",
+                        "limiterValue", "limiterRange"};
+    if (editorType == QLatin1String("pressure"))
+        keys += QStringList{"espressoPressure", "pressureEnd"};
+    else
+        keys += QStringList{"holdFlow", "flowEnd"};
     return keys;
+}
+
+static QString brewTemperatureError(const QString& key, const QJsonValue& value)
+{
+    if (value.isDouble() && ProfileManager::isBrewTemperatureInRange(value.toDouble()))
+        return {};
+    return QStringLiteral("'%1' must be a number between %2 and %3 °C.")
+        .arg(key).arg(ProfileManager::kMinBrewTemperatureC).arg(ProfileManager::kMaxBrewTemperatureC);
 }
 
 // Where an edit just uploaded has got to.
@@ -303,50 +334,9 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
                 ProfileParams params = ProfileParams::fromVariantMap(paramsMap);
                 QJsonObject paramsJson = params.toJson();
 
-                QStringList common = {"targetWeight", "targetVolume", "editorType"};
-                for (const QString& key : common) {
+                for (const QString& key : editorParamKeys(editorType)) {
                     if (paramsJson.contains(key))
                         result[key] = paramsJson[key];
-                }
-
-                if (editorType == "dflow" || editorType == "aflow") {
-                    // const char*, not const QString&:
-                    // a QString reference over a braced list constructs a temporary
-                    // per element (GCC -Wrange-loop-construct; clang is silent).
-                    // fillPressure / fillFlow / fillTimeout / infuseEnabled are
-                    // deliberately absent: neither plugin exposes them, and writing
-                    // them rewrote frame fields the plugins preserve. See
-                    // ProfileParams.
-                    for (const char* key : {"fillTemperature",
-                                                "infusePressure", "infuseTime", "infuseWeight", "infuseVolume",
-                                                "pourTemperature", "pourPressure", "pourFlow"}) {
-                        if (paramsJson.contains(key))
-                            result[key] = paramsJson[key];
-                    }
-                    if (editorType == "aflow") {
-                        for (const char* key : {"rampTime", "rampDownEnabled", "flowExtractionUp", "secondFillEnabled"}) {
-                            if (paramsJson.contains(key))
-                                result[key] = paramsJson[key];
-                        }
-                    }
-                } else {
-                    for (const char* key : {"preinfusionTime", "preinfusionFlowRate", "preinfusionStopPressure",
-                                                "holdTime", "simpleDeclineTime",
-                                                "tempStart", "tempPreinfuse", "tempHold", "tempDecline"}) {
-                        if (paramsJson.contains(key))
-                            result[key] = paramsJson[key];
-                    }
-                    if (editorType == "pressure") {
-                        for (const char* key : {"espressoPressure", "pressureEnd", "limiterValue", "limiterRange"}) {
-                            if (paramsJson.contains(key))
-                                result[key] = paramsJson[key];
-                        }
-                    } else {
-                        for (const char* key : {"holdFlow", "flowEnd", "limiterValue", "limiterRange"}) {
-                            if (paramsJson.contains(key))
-                                result[key] = paramsJson[key];
-                        }
-                    }
                 }
             }
 
@@ -431,7 +421,7 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
                 {"tempDecline", QJsonObject{{"type", "number"}, {"description", "Decline temperature (Celsius)"}}},
                 {"title", QJsonObject{{"type", "string"}, {"description", "Profile title (advanced editor only)"}}},
                 {"author", QJsonObject{{"type", "string"}, {"description", "Profile author (advanced editor only)"}}},
-                {"espresso_temperature", QJsonObject{{"type", "number"}, {"description", "Advanced: base espresso temperature (Celsius)"}}},
+                {"espresso_temperature", QJsonObject{{"type", "number"}, {"description", "Advanced: brew temperature (Celsius). Shifts every frame unless 'steps' is sent"}}},
                 {"target_weight", QJsonObject{{"type", "number"}, {"description", "Advanced: target weight (grams)"}}},
                 {"target_volume", QJsonObject{{"type", "number"}, {"description", "Advanced: target volume (mL)"}}},
                 {"notes", QJsonObject{{"type", "string"}, {"description", "Advanced: profile notes text"}}},
@@ -458,10 +448,9 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
             QStringList retiredKeys;      // recognised once, now replaced by `dose`
 
             QJsonObject remaining = args;
+            remaining.remove(QStringLiteral("confirmed"));
 
-            // Retired spellings, stripped explicitly: nothing validates incoming
-            // keys against the schema, so the advanced branch's map loop would
-            // otherwise still apply them.
+            // Retired spellings, reported apart from typos.
             for (const QString& retired : {QStringLiteral("recommended_dose"),
                                            QStringLiteral("has_recommended_dose")}) {
                 if (remaining.contains(retired)) {
@@ -475,22 +464,14 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
             // temperature params the shift never touched, undoing it.
             if (remaining.contains(QStringLiteral("espressoTemperature"))) {
                 const QJsonValue raw = remaining.value(QStringLiteral("espressoTemperature"));
-                int otherKeys = 0;
-                for (auto it = remaining.begin(); it != remaining.end(); ++it)
-                    if (it.key() != QLatin1String("confirmed") && it.key() != QLatin1String("espressoTemperature"))
-                        otherKeys++;
-                if (otherKeys > 0 || !retiredKeys.isEmpty()) {
+                if (remaining.size() > 1 || !retiredKeys.isEmpty()) {
                     result["success"] = false;
                     result["error"] = QStringLiteral("Send 'espressoTemperature' on its own; nothing was changed.");
                     return result;
                 }
-                if (!raw.isDouble() || !ProfileManager::isBrewTemperatureInRange(raw.toDouble())) {
-                    result["success"] = false;
-                    result["error"] = QStringLiteral("'espressoTemperature' must be a number between %1 and %2 °C.")
-                                          .arg(ProfileManager::kMinBrewTemperatureC)
-                                          .arg(ProfileManager::kMaxBrewTemperatureC);
-                    return result;
-                }
+                const QString error = brewTemperatureError(QStringLiteral("espressoTemperature"), raw);
+                if (!error.isEmpty())
+                    return QJsonObject{{"success", false}, {"error", error}};
                 const bool readOnly = profileManager->isCurrentProfileReadOnly();
                 const bool hasFile = !profileManager->baseProfileName().isEmpty();
                 const bool saved = profileManager->applyTemperatureToProfile(raw.toDouble());
@@ -513,8 +494,13 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
             }
 
             // Reject the entire edit before even a co-submitted dose can change the profile.
-            if (editorType == "advanced" && remaining.contains("steps")) {
-                const QString error = advancedStepsError(remaining.value("steps"));
+            if (editorType == "advanced") {
+                QString error;
+                if (remaining.contains("steps"))
+                    error = advancedStepsError(remaining.value("steps"));
+                else if (remaining.contains("espresso_temperature"))
+                    error = brewTemperatureError(QStringLiteral("espresso_temperature"),
+                                                 remaining.value("espresso_temperature"));
                 if (!error.isEmpty())
                     return QJsonObject{{"success", false}, {"error", error}};
             }
@@ -561,14 +547,11 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
 
             // Reported, or an edit the editor drops reads as one that took effect (e.g.
             // the removed fillPressure/fillFlow/fillTimeout/infuseEnabled).
-            QVariantMap currentParams = editorType == QLatin1String("advanced")
-                ? QVariantMap() : profileManager->getOrConvertProfileParams();
+            const QStringList editable = editorType == QLatin1String("advanced")
+                ? advancedEditKeys() : editorParamKeys(editorType);
             int actionableKeys = 0;
             for (const QString& key : remaining.keys()) {
-                if (key == QLatin1String("confirmed"))
-                    continue;
-                if (editorType == QLatin1String("advanced") ? advancedEditKeys().contains(key)
-                                                            : currentParams.contains(key)) {
+                if (editable.contains(key)) {
                     actionableKeys++;
                 } else {
                     ignoredKeys << key;
@@ -600,23 +583,14 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
             }
 
             if (editorType == "advanced") {
-                // Same path as ProfileEditorPage.
-                QVariantMap profileData = profileManager->getCurrentProfile();
-                for (auto it = remaining.begin(); it != remaining.end(); ++it) {
-                    if (it.key() == "confirmed") continue;
-                    profileData[it.key()] = it.value().toVariant();
-                }
-                profileManager->uploadProfile(profileData);
-                profileManager->uploadCurrentProfile();  // MCP is one-shot, upload immediately
+                profileManager->uploadProfile(remaining.toVariantMap());
             } else {
                 // Same path as DFlowEditorPage/SimpleProfileEditorPage.
-                for (auto it = remaining.begin(); it != remaining.end(); ++it) {
-                    if (it.key() == "confirmed") continue;
-                    currentParams[it.key()] = it.value().toVariant();
-                }
-                profileManager->uploadProfileFromParams(currentParams);
-                profileManager->uploadCurrentProfile();  // MCP is one-shot, upload immediately
+                QVariantMap params = profileManager->getOrConvertProfileParams();
+                params.insert(remaining.toVariantMap());
+                profileManager->uploadProfileFromParams(params);
             }
+            profileManager->uploadCurrentProfile();  // MCP is one-shot, upload immediately
 
             result["success"] = true;
             if (!retiredKeys.isEmpty()) {

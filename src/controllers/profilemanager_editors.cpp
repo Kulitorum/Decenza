@@ -87,11 +87,7 @@ QVariantMap ProfileManager::commitEditorDraft(const QString& sourceFilename, con
         target = titleToFilename(saveAsTitle);
         if (!safeFilename(target)) return fail("invalidTitle");
         if (isBuiltInFilename(target)) return fail("builtInFilename");
-        const bool exists = profileExists(target)
-            || (m_profileStorage && m_profileStorage->isConfigured() && m_profileStorage->profileExists(target))
-            || QFile::exists(userProfilesPath() + QLatin1Char('/') + target + QStringLiteral(".json"))
-            || QFile::exists(downloadedProfilesPath() + QLatin1Char('/') + target + QStringLiteral(".json"));
-        if (exists) {
+        if (filenameTaken(target)) {
             const QVariantMap destination = editorProfileDetail(target);
             if (destination.value(QStringLiteral("read_only")).toInt() == 1) return fail("readOnly");
             const QString revision = destination.value(QStringLiteral("_sourceRevision")).toString();
@@ -114,6 +110,8 @@ QVariantMap ProfileManager::commitEditorDraft(const QString& sourceFilename, con
     } else if (!persistUserProfile(target, candidate)) return fail("saveFailed");
 
     const QString oldFilename = m_baseProfileName;
+    const bool editsLoadedProfile = !newDraft && originalFilename == oldFilename;
+    const Profile before = m_currentProfile;
     if (oldFilename != target && !oldFilename.isEmpty()) m_previousProfileName = oldFilename;
     setCurrentProfile(std::move(candidate), QStringLiteral("commitEditorDraft"));
     m_baseProfileName = tryOnly ? originalFilename : target;
@@ -124,9 +122,13 @@ QVariantMap ProfileManager::commitEditorDraft(const QString& sourceFilename, con
         QFile::remove(profilesPath() + QStringLiteral("/_current.json"));
     }
     if (m_settings) {
-        m_settings->brew()->clearTemperatureOverride();
-        m_settings->brew()->setBrewYieldOverride(0);
-        ++m_brewLoadGeneration;
+        if (editsLoadedProfile) {
+            clearOverridesReplacedByEdit(before);
+        } else {
+            m_settings->brew()->clearTemperatureOverride();
+            m_settings->brew()->setBrewYieldOverride(0);
+            ++m_brewLoadGeneration;
+        }
         // Startup restores _current.json against this persisted base, including
         // a Try of a named profile that was not the previously active profile.
         m_settings->app()->setCurrentProfile(m_baseProfileName);

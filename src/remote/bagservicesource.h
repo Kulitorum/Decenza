@@ -21,7 +21,7 @@ public:
     void requestBag(QString requestId, qint64 bagId) override;
     void execute(QString requestId, QString operation, qint64 bagId,
                  QVariantMap fields,
-                 QVariantMap expectedEditable, qint64 expectedActiveBagId) override;
+                 QVariantMap expectedEditable) override;
 
 private:
     using RequestStart = ServiceRequestIds::Start;

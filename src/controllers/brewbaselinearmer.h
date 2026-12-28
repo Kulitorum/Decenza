@@ -20,19 +20,19 @@ public:
     BrewBaselineArmer(Settings* settings, ProfileManager* profileManager,
                       std::function<QVariantMap()> activeRecipe);
 
-    // The recipe or the bag changed: drop every override and arm the baseline.
-    void reset();
+    // Drops the named overrides and arms their baseline. The other one stays as dialed.
+    void reset(bool temperature, bool yield);
     // A runtime profile load already dropped what the outgoing profile owned.
     void profileLoaded();
-    // A recipe or bag row arrived: arms the baseline if it was waiting for it.
-    void rowLanded();
-    // reset() for a recipe being activated, which is neither the active one nor on its
+    // A recipe or bag row arrived: arms whatever was waiting for it.
+    void rowLanded() { reset(false, false); }
+    // reset() of both for a recipe being activated, which is neither the active one nor on its
     // bag's live row yet. The yield goes through `writeLater`, after the recipe's dose,
     // so a ratio never multiplies the outgoing dose.
     void activate(const QVariantMap& recipe, const QString& bagYieldMode, double bagYieldValue,
                   const WriteLater& writeLater);
     // The caller armed its own values (a shot replay): nothing is due.
-    void settle() { m_due = false; }
+    void settle() { m_temperatureDue = m_yieldDue = false; }
 
 private:
     void fill();
@@ -43,5 +43,6 @@ private:
     std::function<QVariantMap()> m_activeRecipe;
     // At launch nothing was cleared: overrides persist, and a missing one under a recipe
     // is the user's choice. With no recipe, the bag's yield fills an empty session.
-    bool m_due;
+    bool m_temperatureDue;
+    bool m_yieldDue;
 };

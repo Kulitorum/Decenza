@@ -28,3 +28,12 @@
 - [x] 3.14 Move Brew Settings' saves to the host, base the override highlight on what will brew, leave the setup alone through a cleaning run, stop on a profile that cannot be loaded, and correct the MCP profile replies.
 - [x] 3.15 Build and run the full suite with 3.14.
 - [x] 3.16 Check in the running app (simulator): two saves in one Brew Settings opening, a save after weighing beans, a change from elsewhere still refused, and the highlight at the profile's own temperature under a recipe, before and after a cleaning run.
+- [x] 3.17 Apply only what a recipe or profile edit changed, install a stored profile beside a renamed one, compare Earlier Shot with the shot's profile, take over a bag or equipment switch inside Brew Settings, show a bag yield as soon as it is saved, and limit MCP profile edits to the editor's own fields.
+- [x] 3.18 Build and run the full suite with 3.17.
+- [x] 3.19 Check in the running app (simulator): a bean and an equipment switch inside Brew Settings followed by OK, Clear after a dose capture, a rename and a dose edit of the active recipe, and Earlier Shot on the first shot after a profile switch.
+- [x] 3.20 Reset only the temperature or only the yield when a recipe edit changes just one, and drop a dialed temperature when a profile edit changes any step's temperature.
+- [x] 3.21 Build and run the full suite with 3.20.
+- [x] 3.22 Check in the running app (simulator): a yield edit and an offset edit of the active recipe, and a step temperature edit under a dialed temperature.
+- [x] 3.23 Keep a dialed temperature when switching to another bag of the same bean, and keep a grind typed in Brew Settings when a bag is picked there.
+- [x] 3.24 Build and run the full suite with 3.23.
+- [x] 3.25 Check in the running app (simulator): a dialed temperature through a same-bean and a different-bean switch, from the home screen bean buttons and inside Brew Settings.

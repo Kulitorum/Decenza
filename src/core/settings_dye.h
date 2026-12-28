@@ -236,6 +236,10 @@ public:
     // The active bag's row has arrived, or no bag is active. Not the dose flag above:
     // a dose typed while the row is on its way resolves that one early.
     bool activeBagLoaded() const;
+    // `bag` holds the bean now in the setup, by the one same-bean rule.
+    bool holdsBean(const QVariantMap& bag) const;
+    // Counts activeBeanReplaced, for a client that compares two snapshots.
+    quint64 beanReplacements() const { return m_beanReplacements; }
 
     int autoLoadRecipeId() const;
     void setAutoLoadRecipeId(int recipeId);
@@ -274,6 +278,9 @@ signals:
     void dyeBeanBaseIdChanged();
     void dyeBeanBaseDataChanged();
     void activeBagIdChanged();
+    // A switch brought in another bean, or none. Not a new bag of the same one, so it
+    // waits for the new bag's row.
+    void activeBeanReplaced();
     void activeBagChanged();
     void activeRecipeIdChanged();
     void autoLoadRecipeIdChanged();
@@ -297,6 +304,7 @@ private:
     void applyActiveBag(const QVariantMap& bag);
     void applyBagRow(qint64 bagId, const QVariantMap& bag);
     void refreshBagCaches(const QVariantMap& bag);
+    void refreshBagYield(const QVariantMap& bag);
     // The only bean write that is not a bag edit: the bean setters always write through.
     void applyBagBean(const QVariantMap& bag);
     // Fields written in one event-loop turn reach the bag as one edit.
@@ -326,6 +334,8 @@ private:
     QHash<qint64, int> m_committedBagUpdateRows; // Matches committed-row events to bagUpdateFinished
     int m_loadedBagId = -1;  // whose row the caches below describe; -1 while a switch waits
     void clearBagDesign(bool resolved);
+    quint64 m_beanReplacements = 0;
+    void announceBeanReplaced();
     QString m_activeBagFrozenDate;
     QString m_activeBagDefrostDate;
     QString m_activeBagStorageHint;

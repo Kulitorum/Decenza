@@ -13,30 +13,30 @@ BrewBaselineArmer::BrewBaselineArmer(Settings* settings, ProfileManager* profile
     : m_settings(settings)
     , m_profileManager(profileManager)
     , m_activeRecipe(std::move(activeRecipe))
-    , m_due(settings->dye()->activeRecipeId() <= 0)
+    , m_temperatureDue(settings->dye()->activeRecipeId() <= 0)
+    , m_yieldDue(m_temperatureDue)
 {
 }
 
-void BrewBaselineArmer::reset()
+void BrewBaselineArmer::reset(bool temperature, bool yield)
 {
     const double uploadedTemperatureC = m_profileManager->getGroupTemperature();
-    m_settings->brew()->clearAllBrewOverrides();
-    m_due = true;
+    if (temperature) {
+        m_settings->brew()->clearTemperatureOverride();
+        m_temperatureDue = true;
+    }
+    if (yield) {
+        m_settings->brew()->setBrewYieldOverride(0);
+        m_yieldDue = true;
+    }
     fill();
     m_profileManager->uploadIfTemperatureChanged(uploadedTemperatureC);
 }
 
 void BrewBaselineArmer::profileLoaded()
 {
-    m_due = true;
+    m_temperatureDue = m_yieldDue = true;
     rowLanded();
-}
-
-void BrewBaselineArmer::rowLanded()
-{
-    const double uploadedTemperatureC = m_profileManager->getGroupTemperature();
-    fill();
-    m_profileManager->uploadIfTemperatureChanged(uploadedTemperatureC);
 }
 
 void BrewBaselineArmer::activate(const QVariantMap& recipe, const QString& bagYieldMode,
@@ -44,9 +44,12 @@ void BrewBaselineArmer::activate(const QVariantMap& recipe, const QString& bagYi
 {
     const double uploadedTemperatureC = m_profileManager->getGroupTemperature();
     m_settings->brew()->clearAllBrewOverrides();
-    // Activated again before its bag's row landed, there was no bag yield to pass.
-    m_due = !m_settings->dye()->activeBagLoaded();
-    if (m_profileManager->brewOverridesApply()) {
+    // Activated again before its bag's row landed, there was no bag yield to pass, and
+    // on a cleaning profile nothing is armed until a drink profile is loaded.
+    const bool applies = m_profileManager->brewOverridesApply();
+    m_temperatureDue = !applies;
+    m_yieldDue = !applies || !m_settings->dye()->activeBagLoaded();
+    if (applies) {
         const QVariantMap design = BrewBaseline::brewDesign(recipe);
         armTemperature(design);
         const double profileTargetG = m_profileManager->profileTargetWeight();
@@ -64,7 +67,7 @@ void BrewBaselineArmer::activate(const QVariantMap& recipe, const QString& bagYi
 void BrewBaselineArmer::fill()
 {
     // A cleaning run uses no overrides; loading a drink profile makes the baseline due again.
-    if (!m_due || !m_profileManager->brewOverridesApply())
+    if ((!m_temperatureDue && !m_yieldDue) || !m_profileManager->brewOverridesApply())
         return;
     const SettingsDye* dye = m_settings->dye();
     const QVariantMap recipe = m_activeRecipe();
@@ -72,15 +75,18 @@ void BrewBaselineArmer::fill()
         return;
 
     const QVariantMap design = BrewBaseline::brewDesign(recipe);
-    if (!m_settings->brew()->hasTemperatureOverride())
+    if (m_temperatureDue && !m_settings->brew()->hasTemperatureOverride())
         armTemperature(design);
+    m_temperatureDue = false;
+    if (!m_yieldDue)
+        return;
 
     const double profileTargetG = m_profileManager->profileTargetWeight();
     const BrewBaseline::Yield baseline = BrewBaseline::resolveYield(
         design, dye->activeBagYieldMode(), dye->activeBagYieldValue(), profileTargetG);
     if (baseline.source != BrewBaseline::sourceRecipe() && !dye->activeBagLoaded())
         return;
-    m_due = false;
+    m_yieldDue = false;
 
     const BrewBaseline::Yield anchor = BrewBaseline::anchorToRestore(baseline, profileTargetG);
     if (!YieldSpec::isSet(anchor.mode) || m_settings->brew()->hasBrewYieldOverride())
