@@ -893,7 +893,7 @@ Profile Profile::fromJson(const QJsonDocument& doc) {
                 profile.m_recommendedDose = blockDose;
                 profile.m_hasRecommendedDose = true;
             } else {
-                // The block is about to leave disk: this is the value's only trace.
+                // The next save drops the block: this is the value's only trace.
                 DIAG_WARN(PROFILES, "Profile") << "fromJson:" << profile.m_title
                            << "carries a recipe dose of" << blockDose
                            << "g, outside [0, 100] — not promoted to recommended_dose";

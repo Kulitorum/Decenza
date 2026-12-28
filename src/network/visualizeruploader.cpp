@@ -1513,9 +1513,8 @@ QByteArray VisualizerUploader::buildHistoryShotJson(const ShotProjection& shotDa
         if (!profileDoc.isNull()) {
             // Upload the STORED snapshot verbatim, not round-tripped through
             // Profile::fromJson/toJsonObject: fromJson fills defaults for absent keys
-            // and rewrites espresso_temperature via the leaked-default repair, so a
-            // historical shot would claim values it never ran (Visualizer-imported
-            // profiles omit espresso_temperature entirely).
+            // and a missing espresso_temperature (Visualizer-imported profiles omit it)
+            // from the first step, so a historical shot would claim values it never ran.
             profileJsonObj = profileDoc.object();
             Profile profile = Profile::fromJson(profileDoc);
             if (profile.isValid()) {

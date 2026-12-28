@@ -514,7 +514,6 @@ T.Page {
                             for (let i = 0; i < profileEditorPage.profile.steps.length; i++) {
                                 profileEditorPage.profile.steps[i].temperature += delta
                             }
-                            profileEditorPage.profile.espresso_temperature = rounded
                         }
                     }
                     onValueCommitted: editorSession.uploadProfile()

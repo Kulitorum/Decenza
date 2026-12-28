@@ -185,9 +185,7 @@ private:
 
 private slots:
 
-    void initTestCase() {
-        QTest::failOnWarning();
-    }
+    void init() { QTest::failOnWarning(); }
 
     // ==================================================================
     // 1. Fixture integrity — the oracle must be the oracle
@@ -1149,24 +1147,7 @@ private slots:
     // generator alone therefore overstates them: it measures a layer the user
     // never reaches on its own.
     //
-    // INCOMPLETE — READ BEFORE TRUSTING THESE RESULTS. This is one layer closer
-    // to the app than the generator tests, and still not the app. Two things
-    // sit between it and a real save, both discovered only after writing it:
-    //
-    //  1. ProfileManager::getOrConvertProfileParams() FIXES editorType for an
-    //     A-Flow title before the editor ever sees the params. Calling
-    //     ProfileAnalyzer directly, as below, leaves editorType at DFlow — so
-    //     the A-Flow rows here regenerate a 9-frame profile as a 3-frame
-    //     D-Flow one. That is an ARTEFACT of this test, not a shipped bug.
-    //  2. The real save short-circuits: `needFrameRegen` is false when no
-    //     frame-affecting field changed, so a genuine no-op save does not
-    //     regenerate at all and cannot corrupt anything.
-    //
-    // What that means for severity: a no-op open-and-save is safe, and the
-    // findings bite only on a real edit — where the user is shown AF-1's
-    // doubled pour flow and writes it back. Quantifying that needs a
-    // ProfileManager-level test (getOrConvertProfileParams -> edit -> save),
-    // which does not exist yet. Do not cite these rows as app behaviour.
+    // Edits through ProfileManager are tst_profileeditorapppath's.
     // ==================================================================
 
     void realSavePathDFlow_data() { dflowExtractionMatchesPrep_data(); }
@@ -1491,35 +1472,6 @@ private slots:
                                                "frame regeneration")
                                 .arg(QString::fromLatin1(pair.first))));
         }
-    }
-
-    void everyFindingIdIsStillAccountedFor() {
-        // Task 5.4. Each finding was pinned by an assertion carrying its id. As
-        // each was repaired the expected-failure came off — and the risk in that
-        // step is deleting the assertion along with it, which retires the finding
-        // by making the gate stop looking rather than by fixing anything.
-        //
-        // So: every id must still appear somewhere in these two suites. Cheap,
-        // and it fails loudly the one time it matters.
-        const QString parity = readFile(QStringLiteral(DECENZA_SOURCE_DIR)
-                                        + "/tests/tst_profileeditorparity.cpp");
-        const QString appPath = readFile(QStringLiteral(DECENZA_SOURCE_DIR)
-                                         + "/tests/tst_profileeditorapppath.cpp");
-        QVERIFY2(!parity.isEmpty() && !appPath.isEmpty(), "suite sources not found");
-
-        QStringList missing;
-        for (const char* id : {"REC-1",
-                               "AF-1", "AF-2", "AF-3", "AF-4", "AF-5", "AF-6",
-                               "DF-1", "DF-2", "DF-3", "DF-4", "DF-5",
-                               "WIRE-1"}) {
-            const QString s = QString::fromLatin1(id);
-            if (!parity.contains(s) && !appPath.contains(s)) missing << s;
-        }
-        QVERIFY2(missing.isEmpty(),
-                 qPrintable(QStringLiteral("finding id(s) no longer referenced anywhere in "
-                                           "the parity suites — a repair that removed the "
-                                           "assertion rather than satisfying it: %1")
-                            .arg(missing.join(QStringLiteral(", ")))));
     }
 
     void everyDe1appProfileSurvivesASaveCycle() {

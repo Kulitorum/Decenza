@@ -46,3 +46,8 @@
 - [x] 3.32 Stop rewriting profile files at load: keep a stored brew temperature as it is, and leave an old encoding or recipe block in the file until the user saves.
 - [x] 3.33 Build and run the full suite with 3.29 to 3.32.
 - [x] 3.34 Check in the running app (simulator): a profile, bag, equipment pick and Clear inside Brew Settings, a target weight edit on a Pressure profile saved with old presets, and a flow edit on D-Flow / default and A-Flow / default-medium with a dialed temperature.
+- [x] 3.35 Apply every step edit through one function, so the step editor sets the brew temperature from the first step as an AI edit does, and create every new profile through the editors' one.
+- [x] 3.36 Brew Settings: do not reload the loaded profile when its field is tapped, accept a profile below 70 °C, and keep a typed dose while a web client reconnects.
+- [x] 3.37 Vary step times, limiter ranges and exits on the customised comparison profiles, and replace the switch-off rows that changed nothing with one that turns the switches on first.
+- [x] 3.38 Build and run the full suite with 3.35 to 3.37.
+- [x] 3.39 Check in the running app (simulator): a step temperature edit in the step editor, the Profile field tapped and left with a temperature dialed, OK on a 60 °C profile, and a Pressure profile made by an AI client.

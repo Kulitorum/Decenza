@@ -18,7 +18,6 @@
 #include "../ble/de1device.h"
 #include "../ble/protocol/de1characteristics.h"
 #include "../machine/machinestate.h"
-#include "../profile/profilegenerator.h"
 #include "../profile/profileanalyzer.h"
 #include "../profile/profileeditmodel.h"
 #include "../profile/profilesavehelper.h"
@@ -524,7 +523,7 @@ BrewSettingsSnapshot ProfileManager::brewSettingsSnapshot() const {
     return snapshot;
 }
 
-QString ProfileManager::brewSettingsError(const BrewSettingsValues& values) {
+QString ProfileManager::brewSettingsError(const BrewSettingsValues& values) const {
     const auto finite = [](double value) { return std::isfinite(value); };
     if (!finite(values.doseG) || values.doseG < 1.0 || values.doseG > 50.0) {
         return QStringLiteral("Dose must be between 1 and 50 g");
@@ -550,7 +549,8 @@ QString ProfileManager::brewSettingsError(const BrewSettingsValues& values) {
         return QStringLiteral("Yield mode is invalid");
     }
     if (!finite(values.temperatureC) || !isBrewTemperatureInRange(values.temperatureC)) {
-        return QStringLiteral("Brew temperature must be between 70 and 100 °C");
+        return QStringLiteral("Brew temperature must be between %1 and %2 °C")
+            .arg(minBrewTemperatureC()).arg(kMaxBrewTemperatureC);
     }
     return {};
 }
@@ -1957,7 +1957,8 @@ ProfileManager::UploadState ProfileManager::uploadState() const {
 void ProfileManager::clearOverridesReplacedByEdit(const Profile& before) {
     if (!m_settings)
         return;
-    const auto differs = [](double a, double b) { return qAbs(a - b) > 0.001; };
+    // An edit rounds to the file's precision, which is no change.
+    const auto differs = [](double a, double b) { return qAbs(a - b) > 0.05; };
     const QList<ProfileFrame>& steps = m_currentProfile.steps();
     const bool temperatureEdited =
         !std::equal(steps.cbegin(), steps.cend(), before.steps().cbegin(), before.steps().cend(),
@@ -1979,90 +1980,7 @@ void ProfileManager::clearOverridesReplacedByEdit(const Profile& before) {
 
 void ProfileManager::uploadProfile(const QVariantMap& profileData) {
     const Profile before = m_currentProfile;
-    if (profileData.contains("title")) {
-        m_currentProfile.setTitle(profileData["title"].toString());
-    }
-    // rebuild-profile-picker task 3.4: lets a user correct an inferred
-    // beverage_type (profile-import-beverage-inference) from the editor.
-    if (profileData.contains("beverage_type")) {
-        m_currentProfile.setBeverageType(profileData["beverage_type"].toString());
-    }
-    if (profileData.contains("author")) {
-        m_currentProfile.setAuthor(profileData["author"].toString());
-    }
-    if (profileData.contains("notes")) {
-        m_currentProfile.setProfileNotes(profileData["notes"].toString());
-    } else if (profileData.contains("profile_notes")) {
-        m_currentProfile.setProfileNotes(profileData["profile_notes"].toString());
-    }
-    if (profileData.contains("espresso_temperature")) {
-        const double temperatureC = profileData["espresso_temperature"].toDouble();
-        // The machine brews the frames; without new ones the edit shifts those there are.
-        if (profileData.contains("steps"))
-            m_currentProfile.setEspressoTemperature(temperatureC);
-        else
-            m_currentProfile.shiftTemperatureTo(temperatureC);
-    }
-    if (profileData.contains("target_weight")) {
-        m_currentProfile.setTargetWeight(profileData["target_weight"].toDouble());
-    }
-    if (profileData.contains("target_volume")) {
-        m_currentProfile.setTargetVolume(profileData["target_volume"].toDouble());
-    }
-    if (profileData.contains("has_recommended_dose")) {
-        m_currentProfile.setHasRecommendedDose(profileData["has_recommended_dose"].toBool());
-    }
-    if (profileData.contains("recommended_dose")) {
-        m_currentProfile.setRecommendedDose(profileData["recommended_dose"].toDouble());
-    }
-    if (profileData.contains("tank_desired_water_temperature")) {
-        m_currentProfile.setTankDesiredWaterTemperature(profileData["tank_desired_water_temperature"].toDouble());
-    }
-    if (profileData.contains("maximum_flow_range_advanced")) {
-        m_currentProfile.setMaximumFlowRangeAdvanced(profileData["maximum_flow_range_advanced"].toDouble());
-    }
-    if (profileData.contains("maximum_pressure_range_advanced")) {
-        m_currentProfile.setMaximumPressureRangeAdvanced(profileData["maximum_pressure_range_advanced"].toDouble());
-    }
-    if (profileData.contains("preinfuse_frame_count")) {
-        m_currentProfile.setPreinfuseFrameCount(profileData["preinfuse_frame_count"].toInt());
-    }
-
-    // Built as a new list to avoid reference issues.
-    if (profileData.contains("steps")) {
-        QList<ProfileFrame> newSteps;
-        QVariantList steps = profileData["steps"].toList();
-        newSteps.reserve(steps.size());
-        for (const QVariant& stepVar : steps) {
-            QVariantMap step = stepVar.toMap();
-            ProfileFrame frame;
-            frame.name = step["name"].toString();
-            frame.temperature = step["temperature"].toDouble();
-            frame.sensor = step["sensor"].toString();
-            frame.pump = step["pump"].toString();
-            frame.transition = step["transition"].toString();
-            frame.pressure = step["pressure"].toDouble();
-            frame.flow = step["flow"].toDouble();
-            frame.seconds = step["seconds"].toDouble();
-            frame.volume = step["volume"].toDouble();
-            frame.exitIf = step["exit_if"].toBool();
-            frame.exitType = step["exit_type"].toString();
-            frame.exitPressureOver = step["exit_pressure_over"].toDouble();
-            frame.exitPressureUnder = step["exit_pressure_under"].toDouble();
-            frame.exitFlowOver = step["exit_flow_over"].toDouble();
-            frame.exitFlowUnder = step["exit_flow_under"].toDouble();
-            frame.exitWeight = step["exit_weight"].toDouble();
-            frame.popup = step["popup"].toString();
-            frame.maxFlowOrPressure = step["max_flow_or_pressure"].toDouble();
-            frame.maxFlowOrPressureRange = step["max_flow_or_pressure_range"].toDouble();
-            newSteps.append(frame);
-        }
-        m_currentProfile.setSteps(newSteps);
-        // As de1app's step editor does (vars.tcl:2696, save_current_adv_shot_step).
-        if (!newSteps.isEmpty()
-            && m_currentProfile.toJsonObject()["steps"] != before.toJsonObject()["steps"])
-            m_currentProfile.setEspressoTemperature(newSteps.first().temperature);
-    }
+    ProfileEditModel::applyFields(m_currentProfile, profileData);
 
     clearOverridesReplacedByEdit(before);
     syncMachineStateToCurrentProfile();
@@ -2503,30 +2421,9 @@ QVariantMap ProfileManager::getOrConvertProfileParams() {
     return ProfileEditModel::paramsForProfile(m_currentProfile);
 }
 
-void ProfileManager::createNewDFlowProfile(const QString& title) {
-    createNewProfileWithEditorType(EditorType::DFlow, title);
-}
-
-void ProfileManager::createNewAFlowProfile(const QString& title) {
-    createNewProfileWithEditorType(EditorType::AFlow, title);
-}
-
-void ProfileManager::createNewPressureProfile(const QString& title) {
-    createNewProfileWithEditorType(EditorType::Pressure, title);
-}
-
-void ProfileManager::createNewFlowProfile(const QString& title) {
-    createNewProfileWithEditorType(EditorType::Flow, title);
-}
-
-void ProfileManager::createNewProfileWithEditorType(EditorType type, const QString& title) {
-    ProfileParams params;
-    params.editorType = type;
-    params.applyEditorDefaults();
-    params.clamp();
-
-    setCurrentProfile(ProfileGenerator::createProfile(params, title),
-                      QStringLiteral("createNewProfileWithEditorType"));
+void ProfileManager::createNewProfile(const QString& editorType, const QString& title) {
+    setCurrentProfile(ProfileEditModel::newEditorProfile(editorType, title),
+                      QStringLiteral("createNewProfile"));
     m_baseProfileName = "";
     m_profileModified = true;
 
@@ -2543,54 +2440,7 @@ void ProfileManager::createNewProfileWithEditorType(EditorType type, const QStri
     emit profilesChanged();
 
     uploadCurrentProfile();
-    DIAG_DEBUG(PROFILES, "ProfileManager") << "Created new" << editorTypeToString(type) << "profile:" << title;
-}
-
-void ProfileManager::createNewProfile(const QString& title) {
-    // Built locally and handed over, because setCurrentProfile() owns the assignment —
-    // and its cap matters here: the default frame is a PRESSURE frame with no limiter.
-    Profile profile;
-    profile.setTitle(title);
-    profile.setAuthor("");
-    profile.setProfileNotes("");
-    profile.setBeverageType("espresso");
-    profile.setProfileType("settings_2c");
-    profile.setTargetWeight(36.0);
-    profile.setTargetVolume(0.0);
-    profile.setEspressoTemperature(93.0);
-
-    ProfileFrame defaultFrame;
-    defaultFrame.name = "Extraction";
-    defaultFrame.temperature = 93.0;
-    defaultFrame.sensor = "coffee";
-    defaultFrame.pump = "pressure";
-    defaultFrame.transition = "fast";
-    defaultFrame.pressure = 9.0;
-    defaultFrame.flow = 2.0;
-    defaultFrame.seconds = 60.0;
-    defaultFrame.volume = 0;
-    defaultFrame.exitIf = false;
-    if (!profile.addStep(defaultFrame)) {
-        DIAG_WARN(PROFILES, "ProfileManager") << "createNewBlankProfile: failed to add default frame";
-    }
-    setCurrentProfile(std::move(profile), QStringLiteral("createNewProfile"));
-
-    m_baseProfileName = "";
-    m_profileModified = true;
-
-    if (m_settings) {
-        m_settings->app()->setSelectedFavoriteProfile(-1);
-        m_settings->brew()->clearAllBrewOverrides();
-        ++m_brewLoadGeneration;
-    }
-    syncMachineStateToCurrentProfile();
-
-    emit currentProfileChanged();
-    emit profileModifiedChanged();
-    emit targetWeightChanged();
-
-    uploadCurrentProfile();
-    DIAG_DEBUG(PROFILES, "ProfileManager") << "Created new blank profile:" << title;
+    DIAG_DEBUG(PROFILES, "ProfileManager") << "Created new" << editorType << "profile:" << title;
 }
 
 

@@ -161,10 +161,10 @@ AdvisorNextShot::Plan AdvisorNextShot::plan(const QJsonObject& advice) const
     plan.setup = m_profiles.brewSettingsSnapshot();
     const BrewSettingsValues now = valuesOf(plan.setup);
     BrewSettingsValues next = now;
-    const auto accept = [&next](auto&& set) {
+    const auto accept = [this, &next](auto&& set) {
         BrewSettingsValues candidate = next;
         set(candidate);
-        if (ProfileManager::brewSettingsError(candidate).isEmpty())
+        if (m_profiles.brewSettingsError(candidate).isEmpty())
             next = candidate;
     };
     const auto alreadySet = [&plan](const QString& field, const QVariant& value, const QVariant& advised) {

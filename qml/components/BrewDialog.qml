@@ -31,7 +31,7 @@ DecenzaDialog {
     browserUnloadDirty: visible && (brewSnapshotLoading || hostWritePending || staleBrewSettings
         || JSON.stringify(draftSnapshot()) !== JSON.stringify(_openedDraft)
         || (_lastDialogLoadedProfileFilename.length > 0
-            && _lastDialogLoadedProfileFilename !== _originalProfileFilename))
+            && _lastDialogLoadedProfileFilename !== originalProfileFilename))
     padding: 0
 
     // Announced from onAboutToShow. Don't set 'title' (it creates a built-in
@@ -69,12 +69,10 @@ DecenzaDialog {
     property string _saveRequestId: ""
     property string _saveTarget: ""
     property string _lastDialogLoadedProfileFilename: ""
-    property string _originalProfileFilename: ""
     property var _profileLoadRequests: ({})
     property var _preferenceRequests: ({})
     property var _queuedPreferences: ({})
     property string _preferenceWriteId: ""
-    property string _preferenceWriteName: ""
     property string _pendingRecipeSwitchId: ""
     property var _pendingRecipeSwitches: ({})
     property var _openedDraft: ({})
@@ -356,6 +354,10 @@ DecenzaDialog {
     }
 
     function loadProfileByTitle(title) {
+        // The field re-emits its text on blur, and when a load disables it. Loading the
+        // profile again would drop its unsaved edits and what is dialed.
+        if (hostWritePending || title === (currentProfile.title || ""))
+            return
         var filename = ProfileService.findProfileByTitle(title)
         if (filename.length > 0) {
             const groupBefore = currentProfile.beverageGroup || ""
@@ -407,7 +409,6 @@ DecenzaDialog {
         const queued = Object.assign({}, _queuedPreferences)
         const value = queued[name]
         _preferenceWriteId = id
-        _preferenceWriteName = name
         _preferenceRequests[id] = {name: name, value: value}
         RecipeContext.setPreference(id, name, value, RecipeContext.revision)
     }
@@ -436,7 +437,8 @@ DecenzaDialog {
         target: RecipeContext
         function onStateChanged() { root.flushPreferenceWrites() }
         function onPreferencesChanged() {
-            if (!root.visible)
+            // Disconnected, the preferences read empty: that is not a new dose.
+            if (!root.visible || !RecipeContext.ready)
                 return
             const beanWeight = Number(RecipeContext.preferences.dyeBeanWeight || 0)
             if (beanWeight !== root._observedBeanWeight) {
@@ -458,10 +460,8 @@ DecenzaDialog {
             if (queued[name] === pending.value)
                 delete queued[name]
             root._queuedPreferences = queued
-            if (root._preferenceWriteId === requestId) {
+            if (root._preferenceWriteId === requestId)
                 root._preferenceWriteId = ""
-                root._preferenceWriteName = ""
-            }
             if (!success && root.visible)
                 root.showRecipeError(TranslationManager.translate("brewDialog.preferenceWriteFailed", "Couldn't save this brew setting. Review it and try again."))
             root.flushPreferenceWrites()
@@ -685,7 +685,7 @@ DecenzaDialog {
             width: root._frameWidth
             spacing: 0
 
-        // Header: title + Clear / Cancel / OK, pinned so the actions never scroll off.
+        // Header: title + Clear / Cancel / OK.
         Item {
             Layout.fillWidth: true
             Layout.preferredHeight: Theme.scaled(50)
@@ -1068,7 +1068,7 @@ DecenzaDialog {
                         // Overridden ⟺ Clear would change it.
                         readonly property bool overridden: Math.abs(delta) > 0.1
                         value: displayDelta
-                        from: Theme.cDeltaToDisplay(70 - root.recipeTempBaseline)
+                        from: Theme.cDeltaToDisplay(Math.min(70, root.profileTemperature) - root.recipeTempBaseline)
                         to: Theme.cDeltaToDisplay(100 - root.recipeTempBaseline)
                         stepSize: 1
                         decimals: 0
@@ -1187,8 +1187,7 @@ DecenzaDialog {
                     accessibleName: TranslationManager.translate("brewDialog.getDoseFromScale", "Get dose from scale")
                     primary: true
                     onClicked: {
-                        // Cup tare is 0 here: this button only shows with no cup.
-                        var net = MachineState.scaleWeight - root.scaleVirtualZero - Number(root.preferences.doseCupTareWeight || 0)
+                        var net = MachineState.scaleWeight - root.scaleVirtualZero
                         if (net >= 3) {
                             root.showScaleWarning = false
                             // A measurement never changes the anchor.

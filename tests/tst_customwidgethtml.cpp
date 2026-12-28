@@ -2067,6 +2067,7 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
     for (const QString& name : {QStringLiteral("function seedFromSnapshot("),
                                 QStringLiteral("function showValues("),
                                 QStringLiteral("function showYield("),
+                                QStringLiteral("function loadProfileByTitle("),
                                 QStringLiteral("function draftSnapshot("),
                                 QStringLiteral("function reseedKeepingTyped("),
                                 QStringLiteral("function adoptBag("),
@@ -2088,8 +2089,13 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
     const QJSValue result = engine.evaluate(QString::fromUtf8(R"JS(
         var TranslationManager = { translate: function(key, fallback) { return key; } };
         var SteamService = {state: {controlContextId: "context"}};
-        var RecipeContext = {preferences: {dyeBeanWeight: 18.0}};
+        var RecipeContext = {ready: true, preferences: {dyeBeanWeight: 18.0}};
         var sent = [];
+        var loads = [];
+        var ProfileService = {
+            findProfileByTitle: function(title) { return title.toLowerCase(); },
+            loadProfile: function(filename) { loads.push(filename); return "load-" + loads.length; }
+        };
         var MachineControlService = {
             saveBrewYield: function(revision, mode, value, context) {
                 sent.push([revision, mode, value, context]);
@@ -2115,6 +2121,7 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
             _adoptSnapshot: null, error: "", grindSetting: "", grindRpm: 0, profileTemperature: 84,
             currentProfile: {}, activeRecipe: {}, selectedProfileTitle: "", selectedRecipeName: "",
             preferences: {dyeBeanWeight: 18.0}, _openedDraft: {},
+            hostWritePending: false, _profileLoadRequests: {}, _lastDialogLoadedProfileFilename: "",
             showRecipeError: function(message) { this.error = message; },
             clearRecipeError: function() { this.error = ""; }
         };
@@ -2139,6 +2146,27 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
             RecipeContext.preferences.dyeBeanWeight = 18.4;
             onPreferencesChanged();
             log.push([root.doseValue, root.brewRevision, root.staleBrewSettings]);
+
+            // A web client's preferences read empty while it reconnects.
+            RecipeContext.ready = false;
+            RecipeContext.preferences = {};
+            onPreferencesChanged();
+            RecipeContext.ready = true;
+            RecipeContext.preferences = {dyeBeanWeight: 18.4};
+            root.doseValue = 19.5;
+            onPreferencesChanged();
+            log.push([root.doseValue]);
+            root.doseValue = 18.4;
+
+            // The field re-emits its text on blur: the loaded profile is not loaded again.
+            root.currentProfile = {title: "Londinium"};
+            loadProfileByTitle("Londinium");
+            loadProfileByTitle("Gagne");
+            root.hostWritePending = true;
+            loadProfileByTitle("Gagne");
+            log.push([loads]);
+            root.hostWritePending = false;
+            root.currentProfile = {};
 
             // Failing to save is not a conflict, and the dialog stays usable.
             persistYieldAnchor();
@@ -2203,7 +2231,7 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
     QCOMPARE(result.toString(), QStringLiteral(
         R"({"sent":[["opened","ratio",2.5,"context"],["first","ratio",3,"context"],)"
         R"(["second","ratio",3,"context"],["second","ratio",3,"context"],["third",88,"context"]],)"
-        R"("log":[["second",false,"",3,91],[18.4,"second",false],)"
+        R"("log":[["second",false,"",3,91],[18.4,"second",false],[19.5],[["gagne"]],)"
         R"([false,"brewDialog.recipeUpdateBusy"],[true,"brewDialog.staleBrewSettings",3,"second"],)"
         R"(["third",3,84,null],["none",36],["fourth",true,"brewDialog.staleBrewSettings"],)"
         R"(["live-1",19,88,"9",900,"none",36,false],["live-2",20,84,"9",1200,"none",36,false],)"

@@ -107,7 +107,7 @@ struct ProfileParams {
     // doesn't recompute frames.
     //
     // WHAT IT IS COMPARED AGAINST differs by editor type — see
-    // ProfileManager::uploadProfileFromParams. For D-Flow/A-Flow the baseline is
+    // ProfileEditModel::applyParams. For D-Flow/A-Flow the baseline is
     // ProfileAnalyzer::extractProfileParams(profile), i.e. the frames, because no
     // recipe block is stored and profile.profileParams() is default-constructed.
     // ADVANCED profiles share that path but must keep profile.profileParams():

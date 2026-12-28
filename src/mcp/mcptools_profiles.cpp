@@ -58,7 +58,7 @@ static QString advancedStepsError(const QJsonValue& value)
     return {};
 }
 
-// What ProfileManager::uploadProfile() reads. `notes` alone: it wins over profile_notes.
+// The profile-level fields uploadProfile() accepts from an AI client.
 static QStringList advancedEditKeys()
 {
     return {
@@ -91,12 +91,12 @@ static QStringList editorParamKeys(const QString& editorType)
     return keys;
 }
 
-static QString brewTemperatureError(const QString& key, const QJsonValue& value)
+static QString brewTemperatureError(const ProfileManager& profiles, const QString& key, const QJsonValue& value)
 {
-    if (value.isDouble() && ProfileManager::isBrewTemperatureInRange(value.toDouble()))
+    if (value.isDouble() && profiles.isBrewTemperatureInRange(value.toDouble()))
         return {};
     return QStringLiteral("'%1' must be a number between %2 and %3 °C.")
-        .arg(key).arg(ProfileManager::kMinBrewTemperatureC).arg(ProfileManager::kMaxBrewTemperatureC);
+        .arg(key).arg(profiles.minBrewTemperatureC()).arg(ProfileManager::kMaxBrewTemperatureC);
 }
 
 // Where an edit just uploaded has got to.
@@ -468,7 +468,7 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
                     result["error"] = QStringLiteral("Send 'espressoTemperature' on its own; nothing was changed.");
                     return result;
                 }
-                const QString error = brewTemperatureError(QStringLiteral("espressoTemperature"), raw);
+                const QString error = brewTemperatureError(*profileManager, QStringLiteral("espressoTemperature"), raw);
                 if (!error.isEmpty())
                     return QJsonObject{{"success", false}, {"error", error}};
                 const bool readOnly = profileManager->isCurrentProfileReadOnly();
@@ -498,7 +498,7 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
                 if (remaining.contains("steps"))
                     error = advancedStepsError(remaining.value("steps"));
                 if (error.isEmpty() && remaining.contains("espresso_temperature"))
-                    error = brewTemperatureError(QStringLiteral("espresso_temperature"),
+                    error = brewTemperatureError(*profileManager, QStringLiteral("espresso_temperature"),
                                                  remaining.value("espresso_temperature"));
                 if (!error.isEmpty())
                     return QJsonObject{{"success", false}, {"error", error}};
@@ -856,20 +856,12 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
                 title = "A-Flow / " + title;
             }
 
-            if (editorType == "dflow") {
-                profileManager->createNewDFlowProfile(title);
-            } else if (editorType == "aflow") {
-                profileManager->createNewAFlowProfile(title);
-            } else if (editorType == "pressure") {
-                profileManager->createNewPressureProfile(title);
-            } else if (editorType == "flow") {
-                profileManager->createNewFlowProfile(title);
-            } else if (editorType == "advanced") {
-                profileManager->createNewProfile(title);
-            } else {
+            static const QStringList editorTypes{"dflow", "aflow", "pressure", "flow", "advanced"};
+            if (!editorTypes.contains(editorType)) {
                 result["error"] = "Invalid editorType: " + editorType + ". Must be dflow, aflow, pressure, flow, or advanced.";
                 return result;
             }
+            profileManager->createNewProfile(editorType, title);
 
             result["success"] = true;
             result["message"] = "Profile created: " + title + "."

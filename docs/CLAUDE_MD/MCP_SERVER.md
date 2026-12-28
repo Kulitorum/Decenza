@@ -1233,7 +1233,7 @@ The following QML capabilities do not yet have MCP equivalents. Organized by pri
 
 #### High Priority (needed for initial release)
 
-14. **Profile creation**: `profiles_create` — create a new blank profile with a given editor type and title. Calls `createNewDFlowProfile()`, `createNewPressureProfile()`, `createNewFlowProfile()`, or `createNewProfile()` depending on editor type. Category: settings.
+14. **Profile creation**: `profiles_create` — create a new blank profile with a given editor type and title. Calls `ProfileManager::createNewProfile()`. Category: settings.
 
 15. **Shot management**: Replace `shots_set_feedback` with a broader `shots_update` that accepts any metadata field the QML shot editors can change (enjoyment, notes, dose, bean brand/type, roast level/date, grinder brand/model/burrs/setting, barista, TDS, EY). Add `shots_delete` for deleting individual shots. Category: settings.
 

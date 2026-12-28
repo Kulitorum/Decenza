@@ -703,7 +703,7 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
             || !strictFiniteNumber(fields.value(savesYield ? QStringLiteral("yieldValue")
                                                            : QStringLiteral("valueC")), &value)
             || (savesYield ? !YieldSpec::isSet(yieldMode) || value <= 0
-                           : !ProfileManager::isBrewTemperatureInRange(value))) {
+                           : !profiles->isBrewTemperatureInRange(value))) {
             finish(requestId, operation, false,
                    QStringLiteral("Brew settings are invalid or the machine state changed."));
             return;

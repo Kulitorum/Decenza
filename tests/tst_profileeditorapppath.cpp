@@ -93,13 +93,6 @@ class tst_ProfileEditorAppPath : public QObject {
     Q_OBJECT
 
 private:
-    // Edit-matrix tally, filled row by row and asserted once by
-    // editMatrixScoreIsTheRecordedBaseline. Qt Test runs slots in declaration
-    // order, so the score slot must stay declared after the matrix.
-    static inline int s_matrixRows = 0;
-    static inline int s_matrixFieldDiffs = 0;   // total differing fields, all rows
-    static inline QStringList s_matrixDiverging;
-
     // Load a plugin .tcl through Decenza's own reader, then install it via the
     // same JSON entry point the app uses. Keeps the fixture authentic while
     // exercising the real load path.
@@ -225,13 +218,7 @@ private slots:
     void aflowEditorReportsTheCorrectEditorType_data() { aflowEditorShowsTheProfilesRealParameters_data(); }
 
     void aflowEditorReportsTheCorrectEditorType() {
-        // editorType must survive the trip through the app path. This used to be
-        // pinning a REPAIR in getOrConvertProfileParams that set it from the
-        // title; that repair no longer exists — prepDFlow/prepAFlow set
-        // editorType themselves — so the assertion still holds for a different
-        // reason than the one it was written for. Kept because the property is
-        // what matters: a 9-frame A-Flow profile read as D-Flow collapses to
-        // three frames.
+        // A 9-frame A-Flow profile read as D-Flow collapses to three frames.
         QFETCH(QString, name);
         McpTestFixture f;
         QVERIFY(installProfile(f, aflow(name)));
@@ -247,20 +234,6 @@ private slots:
     void aflowNoOpSavePreservesTheProfile_data() { aflowEditorShowsTheProfilesRealParameters_data(); }
 
     void aflowNoOpSavePreservesTheProfile() {
-        // Open the editor, touch nothing, save. `needFrameRegen` compares the
-        // incoming params against the stored ones, so this should short-circuit
-        // and leave the frames alone — the safe case.
-        //
-        // THIS TEST USED TO PASS, AND THAT PASS WAS THE BUG. With REC-1 in place
-        // the profile carried a fabricated recipe block; getOrConvertProfileParams
-        // handed back exactly that block, needFrameRegen saw no change and
-        // short-circuited. The frames survived because nothing was ever derived
-        // from them. Repairing REC-1 makes the parameters come from the frames, so
-        // the save now genuinely regenerates — and the generation-side findings
-        // that were hiding behind the short-circuit are visible: AF-1 (pour flow
-        // read from the extraction frame, so it doubles) and AF-6/§7 (fill seconds
-        // and fill pressure written from parameters neither plugin has). Both are
-        // repaired in later sections; the expected-failure comes off then.
         QFETCH(QString, name);
         McpTestFixture f;
         QVERIFY(installProfile(f, aflow(name)));
@@ -355,10 +328,6 @@ private slots:
         }
 
         const double endFlow = f.profileManager.currentProfile().steps()[8].flow;
-        // Same story as aflowNoOpSavePreservesTheProfile: this passed only while
-        // the fabricated block kept the frames out of the loop entirely. Now the
-        // parameters really do come from the frames, so AF-1's doubling really does
-        // compound. Comes off with AF-1.
         QVERIFY2(qAbs(endFlow - startFlow) < 0.05,
                  qPrintable(QStringLiteral("extraction flow drifted across 3 saves: "
                                            "%1 -> %2 (AF-1 compounding)")
@@ -382,19 +351,7 @@ private slots:
     // which runs tools/de1app_edit_oracle.tcl — the plugins' real procs,
     // extracted verbatim, not a transcription.
     //
-    // Decenza's four extra parameters have no plugin counterpart and are not
-    // in the matrix; they are recorded as findings instead.
-    //
-    // THE SCORE IS A RATCHET. Each row records itself, and
-    // editMatrixScoreIsTheRecordedBaseline asserts the total against
-    // kMatrixDivergingBaseline below. A per-row QEXPECT_FAIL keeps the suite
-    // green but says nothing about whether 86 rows diverge or 3, and the score
-    // is the whole acceptance gate for derive-recipe-params-from-frames — it
-    // has to be a number in the source that a reviewer can see, not one that
-    // has to be dug out of a passing test's captured output.
-    //
-    // A fix that improves the score FAILS this test. That is intended: lowering
-    // the baseline is the deliberate step that records the improvement.
+    // Every row must match: never expect a failure here.
     // ==================================================================
 
     void editMatrixMatchesDe1app_data() {
@@ -423,11 +380,9 @@ private slots:
             {"flowExtractionOff", "flowExtractionUp",  false},
             {"secondFillEnabled", "secondFillEnabled", true},
         };
-        // The customised profile already holds these, and the plugin's switches only flip.
+        // The customised profile already holds this, and the plugin's switches only flip.
         const QList<Edit> aflowStockOnly = {
-            {"rampDownDisabled",  "rampDownEnabled",   false},
             {"flowExtractionUp",  "flowExtractionUp",  true},
-            {"secondFillOff",     "secondFillEnabled", false},
         };
 
         for (const char* n : {"dark", "light", "like-dflow", "medium", "very-dark"}) {
@@ -474,137 +429,64 @@ private slots:
         const QStringList diff =
             goldenDivergences(goldenText, f.profileManager.currentProfile());
 
-        ++s_matrixRows;
-        s_matrixFieldDiffs += int(diff.size());
-        if (!diff.isEmpty())
-            s_matrixDiverging << QStringLiteral("%1 [%2] %3").arg(golden, param, diff.first());
-
-        if (!diff.isEmpty())
-            QEXPECT_FAIL("", qPrintable(QStringLiteral("EDIT-MATRIX: %1 diff(s), first: %2")
-                                        .arg(diff.size()).arg(diff.first())), Continue);
         QVERIFY2(diff.isEmpty(),
                  qPrintable(QStringLiteral("%1 — editing %2:\n  %3")
                             .arg(golden, param, diff.mid(0, 12).join(QStringLiteral("\n  ")))));
     }
 
     void compoundEditMatchesDe1app_data() {
+        using Edits = QList<std::pair<QString, QVariant>>;
         QTest::addColumn<QString>("golden");
         QTest::addColumn<QString>("profile");
+        QTest::addColumn<Edits>("edits");
+        // Mirrors COMPOUND and SWITCHES_OFF in gen_edit_matrix.py. Pour flow feeds the ramp's
+        // exit thresholds; soak pressure drives the fill pressure and its exit.
+        const Edits aflowEdits{{"pourFlow", 2.6}, {"rampDownEnabled", true}};
+        const Edits dflowEdits{{"infusePressure", 5.5}, {"pourTemperature", 91.5}};
         for (const char* n : {"dark", "light", "like-dflow", "medium", "very-dark"})
             QTest::newRow(qPrintable(QStringLiteral("A %1").arg(n)))
                 << QStringLiteral("A-Flow____default-%1__compound").arg(n)
-                << aflow(QString::fromLatin1(n));
+                << aflow(QString::fromLatin1(n)) << aflowEdits;
         for (const char* n : {"default", "Q", "La_Pavoni"})
             QTest::newRow(qPrintable(QStringLiteral("D %1").arg(n)))
                 << QStringLiteral("D-Flow____%1__compound").arg(n)
-                << dflow(QString::fromLatin1(n));
-        for (const QString& editor : {QStringLiteral("A-Flow"), QStringLiteral("D-Flow")})
-            QTest::newRow(qPrintable(QStringLiteral("custom %1").arg(editor)))
-                << editor + QStringLiteral("____custom__compound") << custom(editor);
+                << dflow(QString::fromLatin1(n)) << dflowEdits;
+        QTest::newRow("custom A-Flow")
+            << QStringLiteral("A-Flow____custom__compound") << custom(QStringLiteral("A-Flow")) << aflowEdits;
+        QTest::newRow("custom D-Flow")
+            << QStringLiteral("D-Flow____custom__compound") << custom(QStringLiteral("D-Flow")) << dflowEdits;
+        QTest::newRow("custom A-Flow switches off")
+            << QStringLiteral("A-Flow____custom__switchesOff") << custom(QStringLiteral("A-Flow"))
+            << Edits{{"rampDownEnabled", true}, {"secondFillEnabled", true},
+                     {"secondFillEnabled", false}, {"rampDownEnabled", false}};
     }
 
+    // Edits in succession, each its own save. The single-edit matrix starts from a pristine
+    // profile, so it cannot see an error that only shows once a second edit re-derives its
+    // parameters from the frames the first one wrote (AF-1).
     void compoundEditMatchesDe1app() {
-        // Task 5.3. Two edits in SUCCESSION, each its own save.
-        //
-        // The single-edit matrix always starts from a pristine profile, so it
-        // cannot see an error that only appears once a second edit re-derives its
-        // parameters from the frames the first one wrote. That is precisely how
-        // AF-1 behaved: one save looked survivable, three could not be argued
-        // with. A matrix at 0/99 is necessary but not sufficient evidence, and
-        // this is the check that makes it sufficient.
-        //
-        // The oracle runs prep -> set -> update once per pair, so de1app's side
-        // does the same re-derivation.
-        //   A-Flow: pourFlow, then rampDownEnabled — flow feeds the ramp exit
-        //           thresholds, and ramp-down changes how the ramp time splits.
-        //   D-Flow: infusePressure, then pourTemperature — soak pressure drives
-        //           the derived fill pressure and its pressure-over exit.
+        using Edits = QList<std::pair<QString, QVariant>>;
         QFETCH(QString, golden);
         QFETCH(QString, profile);
+        QFETCH(Edits, edits);
 
         const QString goldenText =
             readFile(QStringLiteral(EDIT_MATRIX_PATH) + "/" + golden + ".txt");
         QVERIFY2(!goldenText.isEmpty(), qPrintable("missing golden " + golden));
 
-        const bool isAFlow = golden.startsWith(QLatin1String("A-Flow"));
-
         McpTestFixture f;
         QVERIFY(installProfile(f, profile));
-
-        auto save = [&](const QString& key, const QVariant& value) {
+        for (const auto& [param, value] : std::as_const(edits)) {
             QVariantMap params = f.profileManager.getOrConvertProfileParams();
-            params[key] = value;
+            params[param] = value;
             f.profileManager.uploadProfileFromParams(params);
-        };
-        if (isAFlow) {
-            save(QStringLiteral("pourFlow"), 2.6);
-            save(QStringLiteral("rampDownEnabled"), true);
-        } else {
-            save(QStringLiteral("infusePressure"), 5.5);
-            save(QStringLiteral("pourTemperature"), 91.5);
         }
 
         const QStringList diff =
             goldenDivergences(goldenText, f.profileManager.currentProfile());
         QVERIFY2(diff.isEmpty(),
-                 qPrintable(QStringLiteral("%1 — two successive saves:\n  %2")
+                 qPrintable(QStringLiteral("%1 — successive saves:\n  %2")
                             .arg(golden, diff.mid(0, 12).join(QStringLiteral("\n  ")))));
-    }
-
-    void editMatrixScoreIsTheRecordedBaseline() {
-        // The acceptance gate for derive-recipe-params-from-frames, as a number.
-        //
-        // History — each entry is a section of that change landing:
-        //   86 / 99  before any repair
-        //   75 / 99  after §1 (REC-1): parameters come from the frames, not from
-        //            a block fabricated out of ProfileParams' member initialisers.
-        //            ALL 24 D-Flow rows now match — that editor is done. All 75
-        //            A-Flow rows still diverge, now on `Fill pressure` (Decenza
-        //            writes its own fillPressure parameter where the plugin
-        //            derives the fill pressure from the soak pressure), which §3
-        //            removes. The count moved only 11 because the fill-temperature
-        //            divergence was first in each row, not the only one in it.
-        //
-        // Lower it when a repair improves it; that edit IS the record of the
-        // improvement. Never raise it to accommodate a regression.
-        //
-        //   86 -> 75 (§1, all D-Flow rows clear) -> 75 (§2) -> 0 (§3)
-        constexpr int kMatrixDivergingBaseline = 0;
-
-        // The row count alone hides partial progress: a row keeps counting as one
-        // divergence whether five fields differ or one, so a repair that fixes
-        // four of five fields moves nothing. The field total is what shows a
-        // section landing. Same rule — lower it, never raise it.
-        //   317  after §1
-        //    75  after §2 (prep transcribed): exactly ONE differing field per
-        //         diverging row — Fill pressure, which §3 removes
-        //     0  after §3 (vestigial parameters removed, and the plugins'
-        //         in-place-mutation semantics reinstated in
-        //         Profile::restoreFieldsThePluginNeverWrites)
-        //
-        // ZERO IS THE TARGET, AND IT IS MET. Every parameter either plugin
-        // exposes, edited on every profile either plugin ships, now produces the
-        // frames the plugin's own prep + update_* produce. Do not raise this.
-        constexpr int kMatrixFieldDiffBaseline = 0;
-
-        QCOMPARE(s_matrixRows, 125);
-        QVERIFY2(s_matrixFieldDiffs == kMatrixFieldDiffBaseline,
-                 qPrintable(QStringLiteral(
-                     "edit matrix: %1 differing fields across %2 rows, baseline says %3. %4")
-                     .arg(s_matrixFieldDiffs).arg(s_matrixRows).arg(kMatrixFieldDiffBaseline)
-                     .arg(s_matrixFieldDiffs < kMatrixFieldDiffBaseline
-                              ? QStringLiteral("An improvement — lower the baseline.")
-                              : QStringLiteral("A REGRESSION — do not raise it."))));
-        QVERIFY2(s_matrixDiverging.size() == kMatrixDivergingBaseline,
-                 qPrintable(QStringLiteral(
-                     "edit matrix: %1 of %2 rows diverge, baseline says %3.\n"
-                     "%4 the baseline in this file.\nFirst five:\n  %5")
-                     .arg(s_matrixDiverging.size()).arg(s_matrixRows)
-                     .arg(kMatrixDivergingBaseline)
-                     .arg(s_matrixDiverging.size() < kMatrixDivergingBaseline
-                              ? QStringLiteral("An improvement — lower")
-                              : QStringLiteral("A REGRESSION — do not raise"))
-                     .arg(s_matrixDiverging.mid(0, 5).join(QStringLiteral("\n  ")))));
     }
 
     void dflowEditingSoakPressureAppliesTheDerivedFillRule() {

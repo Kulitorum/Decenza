@@ -802,9 +802,9 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 respond(QJsonObject{{"error", "'clearBrewOverrides' must be true or false."}});
                 return;
             }
-            if (setBrewTemp && !ProfileManager::isBrewTemperatureInRange(args.value("espressoTemperature").toDouble())) {
+            if (setBrewTemp && !profileManager->isBrewTemperatureInRange(args.value("espressoTemperature").toDouble())) {
                 respond(QJsonObject{{"error", QStringLiteral("'espressoTemperature' must be between %1 and %2 °C, the Brew Settings range.")
-                                                  .arg(ProfileManager::kMinBrewTemperatureC).arg(ProfileManager::kMaxBrewTemperatureC)}});
+                                                  .arg(profileManager->minBrewTemperatureC()).arg(ProfileManager::kMaxBrewTemperatureC)}});
                 return;
             }
             // Clear restores the recipe's yield; before its row loads (startup

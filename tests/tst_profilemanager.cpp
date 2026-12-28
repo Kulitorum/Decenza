@@ -1131,8 +1131,7 @@ private slots:
             "uploadCurrentProfile", "uploadProfileFromParams", "deleteProfile",
             "profileExists", "findProfileByTitle", "getProfileByFilename",
             "getCurrentProfile", "markProfileClean", "titleToFilename",
-            "getOrConvertProfileParams", "createNewDFlowProfile", "createNewAFlowProfile",
-            "createNewPressureProfile", "createNewFlowProfile", "createNewProfile",
+            "getOrConvertProfileParams", "createNewProfile",
             "loadProfileFromJson", "refreshProfiles",
             "addFrame", "deleteFrame", "moveFrameUp", "moveFrameDown",
             "duplicateFrame", "setFrameProperty", "getFrameAt", "frameCount",
@@ -3351,6 +3350,24 @@ private slots:
         QVERIFY(f.profileManager.brewSettingsSnapshot().revision != before.revision);
     }
 
+    // A tea profile's own temperature is below the range the dial offers.
+    void brewSettingsAcceptALowTemperatureProfile() {
+        McpTestFixture f;
+        loadDFlowProfile(f, "D-Flow / Sencha", 36.0, 60.0);
+        BrewSettingsValues values;
+        values.doseG = 5.0;
+        values.yieldMode = YieldSpec::modeAbsolute();
+        values.yieldValue = 40.0;
+        values.temperatureC = 60.0;
+        const auto status = [&] {
+            return f.profileManager.applyBrewSettings(
+                f.profileManager.brewSettingsSnapshot().revision, values).status;
+        };
+        QCOMPARE(status(), BrewSettingsApplyStatus::Applied);
+        values.temperatureC = 59.0;
+        QCOMPARE(status(), BrewSettingsApplyStatus::Invalid);
+    }
+
     void guardedBrewSettingsApplyRejectsStaleAndInvalidWithoutMutation() {
         McpTestFixture f;
         loadDFlowProfile(f);
@@ -3611,52 +3628,30 @@ private slots:
 
     // === Profile creation factories ===
 
-    void createNewDFlowProfileSetsEditorType() {
+    void createNewProfileOpensInItsOwnEditor_data() {
+        QTest::addColumn<QString>("editorType");
+        QTest::addColumn<QString>("title");
+        // The title picks the D-Flow and A-Flow editors.
+        QTest::newRow("dflow") << "dflow" << "D-Flow / Custom";
+        QTest::newRow("aflow") << "aflow" << "A-Flow / Custom";
+        QTest::newRow("pressure") << "pressure" << "My Pressure";
+        QTest::newRow("flow") << "flow" << "My Flow";
+        QTest::newRow("advanced") << "advanced" << "Blank Profile";
+    }
+
+    void createNewProfileOpensInItsOwnEditor() {
+        QFETCH(QString, editorType);
+        QFETCH(QString, title);
         McpTestFixture f;
         const quint64 generation = f.profileManager.brewLoadGeneration();
-        // Title must start with "D-Flow" for currentEditorType() title-based detection
-        f.profileManager.createNewDFlowProfile("D-Flow / Custom");
+        f.profileManager.createNewProfile(editorType, title);
 
         // Clears the overrides, so the bag's saved yield must be restored.
         QVERIFY(f.profileManager.brewLoadGeneration() != generation);
-        QCOMPARE(f.profileManager.currentEditorType(), "dflow");
+        QCOMPARE(f.profileManager.currentEditorType(), editorType);
+        QCOMPARE(f.profileManager.currentProfileName(), "*" + title);
         QVERIFY(f.profileManager.isProfileModified());
         QVERIFY(f.profileManager.frameCount() > 0);
-    }
-
-    void createNewAFlowProfileSetsEditorType() {
-        McpTestFixture f;
-        // Title must start with "A-Flow" for currentEditorType() title-based detection
-        f.profileManager.createNewAFlowProfile("A-Flow / Custom");
-
-        QCOMPARE(f.profileManager.currentEditorType(), "aflow");
-    }
-
-    void createNewPressureProfileSetsEditorType() {
-        McpTestFixture f;
-        f.profileManager.createNewPressureProfile("My Pressure");
-
-        QCOMPARE(f.profileManager.currentEditorType(), "pressure");
-    }
-
-    void createNewFlowProfileSetsEditorType() {
-        McpTestFixture f;
-        f.profileManager.createNewFlowProfile("My Flow");
-
-        QCOMPARE(f.profileManager.currentEditorType(), "flow");
-    }
-
-    void createNewProfileCreatesBlankAdvanced() {
-        McpTestFixture f;
-        const quint64 generation = f.profileManager.brewLoadGeneration();
-        f.profileManager.createNewProfile("Blank Profile");
-
-        QVERIFY(f.profileManager.brewLoadGeneration() != generation);
-        QCOMPARE(f.profileManager.frameCount(), 1);
-        QCOMPARE(f.profileManager.currentProfileName(), "*Blank Profile");
-        QVERIFY(f.profileManager.isProfileModified());
-        // Not a D-Flow/A-Flow title → advanced editor
-        QCOMPARE(f.profileManager.currentEditorType(), "advanced");
     }
 
     // === Signal precision ===
@@ -5174,31 +5169,31 @@ private slots:
         QCOMPARE(params["pourPressure"].toDouble(), 8.5);
     }
 
-    void getOrConvertProfileParamsPressureReturnsScalarFields() {
-        McpTestFixture f;
-        f.profileManager.createNewPressureProfile("My Pressure");
-
-        QVariantMap params = f.profileManager.getOrConvertProfileParams();
-
-        QCOMPARE(params["editorType"].toString(), "pressure");
-        // Should come from scalar fields, not stored profile params
-        QVERIFY(params["targetWeight"].toDouble() > 0);
-        QVERIFY(params["fillTemperature"].toDouble() > 0);
+    void newSimpleProfileKeepsItsStepsOnTheFirstEdit_data() {
+        QTest::addColumn<QString>("editorType");
+        QTest::newRow("pressure") << "pressure";
+        QTest::newRow("flow") << "flow";
     }
 
-    void getOrConvertProfileParamsFlowReturnsScalarFields() {
+    // profiles_create, then a profiles_edit_params that touches one unrelated field.
+    void newSimpleProfileKeepsItsStepsOnTheFirstEdit() {
+        QFETCH(QString, editorType);
         McpTestFixture f;
-        f.profileManager.createNewFlowProfile("My Flow");
+        f.profileManager.createNewProfile(editorType, "New");
+        const QVariantList steps = f.profileManager.getCurrentProfile()["steps"].toList();
 
         QVariantMap params = f.profileManager.getOrConvertProfileParams();
+        QCOMPARE(params["editorType"].toString(), editorType);
+        params["targetWeight"] = 41.0;
+        f.profileManager.uploadProfileFromParams(params);
 
-        QCOMPARE(params["editorType"].toString(), "flow");
-        QVERIFY(params["targetWeight"].toDouble() > 0);
+        QCOMPARE(f.profileManager.profileTargetWeight(), 41.0);
+        QCOMPARE(f.profileManager.getCurrentProfile()["steps"].toList(), steps);
     }
 
     void getOrConvertProfileParamsAdvancedReturnsDefaults() {
         McpTestFixture f;
-        f.profileManager.createNewProfile("Advanced Profile");
+        f.profileManager.createNewProfile("advanced", "Advanced Profile");
 
         QVariantMap params = f.profileManager.getOrConvertProfileParams();
 
@@ -5261,7 +5256,7 @@ private slots:
     void uploadProfileFromParamsSimpleProfileUsesScalarPath() {
         // Pressure profiles (settings_2a) should use the simple path
         McpTestFixture f;
-        f.profileManager.createNewPressureProfile("My Pressure");
+        f.profileManager.createNewProfile("pressure", "My Pressure");
         QCOMPARE(f.profileManager.currentEditorType(), "pressure");
 
         QVariantMap params;

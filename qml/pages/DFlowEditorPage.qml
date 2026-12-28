@@ -33,7 +33,7 @@ ParamsProfileEditorPage {
 
         if (name === "pre fill") return "infuse"  // Pre Fill workaround frame
         if (name.indexOf("fill") !== -1 && name.indexOf("2nd") === -1) return "infuse"
-        if (name.indexOf("infuse") !== -1 || name.indexOf("preinfuse") !== -1) return "infuse"
+        if (name.indexOf("infuse") !== -1) return "infuse"
         if (name.indexOf("2nd fill") !== -1) return "aflowToggles"
         if (name.indexOf("pause") !== -1) return "aflowToggles"
         if (name.indexOf("ramp") !== -1 || name.indexOf("transition") !== -1) return "pour"

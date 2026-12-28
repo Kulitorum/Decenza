@@ -12,11 +12,11 @@ An editor edit that rebuilds the frames SHALL set a D-Flow profile's brew temper
 - **THEN** its brew temperature is still 95
 
 #### Scenario: Editing a step of an advanced profile
-- **WHEN** any step of a profile is changed in the step editor
+- **WHEN** any step of a profile is changed, in the step editor or by an AI client
 - **THEN** the profile's brew temperature is its first step's, as in de1app's step editor
 
 ### Requirement: An edit keeps everything the plugin does not write
-A D-Flow or A-Flow edit SHALL keep each step's name, popup message, exit condition, pump, transition, sensor and limiter range, and every other field the plugin's `update_*` does not assign. The parity suite SHALL compare every step field and the brew temperature on customised profiles as well as stock ones.
+A D-Flow or A-Flow edit SHALL keep each step's name, popup message, exit condition, pump, transition, sensor and limiter range, and every other field the plugin's `update_*` does not assign. The parity suite SHALL compare every step field that is brewed or shown, and the brew temperature, on customised profiles as well as stock ones.
 
 #### Scenario: Customised fill step
 - **WHEN** a D-Flow profile's fill step was renamed and its exit condition turned off, and its pour flow is then changed

@@ -240,13 +240,14 @@ public:
     // a transport guard must combine this revision with its recipe snapshot.
     BrewSettingsSnapshot brewSettingsSnapshot() const;
     // Why applyBrewSettings() would refuse these values as Invalid; empty when it would not.
-    static QString brewSettingsError(const BrewSettingsValues& values);
+    QString brewSettingsError(const BrewSettingsValues& values) const;
     BrewSettingsApplyResult applyBrewSettings(const QString& expectedRevision,
                                               const BrewSettingsValues& values);
-    // The Brew Settings temperature range; MCP writes are held to it too.
-    static constexpr double kMinBrewTemperatureC = 70.0;
+    // The Brew Settings temperature range; MCP writes are held to it too. It reaches down
+    // to the loaded profile's own temperature: a tea profile can brew at 60 °C.
     static constexpr double kMaxBrewTemperatureC = 100.0;
-    static bool isBrewTemperatureInRange(double c) { return c >= kMinBrewTemperatureC && c <= kMaxBrewTemperatureC; }
+    double minBrewTemperatureC() const { return qMin(70.0, m_currentProfile.espressoTemperature()); }
+    bool isBrewTemperatureInRange(double c) const { return c >= minBrewTemperatureC() && c <= kMaxBrewTemperatureC; }
     // What the next shot brews at: the temperature override, except on a
     // cleaning/descale/calibrate profile, which never uses brew overrides.
     double getGroupTemperature() const;
@@ -463,11 +464,8 @@ public:
     // === Profile editing ===
     Q_INVOKABLE void uploadProfileFromParams(const QVariantMap& profileParams);
     Q_INVOKABLE QVariantMap getOrConvertProfileParams();
-    Q_INVOKABLE void createNewDFlowProfile(const QString& title = "New D-Flow Profile");
-    Q_INVOKABLE void createNewAFlowProfile(const QString& title = "New A-Flow Profile");
-    Q_INVOKABLE void createNewPressureProfile(const QString& title = "New Pressure Profile");
-    Q_INVOKABLE void createNewFlowProfile(const QString& title = "New Flow Profile");
-    Q_INVOKABLE void createNewProfile(const QString& title = "New Profile");
+    // `editorType` as currentEditorType() spells it.
+    Q_INVOKABLE void createNewProfile(const QString& editorType, const QString& title);
 
     // === Frame operations (advanced editor) ===
     Q_INVOKABLE void addFrame(int afterIndex = -1);
@@ -629,8 +627,7 @@ private:
     // The non-consuming half of the four-step profile lookup: SAF storage, user
     // folder, downloaded folder, `:/profiles`. Returns an invalid Profile when
     // the filename is in none of them. loadProfile() keeps its own walk: it
-    // CONSUMES m_profileJsonCache with take() and tracks an Origin, neither of
-    // which a read-only query wants.
+    // CONSUMES m_profileJsonCache with take(), which a read-only query must not.
     Profile loadProfileByFilename(const QString& filename, bool* found = nullptr) const;
     bool persistUserProfile(const QString& filename, const Profile& profile);
     bool filenameTaken(const QString& filename) const;
@@ -669,7 +666,6 @@ private:
     void applyRecommendedDoseIfProfileOwnsIt();
     void ensureProfileFolders();
 
-    void createNewProfileWithEditorType(EditorType type, const QString& title);
     QString profilesPath() const;
     QString userProfilesPath() const;
     QString downloadedProfilesPath() const;

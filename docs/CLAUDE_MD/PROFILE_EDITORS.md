@@ -95,8 +95,7 @@ class of bug, so they are named here together.
    "established". That rule was not enough: the five A-Flow built-ins complied with it and still
    shipped byte-identical 88 °C / 20 s / 9 bar blocks against frames saying 93–95 / 6–60 / 9–10,
    because their parameters had been established at some point in the past and then drifted. A
-   cache no reader trusts still goes stale, so **nothing writes one now**, and a stored block is
-   removed on sight by a write-back in `loadProfile` (2.0.1 also stripped every saved profile once).
+   cache no reader trusts still goes stale, so **nothing writes one now**.
 
    Three consequences worth knowing:
    - `recipe` **stays listed in `kKnownProfileKeys`** even though nothing reads or writes it. That
@@ -131,7 +130,7 @@ how the plugins express a disabled step everywhere else.
 **The brew temperature differs too.** Every `update_D-Flow` sets `espresso_temperature` to the fill
 temperature (`plugin.tcl:334`); `update_A-Flow` never writes it. `regenerateFromParams()` does the same.
 de1app's step editor sets it to the first step's on any step edit (`vars.tcl:2696`), as does
-`ProfileManager::uploadProfile()`.
+`ProfileEditModel::applyFields()`, which the step editor and MCP share.
 
 ### The gates
 
@@ -141,8 +140,8 @@ fixtures.
 
 | Gate | Question | Standing |
 |---|---|---|
-| **Edit matrix** (`editMatrixMatchesDe1app`) | every plugin parameter × every stock profile, one edit, through `ProfileManager` | 0 divergences / 99 |
-| **Compound edit** (`compoundEditMatchesDe1app`) | two successive saves, so the second `prep` re-derives from what the first wrote | 8 / 8 |
+| **Edit matrix** (`editMatrixMatchesDe1app`) | every plugin parameter × every stock profile and one customised one per editor, one edit, through `ProfileManager` | 0 divergences / 115 |
+| **Compound edit** (`compoundEditMatchesDe1app`) | successive saves, so the second `prep` re-derives from what the first wrote | 11 / 11 |
 | **Byte parity** (`everyDe1appProfilePacksIdentically`, `everyDe1appProfileSurvivesASaveCycle`) | do all 89 de1app stock profiles reach the machine as identical bytes, on load and after a save | 89 / 89, nothing excluded |
 
 The last one is the regression guard for everything **outside** the D-Flow and A-Flow editors: ~80 of
@@ -334,7 +333,7 @@ Pour is always flow-driven with a pressure limit (matching de1app D-Flow/A-Flow 
 
 **Decenza uses a regenerative model**: `ProfileGenerator` builds all frames from scratch using profile parameters. For D-Flow and A-Flow, `Profile::restoreFieldsThePluginNeverWrites()` then keeps every field the plugin doesn't write from the old frame of the same role.
 
-**Metadata-only optimization**: When only non-frame-affecting params change (`targetWeight`, `targetVolume`, `dose`), frame regeneration is skipped entirely. This matches de1app where changing `final_desired_shot_weight` doesn't call `update_D-Flow` / `update_A-Flow`. Implemented in `MainController::uploadProfileFromParams()` via `ProfileParams::frameAffectingFieldsEqual()`.
+**Metadata-only optimization**: When only non-frame-affecting params change (`targetWeight`, `targetVolume`, `dose`), frame regeneration is skipped entirely. This matches de1app where changing `final_desired_shot_weight` doesn't call `update_D-Flow` / `update_A-Flow`. Implemented in `ProfileEditModel::applyParams()` via `ProfileParams::frameAffectingFieldsEqual()`.
 
 **Preinfuse frame count**: The BLE header's `NumberOfPreinfuseFrames` byte tells the DE1 firmware where preinfusion ends and extraction begins, affecting PID tuning. De1app stores this as `final_desired_shot_volume_advanced_count_start` in the profile TCL.
 
