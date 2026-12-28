@@ -118,6 +118,9 @@ private slots:
         QCOMPARE(p["duration"].toInt(), 40);   // unchanged
         QCOMPARE(p["flow"].toInt(), 120);      // unchanged (1.2 mL/s)
         QCOMPARE(p["name"].toString(), QString("Edit"));
+
+        QVERIFY(call("steam_pitcher", {{"action", "update"}, {"index", idx}, {"temperatureC", 255}}).contains("error"));
+        QCOMPARE(m_settings.brew()->getSteamPitcherPreset(idx)["temperature"].toDouble(), 150.0);
     }
 
     // What SELECT still owns here is the access boundary and the index it
@@ -275,6 +278,9 @@ private slots:
         QCOMPARE(p["temperature"].toDouble(), 90.0);
         QCOMPARE(p["volume"].toInt(), 250);    // unchanged
         QCOMPARE(p["flowRate"].toInt(), 30);   // unchanged (3.0 mL/s)
+
+        QVERIFY(call("water_vessel", {{"action", "update"}, {"index", idx}, {"temperatureC", 110}}).contains("error"));
+        QCOMPARE(m_settings.brew()->getWaterVesselPreset(idx)["temperature"].toDouble(), 90.0);
     }
 
     void waterSelectAppliesToActive() {

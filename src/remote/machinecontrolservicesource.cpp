@@ -19,7 +19,7 @@
 #include "machinecontrolespressopolicy.h"
 #include "machine/machinestate.h"
 #include "models/shotdatamodel.h"
-#include "profile/brewtemperature.h"
+#include "profile/temperatureranges.h"
 #include "screensaver/screensavervideomanager.h"
 
 #include <QMetaType>

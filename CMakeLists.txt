@@ -1243,7 +1243,7 @@ set(HEADERS
     src/profile/beveragetype.h
     src/profile/profiledialintext.h
     src/profile/profileframe.h
-    src/profile/brewtemperature.h
+    src/profile/temperatureranges.h
     src/profile/profileconverter.h
     src/profile/profileimporter.h
     src/profile/profilesavehelper.h

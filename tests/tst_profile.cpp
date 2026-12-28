@@ -18,6 +18,11 @@ class tst_Profile : public QObject {
     Q_OBJECT
 
 private:
+    // The block older versions stored beside the frames.
+    static QJsonObject recipeBlock(const ProfileParams& params) {
+        return QJsonObject::fromVariantMap(params.toVariantMap());
+    }
+
     // Build a minimal advanced profile JSON object
     static QJsonObject makeAdvancedProfileJson(const QString& title = "Test Profile") {
         QJsonObject obj;
@@ -447,7 +452,7 @@ private slots:
         QJsonObject obj = makeAdvancedProfileJson("A-Flow Medium Roast");
         obj["is_recipe_mode"] = true;
         // Remove editorType from recipe JSON to trigger title-based inference
-        QJsonObject recipeJson = ProfileParams().toJson();
+        QJsonObject recipeJson = recipeBlock({});
         recipeJson.remove("editorType");
         obj["recipe"] = recipeJson;
 
@@ -461,7 +466,7 @@ private slots:
     void editorTypeInferenceDFlowDefault() {
         QJsonObject obj = makeAdvancedProfileJson("D-Flow Default");
         obj["is_recipe_mode"] = true;
-        obj["recipe"] = ProfileParams().toJson();
+        obj["recipe"] = recipeBlock({});
 
         Profile p = Profile::fromJson(QJsonDocument(obj));
         QCOMPARE(p.editorType(), QString("dflow"));
@@ -472,7 +477,7 @@ private slots:
         obj["title"] = "My Pressure Profile";
         obj["legacy_profile_type"] = "settings_2a";
         obj["is_recipe_mode"] = true;  // Legacy flag — overridden by profileType
-        obj["recipe"] = ProfileParams().toJson();
+        obj["recipe"] = recipeBlock({});
         obj["steps"] = QJsonArray();  // Empty, will be generated
 
         Profile p = Profile::fromJson(QJsonDocument(obj));
@@ -484,7 +489,7 @@ private slots:
     void editorTypeChangesWithTitle() {
         // D-Flow profile renamed → becomes advanced (matches de1app behavior)
         QJsonObject obj = makeAdvancedProfileJson("My Morning Shot");
-        obj["recipe"] = ProfileParams().toJson();
+        obj["recipe"] = recipeBlock({});
 
         Profile p = Profile::fromJson(QJsonDocument(obj));
         QCOMPARE(p.editorType(), QString("advanced"));  // No D-Flow title → advanced
@@ -495,7 +500,7 @@ private slots:
     void editorTypeRoundTrip() {
         // D-Flow title → dflow, round-trip preserves it (title preserved)
         QJsonObject obj = makeAdvancedProfileJson("D-Flow Test");
-        obj["recipe"] = ProfileParams().toJson();
+        obj["recipe"] = recipeBlock({});
 
         Profile p1 = Profile::fromJson(QJsonDocument(obj));
         QCOMPARE(p1.editorType(), QString("dflow"));
@@ -729,7 +734,7 @@ private slots:
         // The recipe's editorType should be respected (unusual but valid)
         QJsonObject obj = makeAdvancedProfileJson("Pressure Profile");
         obj["is_recipe_mode"] = true;
-        QJsonObject recipeJson = ProfileParams().toJson();
+        QJsonObject recipeJson = recipeBlock({});
         recipeJson["editorType"] = "pressure";
         obj["recipe"] = recipeJson;
 
@@ -794,7 +799,7 @@ private slots:
         // A D-Flow profile's toJson() must include "title" starting with "D-Flow"
         // so consumers can derive editorType without is_recipe_mode
         QJsonObject obj = makeAdvancedProfileJson("D-Flow / Test");
-        obj["recipe"] = ProfileParams().toJson();
+        obj["recipe"] = recipeBlock({});
         Profile p = Profile::fromJson(QJsonDocument(obj));
 
         QJsonDocument doc = p.toJson();
@@ -870,7 +875,7 @@ private slots:
     void regenerateFromParamsDFlowRegenerates() {
         // D-Flow profile with profile params should regenerate frames
         QJsonObject obj = makeAdvancedProfileJson("D-Flow Test");
-        QJsonObject recipeJson = ProfileParams().toJson();
+        QJsonObject recipeJson = recipeBlock({});
         recipeJson["editorType"] = "dflow";
         obj["recipe"] = recipeJson;
 
@@ -907,7 +912,7 @@ private slots:
         // because the assertion below failed against the untouched original frame.
         QJsonObject obj = makeAdvancedProfileJson("Pressure Regenerate Test");
         obj["legacy_profile_type"] = "settings_2a";
-        QJsonObject recipeJson = ProfileParams().toJson();
+        QJsonObject recipeJson = recipeBlock({});
         recipeJson["editorType"] = "pressure";
         obj["recipe"] = recipeJson;
 

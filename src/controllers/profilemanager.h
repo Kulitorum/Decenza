@@ -497,6 +497,8 @@ public slots:
     void uploadCurrentProfileOnConnect();
     Q_INVOKABLE void uploadProfile(const QVariantMap& profileData);
     Q_INVOKABLE bool saveProfile(const QString& filename);
+    // Save As may replace the loaded profile's own file, and no other.
+    bool canSaveAs(const QString& filename) const;
     Q_INVOKABLE bool saveProfileAs(const QString& filename, const QString& title);
     QVariantMap editorProfileDetail(const QString& sourceFilename) const;
     QVariantMap commitEditorDraft(const QString& sourceFilename, const QVariantMap& draft,

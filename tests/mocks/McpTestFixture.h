@@ -189,7 +189,7 @@ inline void loadDFlowProfile(McpTestFixture& f, const QString& title = "D-Flow /
     params.fillTemperature = temp;
     params.pourTemperature = temp;
     params.pourFlow = 2.0;
-    json["recipe"] = params.toJson();
+    json["recipe"] = QJsonObject::fromVariantMap(params.toVariantMap());
 
     QJsonArray steps;
     QJsonObject frame1;

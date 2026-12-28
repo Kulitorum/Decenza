@@ -17,7 +17,8 @@ starting it and without editing the profile.
   the bean's, else the profile's; the temperature to the recipe's, else the profile's.
 - `ratioPreset1`-`3`, `doseCupTareWeight`, `doseCaptureSoundEnabled`.
 
-Values must be numbers; anything else is refused. The reply's `brew` object is what took effect
+A number may be sent as text; anything else, or a temperature outside its range (steam 120-170 °C, hot
+water 40-100 °C), is refused. The reply's `brew` object is what took effect
 (`targetWeightG`, `brewYieldMode`, `brewYieldValue`, `espressoTemperatureC`), with a `note` when it
 differs from the request: a clamp, a gram target equal to the profile's, or a ratio with no dose.
 

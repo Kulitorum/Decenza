@@ -16,6 +16,7 @@
 #include "../core/recipeeditfields.h"
 #include "../core/yieldspec.h"
 #include "../core/wateramount.h"
+#include "../profile/temperatureranges.h"
 #include "../history/shothistorystorage.h"
 #include "../history/coffeebagstorage.h"
 #include "../history/recipestorage.h"
@@ -133,7 +134,7 @@ QJsonObject steamBlockSchema()
             {"flow", QJsonObject{{"type", "integer"},
                 {"description", "Steam flow in the machine's stored unit (hundredths of mL/s), "
                                 "matching the pitcher preset's flow field"}}},
-            {"temperatureC", QJsonObject{{"type", "number"}}}
+            {"temperatureC", QJsonObject{{"type", "number"}, {"minimum", SteamTemperature::kMinC}, {"maximum", SteamTemperature::kMaxC}}}
         }}
     };
 }
@@ -157,7 +158,7 @@ QJsonObject hotWaterBlockSchema()
             {"flowMlPerSec", QJsonObject{{"type", "number"},
                 {"description", "Hot-water flow in mL/s, matching the water_vessel tool's "
                                 "flowMlPerSec field"}}},
-            {"temperatureC", QJsonObject{{"type", "number"}}},
+            {"temperatureC", QJsonObject{{"type", "number"}, {"minimum", HotWaterTemperature::kMinC}, {"maximum", HotWaterTemperature::kMaxC}}},
             {"order", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"before", "after"}},
                 {"description", "'before' = water first (long black), 'after' = water last "
                                 "(Americano). Defaults to 'after'."}}}

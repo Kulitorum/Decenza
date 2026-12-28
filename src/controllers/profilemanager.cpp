@@ -4,7 +4,7 @@
 #include <optional>
 #include "core/settings_app.h"
 #include "profilemanager.h"
-#include "../profile/brewtemperature.h"
+#include "../profile/temperatureranges.h"
 #include "shotsettings.h"
 #include "steamheaterpolicy.h"
 #include "../core/drinktypes.h"
@@ -2041,9 +2041,13 @@ bool ProfileManager::saveProfile(const QString& filename) {
     return success;
 }
 
+bool ProfileManager::canSaveAs(const QString& filename) const {
+    return !filenameTaken(filename) || (filename == m_baseProfileName && !isBuiltInFilename(filename));
+}
+
 bool ProfileManager::saveProfileAs(const QString& filename, const QString& title) {
-    if (isBuiltInFilename(filename)) {
-        DIAG_WARN(PROFILES, "ProfileManager") << "saveProfileAs: Cannot overwrite built-in profile filename:" << filename;
+    if (!canSaveAs(filename)) {
+        DIAG_WARN(PROFILES, "ProfileManager") << "saveProfileAs: Another profile has the filename:" << filename;
         return false;
     }
 

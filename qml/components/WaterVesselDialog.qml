@@ -210,8 +210,8 @@ DecenzaDialog {
                     ValueInput {
                         Layout.fillWidth: true
                         value: Theme.cToDisplay(root.temperatureC)
-                        from: Theme.cToDisplay(40)
-                        to: Theme.cToDisplay(100)
+                        from: Theme.cToDisplay(TemperatureDisplay.minHotWaterC)
+                        to: Theme.cToDisplay(TemperatureDisplay.maxHotWaterC)
                         stepSize: 1
                         suffix: Theme.tempUnitSuffix()
                         accessibleName: TranslationManager.translate("hotwater.label.temperature", "Temperature")

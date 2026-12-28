@@ -453,7 +453,8 @@ public:
 private:
     // The arguments as the types the schema declares. Clients send 18 as "18" and a grind of
     // 8.25 unquoted. A value of another type is refused: toDouble(), toString() and toObject()
-    // read it as 0, "" or {}, which most fields take as "clear".
+    // read it as 0, "" or {}, which most fields take as "clear". So is a number outside the
+    // range the schema declares.
     static QJsonObject typedArguments(const QJsonObject& args, const QJsonObject& schema, QString& error)
     {
         const QJsonObject properties = schema["properties"].toObject();
@@ -482,6 +483,11 @@ private:
                 ok = value.isObject();
                 value = typedArguments(value.toObject(), property, error);
             }
+            if (property.contains("minimum")
+                && !(value.toDouble() >= property["minimum"].toDouble()
+                     && value.toDouble() <= property["maximum"].toDouble()))
+                error = QStringLiteral("'%1' must be from %2 to %3; nothing was changed.")
+                            .arg(it.key()).arg(property["minimum"].toDouble()).arg(property["maximum"].toDouble());
             if (!ok)
                 error = QStringLiteral("'%1' must be of type %2; nothing was changed.").arg(it.key(), type);
             typed[it.key()] = value;

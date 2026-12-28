@@ -2,7 +2,6 @@
 
 #include <QString>
 #include <QStringList>
-#include <QJsonObject>
 #include <QVariantMap>
 
 enum class EditorType {
@@ -88,6 +87,7 @@ struct ProfileParams {
 
     // === Per-Step Temperatures (pressure/flow editors) ===
     // Celsius. tempStart is also the profile's own temperature.
+    bool tempStepsEnabled = false;
     double tempStart = 90.0;
     double tempPreinfuse = 90.0;
     double tempHold = 90.0;
@@ -119,10 +119,6 @@ struct ProfileParams {
     QStringList validate() const;
 
     void clamp();
-
-    // === Serialization ===
-    QJsonObject toJson() const;
-    static ProfileParams fromJson(const QJsonObject& json);
 
     // === QML Integration ===
     QVariantMap toVariantMap() const;

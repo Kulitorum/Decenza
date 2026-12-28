@@ -1,6 +1,6 @@
 #include "core/diagnosticlogging.h"
 #include "profile.h"
-#include "brewtemperature.h"
+#include "temperatureranges.h"
 #include "de1apptclfields.h"
 #include "profilejson.h"
 #include "profilegenerator.h"
@@ -488,8 +488,7 @@ QJsonObject Profile::toJsonObject() const {
     }
 
     // RULE: a key the reader consumes as a migration source must never be echoed
-    // back. Preserving it converts a one-shot migration into a permanent override
-    // (ProfileParams::fromJson's `pourStyle` / `flowLimit` / `pressureLimit`).
+    // back. Preserving it converts a one-shot migration into a permanent override.
 
     // NO RECIPE BLOCK IS WRITTEN, for any editor type. It cached values both upstream
     // plugins (`proc prep`, ProfileAnalyzer::prepDFlow/prepAFlow) and Decenza

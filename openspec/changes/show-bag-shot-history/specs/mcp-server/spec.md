@@ -59,7 +59,7 @@
 ## ADDED Requirements
 
 ### Requirement: Tool arguments have the type their schema declares
-Every tool SHALL accept a number sent as text and text sent as a number, and SHALL refuse any other value that is not of the declared type, including inside an object, with nothing written. A call that needs the user's confirmation SHALL run only when `confirmed` is true.
+Every tool SHALL accept a number sent as text and text sent as a number, and SHALL refuse any other value that is not of the declared type, including inside an object, with nothing written. A number outside the range the schema declares SHALL be refused the same way; brew, steam and hot water temperatures SHALL declare the ranges the app's own controls offer. A call that needs the user's confirmation SHALL run only when `confirmed` is true.
 
 #### Scenario: An empty dose
 - **WHEN** a client calls `recipe_update` with `doseG: null`
@@ -68,6 +68,28 @@ Every tool SHALL accept a number sent as text and text sent as a number, and SHA
 #### Scenario: A grind sent as a number
 - **WHEN** a client sends the grind as `8.25` without quotes
 - **THEN** the grind is `8.25`
+
+#### Scenario: A steam temperature the app does not offer
+- **WHEN** a client sends a pitcher `temperatureC: 255`
+- **THEN** the call returns an error naming the 120 to 170 °C range and the pitcher is unchanged
+
+### Requirement: Saving a profile over MCP never replaces another
+`profiles_save` SHALL refuse a `filename` that another profile has, and a `title` without a `filename`, with nothing written. `profiles_rename` SHALL need confirmation like the other profile changes.
+
+#### Scenario: Save As under a name in use
+- **WHEN** a client sends `filename` and `title` and another profile has that filename
+- **THEN** the call returns an error and both profiles are unchanged
+
+#### Scenario: Title alone
+- **WHEN** a client sends only `title`
+- **THEN** the call returns an error and the loaded profile's file is unchanged
+
+### Requirement: Tea numbers and temperature steps can be cleared over MCP
+`bag` SHALL take `0` for `brewTempC` or `leafGramsPer100Ml` as a clear. `profiles_get_params` and `profiles_edit_params` SHALL carry `tempStepsEnabled` for Pressure and Flow profiles, and turning it off SHALL set every step to the Start temperature.
+
+#### Scenario: Turning temperature steps off
+- **WHEN** a client sends `tempStepsEnabled: false` on a profile with steps at 90, 88, 88 and 88 °C
+- **THEN** every step is 90 °C and the profile has no 2 second first step
 
 ### Requirement: An equipment edit over MCP reaches the app
 `equipment` action `update` SHALL use the app's own package update. When the edit moves the active package to a new id, that package SHALL become the active one.

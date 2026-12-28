@@ -6,6 +6,7 @@
 #include "../core/settings.h"
 #include "../core/settings_brew.h"
 #include "../core/steamcalculations.h"
+#include "../profile/temperatureranges.h"
 #include "../core/settings_hardware.h"
 #include "../controllers/maincontroller.h"
 #include "../machine/machinestate.h"
@@ -69,16 +70,6 @@ bool missingIndex(const QJsonObject& args, const QString& action, QJsonObject& r
     if (args.contains("index")) return false;
     result["error"] = QStringLiteral("index is required for action=%1 (get it from action=list)")
                           .arg(action);
-    return true;
-}
-
-bool rateOutOfRange(const QJsonObject& args, QJsonObject& result)
-{
-    if (!args.contains("secPerGramMilk")) return false;
-    const double rate = args.value("secPerGramMilk").toDouble(-1.0);
-    if (rate >= 0.0 && rate <= SteamCalculations::kMaxSecondsPerGram) return false;
-    result["error"] = QStringLiteral("secPerGramMilk must be a number from 0 to %1")
-                          .arg(SteamCalculations::kMaxSecondsPerGram);
     return true;
 }
 
@@ -152,7 +143,6 @@ void registerPresetsTools(McpToolRegistry* registry, Settings* settings, MainCon
                 ? static_cast<int>(std::lround(args.value("flowMlPerSec").toDouble() * kSteamFlowScale)) : 150;
             const double temp = args.contains("temperatureC")
                 ? args.value("temperatureC").toDouble() : settings->brew()->steamTemperature();
-            if (rateOutOfRange(args, result)) return result;
             const double rate = args.contains("secPerGramMilk")
                 ? args.value("secPerGramMilk").toDouble()
                 : settings->brew()->steamRateForNewPitcher();
@@ -202,7 +192,6 @@ void registerPresetsTools(McpToolRegistry* registry, Settings* settings, MainCon
                 result["error"] = "a steam pitcher named \"" + name + "\" already exists";
                 return result;
             }
-            if (rateOutOfRange(args, result)) return result;
             settings->brew()->updateSteamPitcherPreset(index, name, duration, flow, temp);
             if (args.contains("secPerGramMilk")) {
                 const auto saved = settings->brew()->trySetSteamPitcherSecondsPerGram(
@@ -269,8 +258,10 @@ void registerPresetsTools(McpToolRegistry* registry, Settings* settings, MainCon
             {"name", QJsonObject{{"type", "string"}, {"description", "Display name (required for add)"}}},
             {"durationSec", QJsonObject{{"type", "integer"}, {"description", "Steam duration in seconds (add default 30)"}}},
             {"flowMlPerSec", QJsonObject{{"type", "number"}, {"description", "Steam flow rate in mL/s (add default 1.5)"}}},
-            {"temperatureC", QJsonObject{{"type", "number"}, {"description", "Steam temperature in °C (add defaults to the global steam temperature)"}}},
-            {"secPerGramMilk", QJsonObject{{"type", "number"}, {"description", "Weight-timed steam rate, seconds per gram of milk, 0-2; 0 = uncalibrated (add defaults to the selected pitcher's)"}}},
+            {"temperatureC", QJsonObject{{"type", "number"}, {"minimum", SteamTemperature::kMinC}, {"maximum", SteamTemperature::kMaxC},
+                {"description", "Steam temperature in °C (add defaults to the global steam temperature)"}}},
+            {"secPerGramMilk", QJsonObject{{"type", "number"}, {"minimum", 0}, {"maximum", SteamCalculations::kMaxSecondsPerGram},
+                {"description", "Weight-timed steam rate, seconds per gram of milk; 0 = uncalibrated (add defaults to the selected pitcher's)"}}},
             {"disabled", QJsonObject{{"type", "boolean"}, {"description", "Not supported: select the built-in \"Heater off\" entry instead"}}}
         }}},
         pitcherActions);
@@ -396,7 +387,8 @@ void registerPresetsTools(McpToolRegistry* registry, Settings* settings, MainCon
             {"volumeMl", QJsonObject{{"type", "integer"}, {"description", "Target volume in mL (add default 200)"}}},
             {"mode", QJsonObject{{"type", "string"}, {"description", "\"weight\" or \"volume\" (add default weight)"}}},
             {"flowMlPerSec", QJsonObject{{"type", "number"}, {"description", "Hot water flow rate in mL/s (add default 4.0)"}}},
-            {"temperatureC", QJsonObject{{"type", "number"}, {"description", "Hot water temperature in °C (add defaults to the global hot water temperature)"}}}
+            {"temperatureC", QJsonObject{{"type", "number"}, {"minimum", HotWaterTemperature::kMinC}, {"maximum", HotWaterTemperature::kMaxC},
+                {"description", "Hot water temperature in °C (add defaults to the global hot water temperature)"}}}
         }}},
         vesselActions);
 }

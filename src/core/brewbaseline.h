@@ -1,7 +1,7 @@
 #pragma once
 
 #include "yieldspec.h"
-#include "../profile/brewtemperature.h"
+#include "../profile/temperatureranges.h"
 
 #include <QString>
 #include <QVariantMap>

@@ -380,6 +380,11 @@ private slots:
             if (v.toString() == "steamTemperature") found = true;
         }
         QVERIFY2(found, "steamTemperature should be in updated list");
+
+        // What the app's own sliders do not offer.
+        QVERIFY(f.callAsyncTool("settings_set", {{"steamTemperature", 255}}).contains("error"));
+        QVERIFY(f.callAsyncTool("settings_set", {{"waterTemperature", 0}}).contains("error"));
+        QCOMPARE(f.settings.brew()->steamTemperature(), 155.0);
     }
 
     // The grinder is the equipment package's, not a setting. These keys were once
@@ -780,6 +785,9 @@ private slots:
         QCOMPARE(bag["kind"].toString(), QString("tea"));
         QCOMPARE(bag["teaType"].toString(), QString("black"));
         QCOMPARE(bag["brewTemperatureC"].toDouble(), 100.0);
+        r = f.callAsyncTool("bag", withAction("update", {{"bagId", bag["bagId"]}, {"brewTempC", 0}}));
+        QVERIFY2(r["success"].toBool(), qPrintable(QJsonDocument(r).toJson()));
+        QVERIFY(!r["bag"].toObject().contains("brewTemperatureC"));
 
         // kind=coffee + a tea field: rejected (synchronous, before storage).
         QJsonObject bad1;
@@ -873,6 +881,7 @@ private slots:
         for (const char* type : {"number", "integer", "boolean", "string"})
             properties[QLatin1String(type)] = QJsonObject{{"type", type}};
         properties["array"] = QJsonObject{{"type", "array"}};
+        properties["ranged"] = QJsonObject{{"type", "number"}, {"minimum", 1}, {"maximum", 5}};
         properties["object"] = QJsonObject{{"type", "object"}, {"properties", properties}};
         f.registry.registerTool("echo", "", QJsonObject{{"type", "object"}, {"properties", properties}},
                                 [](const QJsonObject& args) { return args; }, "read");
@@ -884,10 +893,13 @@ private slots:
         const QList<std::pair<QString, QJsonValue>> wrong{
             {"number", "heavy"}, {"number", QJsonValue()}, {"integer", 2.5}, {"integer", QJsonValue()},
             {"boolean", 1}, {"string", QJsonValue()}, {"string", QJsonObject()},
-            {"array", "a,b"}, {"object", QJsonValue()}, {"object", "{}"}};
+            {"array", "a,b"}, {"object", QJsonValue()}, {"object", "{}"},
+            {"ranged", 0}, {"ranged", "5.1"}, {"ranged", "nan"}};
         for (const auto& [key, value] : wrong)
             QVERIFY2(f.callTool("echo", {{key, value}})["error"].toString().contains(key), qPrintable(key));
         QVERIFY(f.callTool("echo", {{"object", QJsonObject{{"boolean", 1}}}})["error"].toString().contains("boolean"));
+        for (const double edge : {1.0, 5.0})
+            QCOMPARE(f.callTool("echo", {{"ranged", edge}}), QJsonObject({{"ranged", edge}}));
     }
 
     // recipe_create, recipe_create_from_shot and recipe_clone all answer through

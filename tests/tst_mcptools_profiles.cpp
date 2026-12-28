@@ -564,6 +564,51 @@ private slots:
         QCOMPARE(f.profileManager.brewLoadGeneration(), generation);
     }
 
+    // A filename already in use, or a title alone, once wrote over a profile and reported success.
+    void saveAsNeverReplacesAProfile()
+    {
+        McpTestFixture f;
+        registerProfileTools(&f.registry, &f.profileManager);
+        const QString folder = f.profileManager.userProfilesPath();
+        const auto removeFiles = qScopeGuard([&] {
+            for (const char* name : {"mcp_save_first", "mcp_save_second"})
+                QFile::remove(folder + QLatin1Char('/') + QLatin1String(name) + QStringLiteral(".json"));
+        });
+        const auto save = [&](const char* filename, const char* title) {
+            QJsonObject args;
+            if (filename) args["filename"] = filename;
+            if (title) args["title"] = title;
+            return f.callTool("profiles_save", args);
+        };
+        loadDFlowProfile(f, "D-Flow / Mcp Save", 36.0, 93.0, /*withInfuse=*/true);
+        QVERIFY(save("mcp_save_first", "D-Flow / First")["success"].toBool());
+        QVERIFY(save("mcp_save_second", "D-Flow / Second")["success"].toBool());
+
+        QVERIFY(save("mcp_save_first", "D-Flow / Third")["error"].toString().contains("mcp_save_first"));
+        QVERIFY(save(nullptr, "D-Flow / Third")["error"].toString().contains("filename is required"));
+        QCOMPARE(Profile::loadFromFile(folder + "/mcp_save_first.json").title(), QStringLiteral("D-Flow / First"));
+        QCOMPARE(Profile::loadFromFile(folder + "/mcp_save_second.json").title(), QStringLiteral("D-Flow / Second"));
+
+        // The loaded profile's own file is not another profile.
+        QVERIFY(save("mcp_save_second", "D-Flow / Third")["success"].toBool());
+    }
+
+    void temperatureStepsAreReadAndTurnedOff()
+    {
+        McpTestFixture f;
+        registerProfileTools(&f.registry, &f.profileManager);
+        f.profileManager.loadProfileFromJson(QJsonDocument(QJsonObject{
+            {"title", "Mcp Steps"}, {"legacy_profile_type", "settings_2a"}, {"espresso_temperature", 90.0},
+            {"target_weight", 36.0}, {"temp_steps_enabled", true},
+            {"temperature_presets", QJsonArray{90.0, 88.0, 88.0, 88.0}}}).toJson());
+        QCOMPARE(f.callTool("profiles_get_params", {})["tempStepsEnabled"], QJsonValue(true));
+
+        QVERIFY(f.callTool("profiles_edit_params", {{"tempStepsEnabled", false}})["success"].toBool());
+        const QJsonObject params = f.callTool("profiles_get_params", {});
+        QCOMPARE(params["tempStepsEnabled"], QJsonValue(false));
+        QCOMPARE(params["tempDecline"].toDouble(), 90.0);
+    }
+
     // Nothing is uploaded mid-shot, so the reply must not say it was.
     void editDuringAShotSaysItWaits()
     {

@@ -209,18 +209,16 @@ bool ProfileEditModel::applyParams(Profile& profile, const QVariantMap& values,
     const QString& type = profile.profileType();
     const bool simple = type == QLatin1String("settings_2a") || type == QLatin1String("settings_2b");
     if (simple) {
-        const auto presets = QList<double>{params.tempStart, params.tempPreinfuse,
-                                           params.tempHold, params.tempDecline};
+        const QList<double> levelTemps(4, params.tempStart);
+        const bool stepsTurnedOff = profile.tempStepsEnabled() && !params.tempStepsEnabled;
+        const QList<double> presets = stepsTurnedOff ? levelTemps
+            : QList<double>{params.tempStart, params.tempPreinfuse, params.tempHold, params.tempDecline};
         profile.setPreinfusionTime(params.preinfusionTime);
         profile.setPreinfusionFlowRate(params.preinfusionFlowRate);
         profile.setPreinfusionStopPressure(params.preinfusionStopPressure);
         profile.setTemperaturePresets(presets);
-        const bool tempsDiffer = !qFuzzyCompare(params.tempStart, params.tempPreinfuse)
-            || !qFuzzyCompare(params.tempStart, params.tempHold)
-            || !qFuzzyCompare(params.tempStart, params.tempDecline);
         // Equal temperatures leave it on, as in de1app: it also adds the 2 s first step.
-        const bool stepsOn = values.value(QStringLiteral("tempStepsEnabled"), profile.tempStepsEnabled()).toBool();
-        profile.setTempStepsEnabled(stepsOn || tempsDiffer);
+        profile.setTempStepsEnabled(params.tempStepsEnabled || presets != levelTemps);
         profile.setEspressoHoldTime(params.holdTime);
         profile.setEspressoDeclineTime(params.simpleDeclineTime);
         if (type == QLatin1String("settings_2a")) {
@@ -287,6 +285,7 @@ QVariantMap ProfileEditModel::paramsForProfile(const Profile& profile)
         // presets, so read them from the brew temperature, which the first one always is.
         const QList<double> temps = profile.stepTemperatures();
         const double lagC = profile.espressoTemperature() - temps[0];
+        params.tempStepsEnabled = profile.tempStepsEnabled();
         params.tempStart = temps[0] + lagC;
         params.tempPreinfuse = temps[1] + lagC;
         params.tempHold = temps[2] + lagC;
@@ -309,9 +308,7 @@ QVariantMap ProfileEditModel::paramsForProfile(const Profile& profile)
             params.limiterValue = profile.maximumPressure();
             params.limiterRange = profile.maximumPressureRangeDefault();
         }
-        QVariantMap out = params.toVariantMap();
-        out.insert(QStringLiteral("tempStepsEnabled"), profile.tempStepsEnabled());
-        return out;
+        return params.toVariantMap();
     }
     return ProfileParams().toVariantMap();
 }

@@ -2536,7 +2536,7 @@ private slots:
                     .contains("needs_confirmation"));
     }
 
-    void theCupWarmerIsConfirmedOnlyWhenAllControlIs()
+    void eachToolIsConfirmedFromItsOwnLevel()
     {
         McpServer server;
         Settings settings;
@@ -2557,6 +2557,11 @@ private slots:
         settings.mcp()->setMcpConfirmationLevel(1);
         QVERIFY(!switchOn({}).contains("needs_confirmation"));
         QCOMPARE(switched, 1);
+        server.toolRegistry()->registerTool(
+            "profiles_rename", "stand-in", QJsonObject{{"type", "object"}, {"properties", QJsonObject{}}},
+            [](const QJsonObject&) -> QJsonObject { return {}; }, "settings");
+        QVERIFY(confirmationPayloadText(sendHttp(server, "POST", rpcBody("tools/call",
+            {{"name", "profiles_rename"}, {"arguments", QJsonObject{}}}, 91), sid)).contains("Rename a profile"));
 
         settings.mcp()->setMcpConfirmationLevel(2);
         const QString asked = switchOn({});

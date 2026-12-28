@@ -759,13 +759,18 @@ private slots:
         QCOMPARE(frameTemperatures(), QList<double>({92.0, lastFrameC}));
         QCOMPARE(f.profileManager.currentProfile().steps().size(), saved.steps().size());
 
-        // Only the editor's switch turns the steps off.
+        // Only the switch turns the steps off, and off sets every step to the first one's.
         QCOMPARE(params["tempStepsEnabled"].toBool(), stepping);
+        const qsizetype offCount = saved.steps().size() - (stepping ? 1 : 0);
         params["tempStepsEnabled"] = false;
-        for (const char* key : {"tempPreinfuse", "tempHold", "tempDecline"})
-            params[QLatin1String(key)] = params["tempStart"];
         f.profileManager.uploadProfileFromParams(params);
-        QVERIFY(!f.profileManager.currentProfile().tempStepsEnabled());
+        QCOMPARE(frameTemperatures(), QList<double>({92.0, 92.0}));
+        QCOMPARE(f.profileManager.currentProfile().steps().size(), offCount);
+
+        params = f.profileManager.getOrConvertProfileParams();
+        params["tempStepsEnabled"] = true;
+        f.profileManager.uploadProfileFromParams(params);
+        QCOMPARE(f.profileManager.currentProfile().steps().size(), offCount + 1);
     }
 
     // === Signal emission ===
@@ -3879,6 +3884,7 @@ private slots:
     }
 
     void saveProfileAsChangesTitle() {
+        clearTestProfileStore();
         McpTestFixture f;
         loadDFlowProfile(f, "D-Flow / Original");
 
@@ -4167,7 +4173,7 @@ private slots:
         }
         // Attempt Save As with a built-in filename — should fail
         loadDFlowProfile(f, "Some Custom Title");
-        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Cannot overwrite built-in"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Another profile has the filename"));
         QVERIFY(!f.profileManager.saveProfileAs("default", "Some Custom Title"));
     }
 

@@ -11,7 +11,7 @@
 #include "../core/basketaliases.h"
 #include "../core/puckprep.h"
 #include "../core/yieldspec.h"
-#include "../profile/brewtemperature.h"
+#include "../profile/temperatureranges.h"
 #include "../history/bagid.h"
 #include "../network/beanbase_blob.h"
 
@@ -142,6 +142,21 @@ QJsonObject brewStateAfterSet(ProfileManager* profileManager, Settings* settings
     if (!notes.isEmpty())
         state["note"] = notes.join(QLatin1Char(' '));
     return state;
+}
+
+// The bean and tea details among the arguments; they live in the beanBaseData blob, not in
+// columns, where an empty value clears one. A number has no "", so its 0 does that.
+QVariantMap bagDetailEdits(const QJsonObject& args)
+{
+    static const QStringList kKeys = {
+        "origin", "region", "farm", "producer", "variety", "elevation",
+        "process", "harvest", "qualityScore", "placeOfPurchase", "tastingNotes", "link",
+        "teaType", "garden", "cultivar", "flush", "brewTempC", "leafGramsPer100Ml", "steepTime"};
+    QVariantMap edits;
+    for (const QString& key : kKeys)
+        if (args.contains(key))
+            edits.insert(key, args[key].isDouble() && args[key].toDouble() == 0 ? QVariant(QString()) : args[key].toVariant());
+    return edits;
 }
 }  // namespace
 
@@ -520,7 +535,8 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             {"type", "object"},
             {"properties", QJsonObject{
                 // Brew Settings: brew overrides, applied like its OK button (never a profile edit)
-                {"espressoTemperature", QJsonObject{{"type", "number"}, {"description", "Brew temperature override (Celsius); the profile's own temperature clears it"}}},
+                {"espressoTemperature", QJsonObject{{"type", "number"}, {"minimum", BrewTemperature::kMinC}, {"maximum", BrewTemperature::kMaxC},
+                    {"description", "Brew temperature override (Celsius); the profile's own temperature clears it"}}},
                 {"targetWeight", QJsonObject{{"type", "number"}, {"description", "Stop-at weight override (grams); excludes yieldRatio; 0 clears the yield override"}}},
                 {"yieldRatio", QJsonObject{{"type", "number"}, {"description", "Yield as a multiple of the dose (2.5 = 1:2.5); excludes targetWeight; 0 clears"}}},
                 {"clearBrewOverrides", QJsonObject{{"type", "boolean"}, {"description", "true: Brew Settings Clear. Yield back to the recipe's, else bean's; temperature to the recipe's, else profile's"}}},
@@ -530,7 +546,8 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 {"doseCupTareWeight", QJsonObject{{"type", "number"}, {"description", "Dose cup weight (grams), subtracted from scale dose captures"}}},
                 {"doseCaptureSoundEnabled", QJsonObject{{"type", "boolean"}, {"description", "Play a sound when a dose is captured from the scale"}}},
                 // Steam
-                {"steamTemperature", QJsonObject{{"type", "number"}, {"description", "Steam temperature in Celsius"}}},
+                {"steamTemperature", QJsonObject{{"type", "number"}, {"minimum", SteamTemperature::kMinC}, {"maximum", SteamTemperature::kMaxC},
+                    {"description", "Steam temperature in Celsius"}}},
                 {"steamTimeout", QJsonObject{{"type", "integer"}, {"description", "Steam timeout in seconds"}}},
                 {"steamFlowMlPerSec", QJsonObject{{"type", "number"}, {"description", "Steam flow rate in mL/s"}}},
                 {"milkTargetC", QJsonObject{{"type", "number"}, {"description", "Milk temperature that ends steam, 30-85 Celsius, 0 for off. Works only with a milk probe"}}},
@@ -539,7 +556,8 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 {"steamAutoFlushSeconds", QJsonObject{{"type", "integer"}, {"description", "Auto-flush after steam (0 to disable)"}}},
                 {"steamTwoTapStop", QJsonObject{{"type", "boolean"}, {"description", "Require two taps to stop steaming"}}},
                 // Hot water
-                {"waterTemperature", QJsonObject{{"type", "number"}, {"description", "Hot water temperature in Celsius"}}},
+                {"waterTemperature", QJsonObject{{"type", "number"}, {"minimum", HotWaterTemperature::kMinC}, {"maximum", HotWaterTemperature::kMaxC},
+                    {"description", "Hot water temperature in Celsius"}}},
                 {"waterVolume", QJsonObject{{"type", "integer"}, {"description", "Hot water volume in ml"}}},
                 {"waterVolumeMode", QJsonObject{{"type", "string"}, {"description", "Hot water mode: 'weight' or 'volume'"}}},
                 {"hotWaterFlowRateMlPerSec", QJsonObject{{"type", "number"}, {"description", "Hot water flow rate in mL/s (0.5-10.0)"}}},
@@ -784,18 +802,13 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 respond(QJsonObject{{"error", "clearBrewOverrides restores the baseline; send it without targetWeight, yieldRatio or espressoTemperature."}});
                 return;
             }
-            for (const char* key : {"targetWeight", "yieldRatio", "espressoTemperature", "ratioPreset1",
+            for (const char* key : {"targetWeight", "yieldRatio", "ratioPreset1",
                                     "ratioPreset2", "ratioPreset3", "doseCupTareWeight"}) {
                 const QString k = QLatin1String(key);
                 if (args.value(k).toDouble() < 0) {
                     respond(QJsonObject{{"error", QStringLiteral("'%1' must be a non-negative number.").arg(k)}});
                     return;
                 }
-            }
-            if (setBrewTemp && !BrewTemperature::isInRange(args.value("espressoTemperature").toDouble())) {
-                respond(QJsonObject{{"error", QStringLiteral("'espressoTemperature' must be between %1 and %2 °C, the Brew Settings range.")
-                                                  .arg(BrewTemperature::kMinC).arg(BrewTemperature::kMaxC)}});
-                return;
             }
             // Clear restores the recipe's yield; before its row loads (startup
             // restore) there is no recipe to restore from.
@@ -1985,15 +1998,7 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 return;
             }
 
-            // Details land in the blob (same vocabulary as action=update).
-            static const QStringList kBlobKeys = {
-                "origin", "region", "producer", "variety", "process", "harvest",
-                "tastingNotes", "link",
-                "teaType", "garden", "cultivar", "flush", "brewTempC",
-                "leafGramsPer100Ml", "steepTime"};
-            QVariantMap blobEdits;
-            for (const QString& key : kBlobKeys)
-                if (args.contains(key)) blobEdits.insert(key, args[key].toVariant());
+            const QVariantMap blobEdits = bagDetailEdits(args);
             if (!blobEdits.isEmpty())
                 bag.insert("beanBaseData", BeanBaseBlob::mergeBeanDetails(bag.value("beanBaseData").toString(), blobEdits));
 
@@ -2071,20 +2076,7 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 fields.insert("yieldValue", ratio > 0 ? YieldSpec::clampRatio(ratio) : 0.0);
                 fields.insert("yieldMode", ratio > 0 ? QStringLiteral("ratio") : QStringLiteral("none"));
             }
-            // Bean-detail edits live in the beanBaseData blob, not columns, and
-            // merge below via the bag editor's BeanBaseBlob helper.
-            static const QStringList kBlobKeys = {
-                "origin", "region", "farm", "producer", "variety", "elevation",
-                "process", "harvest", "qualityScore", "placeOfPurchase",
-                "tastingNotes", "link",
-                // Tea vocabulary
-                "teaType", "garden", "cultivar", "flush", "brewTempC",
-                "leafGramsPer100Ml", "steepTime"};
-            QVariantMap blobEdits;
-            for (const QString& key : kBlobKeys) {
-                if (args.contains(key))
-                    blobEdits.insert(key, args[key].toVariant());
-            }
+            const QVariantMap blobEdits = bagDetailEdits(args);
             if (fields.isEmpty() && blobEdits.isEmpty()) {
                 respond(QJsonObject{{"error", "No fields to update"}});
                 return;
@@ -2365,22 +2357,22 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 {"notes", QJsonObject{{"type", "string"}, {"description", "Free-text notes"}}},
                 {"origin", QJsonObject{{"type", "string"}, {"description", "Origin country, '' to clear"}}},
                 {"region", QJsonObject{{"type", "string"}, {"description", "Growing region"}}},
-                {"farm", QJsonObject{{"type", "string"}, {"description", "update only: farm"}}},
+                {"farm", QJsonObject{{"type", "string"}, {"description", "Farm"}}},
                 {"producer", QJsonObject{{"type", "string"}, {"description", "Producer / farmer"}}},
                 {"variety", QJsonObject{{"type", "string"}, {"description", "Coffee variety; tea cultivar goes in cultivar"}}},
-                {"elevation", QJsonObject{{"type", "string"}, {"description", "update only: display string, e.g. '1900-2100 m'"}}},
+                {"elevation", QJsonObject{{"type", "string"}, {"description", "Display string, e.g. '1900-2100 m'"}}},
                 {"process", QJsonObject{{"type", "string"}, {"description", "Processing method, e.g. 'Washed'"}}},
                 {"harvest", QJsonObject{{"type", "string"}, {"description", "Harvest time, e.g. 'Late 2025'"}}},
-                {"qualityScore", QJsonObject{{"type", "string"}, {"description", "update only: cupping score"}}},
-                {"placeOfPurchase", QJsonObject{{"type", "string"}, {"description", "update only: where it was bought"}}},
+                {"qualityScore", QJsonObject{{"type", "string"}, {"description", "Cupping score"}}},
+                {"placeOfPurchase", QJsonObject{{"type", "string"}, {"description", "Where it was bought"}}},
                 {"tastingNotes", QJsonObject{{"type", "string"}, {"description", "Roaster's tasting notes"}}},
                 {"link", QJsonObject{{"type", "string"}, {"description", "Product-page URL, '' to clear"}}},
                 {"teaType", QJsonObject{{"type", "string"}, {"description", "Tea bags only: black/green/oolong/white/herbal/pu-erh"}}},
                 {"garden", QJsonObject{{"type", "string"}, {"description", "Tea bags only: estate/garden"}}},
                 {"cultivar", QJsonObject{{"type", "string"}, {"description", "Tea bags only"}}},
                 {"flush", QJsonObject{{"type", "string"}, {"description", "Tea bags only: harvest/flush"}}},
-                {"brewTempC", QJsonObject{{"type", "number"}, {"description", "Tea bags only: vendor brew temperature, Celsius"}}},
-                {"leafGramsPer100Ml", QJsonObject{{"type", "number"}, {"description", "Tea bags only: leaf dose per 100 ml water"}}},
+                {"brewTempC", QJsonObject{{"type", "number"}, {"description", "Tea bags only: vendor brew temperature, Celsius; 0 clears"}}},
+                {"leafGramsPer100Ml", QJsonObject{{"type", "number"}, {"description", "Tea bags only: leaf dose per 100 ml water; 0 clears"}}},
                 {"steepTime", QJsonObject{{"type", "string"}, {"description", "Tea bags only: display string, e.g. '3-5 minutes'"}}}
             }}
         },

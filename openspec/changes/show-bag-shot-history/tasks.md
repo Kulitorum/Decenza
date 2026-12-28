@@ -60,3 +60,5 @@
 - [x] 3.46 Build, run the full suite, and check 3.45 in the running app (simulator).
 - [x] 3.47 Fix the audit findings on `90d997ef0`: one profile temperature in the Pressure and Flow editors, a switch for temperature steps, visible errors when a shot cannot be loaded, AI confirmations and nested values checked, retired equipment not edited, a deleted bag deselected, and tea amounts with a decimal comma.
 - [x] 3.48 Build, run the full suite, and check 3.47 in the running app (simulator). By automated test only: AI confirmations and tea amounts. Untested: the message for a shot that cannot be loaded.
+- [x] 3.49 Fix the audit findings on `676b148d9`: one set of temperature ranges checked for every AI tool, Save As over MCP never replaces another profile, a rename asks for confirmation, tea numbers and temperature steps can be cleared over MCP.
+- [x] 3.50 Build, run the full suite, and check 3.49 in the running app (simulator); the rename confirmation is covered by its automated test only.

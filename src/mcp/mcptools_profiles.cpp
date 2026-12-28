@@ -7,7 +7,7 @@
 #include "../core/settings.h"
 #include "../core/settings_app.h"
 #include "../profile/profile.h"
-#include "../profile/brewtemperature.h"
+#include "../profile/temperatureranges.h"
 #include "../profile/profileparams.h"
 
 #include <QJsonObject>
@@ -83,21 +83,13 @@ static QStringList editorParamKeys(const QString& editorType)
         return keys;
     }
     keys += QStringList{"preinfusionTime", "preinfusionFlowRate", "preinfusionStopPressure", "holdTime",
-                        "simpleDeclineTime", "tempStart", "tempPreinfuse", "tempHold", "tempDecline",
+                        "simpleDeclineTime", "tempStepsEnabled", "tempStart", "tempPreinfuse", "tempHold", "tempDecline",
                         "limiterValue", "limiterRange"};
     if (editorType == QLatin1String("pressure"))
         keys += QStringList{"espressoPressure", "pressureEnd"};
     else
         keys += QStringList{"holdFlow", "flowEnd"};
     return keys;
-}
-
-static QString brewTemperatureError(const QString& key, const QJsonValue& value)
-{
-    if (value.isDouble() && BrewTemperature::isInRange(value.toDouble()))
-        return {};
-    return QStringLiteral("'%1' must be a number between %2 and %3 °C.")
-        .arg(key).arg(BrewTemperature::kMinC).arg(BrewTemperature::kMaxC);
 }
 
 // Where an edit just uploaded has got to.
@@ -331,14 +323,9 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
                 }
             } else {
                 // Only the fields each editor displays.
-                QVariantMap paramsMap = profileManager->getOrConvertProfileParams();
-                ProfileParams params = ProfileParams::fromVariantMap(paramsMap);
-                QJsonObject paramsJson = params.toJson();
-
-                for (const QString& key : editorParamKeys(editorType)) {
-                    if (paramsJson.contains(key))
-                        result[key] = paramsJson[key];
-                }
+                const QVariantMap paramsMap = profileManager->getOrConvertProfileParams();
+                for (const QString& key : editorParamKeys(editorType))
+                    result[key] = QJsonValue::fromVariant(paramsMap.value(key));
             }
 
             // #992: unit-suffixed aliases per the MCP convention. The un-suffixed
@@ -390,7 +377,8 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
             {"type", "object"},
             {"properties", QJsonObject{
                 {"targetWeight", QJsonObject{{"type", "number"}, {"description", "Stop at weight (grams)"}}},
-                {"espressoTemperature", QJsonObject{{"type", "number"}, {"description", "Any editor: save this brew temperature (Celsius) to the profile, shifting every frame"}}},
+                {"espressoTemperature", QJsonObject{{"type", "number"}, {"minimum", BrewTemperature::kMinC}, {"maximum", BrewTemperature::kMaxC},
+                    {"description", "Any editor: save this brew temperature (Celsius) to the profile, shifting every frame"}}},
                 {"targetVolume", QJsonObject{{"type", "number"}, {"description", "Stop at volume (mL, 0=disabled)"}}},
                 {"dose", QJsonObject{{"type", "number"}, {"description", "Recommended dose, grams 0-100; 0 clears it. Must be a number — a string is rejected"}}},
                 {"fillTemperature", QJsonObject{{"type", "number"}, {"description", "Fill water temperature (Celsius)"}}},
@@ -416,13 +404,15 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
                 {"flowEnd", QJsonObject{{"type", "number"}, {"description", "End flow for decline (mL/s)"}}},
                 {"limiterValue", QJsonObject{{"type", "number"}, {"description", "Flow/pressure limiter"}}},
                 {"limiterRange", QJsonObject{{"type", "number"}, {"description", "Limiter P/I range"}}},
-                {"tempStart", QJsonObject{{"type", "number"}, {"description", "Start temperature (Celsius)"}}},
+                {"tempStart", QJsonObject{{"type", "number"}, {"description", "Start temperature (Celsius); espressoTemperature moves every step"}}},
+                {"tempStepsEnabled", QJsonObject{{"type", "boolean"}, {"description", "Pressure, flow: temperature steps on; false sets every step to tempStart"}}},
                 {"tempPreinfuse", QJsonObject{{"type", "number"}, {"description", "Preinfusion temperature (Celsius)"}}},
                 {"tempHold", QJsonObject{{"type", "number"}, {"description", "Hold temperature (Celsius)"}}},
                 {"tempDecline", QJsonObject{{"type", "number"}, {"description", "Decline temperature (Celsius)"}}},
                 {"title", QJsonObject{{"type", "string"}, {"description", "Profile title (advanced editor only)"}}},
                 {"author", QJsonObject{{"type", "string"}, {"description", "Profile author (advanced editor only)"}}},
-                {"espresso_temperature", QJsonObject{{"type", "number"}, {"description", "Advanced: brew temperature (Celsius). Shifts every frame; if 'steps' change, the first one's is used"}}},
+                {"espresso_temperature", QJsonObject{{"type", "number"}, {"minimum", BrewTemperature::kMinC}, {"maximum", BrewTemperature::kMaxC},
+                    {"description", "Advanced: brew temperature (Celsius). Shifts every frame; if 'steps' change, the first one's is used"}}},
                 {"target_weight", QJsonObject{{"type", "number"}, {"description", "Advanced: target weight (grams)"}}},
                 {"target_volume", QJsonObject{{"type", "number"}, {"description", "Advanced: target volume (mL)"}}},
                 {"notes", QJsonObject{{"type", "string"}, {"description", "Advanced: profile notes text"}}},
@@ -469,9 +459,6 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
                     result["error"] = QStringLiteral("Send 'espressoTemperature' on its own; nothing was changed.");
                     return result;
                 }
-                const QString error = brewTemperatureError(QStringLiteral("espressoTemperature"), raw);
-                if (!error.isEmpty())
-                    return QJsonObject{{"success", false}, {"error", error}};
                 const bool readOnly = profileManager->isCurrentProfileReadOnly();
                 const bool hasFile = !profileManager->baseProfileName().isEmpty();
                 const bool saved = profileManager->applyTemperatureToProfile(raw.toDouble());
@@ -495,12 +482,7 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
 
             // Reject the entire edit before even a co-submitted dose can change the profile.
             if (editorType == "advanced") {
-                QString error;
-                if (remaining.contains("steps"))
-                    error = advancedStepsError(remaining.value("steps"));
-                if (error.isEmpty() && remaining.contains("espresso_temperature"))
-                    error = brewTemperatureError(QStringLiteral("espresso_temperature"),
-                                                 remaining.value("espresso_temperature"));
+                const QString error = remaining.contains("steps") ? advancedStepsError(remaining.value("steps")) : QString();
                 if (!error.isEmpty())
                     return QJsonObject{{"success", false}, {"error", error}};
             }
@@ -616,12 +598,13 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
         "profiles_save",
         "Save the current (modified) profile to disk. Without calling this, edits from profiles_edit_params "
         "are active on the machine but will be lost if another profile is loaded. "
-        "Saves under the current filename by default, or provide a new filename/title to Save As a copy.",
+        "Saves under the current filename by default, or give a new filename and title to Save As a copy."
+        " Never replaces another profile.",
         QJsonObject{
             {"type", "object"},
             {"properties", QJsonObject{
                 {"filename", QJsonObject{{"type", "string"}, {"description", "New filename for Save As (without .json). Omit to save in place."}}},
-                {"title", QJsonObject{{"type", "string"}, {"description", "New title for Save As. Required when filename is provided."}}},
+                {"title", QJsonObject{{"type", "string"}, {"description", "New title for Save As; needs filename"}}},
                 {"confirmed", QJsonObject{{"type", "boolean"}, {"description", "Set to true after user confirms this action in chat"}}}
             }}
         },
@@ -632,12 +615,11 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
                 return result;
             }
 
-            bool isSaveAs = args.contains("filename");
-            if (isSaveAs) {
+            if (args.contains("filename") || args.contains("title")) {
                 QString filename = args["filename"].toString();
                 QString title = args["title"].toString();
                 if (filename.isEmpty()) {
-                    result["error"] = "filename cannot be empty";
+                    result["error"] = "filename is required for Save As; to save in place, send neither filename nor title";
                     return result;
                 }
                 if (title.isEmpty()) {
@@ -653,9 +635,9 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
                         + filename.mid(1) + "' instead.";
                     return result;
                 }
-                if (profileManager->isBuiltInFilename(filename)) {
-                    result["error"] = "Cannot save with filename '" + filename +
-                        "' because it conflicts with a built-in profile. Choose a different name.";
+                if (!profileManager->canSaveAs(filename)) {
+                    result["error"] = "Another profile already has the filename '" + filename +
+                        "'; nothing was saved. Choose a different one.";
                     return result;
                 }
 
