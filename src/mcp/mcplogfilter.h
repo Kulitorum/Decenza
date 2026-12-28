@@ -89,8 +89,7 @@ inline bool lineMatches(const QString& line, const QStringList& markers,
 
 // The prefix a line carries, and which of the four grammars it is written in.
 //
-// `app` action=log's description names only the registered subsystems; reporting
-// the other three kinds turns "this subsystem does not exist" into "this
+// log_census lists the registered subsystems; reporting the other three kinds turns "this subsystem does not exist" into "this
 // subsystem is not searchable by marker".
 enum class PrefixKind { RegisteredMarker, UnregisteredBracket, ClassPrefix, None };
 

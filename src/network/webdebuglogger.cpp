@@ -453,8 +453,11 @@ QString WebDebugLogger::getPersistedLog() const
 {
     QByteArray bytes;
     QString reason;
-    return persistedLogReader(std::numeric_limits<qint64>::max() - 1)(&bytes, &reason)
-        ? QString::fromUtf8(bytes) : QString();
+    if (persistedLogReader(std::numeric_limits<qint64>::max() - 1)(&bytes, &reason))
+        return QString::fromUtf8(bytes);
+    // An unreadable log is not an empty one, and callers get the same empty string for both.
+    DIAG_WARN(RUNTIME, "WebDebugLogger") << "failed to open persisted log for reading:" << m_logFilePath << reason;
+    return {};
 }
 
 WebDebugLogger::PersistedLogReader WebDebugLogger::persistedLogReader(qint64 maximumBytes) const
@@ -484,20 +487,8 @@ WebDebugLogger::PersistedLogReader WebDebugLogger::persistedLogReader(qint64 max
 
 QStringList WebDebugLogger::getPersistedLogChunk(qsizetype offset, qsizetype limit, qsizetype* totalLines) const
 {
-    QMutexLocker locker(m_fileMutex.get());  // a trim rewrites the file
-    QFile file(m_logFilePath);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        locker.unlock();
-        // Distinct from a genuinely empty log. QFileInfo's stat-based size()/mtime()
-        // (sessionIndex()'s cache key) can succeed even when the file can't be
-        // opened, so this warning is the only sign the persisted log is unreadable.
-        DIAG_WARN(RUNTIME, "WebDebugLogger") << "failed to open persisted log for reading:" << m_logFilePath
-                   << file.errorString();
-        if (totalLines) *totalLines = 0;
-        return {};
-    }
-
-    QTextStream stream(&file);
+    QString log = getPersistedLog();
+    QTextStream stream(&log, QIODevice::ReadOnly);
     QStringList result;
     qsizetype lineNum = 0;
 

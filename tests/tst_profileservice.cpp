@@ -678,6 +678,7 @@ private slots:
         QVERIFY(edit({with("name", QJsonValue::Undefined)}).contains("steps[0].name"));
         QVERIFY(edit({with("name", 42)}).contains("steps[0].name"));
         QVERIFY(edit({with("temperature", QJsonValue::Undefined)}).contains("steps[0].temperature"));
+        QVERIFY(edit({with("temperature", 200)}).contains("steps[0].temperature"));
         QVERIFY(edit({steps.first(), with("flow", "fast")}).contains("steps[1].flow"));
         QVERIFY(edit({with("exit_pressure_over", QJsonValue::Undefined)}).contains("steps[0].exit_type"));
         QCOMPARE(f.call("get"), before);
@@ -781,18 +782,24 @@ private slots:
             QString error;
             reply = {};
             f.registry.callAsyncTool("profile", args, 2, error, [&](const QJsonObject& r) { reply = r; });
+        };
+        // The app cancels an import whose title is taken, whether Visualizer gave it or the client.
+        const auto refusedAsTaken = [&](const QString& operation) {
             emit f.importer.duplicateFound(f.importer.id, "Taken");
+            QCOMPARE(f.importer.calls.last().first, QString("cancelPending"));
+            emit f.importer.operationCompleted(f.importer.id, operation, false, {}, "cancelled");
+            QVERIFY(reply["error"].toString().contains("already have"));
         };
         start({{"action", "import"}, {"shareCode", "AB12"}});
-        QCOMPARE(f.importer.calls.last().first, QString("cancelPending"));
-        emit f.importer.operationCompleted(f.importer.id, "importFromShareCode", false, {}, "cancelled");
-        QVERIFY(reply["error"].toString().contains("already have"));
+        refusedAsTaken("importFromShareCode");
 
-        start({{"action", "import"}, {"visualizerShotId", "x"}, {"title", "Mine"}});
-        QCOMPARE(f.importer.calls.at(f.importer.calls.size() - 2),
-                 std::pair(QString("importFromShotId"), QVariantMap{{"shotId", "x"}, {"name", "Mine"}}));
+        const QJsonObject titled{{"action", "import"}, {"visualizerShotId", "x"}, {"title", "Mine"}};
+        start(titled);
+        QCOMPARE(f.importer.calls.last(), std::pair(QString("importFromShotId"), QVariantMap{{"shotId", "x"}, {"name", "Mine"}}));
         emit f.importer.operationCompleted(f.importer.id, "importFromShotId", true, {{"title", "Mine"}}, {});
         QCOMPARE(reply["title"].toString(), QString("Mine"));
+        start(titled);
+        refusedAsTaken("importFromShotId");
     }
 };
 

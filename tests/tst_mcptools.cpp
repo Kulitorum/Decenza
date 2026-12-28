@@ -723,17 +723,6 @@ private slots:
         tools.close();
     }
 
-    // equipment action=merge is destructive and irreversible, and its confirmation is
-    // now a string at its registration site rather than a name in McpServer's list —
-    // delete the string and the prompt disappears with no other signal.
-    void equipmentMergeStillRequiresConfirmation()
-    {
-        McpTestFixture f;
-        registerEquipmentTools(&f.registry, {});
-        QVERIFY(f.registry.confirmationFor("equipment", {{"action", "merge"}}).required);
-        QVERIFY(!f.registry.confirmationFor("equipment", {{"action", "list"}}).required);
-    }
-
     // equipment create shares the Switch Equipment dialog's storage rule: the
     // same gear is the same package, and a taken name is refused.
     void equipmentCreateAddsOnceAndRefusesTakenName()

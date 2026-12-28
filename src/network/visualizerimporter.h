@@ -84,10 +84,10 @@ signals:
 
 private slots:
     void onFetchFinished(QNetworkReply* reply);
-    void saveImported(Profile profile);
     void onProfileFetchFinished(QNetworkReply* reply);
 
 private:
+    void saveImported(Profile profile);
     Profile parseVisualizerProfile(const QJsonObject& json);
 
     QString authHeader() const;

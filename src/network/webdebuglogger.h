@@ -79,8 +79,8 @@ public:
         qsizetype lineCount;
     };
 
-    // Session-boundary index for the persisted log (app action=log_sessions and log's `session`), cached on the file's size + mtime and rebuilt only when either
-    // changes.
+    // Session-boundary index for the persisted log (app action=log_sessions and log's `session`),
+    // cached on the file's size + mtime and rebuilt only when either changes.
     QList<SessionBoundary> sessionIndex(qsizetype* totalLines = nullptr) const;
 
     void clear(bool clearFile = false);

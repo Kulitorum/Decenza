@@ -52,7 +52,7 @@ LIMITS = {
 
 TOOLS_GLOBS = ("src/mcp/mcptools_*.cpp",)
 
-# A registerTool / registerAsyncTool / registerActionTool call: name, then the
+# A registerTool / registerActionTool call: name, then the
 # description as one or more adjacent string literals.
 REGISTRATION = re.compile(
     # The description is one or more adjacent literals, optionally continued with
@@ -61,7 +61,7 @@ REGISTRATION = re.compile(
     # end at a comma) silently skipped the tool entirely: the count read 65 while the
     # server reported 66, and the biggest description in the app — 7024 characters,
     # 9% of the whole payload — was invisible to the check meant to bound it.
-    r'register(?:Async|Action)?Tool\(\s*\n?\s*"([a-z_0-9]+)",\s*((?:"(?:[^"\\]|\\.)*"\s*)+)(,|\+\s*\w+)',
+    r'register(?:Action)?Tool\(\s*\n?\s*"([a-z_0-9]+)",\s*((?:"(?:[^"\\]|\\.)*"\s*)+)(,|\+\s*\w+)',
     re.S,
 )
 PROPERTY_DESCRIPTION = re.compile(r'\{"description", ((?:"(?:[^"\\]|\\.)*"\s*)+)\}')
@@ -79,9 +79,11 @@ ACTION_TOOL_START = re.compile(r'QVector<McpToolAction>\s+(\w+)\s*\{')
 VALID_CATEGORIES = {"read", "control", "settings"}
 # Verbs that move water or cannot be undone, and the confirmation each must ask for.
 MUST_CONFIRM = ((re.compile(r"start_(?!timer)|purge_"), ".confirmAtMachine("),
-                (re.compile(r"delete$|merge$|reset_(?!timer)|clear_"), ".confirm("))
+                (re.compile(r"delete$|merge$|reset(?!_timer)|clear_"), ".confirm("))
 # A preset is a few typed values, and its page asks nothing either.
 UNCONFIRMED = {("presetActions", "delete")}
+# Water may be running while the question waits.
+NEVER_CONFIRM = ("machineActions", "stop")
 # `serverInfo.version` and the surface it was recorded against, both in mcpserver.h.
 # A client caches the tool list it fetched at initialize and refreshes only on
 # reconnect, so a surface that moves without the version moving leaves no way to tell
@@ -119,7 +121,7 @@ def scan(repo_root: Path):
     properties = []     # (text, file, line)
     data_uris = []      # (file, line)
     actions = []        # (family, action, category, file, line)
-    unconfirmed = []    # (family, action, call, file, line)
+    misconfirmed = []   # (family, action, rule, file, line)
 
     paths = sorted({p for glob in TOOLS_GLOBS for p in repo_root.glob(glob)})
     for path in paths:
@@ -158,9 +160,11 @@ def scan(repo_root: Path):
             body = source[match.end():following.start() if following else len(source)]
             for verb, call in MUST_CONFIRM:
                 if verb.match(match.group(1)) and call not in body and (family, match.group(1)) not in UNCONFIRMED:
-                    unconfirmed.append((family, match.group(1), call, rel, line))
+                    misconfirmed.append((family, match.group(1), f"ask first: add `{call}", rel, line))
+            if (family, match.group(1)) == NEVER_CONFIRM and ".confirm" in body:
+                misconfirmed.append((family, match.group(1), "never ask: remove its `.confirm(", rel, line))
 
-    return tools, properties, data_uris, actions, unconfirmed
+    return tools, properties, data_uris, actions, misconfirmed
 
 
 def surface_fingerprint(tools, actions, bindings) -> str:
@@ -208,7 +212,7 @@ def estimate_payload_bytes(tools, properties) -> int:
 def main() -> int:
     verbose = "--verbose" in sys.argv
     repo_root = Path(__file__).resolve().parent.parent
-    tools, properties, data_uris, actions, unconfirmed = scan(repo_root)
+    tools, properties, data_uris, actions, misconfirmed = scan(repo_root)
 
     violations = []
 
@@ -256,8 +260,8 @@ def main() -> int:
                 f"denied at every access level, so that verb would never work for anyone."
             )
 
-    for family, action, call, path, line in unconfirmed:
-        violations.append(f"{path}:{line}: action `{family}.{action}` must ask first: add `{call}\"…\")`.")
+    for family, action, rule, path, line in misconfirmed:
+        violations.append(f"{path}:{line}: action `{family}.{action}` must {rule}\"…\")`.")
 
     seen_actions = {}
     for family, action, _category, path, line in actions:

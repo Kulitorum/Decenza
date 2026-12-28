@@ -40,10 +40,11 @@ QJsonObject packageToJson(const QVariantMap& package, qint64 activeId)
         o["basket"] = basket;
     }
     if (const QString prep = text("puckPrepCanonical"); !prep.isEmpty()) {
-        QJsonObject puck{{"distribution", PuckPrep::distribution(prep)}};
+        QJsonObject puck;
         for (const QString& flag : PuckPrep::flagKeys())
             puck[flag] = PuckPrep::has(prep, flag);
-        o["puckPrep"] = puck;
+        o["puckPrep"] = puck;  // as create and update take it
+        o["puckPrepDistribution"] = PuckPrep::distribution(prep);
     }
     return o;
 }

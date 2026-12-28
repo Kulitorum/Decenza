@@ -216,6 +216,7 @@ QString UpdateChecker::tr_(const char* key, const char* fallback) const {
 UpdateChecker::~UpdateChecker()
 {
     if (m_currentReply) {
+        m_currentReply->disconnect(this);  // abort() emits finished() at once, whose slots clear m_currentReply
         m_currentReply->abort();
         m_currentReply->deleteLater();
     }

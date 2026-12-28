@@ -374,7 +374,7 @@ public:
     // set), so it is idempotent and safe to run every launch until no NULLs
     // remain. offset = legacy absolute − the profile's first-step temperature,
     // resolved from profileTempsByTitle (the caller's snapshot of the profile
-    // catalog) with the recipe's embedded profile_json as fallback;
+    // catalog) with the embedded profile_json's espresso_temperature as fallback;
     // unresolvable → 0 (logged), |offset| < 0.05 → 0. Returns false when the pass could not run
     // to completion; outConvertedCount (optional) reports how many rows were
     // converted before any failure.

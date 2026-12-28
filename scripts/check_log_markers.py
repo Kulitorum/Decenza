@@ -394,7 +394,7 @@ def main():
     covered_set = {rel for rel, _, _ in covered_files()}
     helper_set = set(helper_headers())
     # logtags.h is the REGISTRY, not a helper. Files include it to read the
-    # subsystem table (mcpresources.cpp builds the MCP tool description from it),
+    # subsystem table (mcptools_app.cpp answers log_census from it),
     # which is not logging and must not drag them into the rules.
     include_signal = {h for h in helper_set if Path(h).name != "logtags.h"}
     helper_includes = re.compile(

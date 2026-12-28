@@ -419,8 +419,8 @@ private slots:
         dialog.snapshot = {{"doseG", 18.0}, {"grindSetting", "8"}, {"grindRpm", 0}, {"yieldMode", "ratio"}, {"yieldValue", 2.0},
                            {"hasTemperatureOverride", overridden}, {"temperatureC", overridden ? 94.5 : 0.0},
                            {"profileTemperatureC", 92.0}, {"activeRecipeId", -1},
-                           {"brewDialog", QVariantMap{{"activeBaselineYieldSource", "profile"}, {"activeBaselineYieldValue", 36.0},
-                                                      {"activeBaselineTemperatureC", 92.0}}}};
+                           {"brewDialog", QVariantMap{{"activeBaselineYieldSource", "profile"}, {"activeBaselineYieldValue", 40.0},
+                                                      {"activeBaselineTemperatureC", 93.0}}}};
         McpServices services;
         services.machineControl = &dialog;
         services.machineState = &f.machineState;
@@ -439,7 +439,7 @@ private slots:
         QCOMPARE(dialog.applied, (QVariantMap{{"expectedRevision", "r1"}, {"doseG", 17.5}, {"grindSetting", "8"}, {"grindRpm", -1},
                                               {"yieldMode", "ratio"}, {"yieldValue", 2.0}, {"temperatureC", temperatureC}}));
         QVERIFY(call("clear_next_shot")["success"].toBool());
-        QCOMPARE(dialog.applied.value("temperatureC").toDouble(), 92.0);
+        QCOMPARE(dialog.applied.value("temperatureC").toDouble(), 93.0);
         QCOMPARE(dialog.applied.value("yieldMode").toString(), QString("none"));
     }
 
@@ -497,8 +497,9 @@ private slots:
         QCOMPARE(f.source.preferences().value("screensaver.dimPercent").toInt(), 20);
         QVERIFY(f.call({{"names", QJsonArray{"nope"}}}, "get")["error"].toString().contains("nope"));
 
-        // Only a person at the app changes what the AI may do.
-        for (const char* name : {"mcpAccessLevel", "mcpConfirmationLevel", "mcpEnabled", "webSecurityEnabled", "aiAvailableModels"})
+        // Only a person at the app changes what the AI may do, or where a saved key is sent.
+        for (const char* name : {"mcpAccessLevel", "mcpConfirmationLevel", "mcpEnabled", "webSecurityEnabled", "aiAvailableModels",
+                                 "openaiEndpoint", "anthropicEndpoint"})
             QVERIFY2(f.set({{name, 1}})["error"].toString().contains("Nothing was changed"), name);
     }
 

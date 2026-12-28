@@ -79,8 +79,8 @@
 #define DECENZA_LOG_MARKER_RUNTIME      "Runtime"
 
 // The registry. Each row: (marker literal, what the subsystem covers).
-// The description is user/assistant-facing — it reaches the MCP tool
-// description verbatim, so write it for someone who has never read this code.
+// The description is user/assistant-facing — app action=log_census
+// answers with it verbatim, so write it for someone who has never read this code.
 #define DECENZA_LOG_SUBSYSTEMS(X)                                              \
     X(DECENZA_LOG_MARKER_BATTERY, "Tablet charging: policy commands and observed power state") \
     X(DECENZA_LOG_MARKER_MEMORY, "Memory samples, object lifetimes and file descriptor dumps") \
