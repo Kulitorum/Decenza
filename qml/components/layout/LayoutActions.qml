@@ -22,7 +22,8 @@ QtObject {
         const entry = LayoutService.layoutActionLabels()[actionId.split(":", 2).join(":")]
         if (!entry) return ""
         const label = TranslationManager.translate(entry.key, entry.fallback)
-        const goTo = TranslationManager.translate("customaction.prefix.goTo", "Go to ")
+        // Translations are stored without the trailing space.
+        const goTo = TranslationManager.translate("customaction.prefix.goTo", "Go to ").trim() + " "
         return label.startsWith(goTo) ? label.substring(goTo.length) : label
     }
 

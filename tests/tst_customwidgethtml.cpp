@@ -459,7 +459,7 @@ void TestCustomWidgetHtml::everyCatalogActionHasADispatchArm()
     eng.globalObject().setProperty(QStringLiteral("table"), eng.toScriptValue(SettingsNetwork::layoutActionLabels()));
     const QJSValue labels = eng.evaluate(QStringLiteral(R"JS(
         LayoutService = {layoutActionLabels: () => table};
-        TranslationManager = {translate: (key, fallback) => fallback};
+        TranslationManager = {translate: (key, fallback) => fallback.trim()};
         %1
         [shortLabel("navigate:profileEditor"), shortLabel("command:loadProfile:a.json"), shortLabel("")].join()
     )JS").arg(liftFunction(src, QStringLiteral("function shortLabel("))));
@@ -1352,7 +1352,7 @@ void TestCustomWidgetHtml::vesselEditorKeepsSubmittedValuesAndFixedOnlyContexts(
             capturedPreset: {volume: 200, mode: "weight"}, capturedName: "Cup", capturedRevision: 4,
             preview: {valid: true, amountG: 108}, emitted: null,
             saved: function(value) {this.emitted = value;}, close: function() {}, open: function() {}};
-        var writer = {pending: false, selectedIndex: 0, presets: [{}], savedPresetResult: {index: 0, preset: {}},
+        var writer = {pending: false, selectedIndex: 0, selectedPreset: {flowRate: 31}, savedPresetResult: {index: 0, preset: {}},
             presetAt: function(index) {return index < 0 ? {} : {name: "Cup", volume: 200, mode: "weight"};},
             submit: function(op, fields) {this.operation = op; this.fields = fields; this.pending = true;}};
         %1
@@ -1382,7 +1382,7 @@ void TestCustomWidgetHtml::vesselEditorKeepsSubmittedValuesAndFixedOnlyContexts(
             && fixed.waterToEspressoRatio === undefined;
         openFor({}, -1);
         frozen && selectedCommit && unselectedUpdate && fixedOnly
-            && root.amountMode === "fixed" && root.fixedAmount === 100;
+            && root.amountMode === "fixed" && root.fixedAmount === 100 && root.flowRate === 31;
     )JS").arg(methods, completed));
     QVERIFY2(!result.isError(), qPrintable(result.toString()));
     QVERIFY(result.toBool());

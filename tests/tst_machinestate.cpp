@@ -284,8 +284,10 @@ private slots:
         QCOMPARE(f.settings.brew()->waterTemperature(), 85.0);  // the vessel's own
         QCOMPARE(f.settings.hardware()->hotWaterFlowRate(), 31);
         f.settings.hardware()->setHotWaterFlowRate(47);
+        f.settings.brew()->setWaterTemperature(88);
         fixed.insert("vesselName", "Runtime missing cup");
         f.water->recipeSetup(1, fixed, 40, false);
+        QCOMPARE(f.settings.brew()->waterTemperature(), 88.0);
         QCOMPARE(f.settings.hardware()->hotWaterFlowRate(), 47);
         f.setupWater(40);
         const int index = f.settings.brew()->selectedWaterVessel();

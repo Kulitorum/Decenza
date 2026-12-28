@@ -66,3 +66,5 @@
 - [x] 3.52 Build, run the full suite, and check 3.51 in the running app (simulator).
 - [x] 3.53 Fix the audit findings on `7d4852bf1`: a custom widget's chip names its action, browser history opens the editor for the profile's current type, and hot water with no flow or temperature uses its vessel's, then the live setting, in the editor and on activation alike. Remove the editor pages' unused default type.
 - [x] 3.54 Build, run the full suite, and check 3.53 in the running app (simulator).
+- [x] 3.55 Fix the audit findings on `1cedc2816`: a new vessel starts at the selected vessel's flow, and a widget label drops the translated "Go to" without leaving a space. Restore the test of the live water temperature fallback.
+- [x] 3.56 Build and run the full suite. The owner waived the running-app check for 3.55.
