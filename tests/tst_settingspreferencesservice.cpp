@@ -4,6 +4,9 @@
 #include <QRemoteObjectNode>
 #include <QQmlEngine>
 #include <QSignalSpy>
+#include <QFile>
+#include <QJsonArray>
+#include <QRegularExpression>
 #include <QSet>
 #include <QNetworkAccessManager>
 #include <QUuid>
@@ -18,15 +21,24 @@
 #include "core/settings_hardware.h"
 #include "core/settings_graph.h"
 #include "core/settings_visualizer.h"
+#include "ble/de1device.h"
 #include "core/accessibilitymanager.h"
 #include "core/batterymanager.h"
 #include "network/shotreporter.h"
 #include "network/locationprovider.h"
 #include "weather/weathermanager.h"
+#include "mcp/mcptools.h"
 #include "mocks/ScriptedNetworkAccessManager.h"
+#include "mocks/mcpcall.h"
 #include <QGeoPositionInfo>
 #include <QLocale>
 #include <QUrlQuery>
+#include "rep_aisettingsservice_source.h"
+#include "rep_languageservice_source.h"
+#include "rep_shotuploadservice_source.h"
+#include "rep_steamservice_source.h"
+#include "remote/historyservicesource.h"
+#include "remote/recipecontextservicesource.h"
 #include "remote/settingspreferencesservice.h"
 #include "remote/settingspreferencesservice_qml.h"
 #include "remote/settingspreferencesservicesource.h"
@@ -37,6 +49,39 @@ QString requestId()
 {
     return QUuid::createUuid().toString(QUuid::WithoutBraces).toLower();
 }
+
+// The services behind the few settings the preferences and brew services do not hold.
+struct FakeSteam final : SteamStateSimpleSource
+{
+    FakeSteam() { setMilkProbePresent(true); setMilkTargetC(60); }
+    QVariantMap currentGraphSnapshot() override { return {}; }
+    QVariantMap execute(QString, QVariantMap, QString) override { return {}; }
+};
+
+struct FakeAISettings final : AISettingsStateSimpleSource
+{
+    FakeAISettings() { setSnapshot({{"provider", "openai"}, {"currentModelName", "m"}, {"models.openai", QVariantList{}}}); }
+    void refresh() override {}
+    void testConnection(QString) override {}
+    void refreshOllamaModels(QString) override {}
+    QVariantMap requestMcpUrls() override { return {}; }
+    QVariantMap rotateMcpToken() override { return {}; }
+};
+
+struct FakeLanguage final : LanguageStateSimpleSource
+{
+    FakeLanguage() { setSnapshot({{"currentLanguage", "de"}}); }
+    void refresh() override {}
+    void execute(QString id, QString operation, QVariantMap) override { emit operationCompleted(id, operation, true, {}, {}); }
+};
+
+struct FakeUploads final : ShotUploadStateSimpleSource
+{
+    FakeUploads() { setSnapshot({{"decent", QVariantMap{{"state", "linked"}}}, {"visualizer", QVariantMap{{"connected", true}}}}); }
+    void refresh() override {}
+    void execute(QString, QString, QVariantMap) override {}
+    QVariantMap takePrivateResult(QString) override { return {}; }
+};
 
 class PendingPreferencesSource final : public SettingsPreferencesStateSimpleSource
 {
@@ -242,7 +287,7 @@ private:
         ~PendingFixture() { RemoteService::setPublishedNode(nullptr); }
     };
 
-    struct Fixture final
+    struct Fixture
     {
         Settings settings;
         SettingsRestore restore{&settings};
@@ -304,8 +349,101 @@ private:
         ~Fixture() { RemoteService::setPublishedNode(nullptr); }
     };
 
+    // The AI's settings tool over the services the settings tabs use.
+    struct SettingsTool : Fixture
+    {
+        NativeRecipeContextSource brew{settings, nullptr};
+        DE1Device device;
+        FakeSteam steam;
+        FakeAISettings ai;
+        FakeLanguage language;
+        FakeUploads uploads;
+        NativeHistoryServiceSource history{nullptr, settings.network()};
+        McpToolRegistry registry;
+        SettingsTool()
+        {
+            McpServices services;
+            services.settings = &settings;
+            services.device = &device;
+            services.preferences = &source;
+            services.recipeContext = &brew;
+            services.steam = &steam;
+            services.aiSettings = &ai;
+            services.language = &language;
+            services.shotUploads = &uploads;
+            services.history = &history;
+            registerSettingsTools(&registry, services);
+        }
+        QJsonObject call(QJsonObject args, const QString& action)
+        {
+            args["action"] = action;
+            return callMcpTool(registry, "settings", args);
+        }
+        QJsonObject get(const QString& category) { return call({{"category", category}}, "get"); }
+        QJsonObject set(const QJsonObject& values) { return call({{"values", values}}, "set"); }
+    };
+
 private slots:
     void init() { QTest::failOnWarning(); }
+
+    // A name the services do not hold would be missing from the tool without a word, and a value they
+    // report but refuse back could not be changed.
+    void settingsToolCoversWhatItsTableNames()
+    {
+        QFile file(QStringLiteral(DECENZA_SOURCE_DIR) + "/src/mcp/mcptools_settings.cpp");
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QString code = QString::fromUtf8(file.readAll());
+        const qsizetype from = code.indexOf("QVector<Group> settingGroups("), to = code.indexOf("QVector<Group> calibrationGroups(");
+        QVERIFY(from > 0 && to > from);
+        const QString table = code.mid(from, to - from);
+        QSet<QString> named;
+        static const QRegularExpression row("\\{\"(\\w+)\", \""), group("\\n +\\{\"(\\w+)\", \\w+");
+        for (const auto& match : row.globalMatch(table))
+            named.insert(match.captured(1));
+        QSet<QString> categories;
+        for (const auto& match : group.globalMatch(table))
+            categories.insert(match.captured(1));
+        QVERIFY(named.size() > 100);
+
+        SettingsTool f;
+        QStringList refused;
+        for (const QString& category : std::as_const(categories)) {
+            const QJsonArray settings = f.get(category)["settings"].toArray();
+            QVERIFY2(!settings.isEmpty(), qPrintable(category));
+            for (const QJsonValue& setting : settings) {
+                const QString name = setting["name"].toString();
+                named.remove(name);
+                // The AI models and the video categories come from the web, which this fixture never reads.
+                if (setting["readOnly"].toBool() || name == "aiModel" || name == "screensaverCategory")
+                    continue;
+                if (const QString error = f.set({{name, setting["value"]}})["error"].toString(); !error.isEmpty())
+                    refused << error;
+            }
+        }
+        QCOMPARE(refused.join('\n'), QString());
+        QCOMPARE(QStringList(named.values()).join(' '), QString());
+        QVERIFY(f.get("nonsense")["error"].toString().contains("screensaver"));
+    }
+
+    void settingsToolChangesAreCheckedAndNamed()
+    {
+        SettingsTool f;
+        QCOMPARE(f.set({{"dimPercent", 20}, {"doseCupTareWeightG", 12.5}})["changed"].toArray().size(), 2);
+        QCOMPARE(f.settings.brew()->doseCupTareWeight(), 12.5);
+        const QJsonObject read = f.call({{"names", QJsonArray{"dimPercent"}}}, "get");
+        QCOMPARE(read["settings"].toArray().size(), 1);
+        QCOMPARE(read["settings"][0]["value"].toInt(), 20);
+
+        // The refusal says what is accepted; an unknown name stops the whole call.
+        QVERIFY(f.set({{"dimPercent", 101}})["error"].toString().contains("0-100"));
+        QVERIFY(f.set({{"dimPercent", 30}, {"nope", 1}})["error"].toString().contains("nope"));
+        QCOMPARE(f.source.preferences().value("screensaver.dimPercent").toInt(), 20);
+        QVERIFY(f.call({{"names", QJsonArray{"nope"}}}, "get")["error"].toString().contains("nope"));
+
+        // Only a person at the app changes what the AI may do.
+        for (const char* name : {"mcpAccessLevel", "mcpConfirmationLevel", "mcpEnabled", "webSecurityEnabled", "aiAvailableModels"})
+            QVERIFY2(f.set({{name, 1}})["error"].toString().contains("Nothing was changed"), name);
+    }
 
     void screenZoomPreferenceNormalizesStoredStrings()
     {

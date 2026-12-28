@@ -38,7 +38,7 @@
 #include "ai/conversationkey.h"
 #include "ai/shotsummarizer.h"
 #include "mcp/mcpresourceregistry.h"
-#include "network/webdebuglogger.h"
+#include "mcp/mcptools.h"
 #include "ble/protocol/de1characteristics.h"
 #include "ble/protocol/binarycodec.h"
 #include "core/dbutils.h"
@@ -48,27 +48,6 @@
 #include "profile/profilesavehelper.h"
 
 using namespace DE1::Characteristic;
-
-// Forward declaration — implemented in mcpresources.cpp
-class MemoryMonitor;
-class ShotHistoryStorage;
-class Settings;
-void registerMcpResources(McpResourceRegistry* registry, DE1Device* device,
-                          MachineState* machineState, ProfileManager* profileManager,
-                          ShotHistoryStorage* shotHistory, MemoryMonitor* memoryMonitor,
-                          Settings* settings);
-void registerDebugTools(McpToolRegistry* registry, MemoryMonitor* memoryMonitor);
-
-// RAII: points WebDebugLogger::instance() at a test-owned logger backed by an
-// explicit file for the guard's lifetime, restoring no-singleton on
-// destruction — debug_get_log's handler resolves the real WebDebugLogger::instance().
-struct WebDebugLoggerTestGuard {
-    WebDebugLogger logger;
-    explicit WebDebugLoggerTestGuard(const QString& logFilePath) : logger(logFilePath) {
-        WebDebugLogger::installForTesting(&logger);
-    }
-    ~WebDebugLoggerTestGuard() { WebDebugLogger::installForTesting(nullptr); }
-};
 
 // Direct tests for ProfileManager — the core class extracted in the refactor.
 // Verifies the profile lifecycle (load, state, save, upload, signals) works
@@ -346,7 +325,7 @@ private slots:
         QVERIFY(!before.isEmpty());
 
         // Save exactly what the editor was populated with — no edit.
-        f.profileManager.uploadProfileFromParams(f.profileManager.getOrConvertProfileParams());
+        QVERIFY(tryEditorParams(f, editorParams(f)));
 
         const QList<ProfileFrame> after = f.profileManager.currentProfile().steps();
         QCOMPARE(after.size(), before.size());
@@ -361,7 +340,7 @@ private slots:
     void uneditedSaveLeavesAFlowFramesUntouched() {
         // A-Flow is the harder half of the derivesFromFrames split: prepAFlow overwrites
         // 12 fields across a 9-frame layout to D-Flow's 8 across 3. The guard rests on
-        // extractProfileParams(profile) equalling getOrConvertProfileParams(), and that
+        // extractProfileParams(profile) equalling paramsForProfile(), and that
         // equality was only ever demonstrated for the simpler generator.
         McpTestFixture f;
         clearTestProfileStore();
@@ -375,7 +354,7 @@ private slots:
         QCOMPARE(f.profileManager.currentEditorType(), QStringLiteral("aflow"));
 
         const QList<ProfileFrame> before = f.profileManager.currentProfile().steps();
-        f.profileManager.uploadProfileFromParams(f.profileManager.getOrConvertProfileParams());
+        QVERIFY(tryEditorParams(f, editorParams(f)));
         const QList<ProfileFrame> after = f.profileManager.currentProfile().steps();
 
         QCOMPARE(after.size(), before.size());
@@ -394,10 +373,10 @@ private slots:
         clearTestProfileStore();
         loadThreeFrameDFlow(f, "guard_edit", "D-Flow / Guard Edit");
         QCOMPARE(f.profileManager.currentProfile().steps().size(), 3);
-        QVariantMap params = f.profileManager.getOrConvertProfileParams();
+        QVariantMap params = editorParams(f);
         const double oldTemp = params.value("pourTemperature").toDouble();
         params["pourTemperature"] = oldTemp + 4.0;
-        f.profileManager.uploadProfileFromParams(params);
+        QVERIFY(tryEditorParams(f, params));
 
         const QList<ProfileFrame>& steps = f.profileManager.currentProfile().steps();
         QVERIFY(!steps.isEmpty());
@@ -405,7 +384,7 @@ private slots:
     }
 
     void advancedProfileTargetWeightEditStillApplies() {
-        // Advanced profiles share uploadProfileFromParams's non-simple branch. Sourcing
+        // Advanced profiles share applyParams's non-simple branch. Sourcing
         // their comparison baseline from the frames would make needFrameRegen
         // permanently true; regenerateFromParams() early-returns for advanced, and
         // the else-branch that applies target weight/volume would be skipped — so a
@@ -423,9 +402,9 @@ private slots:
         f.profileManager.loadProfile("advanced_guard");
         QCOMPARE(f.profileManager.currentEditorType(), QStringLiteral("advanced"));
 
-        QVariantMap params = f.profileManager.getOrConvertProfileParams();
+        QVariantMap params = editorParams(f);
         params["targetWeight"] = 42.0;
-        f.profileManager.uploadProfileFromParams(params);
+        QVERIFY(tryEditorParams(f, params));
 
         QCOMPARE(f.profileManager.currentProfile().targetWeight(), 42.0);
         QFile::remove(advPath);
@@ -671,7 +650,7 @@ private slots:
 
     void currentProfileIsMaintenanceCoversWholeTier() {
         // descale and calibrate belong to the same no-coffee tier as cleaning —
-        // the grouping shared with maincontroller/visualizeruploader/mcptools_write.
+        // the grouping shared with maincontroller/visualizeruploader.
         for (const char* bev : {"descale", "calibrate"}) {
             McpTestFixture f;
             QJsonObject obj;
@@ -708,9 +687,9 @@ private slots:
         f.profileManager.applyTemperatureToProfile(92.0);
         f.settings.brew()->setTemperatureOverride(94.0);
         f.settings.brew()->setBrewYieldOverride(42.0);
-        QVariantMap params = f.profileManager.getOrConvertProfileParams();
+        QVariantMap params = editorParams(f);
         params["targetWeight"] = 40.0;
-        f.profileManager.uploadProfileFromParams(params);
+        QVERIFY(tryEditorParams(f, params));
         QCOMPARE(f.profileManager.currentProfile().espressoTemperature(), 92.0);
         QCOMPARE(lastFrameC(), 90.0);
         QCOMPARE(f.profileManager.getGroupTemperature(), 94.0);
@@ -746,9 +725,9 @@ private slots:
         };
         QCOMPARE(frameTemperatures(), QList<double>({92.0, lastFrameC}));
 
-        QVariantMap params = f.profileManager.getOrConvertProfileParams();
+        QVariantMap params = editorParams(f);
         params["targetWeight"] = 40.0;
-        f.profileManager.uploadProfileFromParams(params);
+        QVERIFY(tryEditorParams(f, params));
         QCOMPARE(frameTemperatures(), QList<double>({92.0, lastFrameC}));
         QCOMPARE(f.profileManager.currentProfile().steps().size(), saved.steps().size());
 
@@ -756,13 +735,13 @@ private slots:
         QCOMPARE(params["tempStepsEnabled"].toBool(), stepping);
         const qsizetype offCount = saved.steps().size() - (stepping ? 1 : 0);
         params["tempStepsEnabled"] = false;
-        f.profileManager.uploadProfileFromParams(params);
+        QVERIFY(tryEditorParams(f, params));
         QCOMPARE(frameTemperatures(), QList<double>({92.0, 92.0}));
         QCOMPARE(f.profileManager.currentProfile().steps().size(), offCount);
 
-        params = f.profileManager.getOrConvertProfileParams();
+        params = editorParams(f);
         params["tempStepsEnabled"] = true;
-        f.profileManager.uploadProfileFromParams(params);
+        QVERIFY(tryEditorParams(f, params));
         QCOMPARE(f.profileManager.currentProfile().steps().size(), offCount + 1);
     }
 
@@ -773,19 +752,6 @@ private slots:
         QSignalSpy spy(&f.profileManager, &ProfileManager::currentProfileChanged);
         loadDFlowProfile(f);
         QVERIFY(spy.count() >= 1);
-    }
-
-    void uploadProfileEmitsProfileModifiedChanged() {
-        McpTestFixture f;
-        loadDFlowProfile(f);
-
-        QSignalSpy spy(&f.profileManager, &ProfileManager::profileModifiedChanged);
-        QVariantMap profile = f.profileManager.getCurrentProfile();
-        profile["target_weight"] = 42.0;
-        f.profileManager.uploadProfile(profile);
-
-        QVERIFY(spy.count() >= 1);
-        QVERIFY(f.profileManager.isProfileModified());
     }
 
     // === BLE upload ===
@@ -939,48 +905,17 @@ private slots:
 
     // === Profile modification ===
 
-    void uploadProfileMarksModified() {
-        McpTestFixture f;
-        loadDFlowProfile(f);
-        QVERIFY(!f.profileManager.isProfileModified());
-
-        QVariantMap profile = f.profileManager.getCurrentProfile();
-        profile["target_weight"] = 42.0;
-        f.profileManager.uploadProfile(profile);
-
-        QVERIFY(f.profileManager.isProfileModified());
-    }
-
     void markProfileCleanClearsModified() {
         McpTestFixture f;
         loadDFlowProfile(f);
 
         QVariantMap profile = f.profileManager.getCurrentProfile();
         profile["target_weight"] = 42.0;
-        f.profileManager.uploadProfile(profile);
+        QVERIFY(tryProfileEdit(f, profile));
         QVERIFY(f.profileManager.isProfileModified());
 
         f.profileManager.markProfileClean();
         QVERIFY(!f.profileManager.isProfileModified());
-    }
-
-    void uploadProfileFromParamsUpdatesState() {
-        McpTestFixture f;
-        // Three frames: uploadProfileFromParams now refuses to regenerate a profile
-        // whose frames its editor cannot read positionally, and a two-frame
-        // "D-Flow" profile is not one.
-        loadDFlowProfile(f, "D-Flow / Test", 36.0, 93.0, /*withInfuse=*/true);
-
-        QVariantMap params;
-        params["editorType"] = "dflow";
-        params["targetWeight"] = 40.0;
-        params["fillTemperature"] = 95.0;
-        params["pourTemperature"] = 95.0;
-        params["pourFlow"] = 2.5;
-        f.profileManager.uploadProfileFromParams(params);
-
-        QCOMPARE(f.profileManager.profileTargetWeight(), 40.0);
-        QCOMPARE(f.profileManager.profileTargetTemperature(), 95.0);
     }
 
     // === getCurrentProfile round-trip ===
@@ -1045,11 +980,10 @@ private slots:
 
         // Profile identifiers that must NOT appear as MainController.X in QML
         static const QStringList profileIds = {
-            "loadProfile", "saveProfile", "saveProfileAs", "uploadProfile",
-            "uploadCurrentProfile", "uploadProfileFromParams", "deleteProfile",
+            "loadProfile", "saveProfile",
+            "uploadCurrentProfile", "deleteProfile",
             "profileExists", "findProfileByTitle", "getProfileByFilename",
             "getCurrentProfile", "markProfileClean", "titleToFilename",
-            "getOrConvertProfileParams", "createNewProfile",
             "loadProfileFromJson", "refreshProfiles",
             "activateBrewWithOverrides", "previousProfileName",
             "currentProfileName", "baseProfileName", "profileModified",
@@ -1287,507 +1221,21 @@ private slots:
 
     // === MCP resource: decenza://profiles/active ===
 
-    void mcpResourceActiveProfileReturnsFilenameAndTitle() {
+    void mcpResourceActiveProfile() {
         McpTestFixture f;
-        loadDFlowProfile(f, "D-Flow / Espresso");
+        loadDFlowProfile(f, "D-Flow / Espresso", 40.0, 91.5);
 
+        McpServices services;
+        services.profileManager = &f.profileManager;
         McpResourceRegistry resources;
-        registerMcpResources(&resources, &f.device, &f.machineState,
-                             &f.profileManager, nullptr, nullptr, nullptr);
-
+        registerMcpResources(&resources, services);
         QString error;
-        QJsonObject result = resources.readResource("decenza://profiles/active", error);
+        const QJsonObject result = resources.readResource("decenza://profiles/active", error);
         QVERIFY2(error.isEmpty(), qPrintable(error));
-
-        // "filename" should be baseProfileName (the filename, not display title)
-        // "title" should be currentProfileName (display title)
-        QVERIFY2(result.contains("title"), "Active profile resource must include 'title'");
         QCOMPARE(result["title"].toString(), "D-Flow / Espresso");
-
-        // filename may be empty for JSON-loaded profiles (no disk file),
-        // but the field must exist
-        QVERIFY2(result.contains("filename"), "Active profile resource must include 'filename'");
-    }
-
-    void mcpResourceActiveProfileReturnsTemperatureAndWeight() {
-        McpTestFixture f;
-        loadDFlowProfile(f, "Test", 40.0, 91.5);
-
-        McpResourceRegistry resources;
-        registerMcpResources(&resources, &f.device, &f.machineState,
-                             &f.profileManager, nullptr, nullptr, nullptr);
-
-        QString error;
-        QJsonObject result = resources.readResource("decenza://profiles/active", error);
-        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QVERIFY(result.contains("filename"));  // empty here: this profile was never a file
         QCOMPARE(result["targetWeightG"].toDouble(), 40.0);
         QCOMPARE(result["targetTemperatureC"].toDouble(), 91.5);
-    }
-
-    // === MCP tools: debug_get_fds / debug_get_log ===
-
-    void debugGetFds_returnsExplicitDescriptorCensus() {
-        McpTestFixture f;
-        registerDebugTools(&f.registry, nullptr);
-
-        const QJsonObject result = f.callTool("debug_get_fds", QJsonObject{});
-        QVERIFY(result.contains("supported"));
-        if (!result.value("supported").toBool()) {
-            QVERIFY(!result.value("error").toString().isEmpty());
-            return;
-        }
-
-        QVERIFY(result.value("openFdCount").toInt() > 0);
-        QVERIFY(result.value("descriptorKinds").isObject());
-        QVERIFY(result.value("descriptors").isArray());
-        const QJsonArray descriptors = result.value("descriptors").toArray();
-        QVERIFY(!descriptors.isEmpty());
-        const QJsonObject descriptor = descriptors.first().toObject();
-        QVERIFY(descriptor.contains("fd"));
-        QVERIFY(descriptor.contains("kind"));
-        QVERIFY(descriptor.contains("target"));
-    }
-
-    static void writeLogFile(const QString& path, const QString& content) {
-        QFile f(path);
-        QVERIFY2(f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text), "failed to write test log file");
-        QTextStream(&f) << content;
-    }
-
-    void debugGetLog_noNewParamsReproducesPriorShape() {
-        QTemporaryDir dir;
-        writeLogFile(dir.filePath("debug.log"),
-            "[   0.100] INFO  line one\n"
-            "[   0.200] WARN  line two\n"
-            "[   0.300] ERROR line three\n");
-        WebDebugLoggerTestGuard guard(dir.filePath("debug.log"));
-
-        McpTestFixture f;
-        registerDebugTools(&f.registry, nullptr);
-
-        QJsonObject result = f.callTool("debug_get_log", QJsonObject{{"offset", 0}, {"limit", 500}});
-        QCOMPARE(result["totalLines"].toInt(), 3);
-        QCOMPARE(result["returnedLines"].toInt(), 3);
-        QVERIFY(!result["hasMore"].toBool());
-        QVERIFY(result["log"].toString().contains("line one"));
-        QVERIFY(result["log"].toString().contains("line three"));
-        // Additive-only contract: no qualifyingLines/lines when nothing narrowed the range.
-        QVERIFY(!result.contains("qualifyingLines"));
-    }
-
-    void debugGetLog_substringFilterIsCaseInsensitive() {
-        QTemporaryDir dir;
-        writeLogFile(dir.filePath("debug.log"),
-            "[   0.100] INFO  connecting to R2\n"
-            "[   0.200] INFO  scale ready\n"
-            "[   0.300] WARN  r2 error 0/2\n");
-        WebDebugLoggerTestGuard guard(dir.filePath("debug.log"));
-
-        McpTestFixture f;
-        registerDebugTools(&f.registry, nullptr);
-
-        QJsonObject result = f.callTool("debug_get_log", QJsonObject{{"filter", "R2"}});
-        QCOMPARE(result["qualifyingLines"].toInt(), 2);
-        QJsonArray lines = result["lines"].toArray();
-        QCOMPARE(lines.size(), 2);
-        QCOMPARE(lines[0].toObject()["line"].toInt(), 0);
-        QCOMPARE(lines[1].toObject()["line"].toInt(), 2);
-    }
-
-    void debugGetLog_regexFilter() {
-        QTemporaryDir dir;
-        writeLogFile(dir.filePath("debug.log"),
-            "[   0.100] INFO  SAW trigger at 34g\n"
-            "[   0.200] INFO  nothing here\n"
-            "[   0.300] INFO  SAW trigger at 36g\n");
-        WebDebugLoggerTestGuard guard(dir.filePath("debug.log"));
-
-        McpTestFixture f;
-        registerDebugTools(&f.registry, nullptr);
-
-        QJsonObject result = f.callTool("debug_get_log", QJsonObject{{"filter", "SAW.*trigger"}, {"regex", true}});
-        QCOMPARE(result["qualifyingLines"].toInt(), 2);
-    }
-
-    void debugGetLog_minLevelAlone() {
-        QTemporaryDir dir;
-        writeLogFile(dir.filePath("debug.log"),
-            "[   0.100] DEBUG chatter\n"
-            "[   0.200] WARN  low water\n"
-            "[   0.300] ERROR BLE write failed\n");
-        WebDebugLoggerTestGuard guard(dir.filePath("debug.log"));
-
-        McpTestFixture f;
-        registerDebugTools(&f.registry, nullptr);
-
-        QJsonObject result = f.callTool("debug_get_log", QJsonObject{{"minLevel", "WARN"}});
-        QCOMPARE(result["qualifyingLines"].toInt(), 2);
-        QVERIFY(!result["log"].toString().contains("chatter"));
-    }
-
-    void debugGetLog_minLevelCombinedWithFilter() {
-        QTemporaryDir dir;
-        writeLogFile(dir.filePath("debug.log"),
-            "[   0.100] ERROR unrelated failure\n"
-            "[   0.200] DEBUG BLE chatter\n"
-            "[   0.300] ERROR BLE write failed\n");
-        WebDebugLoggerTestGuard guard(dir.filePath("debug.log"));
-
-        McpTestFixture f;
-        registerDebugTools(&f.registry, nullptr);
-
-        QJsonObject result = f.callTool("debug_get_log", QJsonObject{{"filter", "BLE"}, {"minLevel", "ERROR"}});
-        QCOMPARE(result["qualifyingLines"].toInt(), 1);
-        QVERIFY(result["log"].toString().contains("BLE write failed"));
-    }
-
-    void debugGetLog_tailReturnsLastNAndOverridesOffset() {
-        QTemporaryDir dir;
-        QString content;
-        for (int i = 0; i < 10; ++i)
-            content += QString("[  %1.000] INFO  line %2\n").arg(i, 2, 10, QChar('0')).arg(i);
-        writeLogFile(dir.filePath("debug.log"), content);
-        WebDebugLoggerTestGuard guard(dir.filePath("debug.log"));
-
-        McpTestFixture f;
-        registerDebugTools(&f.registry, nullptr);
-
-        // offset supplied alongside tail — tail must win.
-        QJsonObject result = f.callTool("debug_get_log", QJsonObject{{"offset", 2}, {"tail", 3}});
-        QJsonArray lines = result["lines"].toArray();
-        QCOMPARE(lines.size(), 3);
-        QCOMPARE(lines[0].toObject()["line"].toInt(), 7);
-        QCOMPARE(lines[2].toObject()["line"].toInt(), 9);
-        QVERIFY(!result["hasMore"].toBool());
-    }
-
-    void debugGetLog_sessionScopedFilterUsesAbsoluteLineNumbers() {
-        QTemporaryDir dir;
-        writeLogFile(dir.filePath("debug.log"),
-            "========== SESSION START: 2026-01-01T09:00:00 ==========\n"
-            "[   0.100] INFO  first session line\n"
-            "[   0.200] WARN  first session warning\n"
-            "========== SESSION START: 2026-01-01T10:00:00 ==========\n"
-            "[   0.100] INFO  second session line\n"
-            "[   0.200] WARN  second session warning\n");
-        WebDebugLoggerTestGuard guard(dir.filePath("debug.log"));
-
-        McpTestFixture f;
-        registerDebugTools(&f.registry, nullptr);
-
-        // Most recent session only, filtered to WARN — absolute line number
-        // must reflect position in the WHOLE file, not the session-relative offset.
-        QJsonObject result = f.callTool("debug_get_log", QJsonObject{{"session", -1}, {"minLevel", "WARN"}});
-        QJsonArray lines = result["lines"].toArray();
-        QCOMPARE(lines.size(), 1);
-        QCOMPARE(lines[0].toObject()["line"].toInt(), 5);
-        QVERIFY(lines[0].toObject()["text"].toString().contains("second session warning"));
-    }
-
-    void debugGetLog_dedupeCollapsesRepeatedBurst() {
-        QTemporaryDir dir;
-        writeLogFile(dir.filePath("debug.log"),
-            "[ 101.178] WARN  _derived.text undefined at read\n"
-            "[ 101.179] WARN  _derived.text undefined at read\n"
-            "[ 101.180] WARN  _derived.text undefined at read\n"
-            "[ 101.181] INFO  unrelated line\n");
-        WebDebugLoggerTestGuard guard(dir.filePath("debug.log"));
-
-        McpTestFixture f;
-        registerDebugTools(&f.registry, nullptr);
-
-        QJsonObject result = f.callTool("debug_get_log", QJsonObject{{"minLevel", "WARN"}, {"dedupe", true}});
-        QJsonArray lines = result["lines"].toArray();
-        QCOMPARE(lines.size(), 1);
-        QJsonObject entry = lines[0].toObject();
-        QCOMPARE(entry["line"].toInt(), 0);
-        QCOMPARE(entry["count"].toInt(), 3);
-        QCOMPARE(entry["lastLine"].toInt(), 2);
-        QVERIFY(result["log"].toString().contains("(x3)"));
-    }
-
-    void debugGetLog_dedupeCombinesWithTail() {
-        // tail:2 (not 1) deliberately discriminates pipeline order: dedupe-then-tail
-        // keeps "retrying" collapsed to count:3 as one of the last 2 GROUPED entries;
-        // tail-then-dedupe would instead slice the last 2 RAW lines first (one lone
-        // "retrying" occurrence + "final failure"), which can no longer collapse to
-        // count:3 since the other two "retrying" raw lines were already cut off.
-        QTemporaryDir dir;
-        QString content;
-        for (int i = 0; i < 3; ++i) content += "[   0.100] WARN  retrying\n";
-        content += "[   0.200] WARN  final failure\n";
-        writeLogFile(dir.filePath("debug.log"), content);
-        WebDebugLoggerTestGuard guard(dir.filePath("debug.log"));
-
-        McpTestFixture f;
-        registerDebugTools(&f.registry, nullptr);
-
-        QJsonObject result = f.callTool("debug_get_log", QJsonObject{{"dedupe", true}, {"tail", 2}});
-        QJsonArray lines = result["lines"].toArray();
-        QCOMPARE(lines.size(), 2);
-        QVERIFY(lines[0].toObject()["text"].toString().contains("retrying"));
-        QCOMPARE(lines[0].toObject()["count"].toInt(), 3);
-        QVERIFY(lines[1].toObject()["text"].toString().contains("final failure"));
-        QCOMPARE(lines[1].toObject()["count"].toInt(), 1);
-    }
-
-    void debugGetLog_sessionScopedDedupe() {
-        QTemporaryDir dir;
-        writeLogFile(dir.filePath("debug.log"),
-            "========== SESSION START: 2026-01-01T09:00:00 ==========\n"
-            "[   0.100] WARN  unrelated first session line\n"
-            "========== SESSION START: 2026-01-01T10:00:00 ==========\n"
-            "[   0.100] WARN  retrying\n"
-            "[   0.200] WARN  retrying\n"
-            "[   0.300] WARN  retrying\n");
-        WebDebugLoggerTestGuard guard(dir.filePath("debug.log"));
-
-        McpTestFixture f;
-        registerDebugTools(&f.registry, nullptr);
-
-        // Most recent session only, filtered to the retrying lines (excluding the
-        // session-start marker itself) and deduped — absolute line numbers must
-        // still reflect position in the WHOLE file (session starts at line 2),
-        // not a session-relative offset.
-        QJsonObject result = f.callTool("debug_get_log",
-            QJsonObject{{"session", -1}, {"filter", "retrying"}, {"dedupe", true}});
-        QJsonArray lines = result["lines"].toArray();
-        QCOMPARE(lines.size(), 1);
-        QJsonObject entry = lines[0].toObject();
-        QCOMPARE(entry["line"].toInt(), 3);
-        QCOMPARE(entry["count"].toInt(), 3);
-        QCOMPARE(entry["lastLine"].toInt(), 5);
-    }
-
-    void debugGetLog_dedupeLeavesGenuinelyDifferentLinesAloneEndToEnd() {
-        // Different shot ids in an otherwise-identical grab-log template must NOT
-        // collapse — the exact case design.md Decision 6 calls out by name.
-        QTemporaryDir dir;
-        writeLogFile(dir.filePath("debug.log"),
-            "[   0.100] INFO  [Background] Shot-chart grab -> source shot 1120 samples 293\n"
-            "[   0.200] INFO  [Background] Shot-chart grab -> source shot 1121 samples 292\n");
-        WebDebugLoggerTestGuard guard(dir.filePath("debug.log"));
-
-        McpTestFixture f;
-        registerDebugTools(&f.registry, nullptr);
-
-        QJsonObject result = f.callTool("debug_get_log",
-            QJsonObject{{"filter", "Shot-chart grab"}, {"dedupe", true}});
-        QJsonArray lines = result["lines"].toArray();
-        QCOMPARE(lines.size(), 2);
-        QCOMPARE(lines[0].toObject()["count"].toInt(), 1);
-        QCOMPARE(lines[1].toObject()["count"].toInt(), 1);
-    }
-
-    void debugGetLog_explicitTailZeroDoesNotForceHasMoreFalse() {
-        QTemporaryDir dir;
-        QString content;
-        for (int i = 0; i < 5; ++i) content += QString("[  %1.000] WARN  line %2\n").arg(i).arg(i);
-        writeLogFile(dir.filePath("debug.log"), content);
-        WebDebugLoggerTestGuard guard(dir.filePath("debug.log"));
-
-        McpTestFixture f;
-        registerDebugTools(&f.registry, nullptr);
-
-        // tail:0 must mean "no tail", not "force hasMore false" — there are 5
-        // qualifying lines and only 2 fit under this limit, so more remain.
-        QJsonObject result = f.callTool("debug_get_log", QJsonObject{{"minLevel", "WARN"}, {"tail", 0}, {"limit", 2}});
-        QCOMPARE(result["returnedLines"].toInt(), 2);
-        QVERIFY(result["hasMore"].toBool());
-    }
-
-    void debugGetLog_invalidMinLevelIsRejected() {
-        QTemporaryDir dir;
-        writeLogFile(dir.filePath("debug.log"), "[   0.100] WARN  anything\n");
-        WebDebugLoggerTestGuard guard(dir.filePath("debug.log"));
-
-        McpTestFixture f;
-        registerDebugTools(&f.registry, nullptr);
-
-        QJsonObject result = f.callTool("debug_get_log", QJsonObject{{"minLevel", "WARNING"}});
-        QVERIFY(result.contains("error"));
-        QVERIFY(!result.contains("lines"));
-    }
-
-    void debugGetLog_noDedupeReproducesPriorShape() {
-        QTemporaryDir dir;
-        writeLogFile(dir.filePath("debug.log"),
-            "[   0.100] WARN  repeat\n"
-            "[   0.200] WARN  repeat\n");
-        WebDebugLoggerTestGuard guard(dir.filePath("debug.log"));
-
-        McpTestFixture f;
-        registerDebugTools(&f.registry, nullptr);
-
-        QJsonObject result = f.callTool("debug_get_log", QJsonObject{{"minLevel", "WARN"}});
-        QJsonArray lines = result["lines"].toArray();
-        QCOMPARE(lines.size(), 2);
-        for (const auto& l : lines) {
-            QVERIFY(!l.toObject().contains("count"));
-            QVERIFY(!l.toObject().contains("lastLine"));
-        }
-    }
-
-    // === families=true: the prefix census ===
-
-    // Every line is classified into exactly one of the four grammars, and the
-    // registered/unregistered split is real.
-    //
-    // The census is the answer to "which subsystems does this log even contain",
-    // so a wrong split is worse than no census: an unregistered family reported
-    // as registered tells a reader that one `filter=` search returns that
-    // subsystem's WHOLE story, when in fact it returns whatever share happens to
-    // carry that one spelling.
-    void debugGetLog_familiesCensusSplitsRegisteredFromEverythingElse() {
-        QTemporaryDir dir;
-        writeLogFile(dir.filePath("debug.log"),
-            "[   0.100] INFO  [Scale][BLEManager] connecting\n"
-            "[   0.200] DEBUG [Scale][USB Scale] polling started\n"
-            "[   0.300] DEBUG [R2-diag] scanForDevices\n"
-            "[   0.400] WARN  MqttClient: Connection failed\n"
-            "[   0.500] DEBUG Simulation mode: ON\n");
-        WebDebugLoggerTestGuard guard(dir.filePath("debug.log"));
-
-        McpTestFixture f;
-        registerDebugTools(&f.registry, nullptr);
-
-        const QJsonObject result = f.callTool("debug_get_log", QJsonObject{{"families", true}});
-        QCOMPARE(result["linesScanned"].toInt(), 5);
-
-        const QJsonArray registered = result["registeredMarkers"].toArray();
-        QCOMPARE(registered.size(), 1);
-        QCOMPARE(registered[0].toObject()["prefix"].toString(), QStringLiteral("Scale"));
-        QCOMPARE(registered[0].toObject()["lines"].toInt(), 2);
-        // The searchWith string is the whole point of the row — it must be
-        // pasteable into this same tool's `filter`.
-        QCOMPARE(registered[0].toObject()["searchWith"].toString(),
-                 QStringLiteral("filter=\"[Scale]\""));
-
-        const QJsonArray unregistered = result["unregisteredBracketPrefixes"].toArray();
-        QCOMPARE(unregistered.size(), 1);
-        QCOMPARE(unregistered[0].toObject()["prefix"].toString(), QStringLiteral("R2-diag"));
-
-        const QJsonArray classes = result["classPrefixes"].toArray();
-        QCOMPARE(classes.size(), 1);
-        QCOMPARE(classes[0].toObject()["prefix"].toString(), QStringLiteral("MqttClient"));
-        QCOMPARE(classes[0].toObject()["searchWith"].toString(),
-                 QStringLiteral("filter=\"MqttClient:\""));
-
-        QCOMPARE(result["linesWithNoPrefix"].toInt(), 1);
-        // A readable, non-empty log says nothing about being empty.
-        QVERIFY(!result.contains("emptyBecause"));
-    }
-
-    // Rows are ordered by volume, because the reason to read a census is to find
-    // where the log's mass is. Alphabetical order buries the family that
-    // accounts for a third of the file behind one that fired twice.
-    void debugGetLog_familiesCensusOrdersByLineCount() {
-        QTemporaryDir dir;
-        writeLogFile(dir.filePath("debug.log"),
-            "[   0.100] DEBUG [Aardvark] rare\n"
-            "[   0.200] DEBUG [Zebra] common\n"
-            "[   0.300] DEBUG [Zebra] common\n"
-            "[   0.400] DEBUG [Zebra] common\n");
-        WebDebugLoggerTestGuard guard(dir.filePath("debug.log"));
-
-        McpTestFixture f;
-        registerDebugTools(&f.registry, nullptr);
-
-        const QJsonObject result = f.callTool("debug_get_log", QJsonObject{{"families", true}});
-        const QJsonArray rows = result["unregisteredBracketPrefixes"].toArray();
-        QCOMPARE(rows.size(), 2);
-        QCOMPARE(rows[0].toObject()["prefix"].toString(), QStringLiteral("Zebra"));
-        QCOMPARE(rows[1].toObject()["prefix"].toString(), QStringLiteral("Aardvark"));
-    }
-
-    // An empty census must say WHY it is empty.
-    //
-    // Zeros across the board read as "this log is quiet", and a reader acts on
-    // that — when the real state may be that nothing was read at all. That is the
-    // same absence-looks-like-evidence mistake the census exists to prevent, so
-    // the census committing it would be the worst place for it.
-    void debugGetLog_familiesCensusDistinguishesEmptyFromUnreadable() {
-        QTemporaryDir dir;
-        const QString missing = dir.filePath("never-written.log");
-        WebDebugLoggerTestGuard guard(missing);
-
-        McpTestFixture f;
-        registerDebugTools(&f.registry, nullptr);
-
-        // getPersistedLogChunk() warns when it cannot open the file, which is
-        // correct and is half the point — the census field below is the same
-        // fact delivered to the MCP caller, who never sees the app's own log.
-        // Permitted rather than asserted: what this test is about is the field.
-        QTest::ignoreMessage(QtWarningMsg,
-            QRegularExpression("failed to open persisted log for reading"));
-
-        const QJsonObject result = f.callTool("debug_get_log", QJsonObject{{"families", true}});
-        QCOMPARE(result["linesScanned"].toInt(), 0);
-        const QString why = result["emptyBecause"].toString();
-        QVERIFY2(!why.isEmpty(), "an empty census must name its cause");
-        QVERIFY(why.contains(QStringLiteral("no log file exists")));
-        QVERIFY2(why.contains(missing), "the cause must name the path that was checked");
-    }
-
-    // The census can be scoped to ONE session, and its searchWith strings say so.
-    //
-    // Unscoped it sums every app version that ever wrote to the ring buffer, which
-    // is honest about the file and cannot answer the question that actually gets
-    // asked after a change — "did that subsystem get quieter". The first real use
-    // of this tool on a device wanted exactly that comparison and could not make it.
-    void debugGetLog_familiesCensusCanBeScopedToOneSession() {
-        QTemporaryDir dir;
-        writeLogFile(dir.filePath("debug.log"),
-            "\n========== SESSION START: 2026-01-01T09:00:00 ==========\n"
-            "[   0.100] DEBUG [Loud] a\n"
-            "[   0.200] DEBUG [Loud] b\n"
-            "[   0.300] DEBUG [Loud] c\n"
-            "\n========== SESSION START: 2026-01-02T09:00:00 ==========\n"
-            "[   0.100] DEBUG [Loud] a\n"
-            "[   0.200] DEBUG [Quiet] x\n");
-        WebDebugLoggerTestGuard guard(dir.filePath("debug.log"));
-
-        McpTestFixture f;
-        registerDebugTools(&f.registry, nullptr);
-
-        // Whole file: both sessions summed.
-        const QJsonObject whole =
-            f.callTool("debug_get_log", QJsonObject{{"families", true}});
-        QVERIFY(!whole.contains("session"));
-        const QJsonArray wholeRows = whole["unregisteredBracketPrefixes"].toArray();
-        QCOMPARE(wholeRows[0].toObject()["prefix"].toString(), QStringLiteral("Loud"));
-        QCOMPARE(wholeRows[0].toObject()["lines"].toInt(), 4);
-        QCOMPARE(wholeRows[0].toObject()["searchWith"].toString(),
-                 QStringLiteral("filter=\"[Loud]\""));
-
-        // Most recent session only — the count drops, which is the whole point.
-        const QJsonObject scoped =
-            f.callTool("debug_get_log", QJsonObject{{"families", true}, {"session", -1}});
-        QCOMPARE(scoped["session"].toInt(), 1);
-        const QJsonArray scopedRows = scoped["unregisteredBracketPrefixes"].toArray();
-        QCOMPARE(scopedRows.size(), 2);
-        QCOMPARE(scopedRows[0].toObject()["lines"].toInt(), 1);
-        // Pasteable: a filter that addressed the whole log would hand back counts
-        // from one session and lines from both.
-        QCOMPARE(scopedRows[0].toObject()["searchWith"].toString(),
-                 QStringLiteral("filter=\"[Loud]\", session=1"));
-    }
-
-    // A session index outside the range is an error, not an empty census.
-    void debugGetLog_familiesCensusRejectsABadSessionIndex() {
-        QTemporaryDir dir;
-        writeLogFile(dir.filePath("debug.log"),
-            "\n========== SESSION START: 2026-01-01T09:00:00 ==========\n"
-            "[   0.100] DEBUG [Loud] a\n");
-        WebDebugLoggerTestGuard guard(dir.filePath("debug.log"));
-
-        McpTestFixture f;
-        registerDebugTools(&f.registry, nullptr);
-
-        const QJsonObject r =
-            f.callTool("debug_get_log", QJsonObject{{"families", true}, {"session", 7}});
-        QVERIFY(r.contains("error"));
-        QCOMPARE(r["sessionCount"].toInt(), 1);
     }
 
     // === QML binding smoke test ===
@@ -1844,9 +1292,7 @@ private slots:
 
     void qmlMethodsCallable() {
         McpTestFixture f;
-        // Three-frame: this smoke test calls getOrConvertProfileParams below, and
-        // parameters are derived from the frames.
-        loadDFlowProfile(f, "D-Flow / Methods Test", 36.0, 93.0, /*withInfuse=*/true);
+        loadDFlowProfile(f, "D-Flow / Methods Test");
 
         QQmlEngine engine;
         engine.rootContext()->setContextProperty("ProfileManager", &f.profileManager);
@@ -1868,8 +1314,6 @@ private slots:
         // May return empty string but must not be undefined
         QVERIFY2(!result.isNull(), "ProfileManager.previousProfileName() must be callable from QML");
 
-        result = evaluate("ProfileManager.getOrConvertProfileParams()");
-        QVERIFY2(!result.isNull(), "ProfileManager.getOrConvertProfileParams() must be callable from QML");
     }
 
     // =========================================================================
@@ -2081,22 +1525,21 @@ private slots:
         QCOMPARE(f.profileManager.targetWeight(), 20.0);
     }
 
-    // MCP can edit the profile, and the web editor save it, during a shot. A raw
-    // push of the edited stop targets would end the running pour.
+    // A raw push of the edited stop targets would end the running pour.
     void shotLatchHoldsTheStopTargetsThroughAProfileEdit() {
         McpTestFixture f;
         f.settings.brew()->clearAllBrewOverrides();  // the store outlives a fixture
         loadAdvancedProfile(f);
         QVariantMap edited = f.profileManager.getCurrentProfile();
         edited["target_volume"] = 80.0;
-        f.profileManager.uploadProfile(edited);
+        QVERIFY(tryProfileEdit(f, edited));
         QCOMPARE(f.machineState.targetWeight(), 36.0);
         QCOMPARE(f.machineState.targetVolume(), 80.0);
 
         f.profileManager.latchForShot();
         edited["target_weight"] = 20.0;
         edited["target_volume"] = 30.0;
-        f.profileManager.uploadProfile(edited);
+        QVERIFY(tryProfileEdit(f, edited));
         QCOMPARE(f.machineState.targetWeight(), 36.0);
         QCOMPARE(f.machineState.targetVolume(), 80.0);
 
@@ -2391,12 +1834,12 @@ private slots:
         QCOMPARE(f.profileManager.targetWeight(), 288.0);  // 16 x 18
 
         // Creating a profile is a switch like any other, and starts its own group.
-        f.profileManager.createNewProfile("dflow", "D-Flow / New");
+        QVERIFY(tryNewProfile(f, "dflow", "D-Flow / New"));
         QVERIFY(!f.settings.brew()->hasBrewYieldOverride());
         // Neither new profile has a filename, which does not make them the same one.
         f.settings.brew()->setTemperatureOverride(90.0);
         loadDFlowProfile(f, "Clean", 0.0, 93.0, false, QStringLiteral("cleaning"));
-        f.profileManager.createNewProfile("dflow", "D-Flow / Newer");
+        QVERIFY(tryNewProfile(f, "dflow", "D-Flow / Newer"));
         QVERIFY(!f.settings.brew()->hasTemperatureOverride());
         f.settings.brew()->setBrewRatioAnchor(2.5);
         loadDFlowProfile(f, "Espresso", 36.0, 93.0);
@@ -2409,7 +1852,7 @@ private slots:
         McpTestFixture f;
         f.settings.brew()->clearAllBrewOverrides();
         loadDFlowProfile(f, "Test", 36.0, 84.0);
-        QVERIFY(f.profileManager.saveProfileAs("saved_copy", "Saved Copy"));
+        QCOMPARE(saveLoadedProfileAs(f, "Saved Copy"), QString());
         f.settings.brew()->setTemperatureOverride(87.0);
         loadDFlowProfile(f, "Clean", 0.0, 93.0, false, QStringLiteral("cleaning"));
         QVERIFY(f.profileManager.loadProfile("saved_copy"));
@@ -2662,26 +2105,28 @@ private slots:
                  departs);
     }
 
-    // MCP and the editors send the whole profile map: a value that did not change is not
+    // The editors send the whole profile map: a value that did not change is not
     // a new choice, so it leaves the session's override standing.
-    void uploadProfileClearsOnlyTheOverrideItsValueReplaces() {
+    void anEditClearsOnlyTheOverrideItsValueReplaces() {
         McpTestFixture f;
         loadDFlowProfile(f, "Test", 36.0, 84.0);
         f.settings.brew()->setTemperatureOverride(87.0);
         f.settings.brew()->setBrewYieldOverride(42.0);
         QVariantMap map = f.profileManager.getCurrentProfile();
         map["notes"] = "changed";
-        f.profileManager.uploadProfile(map);
+        QVERIFY(tryProfileEdit(f, map));
         QCOMPARE(f.profileManager.getGroupTemperature(), 87.0);
         QCOMPARE(f.profileManager.targetWeight(), 42.0);
 
         map["target_weight"] = 40.0;
-        f.profileManager.uploadProfile(map);
+        QVERIFY(tryProfileEdit(f, map));
         QCOMPARE(f.profileManager.getGroupTemperature(), 87.0);
         QCOMPARE(f.profileManager.targetWeight(), 40.0);
 
         f.settings.brew()->setBrewYieldOverride(42.0);
-        f.profileManager.uploadProfile(QVariantMap{{"espresso_temperature", 90.0}});
+        map = f.profileManager.getCurrentProfile();
+        map["espresso_temperature"] = 90.0;
+        QVERIFY(tryProfileEdit(f, map));
         QCOMPARE(f.profileManager.getGroupTemperature(), 90.0);
         QCOMPARE(f.profileManager.targetWeight(), 42.0);
 
@@ -2693,7 +2138,7 @@ private slots:
         last["temperature"] = last["temperature"].toDouble() + 2.0;
         steps.last() = last;
         map["steps"] = steps;
-        f.profileManager.uploadProfile(map);
+        QVERIFY(tryProfileEdit(f, map));
         QCOMPARE(f.profileManager.getGroupTemperature(), 90.0);
         QCOMPARE(f.profileManager.targetWeight(), 42.0);
 
@@ -2701,7 +2146,7 @@ private slots:
         first["temperature"] = 88.0;
         steps.first() = first;
         map["steps"] = steps;
-        f.profileManager.uploadProfile(map);
+        QVERIFY(tryProfileEdit(f, map));
         QCOMPARE(f.profileManager.getGroupTemperature(), 88.0);
     }
 
@@ -2723,13 +2168,13 @@ private slots:
         QVERIFY(f.profileManager.loadProfileFromJson(QString::fromUtf8(src.readAll())));
         // The dialed +3 stays +3: the steps' temperatures did not change.
         f.settings.brew()->setTemperatureOverride(f.profileManager.currentProfile().espressoTemperature() + 3.0);
-        QVariantMap params = f.profileManager.getOrConvertProfileParams();
+        QVariantMap params = editorParams(f);
         params["pourFlow"] = params["pourFlow"].toDouble() + 0.5;
-        f.profileManager.uploadProfileFromParams(params);
+        QVERIFY(tryEditorParams(f, params));
         QCOMPARE(f.profileManager.getGroupTemperature(), afterFlowEditC + 3.0);
 
         params["fillTemperature"] = 90.0;
-        f.profileManager.uploadProfileFromParams(params);
+        QVERIFY(tryEditorParams(f, params));
         QCOMPARE(f.profileManager.getGroupTemperature(), afterFillEditC);
     }
 
@@ -3073,11 +2518,8 @@ private slots:
         QCOMPARE(f.settings.dye()->dyeGrinderSetting(), "14");
 
         // The profile is NOT a write target for the dial (dose-source-precedence).
-        // The only call that would write it, setCurrentProfileRecommendedDose,
-        // marks the profile modified — and this dialog commits on every OK, so
-        // "completing the ladder" with a third write target would make a 0.2 g
-        // nudge dirty the loaded profile and ask to be saved. The recommendation
-        // is stored design, edited in the profile editors.
+        // The dialog commits on every OK, so a 0.2 g nudge would dirty the loaded
+        // profile and ask to be saved. The recommendation is edited in the profile editors.
         QCOMPARE(f.profileManager.profileRecommendedDose(), doseBefore);
         QVERIFY(!f.profileManager.isProfileModified());
     }
@@ -3455,7 +2897,7 @@ private slots:
 
     // === Profile creation factories ===
 
-    void createNewProfileOpensInItsOwnEditor_data() {
+    void newProfileOpensInItsOwnEditor_data() {
         QTest::addColumn<QString>("editorType");
         QTest::addColumn<QString>("title");
         QTest::addColumn<qsizetype>("steps");
@@ -3467,13 +2909,13 @@ private slots:
         QTest::newRow("advanced") << "advanced" << "Blank Profile" << qsizetype(1);
     }
 
-    void createNewProfileOpensInItsOwnEditor() {
+    void newProfileOpensInItsOwnEditor() {
         QFETCH(QString, editorType);
         QFETCH(QString, title);
         QFETCH(qsizetype, steps);
         McpTestFixture f;
         const quint64 generation = f.profileManager.brewLoadGeneration();
-        f.profileManager.createNewProfile(editorType, title);
+        QVERIFY(tryNewProfile(f, editorType, title));
 
         // Clears the overrides, so the bag's saved yield must be restored.
         QVERIFY(f.profileManager.brewLoadGeneration() != generation);
@@ -3485,7 +2927,7 @@ private slots:
 
     // === Signal precision ===
 
-    void uploadProfileDoubleCallEmitsOnce() {
+    void editingTwiceMarksTheProfileModifiedOnce() {
         McpTestFixture f;
         loadDFlowProfile(f);
 
@@ -3493,11 +2935,11 @@ private slots:
         profile["target_weight"] = 42.0;
 
         QSignalSpy spy(&f.profileManager, &ProfileManager::profileModifiedChanged);
-        f.profileManager.uploadProfile(profile);
-        f.profileManager.uploadProfile(profile);  // Second call — already modified
+        QVERIFY(tryProfileEdit(f, profile));
+        QVERIFY(tryProfileEdit(f, profile));
 
-        // The idempotent guard should prevent the second emission
         QCOMPARE(spy.count(), 1);
+        QVERIFY(f.profileManager.isProfileModified());
     }
 
     void markProfileCleanEmitsCurrentProfileChanged() {
@@ -3506,7 +2948,7 @@ private slots:
 
         QVariantMap profile = f.profileManager.getCurrentProfile();
         profile["target_weight"] = 42.0;
-        f.profileManager.uploadProfile(profile);
+        QVERIFY(tryProfileEdit(f, profile));
 
         QSignalSpy modSpy(&f.profileManager, &ProfileManager::profileModifiedChanged);
         QSignalSpy curSpy(&f.profileManager, &ProfileManager::currentProfileChanged);
@@ -3657,32 +3099,6 @@ private slots:
         QVERIFY(!f.profileManager.m_profileUploadPending);
         QVERIFY2(f.writesTo(HEADER_WRITE).isEmpty(),
             "Disconnect must not trigger BLE write");
-    }
-
-    // === uploadProfileFromParams signal verification ===
-
-    void uploadProfileFromParamsEmitsAllSignals() {
-        McpTestFixture f;
-        // Three frames: uploadProfileFromParams now refuses to regenerate a profile
-        // whose frames its editor cannot read positionally, and a two-frame
-        // "D-Flow" profile is not one.
-        loadDFlowProfile(f, "D-Flow / Test", 36.0, 93.0, /*withInfuse=*/true);
-
-        QSignalSpy modSpy(&f.profileManager, &ProfileManager::profileModifiedChanged);
-        QSignalSpy curSpy(&f.profileManager, &ProfileManager::currentProfileChanged);
-        QSignalSpy wgtSpy(&f.profileManager, &ProfileManager::targetWeightChanged);
-
-        QVariantMap params;
-        params["editorType"] = "dflow";
-        params["targetWeight"] = 40.0;
-        params["fillTemperature"] = 95.0;
-        params["pourTemperature"] = 95.0;
-        params["pourFlow"] = 2.5;
-        f.profileManager.uploadProfileFromParams(params);
-
-        QCOMPARE(modSpy.count(), 1);
-        QVERIFY(curSpy.count() >= 1);
-        QVERIFY(wgtSpy.count() >= 1);
     }
 
     // === getCurrentProfile comprehensive field coverage ===
@@ -3861,7 +3277,7 @@ private slots:
         // Modify so there's something to save
         QVariantMap profile = f.profileManager.getCurrentProfile();
         profile["target_weight"] = 42.0;
-        f.profileManager.uploadProfile(profile);
+        QVERIFY(tryProfileEdit(f, profile));
 
         bool saved = f.profileManager.saveProfile("save_test");
 
@@ -3872,16 +3288,16 @@ private slots:
             qPrintable(QString("Saved file not found at: %1").arg(expectedPath)));
     }
 
-    void saveProfileAsChangesTitle() {
+    void saveAsMakesAnEditableCopyAndRefusesABuiltInsName() {
         clearTestProfileStore();
         McpTestFixture f;
         loadDFlowProfile(f, "D-Flow / Original");
-
-        bool saved = f.profileManager.saveProfileAs("renamed_profile", "D-Flow / Renamed");
-
-        QVERIFY(saved);
+        f.profileManager.m_currentProfile.setReadOnly(1);
+        QCOMPARE(saveLoadedProfileAs(f, "Default"), QStringLiteral("builtInFilename"));
+        QCOMPARE(saveLoadedProfileAs(f, "D-Flow / Renamed"), QString());
         QCOMPARE(f.profileManager.currentProfileName(), "D-Flow / Renamed");
-        QCOMPARE(f.profileManager.baseProfileName(), "renamed_profile");
+        QCOMPARE(f.profileManager.baseProfileName(), f.profileManager.titleToFilename("D-Flow / Renamed"));
+        QCOMPARE(f.profileManager.currentProfile().readOnly(), 0);
     }
 
     void editorDraftRejectsChangedSourceWithoutChangingActiveProfile() {
@@ -3894,7 +3310,7 @@ private slots:
         draft["target_weight"] = 45.0;
         QVariantMap changed = f.profileManager.getCurrentProfile();
         changed["target_weight"] = 40.0;
-        f.profileManager.uploadProfile(changed);
+        QVERIFY(tryProfileEdit(f, changed));
         QVERIFY(f.profileManager.saveProfile("draft_source"));
         const auto before = f.profileManager.getCurrentProfile();
         QString reason;
@@ -3965,7 +3381,7 @@ private slots:
         QVERIFY(f.profileManager.loadProfile(destination));
         auto modified = f.profileManager.getCurrentProfile();
         modified["target_weight"] = 50.0;
-        f.profileManager.uploadProfile(modified);
+        QVERIFY(tryProfileEdit(f, modified));
         QVERIFY(f.profileManager.saveProfile(destination));
         const auto before = f.profileManager.getCurrentProfile();
         QVERIFY(f.profileManager.commitEditorDraft("draft_source", draft, revision, title, false, &reason,
@@ -4050,7 +3466,7 @@ private slots:
         // Make it modified
         QVariantMap profile = f.profileManager.getCurrentProfile();
         profile["target_weight"] = 42.0;
-        f.profileManager.uploadProfile(profile);
+        QVERIFY(tryProfileEdit(f, profile));
         QVERIFY(f.profileManager.isProfileModified());
 
         f.profileManager.saveProfile("dirty_test");
@@ -4152,26 +3568,13 @@ private slots:
         QVERIFY(!f.profileManager.saveProfile("test_protected"));
     }
 
-    void saveProfileAsRejectsBuiltInFilename() {
-        McpTestFixture f;
-        // isBuiltInFilename checks :/profiles/ resources
-        // "default" is a known built-in profile filename
-        bool hasDefault = f.profileManager.isBuiltInFilename("default");
-        if (!hasDefault) {
-            QSKIP("No built-in profiles in test binary QRC");
-        }
-        // Attempt Save As with a built-in filename — should fail
-        loadDFlowProfile(f, "Some Custom Title");
-        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Another profile has the filename"));
-        QVERIFY(!f.profileManager.saveProfileAs("default", "Some Custom Title"));
-    }
-
     void aFailedSaveAsLeavesTheLoadedProfileAlone() {
         McpTestFixture f;
         loadDFlowProfile(f, "Some Custom Title");
         const QString filename = f.profileManager.baseProfileName();
         ScopedWarningFilter failure("saveToFile: Failed to open");
-        QVERIFY(!f.profileManager.saveProfileAs("no_such_folder/copy", "Renamed"));
+        // Longer than a file system takes, with the .json.
+        QCOMPARE(saveLoadedProfileAs(f, QString(254, u'a')), QStringLiteral("saveFailed"));
         QCOMPARE(f.profileManager.currentProfile().title(), QStringLiteral("Some Custom Title"));
         QCOMPARE(f.profileManager.baseProfileName(), filename);
     }
@@ -4180,19 +3583,6 @@ private slots:
         McpTestFixture f;
         QVERIFY(!f.profileManager.isBuiltInFilename("my_custom_profile_xyz"));
         QVERIFY(!f.profileManager.isBuiltInFilename(""));
-    }
-
-    void saveProfileAsClearsReadOnlyFlag() {
-        // When saving as a copy, the read_only flag should be cleared
-        McpTestFixture f;
-        loadDFlowProfile(f, "D-Flow / Test");
-        // Manually set read_only on the profile
-        f.profileManager.m_currentProfile.setReadOnly(1);
-        // Save as a new name (non-built-in)
-        QVERIFY(f.profileManager.saveProfileAs("test_user_copy_xyz", "D-Flow / Test Copy"));
-        QCOMPARE(f.profileManager.currentProfile().readOnly(), 0);
-        // Cleanup
-        QFile::remove(f.profileManager.userProfilesPath() + "/test_user_copy_xyz.json");
     }
 
     // Everything loading supplies in memory, in one file: an old encoding, a retired recipe
@@ -4813,18 +4203,14 @@ private slots:
     // editorType derivation — behavioral coverage for refactored paths
     // =========================================================================
 
-    // === getOrConvertProfileParams for different editor types ===
+    // === The editors' parameters ===
 
-    void getOrConvertProfileParamsDFlowDerivesFromFrames() {
-        // Renamed from ...ReturnsStoredParams. It no longer does, deliberately:
-        // a stored recipe block is a cache, and the frames win. The old
-        // short-circuit left finding REC-1 half-fixed — every profile that
-        // already carried a fabricated block, including the five shipped A-Flow
-        // built-ins, kept showing the stale numbers because `prep` never ran.
+    void editorParamsComeFromTheFrames() {
+        // A stored recipe block is a cache, and the frames win.
         McpTestFixture f;
         loadDFlowProfile(f, "D-Flow / Test", 36.0, 93.0, /*withInfuse=*/true);
 
-        QVariantMap params = f.profileManager.getOrConvertProfileParams();
+        QVariantMap params = editorParams(f);
 
         QCOMPARE(params["editorType"].toString(), "dflow");
         // Profile-level, so it comes through either way.
@@ -4857,13 +4243,13 @@ private slots:
         QVERIFY(f.profileManager.loadProfileFromJson(
             QString::fromUtf8(QJsonDocument(p.toJsonObject()).toJson(QJsonDocument::Compact))));
 
-        const QVariantMap params = f.profileManager.getOrConvertProfileParams();
+        const QVariantMap params = editorParams(f);
         QCOMPARE(params["infusePressure"].toDouble(), 3.0);    // frame, not 9.9
         QCOMPARE(params["infuseTime"].toDouble(), 20.0);       // frame, not 1.0
         QCOMPARE(params["fillTemperature"].toDouble(), 93.0);  // frame, not 60.0
     }
 
-    void getOrConvertProfileParamsDFlowNoStoredExtractsFromFrames() {
+    void editorParamsOfAnImportComeFromItsFrames() {
         // D-Flow profile without stored profile params (de1app import)
         // Should extract params from frames on-the-fly.
         //
@@ -4935,7 +4321,7 @@ private slots:
         McpTestFixture f;
         f.profileManager.loadProfileFromJson(QJsonDocument(json).toJson(QJsonDocument::Compact));
 
-        QVariantMap params = f.profileManager.getOrConvertProfileParams();
+        QVariantMap params = editorParams(f);
         QCOMPARE(params["editorType"].toString(), "dflow");
 
         // plugin.tcl:195-210 — filling(0), soaking(1), pouring(2), by index.
@@ -4956,35 +4342,24 @@ private slots:
         QTest::newRow("flow") << "flow";
     }
 
-    // profiles_create, then a profiles_edit_params that touches one unrelated field.
+    // A new profile, then an edit that touches one unrelated field.
     void newSimpleProfileKeepsItsStepsOnTheFirstEdit() {
         QFETCH(QString, editorType);
         McpTestFixture f;
-        f.profileManager.createNewProfile(editorType, "New");
+        QVERIFY(tryNewProfile(f, editorType, "New"));
         const QVariantList steps = f.profileManager.getCurrentProfile()["steps"].toList();
 
-        QVariantMap params = f.profileManager.getOrConvertProfileParams();
+        QVariantMap params = editorParams(f);
         QCOMPARE(params["editorType"].toString(), editorType);
         params["targetWeight"] = 41.0;
-        f.profileManager.uploadProfileFromParams(params);
+        QVERIFY(tryEditorParams(f, params));
 
         QCOMPARE(f.profileManager.profileTargetWeight(), 41.0);
+        QCOMPARE(f.profileManager.currentEditorType(), editorType);
         QCOMPARE(f.profileManager.getCurrentProfile()["steps"].toList(), steps);
     }
 
-    void getOrConvertProfileParamsAdvancedReturnsDefaults() {
-        McpTestFixture f;
-        f.profileManager.createNewProfile("advanced", "Advanced Profile");
-
-        QVariantMap params = f.profileManager.getOrConvertProfileParams();
-
-        // Advanced profiles return default ProfileParams
-        QVERIFY(!params.isEmpty());
-    }
-
-    // === uploadProfileFromParams frame regeneration ===
-
-    void uploadProfileFromParamsRegeneratesFramesOnParamChange() {
+    void editingParametersRegeneratesTheFrames() {
         McpTestFixture f;
         loadDFlowProfile(f, "D-Flow / Test", 36.0, 93.0, /*withInfuse=*/true);
 
@@ -4995,7 +4370,7 @@ private slots:
         params["pourTemperature"] = 95.0;
         params["infusePressure"] = 8.0;  // Changed from 6.0
         params["pourFlow"] = 2.5;     // Changed from 2.0
-        f.profileManager.uploadProfileFromParams(params);
+        QVERIFY(tryEditorParams(f, params));
 
         const QList<ProfileFrame> steps = f.profileManager.currentProfile().steps();
         QCOMPARE(steps.size(), 3);
@@ -5008,31 +4383,7 @@ private slots:
         QCOMPARE(steps.first().flow, 4.0);
 
         QCOMPARE(f.profileManager.profileTargetWeight(), 40.0);
-    }
-
-    void uploadProfileFromParamsSimpleProfileUsesScalarPath() {
-        // Pressure profiles (settings_2a) should use the simple path
-        McpTestFixture f;
-        f.profileManager.createNewProfile("pressure", "My Pressure");
-        QCOMPARE(f.profileManager.currentEditorType(), "pressure");
-
-        QVariantMap params;
-        params["editorType"] = "pressure";
-        params["targetWeight"] = 40.0;
-        params["fillTemperature"] = 95.0;
-        params["pourTemperature"] = 95.0;
-        params["espressoPressure"] = 9.0;
-        params["pressureEnd"] = 6.0;
-        params["preinfusionTime"] = 5.0;
-        params["preinfusionFlowRate"] = 4.0;
-        params["preinfusionStopPressure"] = 4.0;
-        params["holdTime"] = 10.0;
-        params["simpleDeclineTime"] = 15.0;
-        f.profileManager.uploadProfileFromParams(params);
-
-        QCOMPARE(f.profileManager.profileTargetWeight(), 40.0);
-        // Should still be pressure type (simple path doesn't change profileType)
-        QCOMPARE(f.profileManager.currentEditorType(), "pressure");
+        QCOMPARE(f.profileManager.profileTargetTemperature(), 95.0);
     }
 
     // =========================================================================

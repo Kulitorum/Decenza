@@ -114,7 +114,7 @@ QVariantMap ProfileEditModel::toVariantMap(const Profile& profile)
     // whose historical ProfileManager contract exposed these as numbers.
     static const QStringList numericFields{
         QStringLiteral("target_weight"), QStringLiteral("target_volume"),
-        QStringLiteral("espresso_temperature"), QStringLiteral("maximum_pressure"),
+        QStringLiteral("maximum_pressure"),
         QStringLiteral("maximum_flow"), QStringLiteral("minimum_pressure"),
         QStringLiteral("tank_desired_water_temperature"), QStringLiteral("tank_temperature"),
         QStringLiteral("maximum_flow_range_advanced"), QStringLiteral("maximum_pressure_range_advanced"),
@@ -139,6 +139,7 @@ QVariantMap ProfileEditModel::toVariantMap(const Profile& profile)
             presets.append(profileJsonToDouble(value));
         result.insert(QStringLiteral("temperature_presets"), presets);
     }
+    result.insert(QStringLiteral("espresso_temperature"), profile.espressoTemperature());
     result.insert(QStringLiteral("profile_type"), profile.profileType());
     result.insert(QStringLiteral("beverage_type"), profile.beverageType());
     result.insert(QStringLiteral("editorType"), profile.editorType());
@@ -182,14 +183,13 @@ Profile ProfileEditModel::fromVariantMap(const QVariantMap& values, bool* ok)
 void ProfileEditModel::applyFields(Profile& profile, const QVariantMap& values)
 {
     const QString stepsKey = QStringLiteral("steps");
-    const QString temperatureKey = QStringLiteral("espresso_temperature");
+    const double wasC = profile.espressoTemperature();
+    const double nowC = values.value(QStringLiteral("espresso_temperature"), wasC).toDouble();
     const QJsonObject before = profile.toJsonObject();
-    QJsonObject after = withFields(before, values);
-    const double wasC = profileJsonToDouble(before.value(temperatureKey));
-    const double nowC = profileJsonToDouble(after.value(temperatureKey));
-    after.insert(temperatureKey, before.value(temperatureKey));
+    const QJsonObject after = withFields(before, values);
     profile = Profile::fromJson(QJsonDocument(after));
-    if (after.value(stepsKey) == before.value(stepsKey) && qAbs(nowC - wasC) > 0.001)
+    // Steps are stored to two decimals.
+    if (after.value(stepsKey) == before.value(stepsKey) && qAbs(nowC - wasC) > 0.01)
         profile.shiftTemperatureTo(nowC);
 }
 

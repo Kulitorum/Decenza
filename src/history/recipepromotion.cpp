@@ -1,6 +1,7 @@
 #include "recipepromotion.h"
 
 #include "core/diagnosticlogging.h"
+#include "profile/profile.h"
 
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -44,9 +45,8 @@ QVariantMap fieldsFromShot(const QVariantMap& shot, const QJsonObject& selectedS
     // a recipe stores the difference.
     double offsetC = 0;
     if (const double shotC = shot.value("temperatureOverrideC").toDouble(); shotC > 0) {
-        // Stored as text in some profiles and as a number in others.
-        const double profileC = QJsonDocument::fromJson(shot.value("profileJson").toString().toUtf8())
-                                    .object().value("espresso_temperature").toVariant().toDouble();
+        const double profileC = Profile::snapshotTemperatureC(
+            QJsonDocument::fromJson(shot.value("profileJson").toString().toUtf8()).object());
         if (profileC <= 0)
             DIAG_WARN(RECIPES, "RecipePromotion") << "shot" << shot.value("id").toLongLong()
                 << "has a temperature but its profile has none - dropping it from the recipe";

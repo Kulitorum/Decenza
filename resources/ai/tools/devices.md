@@ -1,11 +1,21 @@
-# devices_wifi
+# devices
 
-WiFi scale discovery, without a BLE scan. A diagnostic pair: `action=browse` starts discovery,
-`action=results` reads what it found. Wait a few seconds between them.
+## Scale Bluetooth priority
 
-## browse
+`set_scale_priority_mode` sets what the app does with a scale whose Bluetooth link stalls:
 
-Runs DNS-SD for `_decentscale._tcp` plus the `hds` / `hds-2` / `hds-3` A-record fallback.
+| Mode | Behaviour |
+|---|---|
+| `enforce` (default) | On a run of stalls, the scale moves to the slower, steadier link and reconnects |
+| `observe` | Stalls are only logged and shown in `status`. The fast link is used even for a scale already moved to the slower one, which is remembered but not applied |
+
+The mode outlasts app restarts and updates until it is changed. It and `reset_scale_priority` apply at the
+next scale connection; the current one is not dropped.
+
+## Finding a WiFi scale
+
+`browse_wifi` starts a search and `wifi_results` reads what it found; wait a few seconds between them.
+The search asks for `_decentscale._tcp` services and looks up `hds`, `hds-2` and `hds-3`.
 
 `backend` selects the mDNS implementation so the two can be compared on the same network:
 
@@ -14,14 +24,6 @@ Runs DNS-SD for `_decentscale._tcp` plus the `hds` / `hds-2` / `hds-3` A-record 
 | `auto` | bonjour on iOS, mjansson everywhere else — **including macOS** |
 | `mjansson` | What Android, Windows and Linux ship, and the macOS default |
 | `bonjour` | Apple-only; unavailable elsewhere. The iOS default, and still selectable on macOS |
-
-macOS defaults to **mjansson**, not Bonjour, even though Bonjour is faster there (66-113 ms to a
-first row against 160-270 ms, since mDNSResponder is always listening). macOS is the development
-platform, not a shipped one — roughly two installs against hundreds on Android — so its default is
-chosen to exercise the path most users actually run. Both backends stay compiled into the macOS
-binary; only the default moved, and `backend=bonjour` switches back at runtime. Bonjour keeps its
-field coverage from iOS; what the default gives up is early warning, so run a browse with
-`backend=bonjour` before an iOS release.
 
 `resolver` selects the OTHER half — what resolves `hds.local` to an address. It is separate from
 `backend` because a browse and an A-record lookup are different queries: a scale can answer the
@@ -73,7 +75,7 @@ and a 5353 bind can fail on one call and succeed on the next.
 `timeoutMs` defaults to 8000. Short windows return the resolver's cache including stale entries;
 longer ones let it prune them.
 
-## results
+### wifi_results
 
 Returns the DNS-SD detail the device list flattens away: `instanceName`, `mdnsName`, `hostname`,
 `address`, `port`, `path`, `firmwareVersion`, and `foundBy` (service browse or hostname

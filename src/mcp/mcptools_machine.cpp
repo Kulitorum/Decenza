@@ -1,378 +1,327 @@
-#include "mcpserver.h"
+// MCP tools for the machine: `machine` makes thin calls to the services the app's screens use, and
+// `machine_status` reads it.
+
 #include "mcptoolregistry.h"
+#include "mcptools.h"
 #include "../ble/de1device.h"
-#include "../machine/machinestate.h"
-#include "../machine/features/cupwarmer.h"
-#include "../machine/steamhealthtracker.h"
-#include "../models/shotdatamodel.h"
 #include "../controllers/maincontroller.h"
 #include "../controllers/profilemanager.h"
-#include "../core/deviceinfo.h"
+#include "../machine/features/cupwarmer.h"
+#include "../machine/machinestate.h"
+#include "../machine/steamhealthtracker.h"
+#include "../models/shotdatamodel.h"
+#include "rep_calibrationservice_source.h"
+#include "rep_machinecontrolservice_source.h"
+#include "rep_machinefeaturesservice_source.h"
+#include "rep_profileservice_source.h"
+#include "rep_recipecontextservice_source.h"
+#include "rep_steamservice_source.h"
 
-#include <QJsonObject>
-#include <QJsonArray>
 #include <QDateTime>
-#include <QSysInfo>
-#include <QScreen>
-#include <QGuiApplication>
-#include <optional>
-#include "version.h"
+#include <QJsonArray>
 
-struct SteamHealthInfo {
-    bool hasData = false;
-    int sessionCount = 0;
-    double pressureProgress = 0.0;
-    double temperatureProgress = 0.0;
-    QString status;
-    QString recommendation;
-};
+namespace {
 
-static SteamHealthInfo computeSteamHealth(SteamHealthTracker* tracker)
+QJsonObject resourceLink(const QString& name, const QString& title)
 {
-    SteamHealthInfo info;
-    if (!tracker) return info;
-
-    info.sessionCount = tracker->sessionCount();
-    info.hasData = tracker->hasData();
-
-    if (!info.hasData) {
-        // Distinguish fresh-install, first baseline and post-reset so an agent
-        // can explain why there's no trend yet. Mirrors the QML settings screen.
-        const int total = tracker->minSessionsForTrend();
-        switch (tracker->baselineState()) {
-        case SteamHealthTracker::EstablishingAfterReset:
-            info.status = QStringLiteral("establishing_after_reset");
-            info.recommendation = QStringLiteral(
-                "A significant pressure drop was detected (likely descale or steam-wand clean). "
-                "Collecting sessions to calibrate against the freshly-clean baseline. "
-                "%1 of %2 sessions logged.")
-                .arg(info.sessionCount).arg(total);
-            break;
-        case SteamHealthTracker::EstablishingInitial:
-            info.status = QStringLiteral("establishing_baseline");
-            info.recommendation = QStringLiteral(
-                "Establishing initial baseline. %1 of %2 sessions logged — "
-                "trend detection begins once the window is full.")
-                .arg(info.sessionCount).arg(total);
-            break;
-        case SteamHealthTracker::Empty:
-        default:
-            info.status = QStringLiteral("insufficient_data");
-            info.recommendation = QStringLiteral(
-                "No steam sessions recorded yet. At least %1 sessions are needed to establish a baseline.")
-                .arg(total);
-            break;
-        }
-        return info;
-    }
-
-    double pressureRange = tracker->pressureThreshold() - tracker->baselinePressure();
-    info.pressureProgress = pressureRange > 0
-        ? qBound(0.0, (tracker->currentPressure() - tracker->baselinePressure()) / pressureRange, 1.0)
-        : 0.0;
-    double tempRange = tracker->temperatureThreshold() - tracker->baselineTemperature();
-    info.temperatureProgress = tempRange > 0
-        ? qBound(0.0, (tracker->currentTemperature() - tracker->baselineTemperature()) / tempRange, 1.0)
-        : 0.0;
-
-    double warnThreshold = tracker->trendProgressThreshold();
-    double monitorThreshold = warnThreshold / 2.0;
-    double maxProgress = qMax(info.pressureProgress, info.temperatureProgress);
-    if (maxProgress >= warnThreshold) {
-        info.status = QStringLiteral("warning");
-        info.recommendation = QStringLiteral(
-            "Significant steam-flow restriction detected — likely milk residue in the steam tip or scale buildup. "
-            "Start with a steam-tip soak in a milk cleaner (Rinza/Cafiza); if pressure doesn't recover, descaling is likely needed.");
-    } else if (maxProgress >= monitorThreshold) {
-        info.status = QStringLiteral("monitor");
-        info.recommendation = QStringLiteral(
-            "Steam pressure or temperature is rising — likely milk residue in the steam tip or scale buildup. "
-            "Try a steam-tip soak in a milk cleaner first; if the trend persists, consider descaling.");
-    } else {
-        info.status = QStringLiteral("healthy");
-        info.recommendation = QStringLiteral("Steam system is clean — no flow restriction detected");
-    }
-    return info;
+    return {{"uri", QStringLiteral("decenza://machine/") + name}, {"title", title}, {"mimeType", "application/json"}};
 }
 
-static void addMilkTemperature(QJsonObject& result, const DE1Device& device)
+// How a feature's values read to an AI: the unit in the name, and local time.
+QJsonObject featureJson(const McpServices& services, const QString& feature)
+{
+    static const QHash<QString, QString> kNames{
+        {"plateC", "plateTemperatureC"}, {"targetC", "targetTemperatureC"}, {"leadMinutes", "warmAheadMinutes"}};
+    static const QSet<QString> kOmitted{"minC", "maxC", "maxLeadMinutes", "known"};
+    const QVariantMap shown = services.machineFeatures->snapshot().value(feature).toMap();
+    QJsonObject o;
+    for (auto it = shown.cbegin(); it != shown.cend(); ++it) {
+        if (kOmitted.contains(it.key()))
+            continue;
+        o[kNames.value(it.key(), it.key())] = it->typeId() == QMetaType::QDateTime
+            ? QJsonValue(mcpLocalTime(it->toDateTime())) : QJsonValue::fromVariant(*it);
+    }
+    return o;
+}
+
+QJsonObject steamHealth(const McpServices& services)
+{
+    const QVariantMap health = services.calibration->snapshot();
+    const auto number = [&](const char* key) { return health.value(QLatin1String(key)).toDouble(); };
+    const int sessions = health.value("steamSessionCount").toInt(), needed = health.value("steamMinSessionsForTrend").toInt();
+    QJsonObject o{{"hasData", health.value("steamHasData").toBool()}, {"sessionCount", sessions}};
+    if (!o["hasData"].toBool()) {
+        const QString collected = QStringLiteral(" %1 of %2 sessions logged.").arg(sessions).arg(needed);
+        switch (health.value("steamBaselineState").toInt()) {
+        case SteamHealthTracker::EstablishingAfterReset:
+            o["status"] = "establishing_after_reset";
+            o["recommendation"] = "A significant pressure drop was detected (likely a descale or steam-wand clean), so a "
+                                  "new baseline is being collected." + collected;
+            break;
+        case SteamHealthTracker::EstablishingInitial:
+            o["status"] = "establishing_baseline";
+            o["recommendation"] = "The first baseline is being collected; trends begin once it is complete." + collected;
+            break;
+        default:
+            o["status"] = "insufficient_data";
+            o["recommendation"] = QStringLiteral("No steam sessions recorded yet. %1 are needed for a baseline.").arg(needed);
+        }
+        return o;
+    }
+    const double warn = number("steamWarnProgress");
+    const double progress = qMax(number("steamPressureProgress"), number("steamTemperatureProgress"));
+    o["pressureRestrictionProgress0to1"] = number("steamPressureProgress");
+    o["temperatureRestrictionProgress0to1"] = number("steamTemperatureProgress");
+    o["warnThresholdProgress0to1"] = warn;
+    o["baselinePressureBar"] = number("steamBaselinePressure");
+    o["currentPressureBar"] = number("steamCurrentPressure");
+    o["pressureThresholdBar"] = number("steamPressureThreshold");
+    o["baselineTemperatureC"] = number("steamBaselineTemperature");
+    o["currentTemperatureC"] = number("steamCurrentTemperature");
+    o["temperatureThresholdC"] = number("steamTemperatureThreshold");
+    const QString soak = "Start with a steam-tip soak in a milk cleaner (Rinza/Cafiza); if it does not recover, descale.";
+    if (progress >= warn) {
+        o["status"] = "warning";
+        o["recommendation"] = "Significant steam-flow restriction, likely milk residue in the steam tip or scale buildup. " + soak;
+    } else if (progress >= warn / 2) {
+        o["status"] = "monitor";
+        o["recommendation"] = "Steam pressure or temperature is rising, likely milk residue in the steam tip or scale buildup. " + soak;
+    } else {
+        o["status"] = "healthy";
+        o["recommendation"] = "The steam system is clean; no flow restriction detected.";
+    }
+    return o;
+}
+
+void addMilkTemperature(QJsonObject& result, const DE1Device& device)
 {
     const std::optional<double> celsius = device.milkTemperature();
     result["milkProbePresent"] = celsius.has_value();
     if (celsius) result["milkTemperatureC"] = *celsius;
 }
 
-static QJsonObject cupWarmerJson(const CupWarmer& warmer)
+using ControlRequest = std::function<QString(QString& operation, QVariantMap& fields)>;
+
+// One machine control operation. `prepare` fills it in from what is selected now, or says why not.
+McpToolAction controlAction(const McpServices& services, const QString& action, const QString& done,
+                            const ControlRequest& prepare)
 {
-    // Null where the machine has not reported it, or holds no target.
-    const QVariantMap shown = warmer.snapshot();
-    const auto value = [&shown](const char* key) {
-        return QJsonValue::fromVariant(shown.value(QLatin1String(key)));
-    };
-    return {{"on", value("on")}, {"plateTemperatureC", value("plateC")}, {"fault", value("fault")},
-            {"targetTemperatureC", warmer.state().targetC.value_or(0) > 0
-                                       ? QJsonValue(warmer.targetC()) : QJsonValue(QJsonValue::Null)},
-            {"plateReadSecondsAgo", warmer.plateReadSecondsAgo()
-                                        ? QJsonValue(*warmer.plateReadSecondsAgo()) : QJsonValue(QJsonValue::Null)}};
+    return McpRegistryHelpers::asyncAction(action, "control", [=](const QJsonObject&, McpRespond respond) {
+        QString operation;
+        QVariantMap fields;
+        const QString error = services.machineState->phase() == MachineState::Phase::Disconnected
+            ? QStringLiteral("Machine not connected") : prepare(operation, fields);
+        if (!error.isEmpty()) {
+            respond({{"error", error}});
+            return;
+        }
+        mcpMachineControl(services.machineControl, services.machineState->controlContextId(), operation, fields,
+                          respond, [=](const QVariantMap&) { respond({{"success", true}, {"message", done}}); });
+    });
 }
 
-static McpToolAction cupWarmerAction(CupWarmer* warmer, const QString& action,
-                                     const QString& argument, QJsonValue::Type type,
-                                     const QString& featureArgument)
+McpToolAction controlAction(const McpServices& services, const QString& action, const QString& done,
+                            const QString& operation)
 {
-    return McpRegistryHelpers::asyncAction(action, "control",
-        [warmer, action, argument, type, featureArgument](
-            const QJsonObject& args, std::function<void(QJsonObject)> respond) {
-            if (!warmer || !warmer->offered()) {
-                respond({{"error", "The connected machine has no cup warmer"}});
-                return;
-            }
-            const QJsonValue value = args.value(argument);
-            if (value.type() != type) {
-                respond({{"error", QStringLiteral("action=%1 needs %2").arg(action, argument)}});
-                return;
-            }
-            warmer->run(action, {{featureArgument, value.toVariant()}},
-                        [warmer, respond](const QString& refused) {
-                QJsonObject result = cupWarmerJson(*warmer);
-                if (refused.isEmpty()) result["success"] = true;
-                else result["error"] = "The machine did not take the change; its values are shown";
+    return controlAction(services, action, done, [operation](QString& chosen, QVariantMap&) {
+        chosen = operation;
+        return QString();
+    });
+}
+
+// Starts with the selected preset, as the Home screen does.
+ControlRequest startWithPreset(const McpServices& services, const QString& operation, const QString& indexField,
+                               const QString& selected, const QString& presets)
+{
+    return [=](QString& chosen, QVariantMap& fields) {
+        const QVariantMap preferences = services.recipeContext->preferences();
+        const int index = preferences.value(selected).toInt();
+        chosen = operation;
+        fields = {{indexField, index}, {"expectedPreset", preferences.value(presets).toList().value(index).toMap()}};
+        return QString();
+    };
+}
+
+// An action on something only some machines have: listed and accepted only while this one does.
+McpToolAction featureAction(const McpServices& services, const QString& action, const QString& feature,
+                            const QString& operation, const QStringList& arguments,
+                            const std::function<QVariantMap(const QJsonObject&)>& fields)
+{
+    MachineFeaturesStateSource* features = services.machineFeatures;
+    return McpRegistryHelpers::asyncAction(action, "control", [=](const QJsonObject& args, McpRespond respond) {
+        mcpCallService(features, &MachineFeaturesStateSource::operationCompleted,
+            [=](const QString& requestId) { features->execute(requestId, feature, operation, fields(args)); },
+            [=](const QString&, bool success, const QVariantMap&, const QString& reason) {
+                QJsonObject result{{feature, featureJson(services, feature)}};
+                if (success) result["success"] = true;
+                else result["error"] = QStringLiteral("The machine did not take the change (%1); it holds what is shown").arg(reason);
                 respond(result);
             });
-        });
+    }).needs(arguments).confirm(QStringLiteral("Change the machine's cup warmer or lights"), 2)
+        .onlyWhile([=] { return features->snapshot().contains(feature); }, arguments);
 }
 
-void registerMachineTools(McpToolRegistry* registry, DE1Device* device,
-                          MachineState* machineState, MainController* mainController,
-                          ProfileManager* profileManager, CupWarmer* cupWarmer)
+} // namespace
+
+void registerMachineTools(McpToolRegistry* registry, const McpServices& services)
 {
-    registry->registerTool(
-        "machine_get_state",
-        "Get current machine state: phase, connection status, readiness, heating, water level, "
-        "firmware version, and live shot scalars. `phase` is the canonical state field — one of "
-        "Disconnected | Sleep | Idle | Heating | Ready | EspressoPreheating | Preinfusion | "
-        "Pouring | Ending | Steaming | HotWater | Flushing | Refill | Descaling | Cleaning | "
-        "Transport | SteamPurge | PistonPurge. "
-        "Platform/OS info has moved to app_get_info to keep poll responses small.",
-        QJsonObject{{"type", "object"}, {"properties", QJsonObject{}}},
-        [device, machineState, profileManager, mainController, cupWarmer](const QJsonObject&) -> QJsonObject {
-            QJsonObject result;
-            auto now = QDateTime::currentDateTime();
-            result["currentDateTime"] = now.toOffsetFromUtc(now.offsetFromUtc()).toString(Qt::ISODate);
-            if (profileManager) {
-                result["activeProfile"] = profileManager->currentProfileName();
-                // Use profileManager as authoritative source — it checks brew-by-ratio override first
-                result["targetWeightG"] = profileManager->targetWeight();
-            }
-            if (machineState) {
-                result["phase"] = machineState->phaseString();
-                result["isHeating"] = machineState->isHeating();
-                result["isReady"] = machineState->isReady();
-                result["isFlowing"] = machineState->isFlowing();
-                result["shotTimeSec"] = machineState->shotTime();
-                result["targetVolumeMl"] = machineState->targetVolume();
-                result["scaleWeightG"] = machineState->scaleWeight();
-            }
-            if (device) {
-                result["connected"] = device->isConnected();
-                result["waterLevelMl"] = device->waterLevelMl();
-                result["waterLevelMm"] = device->waterLevelMm();
-                result["firmwareVersion"] = device->firmwareVersion();
-                result["isHeadless"] = device->isHeadless();
-                result["pressureBar"] = device->pressure();
-                result["temperatureC"] = device->temperature();
-                result["steamTemperatureC"] = device->steamTemperature();
-                addMilkTemperature(result, *device);
-            }
-
-            if (cupWarmer && cupWarmer->offered()) {
-                // Not announced by the machine, so the next call has it if this one does not.
-                cupWarmer->refresh();
-                result["cupWarmer"] = cupWarmerJson(*cupWarmer);
-            }
-
-            // Per MCP 2025-06-18: link the result to the canonical resource so
-            // subscribing clients see updates flow through decenza://machine/state.
-            QJsonObject link;
-            link["uri"] = QStringLiteral("decenza://machine/state");
-            link["title"] = QStringLiteral("Machine State");
-            link["mimeType"] = "application/json";
-            result["_resourceLinks"] = QJsonArray{ link };
-
-            if (mainController) {
-                auto info = computeSteamHealth(mainController->steamHealthTracker());
-                if (info.hasData && info.status != QStringLiteral("healthy")) {
-                    QJsonObject sh;
-                    sh["sessionCount"] = info.sessionCount;
-                    sh["pressureRestrictionProgress0to1"] = info.pressureProgress;
-                    sh["temperatureRestrictionProgress0to1"] = info.temperatureProgress;
-                    sh["status"] = info.status;
-                    sh["recommendation"] = info.recommendation;
-                    result["steamHealth"] = sh;
-                }
-            }
-
-            return result;
-        },
-        "read", McpTierCore);
+    DE1Device* device = services.device;
+    MachineState* machineState = services.machineState;
+    MainController* mainController = services.mainController;
+    ProfileManager* profileManager = services.profileManager;
+    const QVector<McpToolAction> machineActions{
+        controlAction(services, "wake", "Wake requested", "wake-machine")
+            .confirm(QStringLiteral("Wake the machine from sleep"), 2),
+        controlAction(services, "sleep", "Sleep requested", [machineState](QString& operation, QVariantMap&) {
+            operation = "sleep-machine";
+            return machineState->isOperating() ? QStringLiteral("Cannot sleep while an operation is in progress") : QString();
+        }).confirm(QStringLiteral("Put the machine to sleep"), 2),
+        controlAction(services, "stop", "Stop requested", [machineState](QString& operation, QVariantMap&) {
+            const MachineState::Phase phase = machineState->phase();
+            operation = MachineState::isEspressoPhase(phase) ? "stop-espresso"
+                : phase == MachineState::Phase::HotWater ? "stop-hot-water"
+                : phase == MachineState::Phase::Flushing ? "stop-flush" : "request-idle";
+            return machineState->isOperating() ? QString() : QStringLiteral("No operation in progress");
+        }).confirm(QStringLiteral("Stop the current operation"), 2),
+        controlAction(services, "skip_frame", "Skipped to the next profile step", "skip-frame")
+            .confirm(QStringLiteral("Skip to the next profile step"), 2),
+        controlAction(services, "skip_drink_step", "The drink's next step is skipped", "skip-drink-step")
+            .confirm(QStringLiteral("Skip the drink's next step"), 2),
+        controlAction(services, "start_espresso", "Espresso started", [services](QString& operation, QVariantMap& fields) {
+            const qint64 recipeId = services.machineControl->selectedRecipeId();
+            operation = recipeId > 0 ? "start-recipe" : "start-espresso";
+            fields = recipeId > 0 ? QVariantMap{{"recipeId", recipeId}}
+                                  : QVariantMap{{"profileFilename", services.profiles->baseProfileName()}};
+            return QString();
+        }).confirmAtMachine(QStringLiteral("Start pulling an espresso shot")),
+        controlAction(services, "start_steam", "Steam started", [services](QString& operation, QVariantMap& fields) {
+            const QVariantList pitchers = services.steam->steamPitcherPresets();
+            const int index = services.steam->selectedSteamPitcherDisplayIndex();
+            operation = "start-steam";
+            fields = {{"pitcherIndex", index}, {"expectedPreset", pitchers.value(index).toMap()}};
+            return index == pitchers.size() - 1
+                ? QStringLiteral("\"Heater off\" is selected; select a steam pitcher with preset first") : QString();
+        }).confirmAtMachine(QStringLiteral("Start steaming milk")),
+        controlAction(services, "start_hot_water", "Hot water started",
+                      startWithPreset(services, "start-hot-water", "waterVesselIndex", "selectedWaterVessel",
+                                      "waterVesselPresets"))
+            .confirmAtMachine(QStringLiteral("Dispense hot water")),
+        controlAction(services, "start_flush", "Flush started",
+                      startWithPreset(services, "start-flush", "flushPresetIndex", "selectedFlushPreset", "flushPresets"))
+            .confirmAtMachine(QStringLiteral("Flush the group head")),
+        controlAction(services, "purge_steam_wand", "Steam wand purge started", "start-steam-purge")
+            .confirmAtMachine(QStringLiteral("Purge the steam wand")),
+        featureAction(services, "cup_warmer_switch", "cupWarmer", "switch", {"on"},
+                      [](const QJsonObject& args) { return QVariantMap{{"on", args["on"].toBool()}}; }),
+        featureAction(services, "cup_warmer_temperature", "cupWarmer", "target", {"temperatureC"},
+                      [](const QJsonObject& args) { return QVariantMap{{"celsius", args["temperatureC"].toDouble()}}; }),
+        featureAction(services, "cup_warmer_warm_ahead", "cupWarmer", "warmAhead", {"warmAheadMinutes"},
+                      [](const QJsonObject& args) {
+                          const int minutes = args["warmAheadMinutes"].toInt();
+                          return QVariantMap{{"on", minutes > 0}, {"minutes", minutes}};
+                      }),
+        featureAction(services, "light_color", "lights", "save", {"light", "color"},
+                      [](const QJsonObject& args) {
+                          return QVariantMap{{"light", args["light"].toString()}, {"color", args["color"].toString()}};
+                      }),
+    };
 
     registry->registerActionTool(
-        "cup_warmer",
-        "The cup warmer on machines that have one: action=switch turns it on or off, action=target "
-        "sets its temperature. It heats only while the machine is awake and idle. "
-        "machine_get_state shows it as cupWarmer, and reads the plate again for the next call: ask "
-        "twice if plateReadSecondsAgo is high.",
+        "machine",
+        "Control the machine: wake, sleep, stop what is running, skip a profile step or a drink's next step, or "
+        "start espresso, steam, hot water, a flush or a steam wand purge. A start uses the recipe, profile or "
+        "preset selected in the app, and the person confirms it on the machine's screen. Most machines start only "
+        "from the button on the group head, so do not offer a start unless asked.",
         QJsonObject{{"type", "object"}, {"properties", QJsonObject{
-            {"on", QJsonObject{{"type", "boolean"}, {"description", "switch: true to warm cups"}}},
+            {"on", QJsonObject{{"type", "boolean"}, {"description", "cup_warmer_switch; it heats only while the machine is awake and idle"}}},
             {"temperatureC", QJsonObject{{"type", "number"}, {"minimum", CupWarmer::kMinC},
-                {"maximum", CupWarmer::kMaxC}, {"description", "target: plate temperature"}}},
-            {"confirmed", QJsonObject{{"type", "boolean"}, {"description", "Set to true after user confirms this action in chat"}}}
+                {"maximum", CupWarmer::kMaxC}, {"description", "cup_warmer_temperature"}}},
+            {"warmAheadMinutes", QJsonObject{{"type", "integer"}, {"minimum", 0}, {"maximum", CupWarmer::kMaxLeadMinutes},
+                {"description", "cup_warmer_warm_ahead: start before a scheduled wake; 0 = off"}}},
+            {"light", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"frontAwake", "rearAwake", "frontAsleep", "rearAsleep"}},
+                {"description", "light_color: which light, and while the machine is awake or asleep"}}},
+            {"color", QJsonObject{{"type", "string"}, {"description", "light_color: #rrggbb"}}}
         }}},
-        {cupWarmerAction(cupWarmer, "switch", "on", QJsonValue::Bool, "on"),
-         cupWarmerAction(cupWarmer, "target", "temperatureC", QJsonValue::Double, "celsius")},
-        McpTierNiche);
+        machineActions,
+        McpTierCore);
 
-    // Separate from machine_get_state so polling loops don't
-    // re-ship ~10 unchanging fields per response (#988).
-    registry->registerTool(
-        "app_get_info",
-        "Get app and device info: appVersion, buildNumber, qtVersion, OS, kernel, "
-        "architecture, deviceModel, screen size/DPI, devicePixelRatio. buildNumber is "
-        "what identifies a build — one appVersion can ship many. Diagnostics-grade — "
-        "call once per session, not every poll.",
-        QJsonObject{{"type", "object"}, {"properties", QJsonObject{}}},
-        [](const QJsonObject&) -> QJsonObject {
-            QJsonObject platform;
-            platform["appVersion"] = QString(VERSION_STRING);
-            // appVersion alone does not identify a build: v2.0.4 shipped three times
-            // (3552, 3553, 3554) with materially different code, since pre-releases
-            // are re-cut against a rolling version.
-            platform["buildNumber"] = versionCode();
-            platform["qtVersion"] = QString(qVersion());
-            platform["os"] = QSysInfo::prettyProductName().simplified();
-            platform["osType"] = QSysInfo::productType();
-            platform["osVersion"] = QSysInfo::productVersion();
-            platform["kernelType"] = QSysInfo::kernelType();
-            platform["kernelVersion"] = QSysInfo::kernelVersion();
-            platform["architecture"] = QSysInfo::currentCpuArchitecture();
-            platform["deviceModel"] = QSysInfo::machineHostName();
-#ifdef Q_OS_ANDROID
-            {
-                const DeviceInfo::AndroidBuild build = DeviceInfo::androidBuild();
-                platform["androidSdkVersion"] = build.sdkInt;
-                if (!build.model.isEmpty())
-                    platform["deviceModel"] = build.model;
-                if (!build.manufacturer.isEmpty())
-                    platform["manufacturer"] = build.manufacturer;
+    const QVector<McpToolAction> statusActions{
+        McpRegistryHelpers::syncAction("state", "read",
+            [services, device, machineState, profileManager](const QJsonObject&) {
+            QJsonObject result{
+                {"currentDateTime", mcpLocalTime(QDateTime::currentDateTime())},
+                {"activeProfile", profileManager->currentProfileName()},
+                {"targetWeightG", profileManager->targetWeight()},
+                {"phase", machineState->phaseString()},
+                {"isHeating", machineState->isHeating()},
+                {"isReady", machineState->isReady()},
+                {"isFlowing", machineState->isFlowing()},
+                {"canStartFromApp", services.machineControl->appCanStart()},
+                {"shotTimeSec", machineState->shotTime()},
+                {"targetVolumeMl", machineState->targetVolume()},
+                {"scaleWeightG", machineState->scaleWeight()},
+                {"connected", device->isConnected()},
+                {"waterLevelMl", device->waterLevelMl()},
+                {"waterLevelMm", device->waterLevelMm()},
+                {"firmwareVersion", device->firmwareVersion()},
+                {"isHeadless", device->isHeadless()},
+                {"pressureBar", device->pressure()},
+                {"temperatureC", device->temperature()},
+                {"steamTemperatureC", device->steamTemperature()},
+                {"_resourceLinks", QJsonArray{resourceLink("state", "Machine State")}}};
+            addMilkTemperature(result, *device);
+            for (const QString& feature : {QStringLiteral("cupWarmer"), QStringLiteral("lights")}) {
+                if (!services.machineFeatures->snapshot().contains(feature)) continue;
+                result[feature] = featureJson(services, feature);
+                services.machineFeatures->poll(feature);  // the next call has what this one reads
             }
-#endif
-#ifdef Q_OS_IOS
-            platform["osType"] = "ios";
-#endif
-            if (auto* screen = QGuiApplication::primaryScreen()) {
-                platform["screenSize"] = QString("%1x%2")
-                    .arg(screen->size().width()).arg(screen->size().height());
-                platform["screenPhysicalSize"] = QString("%1x%2")
-                    .arg(screen->physicalSize().width(), 0, 'f', 1)
-                    .arg(screen->physicalSize().height(), 0, 'f', 1);
-                platform["screenDpi"] = screen->physicalDotsPerInch();
-                platform["devicePixelRatio"] = screen->devicePixelRatio();
-            }
-            return platform;
-        },
-        "read", McpTierNiche);
-
-    registry->registerTool(
-        "machine_get_telemetry",
-        "Get live telemetry: pressure, flow, temperature, weight, goal values. During a shot, also returns time-series data so far.",
-        QJsonObject{{"type", "object"}, {"properties", QJsonObject{}}},
-        [device, machineState, mainController](const QJsonObject&) -> QJsonObject {
-            QJsonObject result;
-            if (device) {
-                result["pressureBar"] = device->pressure();
-                result["flowMlPerSec"] = device->flow();
-                result["temperatureC"] = device->temperature();
-                result["mixTemperatureC"] = device->mixTemperature();
-                result["steamTemperatureC"] = device->steamTemperature();
-                addMilkTemperature(result, *device);
-                result["goalPressureBar"] = device->goalPressure();
-                result["goalFlowMlPerSec"] = device->goalFlow();
-                result["goalTemperatureC"] = device->goalTemperature();
-            }
-            if (machineState) {
-                result["scaleWeightG"] = machineState->scaleWeight();
-                result["scaleFlowRateMlPerSec"] = machineState->scaleFlowRate();
-                result["shotTimeSec"] = machineState->shotTime();
-            }
-
-            QJsonObject link;
-            link["uri"] = QStringLiteral("decenza://machine/telemetry");
-            link["title"] = QStringLiteral("Machine Telemetry");
-            link["mimeType"] = "application/json";
-            result["_resourceLinks"] = QJsonArray{ link };
-
-            if (mainController && machineState && machineState->isFlowing()) {
-                auto* model = mainController->shotDataModel();
-                if (model) {
-                    auto pointsToArray = [](const QVector<QPointF>& points) -> QJsonArray {
-                        QJsonArray arr;
-                        for (const auto& p : points) {
-                            QJsonArray pt;
-                            pt.append(p.x());
-                            pt.append(p.y());
-                            arr.append(pt);
-                        }
-                        return arr;
-                    };
-                    result["pressureData"] = pointsToArray(model->pressureData());
-                    result["flowData"] = pointsToArray(model->flowData());
-                    result["temperatureData"] = pointsToArray(model->temperatureData());
-                    result["weightData"] = pointsToArray(model->weightData());
-                }
+            const QJsonObject health = steamHealth(services);
+            if (health["status"] == "monitor" || health["status"] == "warning")
+                result["steamHealth"] = health;
+            return result;
+        }),
+        McpRegistryHelpers::syncAction("telemetry", "read", [device, machineState, mainController](const QJsonObject&) {
+            QJsonObject result{
+                {"pressureBar", device->pressure()},
+                {"flowMlPerSec", device->flow()},
+                {"temperatureC", device->temperature()},
+                {"mixTemperatureC", device->mixTemperature()},
+                {"steamTemperatureC", device->steamTemperature()},
+                {"goalPressureBar", device->goalPressure()},
+                {"goalFlowMlPerSec", device->goalFlow()},
+                {"goalTemperatureC", device->goalTemperature()},
+                {"scaleWeightG", machineState->scaleWeight()},
+                {"scaleFlowRateMlPerSec", machineState->scaleFlowRate()},
+                {"shotTimeSec", machineState->shotTime()},
+                {"_resourceLinks", QJsonArray{resourceLink("telemetry", "Machine Telemetry")}}};
+            addMilkTemperature(result, *device);
+            if (machineState->isFlowing()) {
+                const auto series = [](const QVector<QPointF>& points) {
+                    QJsonArray pairs;
+                    for (const QPointF& p : points)
+                        pairs.append(QJsonArray{p.x(), p.y()});
+                    return pairs;
+                };
+                const ShotDataModel* model = mainController->shotDataModel();
+                result["pressureData"] = series(model->pressureData());
+                result["flowData"] = series(model->flowData());
+                result["temperatureData"] = series(model->temperatureData());
+                result["weightData"] = series(model->weightData());
             }
             return result;
-        },
-        "read", McpTierCore);
+        }),
+        McpRegistryHelpers::syncAction("steam_health", "read",
+                                       [services](const QJsonObject&) { return steamHealth(services); }),
+    };
 
-    registry->registerTool(
-        "steam_get_health",
-        "Get detailed steam system health: baseline and current pressure/temperature, "
-        "flow-restriction progress toward warn thresholds, status, and recommendation. "
-        "Rising pressure/temperature can indicate milk residue in the steam tip or scale buildup "
-        "(the tool cannot distinguish the two — recommendations cover both). "
-        "Use this when the user asks about steam health, steam wand cleaning, or descaling.",
+    registry->registerActionTool(
+        "machine_status",
+        "Read the machine. state: phase (Disconnected, Sleep, Idle, Heating, Ready, EspressoPreheating, "
+        "Preinfusion, Pouring, Ending, Steaming, HotWater, Flushing, Refill, Descaling, Cleaning, Transport, "
+        "SteamPurge or PistonPurge), readiness, water level and firmware. telemetry: live pressure, flow, "
+        "temperature and weight with their goals, and the shot so far while one runs. steam_health: whether the "
+        "steam wand needs cleaning or a descale.",
         QJsonObject{{"type", "object"}, {"properties", QJsonObject{}}},
-        [mainController](const QJsonObject&) -> QJsonObject {
-            QJsonObject result;
-            auto* tracker = mainController ? mainController->steamHealthTracker() : nullptr;
-            if (!tracker) {
-                // Distinct from `hasData: false` (tracker present, no sessions
-                // yet): that is "ask again after you steam", this is "this app
-                // cannot answer". Without it `status` would come out as "".
-                result["error"] = "Steam health tracker not available";
-                return result;
-            }
-            auto info = computeSteamHealth(tracker);
-
-            result["hasData"] = info.hasData;
-            result["sessionCount"] = info.sessionCount;
-            result["status"] = info.status;
-            result["recommendation"] = info.recommendation;
-
-            result["baselinePressureBar"] = tracker->baselinePressure();
-            result["currentPressureBar"] = tracker->currentPressure();
-            result["pressureThresholdBar"] = tracker->pressureThreshold();
-            result["baselineTemperatureC"] = tracker->baselineTemperature();
-            result["currentTemperatureC"] = tracker->currentTemperature();
-            result["temperatureThresholdC"] = tracker->temperatureThreshold();
-
-            if (info.hasData) {
-                result["pressureRestrictionProgress0to1"] = info.pressureProgress;
-                result["temperatureRestrictionProgress0to1"] = info.temperatureProgress;
-                result["warnThresholdProgress0to1"] = tracker->trendProgressThreshold();
-            }
-
-            return result;
-        },
-        "read", McpTierNiche);
+        statusActions,
+        McpTierCore);
 }

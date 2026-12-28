@@ -256,7 +256,7 @@ private slots:
 
         const Profile p = Profile::fromJson(QJsonDocument(obj));
         QCOMPARE(p.espressoTemperature(), 88.0);
-        QCOMPARE(p.toJsonObject()["espresso_temperature"].toString().toDouble(), 88.0);
+        QVERIFY(!p.toJsonObject().contains("espresso_temperature"));
     }
 
     // ===== Nested exit conditions (de1app v2 format) =====
@@ -599,7 +599,7 @@ private slots:
         // regenerateFromParams(), which fromJson never calls — so those comparisons
         // hold on main and under any regression short of restoring block->params->
         // frames. They read as coverage and are not. What actually protects the simple
-        // path is that getOrConvertProfileParams builds its params from the de1app
+        // path is that ProfileEditModel::paramsForProfile builds its params from the de1app
         // scalars, which tst_profileeditorapppath covers.
         QCOMPARE(with.espressoPressure(), 7.8);   // the scalar, never the block's 6.0
         QVERIFY(!with.steps().isEmpty());         // frames still generated from scalars
@@ -646,7 +646,6 @@ private slots:
 
         // Numeric values are string-encoded.
         QVERIFY(out["target_weight"].isString());
-        QVERIFY(out["espresso_temperature"].isString());
         QVERIFY(out["steps"].toArray()[0].toObject()["pressure"].isString());
 
         // Ecosystem-required aliases present and equal to their source keys.

@@ -14,7 +14,7 @@
 //     [DE1][USB] Probing cu.usbmodem1234
 //
 // Adding a subsystem is two edits, both here: a DECENZA_LOG_MARKER_<NAME> literal
-// and a DECENZA_LOG_SUBSYSTEMS row. The MCP debug_get_log description is built from
+// and a DECENZA_LOG_SUBSYSTEMS row. MCP app action=log_census lists them from
 // that table, so never restate the list elsewhere. scripts/check_log_markers.py
 // parses these literals and runs per PR. A marker is a published name: renaming
 // one breaks every saved query and filter built on it.
@@ -28,7 +28,7 @@
 //          transport choice and fallback, scheduling, the outcome of a decision
 //   WARN+  problems: failures, timeouts, unreachable peers, rejected data
 //
-// The connections views (SubsystemLogView.qml) and debug_get_log at minLevel INFO
+// The connections views (SubsystemLogView.qml) and app action=log at minLevel INFO
 // show INFO and above. Both mistakes are silent: a user-facing line left at DEBUG
 // vanishes from its view, and chatter promoted to INFO buries it. A helper family
 // missing a tier makes that choice for its callers, so add the tier instead.

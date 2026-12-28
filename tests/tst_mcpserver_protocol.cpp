@@ -28,43 +28,6 @@
 #include "core/settings.h"
 #include "core/settings_mcp.h"
 
-// Stub register functions — tests pin behavior at the protocol layer; no full
-// tool/resource graph required (matches tst_mcpserver_session.cpp).
-class DE1Device;
-class MachineState;
-class MainController;
-class ProfileManager;
-class ShotHistoryStorage;
-class Settings;
-class AccessibilityManager;
-class ScreensaverVideoManager;
-class BeanBaseClient;
-class TranslationManager;
-class BatteryManager;
-class CoffeeBagStorage;
-class BLEManager;
-class MemoryMonitor;
-class AIManager;
-class CupWarmer;
-void registerMachineTools(McpToolRegistry*, DE1Device*, MachineState*, MainController*, ProfileManager*, CupWarmer*) {}
-void registerShotTools(McpToolRegistry*, ShotHistoryStorage*) {}
-void registerProfileTools(McpToolRegistry*, ProfileManager*) {}
-void registerPresetsTools(McpToolRegistry*, Settings*, MainController*) {}
-void registerBagTools(McpToolRegistry*, const McpServices&) {}
-void registerEquipmentTools(McpToolRegistry*, const McpServices&) {}
-void registerBeanSearchTool(McpToolRegistry*, const McpServices&) {}
-void registerRecipeTools(McpToolRegistry*, const McpServices&, ProfileManager*) {}
-void registerSettingsReadTools(McpToolRegistry*, Settings*, AccessibilityManager*, ScreensaverVideoManager*, TranslationManager*, BatteryManager*, AIManager*, MainController*) {}
-void registerDialingTools(McpToolRegistry*, MainController*, ProfileManager*, ShotHistoryStorage*, Settings*) {}
-void registerControlTools(McpToolRegistry*, DE1Device*, MachineState*, ProfileManager*, MainController*, Settings*) {}
-void registerWriteTools(McpToolRegistry*, ProfileManager*, ShotHistoryStorage*, Settings*, AccessibilityManager*, ScreensaverVideoManager*, TranslationManager*, BatteryManager*, AIManager*, MainController*) {}
-void registerScaleTools(McpToolRegistry*, MachineState*) {}
-void registerDeviceTools(McpToolRegistry*, BLEManager*, DE1Device*) {}
-void registerDebugTools(McpToolRegistry*, MemoryMonitor*) {}
-void registerMcpResources(McpResourceRegistry*, DE1Device*, MachineState*, ProfileManager*, ShotHistoryStorage*, MemoryMonitor*, Settings*) {}
-void registerAgentTools(McpToolRegistry*) {}
-void registerAITools(McpToolRegistry*, MainController*) {}
-
 class tst_McpServerProtocol : public QObject {
     Q_OBJECT
 
@@ -1035,9 +998,7 @@ private slots:
 
     // The async completion is a SEPARATE send chain: handleToolsCall returns a
     // `_deferred` sentinel, the response is suppressed, and sendAsyncToolResponse
-    // emits it later. It carries the majority of real failures — 162 of the ~283
-    // error sites are the async `respond(QJsonObject{{"error", …}})` form,
-    // including every recipe tool, all of mcptools_write.cpp and ai_advisor_invoke.
+    // emits it later. It carries most real failures: every tool with an `action` answers this way.
     // Without this, someone giving the async completion its own envelope (or
     // re-adding a hand-rolled marking there, the very thing deleted from the
     // denial path) would silently revert most tool failures to unmarked successes
@@ -2418,17 +2379,17 @@ private slots:
                      .jsonBody["error"].toObject()["code"].toInt(), -32603);
     }
 
-    void mergedToolWithUnresolvableActionIsGatedAsTheStrictestVerb()
+    void mergedToolRefusesAnUnresolvableActionAndGatesItAsTheStrictestVerb()
     {
         McpServer server;
         registerStubActionsOn(server.toolRegistry());
         const QString sid = openSession(server, "2025-11-25");
 
-        // Monitor level. Omitting `action` must NOT resolve to the read verb.
-        QCOMPARE(callStubAction(server, sid, QJsonObject{})
-                     .jsonBody["error"].toObject()["code"].toInt(), -32603);
-        QCOMPARE(callStubAction(server, sid, QJsonObject{{"action", "frobnicate"}})
-                     .jsonBody["error"].toObject()["code"].toInt(), -32603);
+        // Omitting `action` must NOT resolve to the read verb.
+        for (const QJsonObject& args : {QJsonObject{}, QJsonObject{{"action", "frobnicate"}}}) {
+            QCOMPARE(server.toolRegistry()->categoryFor("stub_family", args), QString("settings"));
+            QVERIFY(callStubAction(server, sid, args).jsonBody["result"].toObject()["isError"].toBool());
+        }
     }
 
     void mergedToolReportsUnknownActionWithTheValidOnes()
@@ -2446,8 +2407,7 @@ private slots:
 
         QVERIFY(registry.callAsyncTool("stub_family", QJsonObject{}, 2, err,
                                        [&out](QJsonObject r) { out = r; }));
-        QVERIFY2(out["error"].toString().contains("requires an `action`"),
-                 qPrintable(out["error"].toString()));
+        QVERIFY2(out["error"].toString().contains("erase"), qPrintable(out["error"].toString()));
     }
 
     void mergedToolConfirmationIsPerActionAndNamesTheVerb()
@@ -2462,9 +2422,6 @@ private slots:
         QVERIFY(erase.required);
         QCOMPARE(erase.actionId, QString("stub_family.erase"));
         QCOMPARE(erase.description, QString("Erase the stub"));
-
-        // Fail closed: no action named, but the tool has a confirmable verb.
-        QVERIFY(registry.confirmationFor("stub_family", QJsonObject{}).required);
     }
 
     // The three things McpServer DOES with the registry's per-action answers. The
@@ -2529,16 +2486,16 @@ private slots:
         QVERIFY2(erase.contains("stub_family.erase"), qPrintable(erase));
         QVERIFY2(erase.contains("Erase the stub"), qPrintable(erase));
 
-        // A read verb is not confirmed, and an unresolvable one is — through the
-        // server, not just the registry.
+        // A read verb is not confirmed, and one that cannot run is refused without asking.
         QVERIFY(!confirmationPayloadText(
                      callStubAction(server, sid, QJsonObject{{"action", "list"}}))
                      .contains("needs_confirmation"));
-        QVERIFY(confirmationPayloadText(callStubAction(server, sid, QJsonObject{}))
-                    .contains("needs_confirmation"));
+        const QString unresolvable = confirmationPayloadText(callStubAction(server, sid, QJsonObject{}));
+        QVERIFY(!unresolvable.contains("needs_confirmation"));
+        QVERIFY(unresolvable.contains("Valid actions"));
     }
 
-    void eachToolIsConfirmedFromItsOwnLevel()
+    void eachActionIsConfirmedFromItsOwnLevel()
     {
         McpServer server;
         Settings settings;
@@ -2546,28 +2503,24 @@ private slots:
         server.setSettings(&settings);
         int switched = 0;
         server.toolRegistry()->registerActionTool(
-            "cup_warmer", "stand-in", QJsonObject{{"type", "object"}, {"properties", QJsonObject{}}},
+            "stub_switch", "stand-in", QJsonObject{{"type", "object"}, {"properties", QJsonObject{}}},
             {McpRegistryHelpers::syncAction("switch", "control",
-                [&switched](const QJsonObject&) -> QJsonObject { ++switched; return {}; })});
+                [&switched](const QJsonObject&) -> QJsonObject { ++switched; return {}; })
+                 .confirm(QStringLiteral("Switch the stub"), 2)});
         const QString sid = openSession(server, "2025-11-25");
         const auto switchOn = [&](QJsonObject arguments) {
             arguments["action"] = "switch";
             return confirmationPayloadText(sendHttp(server, "POST",
-                rpcBody("tools/call", {{"name", "cup_warmer"}, {"arguments", arguments}}, 90), sid));
+                rpcBody("tools/call", {{"name", "stub_switch"}, {"arguments", arguments}}, 90), sid));
         };
 
         settings.mcp()->setMcpConfirmationLevel(1);
         QVERIFY(!switchOn({}).contains("needs_confirmation"));
         QCOMPARE(switched, 1);
-        server.toolRegistry()->registerTool(
-            "profiles_rename", "stand-in", QJsonObject{{"type", "object"}, {"properties", QJsonObject{}}},
-            [](const QJsonObject&) -> QJsonObject { return {}; }, "settings");
-        QVERIFY(confirmationPayloadText(sendHttp(server, "POST", rpcBody("tools/call",
-            {{"name", "profiles_rename"}, {"arguments", QJsonObject{}}}, 91), sid)).contains("Rename a profile"));
 
         settings.mcp()->setMcpConfirmationLevel(2);
         const QString asked = switchOn({});
-        QVERIFY2(asked.contains("needs_confirmation") && asked.contains("Change the cup warmer"),
+        QVERIFY2(asked.contains("needs_confirmation") && asked.contains("Switch the stub"),
                  qPrintable(asked));
         QVERIFY(switchOn({{"confirmed", false}}).contains("needs_confirmation"));
         QCOMPARE(switched, 1);
@@ -2575,10 +2528,39 @@ private slots:
         QCOMPARE(switched, 2);
     }
 
-    // Starting the machine is confirmed on the machine's own screen, and NOT a
-    // second time in chat. Both halves are one string equality apart from silence:
-    // if `needsInAppConfirmation`'s name stops matching the registration, a network
-    // client starts the machine with no confirmation of any kind.
+    // What only some machines have is neither offered nor run while the connected one lacks it.
+    void anActionTheMachineLacksIsNeitherListedNorRun()
+    {
+        McpToolRegistry registry;
+        bool has = false;
+        registry.registerActionTool(
+            "stub_machine", "stand-in",
+            QJsonObject{{"type", "object"}, {"properties", QJsonObject{{"lampOn", QJsonObject{{"type", "boolean"}}}}}},
+            {McpRegistryHelpers::syncAction("stop", "control",
+                [](const QJsonObject&) -> QJsonObject { return {{"ok", true}}; }),
+             McpRegistryHelpers::syncAction("lamp", "control",
+                [](const QJsonObject&) -> QJsonObject { return {{"ok", true}}; })
+                 .onlyWhile([&has] { return has; }, {"lampOn"})});
+        const auto listed = [&] {
+            return registry.listTools(2, "2025-11-25").first().toObject()["inputSchema"].toObject()["properties"].toObject();
+        };
+        const auto lamp = [&] {
+            QString error;
+            QJsonObject reply;
+            registry.callAsyncTool("stub_machine", {{"action", "lamp"}, {"lampOn", true}}, 2, error,
+                                   [&reply](QJsonObject r) { reply = r; });
+            return reply;
+        };
+        QVERIFY(!listed().contains("lampOn"));
+        QCOMPARE(listed()["action"].toObject()["enum"].toArray(), QJsonArray{"stop"});
+        QVERIFY(lamp()["error"].toString().contains("does not"));
+
+        has = true;
+        QVERIFY(listed().contains("lampOn"));
+        QCOMPARE(listed()["action"].toObject()["enum"].toArray(), (QJsonArray{"stop", "lamp"}));
+        QVERIFY(lamp()["ok"].toBool());
+    }
+
     // The confirmation gate carries its OWN handle, not a session id. That is
     // what lets a stateless caller hold one: the value was never looked up as a
     // session, it was only ever echoed back.
@@ -2589,17 +2571,13 @@ private slots:
         settings.mcp()->setMcpAccessLevel(2);
         settings.mcp()->setMcpConfirmationLevel(1);
         server.setSettings(&settings);
-        server.toolRegistry()->registerTool(
-            "machine_start", "stub",
-            QJsonObject{{"type", "object"}, {"properties", QJsonObject{}}},
-            [](const QJsonObject&) -> QJsonObject { return QJsonObject{{"success", true}}; },
-            "control");
+        registerMachineStub(server);
 
         QSignalSpy spy(&server, &McpServer::confirmationRequested);
         const QString sid = openSession(server, "2025-11-25");
         QJsonObject params;
-        params["name"] = "machine_start";
-        params["arguments"] = QJsonObject{{"action", "espresso"}};
+        params["name"] = "machine";
+        params["arguments"] = QJsonObject{{"action", "start_espresso"}};
         HeldConnection conn;
         QVERIFY(conn.open());
         conn.send(server, rpcBody("tools/call", params, 92), sid);
@@ -2616,7 +2594,7 @@ private slots:
         // backstop fires here. Expected rather than suppressed: it is the
         // behaviour under test in the sibling case.
         QTest::ignoreMessage(QtWarningMsg,
-                             QRegularExpression("Pending confirmation for machine_start "
+                             QRegularExpression("Pending confirmation for machine "
                                                 "abandoned — its connection closed"));
     }
 
@@ -2630,19 +2608,12 @@ private slots:
         settings.mcp()->setMcpConfirmationLevel(1);
         server.setSettings(&settings);
         auto ran = std::make_shared<bool>(false);
-        server.toolRegistry()->registerTool(
-            "machine_start", "stub",
-            QJsonObject{{"type", "object"}, {"properties", QJsonObject{}}},
-            [ran](const QJsonObject&) -> QJsonObject {
-                *ran = true;
-                return QJsonObject{{"success", true}};
-            },
-            "control");
+        registerMachineStub(server, ran);
 
         QSignalSpy spy(&server, &McpServer::confirmationRequested);
         QJsonObject params;
-        params["name"] = "machine_start";
-        params["arguments"] = QJsonObject{{"action", "espresso"}};
+        params["name"] = "machine";
+        params["arguments"] = QJsonObject{{"action", "start_espresso"}};
 
         // Held open: a confirmation is a client still waiting on a deferred
         // response, and the server abandons one whose connection has gone.
@@ -2662,7 +2633,7 @@ private slots:
         *ran = false;
         HeldConnection timedOutConn;
         QVERIFY(timedOutConn.open());
-        params["arguments"] = QJsonObject{{"action", "flush"}};
+        params["arguments"] = QJsonObject{{"action", "start_flush"}};
         timedOutConn.send(server, modernBody("tools/call", params, 94));
         QCOMPARE(spy.count(), 2);
         server.confirmationResolved(spy.at(1).at(2).toString(), false, true);
@@ -2671,7 +2642,7 @@ private slots:
         // A retired brew argument is refused before any dialog is raised.
         HeldConnection retiredConn;
         QVERIFY(retiredConn.open());
-        params["arguments"] = QJsonObject{{"action", "espresso"}, {"yield", 36}};
+        params["arguments"] = QJsonObject{{"action", "start_espresso"}, {"yield", 36}};
         retiredConn.send(server, modernBody("tools/call", params, 95));
         QCOMPARE(spy.count(), 2);
         QVERIFY(!*ran);
@@ -2689,23 +2660,16 @@ private slots:
         settings.mcp()->setMcpConfirmationLevel(1);
         server.setSettings(&settings);
         auto ran = std::make_shared<bool>(false);
-        server.toolRegistry()->registerTool(
-            "machine_start", "stub",
-            QJsonObject{{"type", "object"}, {"properties", QJsonObject{}}},
-            [ran](const QJsonObject&) -> QJsonObject {
-                *ran = true;
-                return QJsonObject{{"success", true}};
-            },
-            "control");
+        registerMachineStub(server, ran);
 
         QSignalSpy spy(&server, &McpServer::confirmationRequested);
         QJsonObject params;
-        params["name"] = "machine_start";
-        params["arguments"] = QJsonObject{{"action", "espresso"}};
+        params["name"] = "machine";
+        params["arguments"] = QJsonObject{{"action", "start_espresso"}};
         // Expected BEFORE the send: the connection closes on return, so the
         // backstop fires inside that call, not after it.
         QTest::ignoreMessage(QtWarningMsg,
-                             QRegularExpression("Pending confirmation for machine_start "
+                             QRegularExpression("Pending confirmation for machine "
                                                 "abandoned — its connection closed"));
 
         // The one caller of sendHttpClosingConnection(), and not by accident:
@@ -2724,6 +2688,7 @@ private slots:
                  "a confirmation whose requester is gone must not still be answerable");
     }
 
+    // Starting the machine is confirmed on its own screen, and not a second time in chat.
     void machineStartConfirmsInAppAndNotInChat()
     {
         McpServer server;
@@ -2731,17 +2696,13 @@ private slots:
         settings.mcp()->setMcpAccessLevel(2);
         settings.mcp()->setMcpConfirmationLevel(1);
         server.setSettings(&settings);
-        server.toolRegistry()->registerTool(
-            "machine_start", "stub",
-            QJsonObject{{"type", "object"}, {"properties", QJsonObject{}}},
-            [](const QJsonObject&) -> QJsonObject { return QJsonObject{{"success", true}}; },
-            "control");
+        registerMachineStub(server);
 
         QSignalSpy spy(&server, &McpServer::confirmationRequested);
         const QString sid = openSession(server, "2025-11-25");
         QJsonObject params;
-        params["name"] = "machine_start";
-        params["arguments"] = QJsonObject{{"action", "espresso"}};
+        params["name"] = "machine";
+        params["arguments"] = QJsonObject{{"action", "start_espresso"}};
         // Held open — see HeldConnection. Previously this used sendHttp, whose
         // socket dies on return; that was invisible until the gate gained a
         // socket-disconnect backstop, at which point this test was asserting
@@ -2760,11 +2721,24 @@ private slots:
         // backstop fires here. Expected rather than suppressed: it is the
         // behaviour under test in the sibling case.
         QTest::ignoreMessage(QtWarningMsg,
-                             QRegularExpression("Pending confirmation for machine_start "
+                             QRegularExpression("Pending confirmation for machine "
                                                 "abandoned — its connection closed"));
     }
 
     // ─── Pure helpers ──────────────────────────────────────────────────────
+
+    // Two verbs confirmed on the machine's own screen, as the real machine tool's starts are.
+    static void registerMachineStub(McpServer& server, std::shared_ptr<bool> ran = std::make_shared<bool>(false))
+    {
+        const auto start = [ran](const QJsonObject&) -> QJsonObject {
+            *ran = true;
+            return {{"success", true}};
+        };
+        server.toolRegistry()->registerActionTool(
+            "machine", "stub", QJsonObject{{"type", "object"}, {"properties", QJsonObject{}}},
+            {McpRegistryHelpers::syncAction("start_espresso", "control", start).confirmAtMachine("Start espresso"),
+             McpRegistryHelpers::syncAction("start_flush", "control", start).confirmAtMachine("Start a flush")});
+    }
 
     // The tool-call response body as text, for asserting on the confirmation
     // payload without caring which content block carries it at which protocol
@@ -2783,8 +2757,8 @@ private slots:
                 McpRegistryHelpers::syncAction("list", "read",
                     [](const QJsonObject&) -> QJsonObject { return QJsonObject{{"ok", true}}; }),
                 McpRegistryHelpers::syncAction("erase", "settings",
-                    [](const QJsonObject&) -> QJsonObject { return QJsonObject{{"ok", true}}; },
-                    QStringLiteral("Erase the stub")),
+                    [](const QJsonObject&) -> QJsonObject { return QJsonObject{{"ok", true}}; })
+                    .confirm(QStringLiteral("Erase the stub")),
             });
     }
 

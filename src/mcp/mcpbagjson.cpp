@@ -21,7 +21,7 @@ QJsonObject bagToJson(const CoffeeBag& bag, qint64 activeBagId)
         // Absent keys = the vendor stated nothing.
         const TeaBrewingData tea = CoffeeBag::teaBrewingFromBlob(bag.beanBaseData);
         if (!tea.teaType.isEmpty()) obj["teaType"] = tea.teaType;
-        if (tea.brewTempC > 0) obj["brewTemperatureC"] = tea.brewTempC;
+        if (tea.brewTempC > 0) obj["brewTempC"] = tea.brewTempC;
         if (tea.leafGramsPer100Ml > 0) obj["leafGramsPer100Ml"] = tea.leafGramsPer100Ml;
         if (!tea.steepTime.isEmpty()) obj["steepTime"] = tea.steepTime;
     }
@@ -33,7 +33,7 @@ QJsonObject bagToJson(const CoffeeBag& bag, qint64 activeBagId)
     if (!bag.openedDate.isEmpty()) obj["openedDate"] = bag.openedDate;
     if (!bag.notes.isEmpty()) obj["notes"] = bag.notes;
     obj["inInventory"] = bag.inInventory;
-    if (bag.doseWeightG > 0) obj["doseWeightG"] = bag.doseWeightG;
+    if (bag.doseWeightG > 0) obj["doseG"] = bag.doseWeightG;
     // Yield spec (add-yield-ratio-anchor): sparse, mutually exclusive
     // keys — grams for an absolute anchor, a dose multiplier for a
     // ratio; mode "none" emits neither.

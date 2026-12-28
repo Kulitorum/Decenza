@@ -162,7 +162,7 @@ void macos_probeEmojiFont()
         // cannot represent colour bitmaps, so Qt falls back to the texture-mask path for these
         // glyphs. Users' AIs read this via MCP, so it must not read as an all-clear.
         // DEBUG, not INFO: it is for whoever investigates a render crash, and fires on nearly
-        // every Apple startup (Apple Color Emoji covers ⚡ ☀ ☁ ❄). debug_get_log returns DEBUG
+        // every Apple startup (Apple Color Emoji covers ⚡ ☀ ☁ ❄). app action=log returns DEBUG
         // by default.
         FONT_LOG_STDERR("Probe",
                  QStringLiteral("Probed characters have Apple Color Emoji coverage. That is "

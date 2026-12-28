@@ -736,7 +736,6 @@ T.Page {
         }
         if (!d)
             return
-        fProfileTempC = Number(d.baseTempC !== undefined ? d.baseTempC : d.espresso_temperature) || 0
         fProfileYieldG = Number(d.yieldG !== undefined ? d.yieldG : d.target_weight) || 0
         var temps = []
         if (d.stepTempsC && d.stepTempsC.length > 0)
@@ -749,9 +748,8 @@ T.Page {
                     temps.push(stTemp)
             }
         }
-        // Never empty for a resolved profile with no per-step temps, or the hero
-        // renders the loaded profile instead (see RecipesPage.refreshProfileNumbers).
-        fProfileStepTemps = temps.length > 0 ? temps : (fProfileTempC > 0 ? [fProfileTempC] : [])
+        fProfileTempC = temps[0] ?? 0
+        fProfileStepTemps = temps
     }
 
     // Re-resolve the linked bag's roast level and tea blob, for edit/clone loads

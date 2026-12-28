@@ -155,7 +155,7 @@ def registered_markers():
     Also enforce that every literal has a DECENZA_LOG_SUBSYSTEMS row. The two are
     separate lists in logtags.h and only the #defines are load-bearing for
     compilation, so a marker declared without a row works perfectly at runtime —
-    and is simply ABSENT from debug_get_log's tool description, which is built
+    and is simply ABSENT from app action=log_census, which is built
     from the rows. logtags.h states that exact hazard ("a marker the description
     does not mention is invisible to the assistant that would have used it"), and
     the errors this script already emits tell people to add the row, which reads
@@ -175,7 +175,7 @@ def registered_markers():
         listed = ", ".join(f"DECENZA_LOG_MARKER_{n}" for n in undescribed)
         sys.exit(f"error: {listed} defined in {LOGTAGS} but missing from "
                  "DECENZA_LOG_SUBSYSTEMS. The marker would work everywhere in the "
-                 "code and still never appear in debug_get_log's description, so "
+                 "code and still never appear in app action=log's description, so "
                  "nobody would know to search for it. Add a row with a description "
                  "written for someone who has never read this code.")
 
@@ -316,7 +316,7 @@ def main():
             # Like rule 5, this requires a log call in the STATEMENT: the rule is
             # "a marker typed into a log MESSAGE", and without that check any
             # string literal naming a marker trips it. That is not hypothetical —
-            # mcpresources.cpp builds debug_get_log's tool description, which
+            # mcptools_app.cpp builds app action=log_census, which
             # necessarily quotes "[Scale][BLE AcaiaScale] tare sent" to teach an
             # assistant what a marker looks like, and warns that "[Scale]" under
             # regex is a character class. Prose ABOUT markers is the one thing a
@@ -346,7 +346,7 @@ def main():
                     f"{rel}:{n}: message starts with \"[{inner}]\", which the registry does not "
                     f"declare. A leading bracketed token is the grammar of a subsystem marker, "
                     f"and a reader cannot tell it from a real one — so it advertises a "
-                    f"`debug_get_log filter=\"[{inner}]\"` that returns an incomplete answer. "
+                    f"`app action=log filter=\"[{inner}]\"` that returns an incomplete answer. "
                     f"Either register it in src/core/logtags.h and give it a helper, or write "
                     f"the prefix so it cannot be mistaken for a marker.")
 
@@ -359,7 +359,7 @@ def main():
                     failures.append(
                         f"{rel}:{n}: DECENZA_LOG_MARKER_{name} is not declared in "
                         f"src/core/logtags.h. Add it to the registry (a literal AND a row in "
-                        f"DECENZA_LOG_SUBSYSTEMS) so debug_get_log's description names it.")
+                        f"DECENZA_LOG_SUBSYSTEMS) so app action=log's description names it.")
 
     # Rule 4: a bracketed marker literal in QML must be one the registry declares.
     for rel, path in qml_files():

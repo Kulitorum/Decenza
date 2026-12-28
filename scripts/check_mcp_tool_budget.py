@@ -38,26 +38,19 @@ from pathlib import Path
 
 # --- The budget. One edit, one place. ---------------------------------------
 LIMITS = {
-    # Tool count. 66 today; the headroom is for features, not for un-merged families.
-    "max_tools": 80,
+    # Tool count. 20 today, one per subject; a new action on one of them is the usual way to add.
+    "max_tools": 30,
     # Per-tool description. Enough to CHOOSE the tool and fill its arguments; the rest
     # goes to resources/ai/tools/<topic>.md, served by get_agent_file(topic).
     "max_description_chars": 500,
     # Per-property description inside an input schema.
     "max_property_description_chars": 120,
-    # The whole tools/list payload: ~72 KB estimated today, 68.4 KB measured live.
-    # This bounds DESCRIPTION and property-description growth — it cannot see an
-    # icon, which contributes nothing to the formula below, so it is not what would
-    # have caught the 216 KB of base64 (that is the `data:` rule and the test).
-    # Sized so 80 tools at today's ~1.1 KB each still fit, keeping the COUNT limit
-    # the one a new feature runs into first.
-    "max_payload_bytes": 95 * 1024,
+    # The whole tools/list payload: ~31 KB estimated today. This bounds description growth; an
+    # icon is invisible to the formula below and is caught by the `data:` rule and the test.
+    "max_payload_bytes": 48 * 1024,
 }
 
-# mcpresources.cpp is in the list because registerDebugTools() lives there and
-# registers `debug_get_log` — a tool, in a file named for resources. Missing it made
-# the count read 65 when the server reported 66.
-TOOLS_GLOBS = ("src/mcp/mcptools_*.cpp", "src/mcp/mcpresources.cpp")
+TOOLS_GLOBS = ("src/mcp/mcptools_*.cpp",)
 
 # A registerTool / registerAsyncTool / registerActionTool call: name, then the
 # description as one or more adjacent string literals.
@@ -72,13 +65,17 @@ REGISTRATION = re.compile(
     re.S,
 )
 PROPERTY_DESCRIPTION = re.compile(r'\{"description", ((?:"(?:[^"\\]|\\.)*"\s*)+)\}')
-# A merged tool's verbs: syncAction("name", "category", … / asyncAction(same).
+# A merged tool's verbs: syncAction("name", "category", … / asyncAction(same), or a file's own
+# builder, fooAction([services,] "name", …), whose one category is written inside it.
 # Checked here because the type cannot check them — `category` is a QString, and a
 # typo'd one resolves to "deny at every access level", which is a verb that silently
 # never works for anybody rather than a compile error. Duplicate names are the same
 # shape of problem: the second one becomes dead code that nothing reports.
 ACTION_BUILDER = re.compile(r'(?:sync|async)Action\(\s*"([a-z_0-9]+)",\s*"([a-z_]+)"')
-ACTION_TOOL_START = re.compile(r'const QVector<McpToolAction>\s+(\w+)\s*\{')
+NAMED_BUILDER = re.compile(r'\b(?!sync|async)\w+Action\(\s*(?:\w+,\s*)?"([a-z_0-9]+)"')
+# mcptools_settings.cpp's getAction(groups) and setAction(groups).
+SETTINGS_BUILDER = re.compile(r'\b([gs]et)Action\(groups\)')
+ACTION_TOOL_START = re.compile(r'QVector<McpToolAction>\s+(\w+)\s*\{')
 VALID_CATEGORIES = {"read", "control", "settings"}
 # `serverInfo.version` and the surface it was recorded against, both in mcpserver.h.
 # A client caches the tool list it fetched at initialize and refreshes only on
@@ -91,10 +88,6 @@ SURFACE_FINGERPRINT = re.compile(r'McpSurfaceFingerprint\s*=\s*"([^"]+)"')
 # the tool NAME rather than by a local variable a rename would churn.
 ACTION_TOOL_BINDING = re.compile(
     r'registerActionTool\(\s*\n?\s*"([a-z_0-9]+)",.*?\n\s*(\w+)\)?[,;]', re.S)
-# McpServer's name-keyed confirmation list, for the tools that are not merged. A name
-# left here after its tool became a verb of a merged tool is dead text that reads like
-# a live rule — and the next reader trusts it.
-CONFIRM_NAME = re.compile(r'\{"([a-z_0-9]+)",\s*\{\d')
 # `get_agent_file topic "x"` in a description promises resources/ai/tools/x.md exists
 # AND is listed in resources/ai.qrc. Miss the qrc line and the topic silently does not
 # exist: the tool still points at it and the server reports it as the caller's typo.
@@ -143,11 +136,13 @@ def scan(repo_root: Path):
         # Attribute each action to the QVector<McpToolAction> block it sits in, so a
         # duplicate is reported against its own family rather than the whole file.
         family_starts = [(m.start(), m.group(1)) for m in ACTION_TOOL_START.finditer(source)]
-        for match in ACTION_BUILDER.finditer(source):
-            line = source.count("\n", 0, match.start()) + 1
-            family = next((name for pos, name in reversed(family_starts)
-                           if pos < match.start()), "<unknown>")
-            actions.append((family, match.group(1), match.group(2), rel, line))
+        for pattern in (ACTION_BUILDER, NAMED_BUILDER, SETTINGS_BUILDER):
+            for match in pattern.finditer(source):
+                line = source.count("\n", 0, match.start()) + 1
+                family = next((name for pos, name in reversed(family_starts)
+                               if pos < match.start()), "<unknown>")
+                category = match.group(2) if pattern is ACTION_BUILDER else "read"
+                actions.append((family, match.group(1), category, rel, line))
 
     return tools, properties, data_uris, actions
 
@@ -254,21 +249,6 @@ def main() -> int:
                 f"is dead — every reader resolves the first — and nothing reports it at runtime."
             )
         seen_actions[key] = line
-
-    tool_names = {name for name, _desc, _path, _line, _composed in tools}
-    server = (repo_root / "src/mcp/mcpserver.cpp").read_text(encoding="utf-8")
-    confirmed = list(CONFIRM_NAME.finditer(server))
-    if not confirmed:
-        violations.append("src/mcp/mcpserver.cpp: no confirmation rows found; update CONFIRM_NAME")
-    for match in confirmed:
-        if match.group(1) in tool_names:
-            continue
-        line = server.count("\n", 0, match.start()) + 1
-        violations.append(
-            f"src/mcp/mcpserver.cpp:{line}: the confirmation list names `{match.group(1)}`, which "
-            f"is not a registered tool. If it became a verb of a merged tool, its confirmation "
-            f"wording belongs on that action; if it is gone, so is this line."
-        )
 
     topic_dir = repo_root / "resources/ai/tools"
     qrc = (repo_root / "resources/ai.qrc").read_text(encoding="utf-8")

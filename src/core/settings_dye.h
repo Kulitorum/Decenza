@@ -290,7 +290,6 @@ private:
 #ifdef DECENZA_TESTING
     // Both stage a bag yield spec through refreshBagCaches with no bag storage.
     friend class tst_ProfileManager;
-    friend class tst_McpToolsWrite;
 #endif
     static QString stepFromParsed(const GrinderAliases::GrinderEntry& entry,
                                   double linear, const QString& current,

@@ -3463,8 +3463,16 @@ bool ShotHistoryStorage::updateShotMetadataInTransaction(QSqlDatabase& db, qint6
 
     const auto& fieldMap = shotMetadataFieldMap();
     // Normalize once for both the comparison and the write.
-    if (metadata.contains("equipmentId") && metadata.value("equipmentId").toLongLong() <= 0)
-        metadata["equipmentId"] = QVariant();
+    if (metadata.contains("equipmentId")) {
+        const qint64 equipmentId = metadata.value("equipmentId").toLongLong();
+        if (equipmentId <= 0) {
+            metadata["equipmentId"] = QVariant();
+        } else if (EquipmentStorage::loadPackageStatic(db, equipmentId).id <= 0) {
+            if (refusal)
+                *refusal = QStringLiteral("No equipment package with id %1").arg(equipmentId);
+            return false;
+        }
+    }
     if (metadata.contains("drinkTdsTempC") && metadata.value("drinkTdsTempC").toDouble() == 0)
         metadata["drinkTdsTempC"] = QVariant();
 
@@ -3482,7 +3490,7 @@ bool ShotHistoryStorage::updateShotMetadataInTransaction(QSqlDatabase& db, qint6
     }
 
     // The sample temperature belongs to the reading that set the TDS: a TDS write with
-    // no temperature (MCP shots_update) clears it, unless the TDS did not change.
+    // no temperature (MCP shot action=update) clears it, unless the TDS did not change.
     // applyVisualizerPullStatic does the same for a pull.
     const bool tdsWithoutTemp = metadata.contains(QStringLiteral("drinkTds"))
                                 && !metadata.contains(QStringLiteral("drinkTdsTempC"));
@@ -4764,7 +4772,7 @@ std::optional<QSet<qint64>> ShotHistoryStorage::existingShotIds(const QSet<qint6
     // Three callers reach this, none of them a binding or a per-sample path:
     // AIConversation::loadFromStorage via switchConversationFor (a tap in
     // ConversationOverlay.qml), via AIManager::loadMostRecentConversation at
-    // startup, and via the MCP ai_advisor_invoke completion. At startup
+    // startup, and via the MCP ai_advisor action=invoke completion. At startup
     // AIManager::setShotHistoryStorage also repairs the already-loaded
     // conversation once the wiring arrives, so the read runs once more per launch.
     // Re-derive if this ever moves onto a repeating path.

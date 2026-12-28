@@ -28,12 +28,6 @@ int CupWarmer::targetC() const
     return held > 0 ? held : kProposedC;
 }
 
-std::optional<qint64> CupWarmer::plateReadSecondsAgo() const
-{
-    if (!state().plateReadAt.isValid()) return std::nullopt;
-    return state().plateReadAt.secsTo(QDateTime::currentDateTimeUtc());
-}
-
 QVariantMap CupWarmer::snapshot() const
 {
     QVariantMap map{
@@ -45,6 +39,7 @@ QVariantMap CupWarmer::snapshot() const
     };
     if (state().on) map.insert(QStringLiteral("on"), *state().on);
     if (state().plateC) map.insert(QStringLiteral("plateC"), *state().plateC);
+    if (state().plateReadAt.isValid()) map.insert(QStringLiteral("plateReadAt"), state().plateReadAt);
     if (state().fault) map.insert(QStringLiteral("fault"), faultName(*state().fault));
     if (state().warmAhead) map.insert(QStringLiteral("warmAhead"), *state().warmAhead);
     if (state().warmingAhead) map.insert(QStringLiteral("warmingAhead"), *state().warmingAhead);

@@ -174,13 +174,11 @@ ShotSummary ShotSummarizer::summarizeFromHistory(const ShotProjection& shotData)
         profileDoc = QJsonDocument::fromJson(profileJson.toUtf8());
         if (profileDoc.isObject()) {
             const QJsonObject profileObj = profileDoc.object();
-            if (shotData.temperatureOverrideC > 0)
-                summary.targetTemperatureC = shotData.temperatureOverrideC;
-            else if (profileObj.contains("espresso_temperature"))
-                // profileJsonToDouble, not toDouble: the stored profile snapshot
-                // string-encodes numbers (canonical DE1 v2 format), and a raw
-                // toDouble() on a String returns 0 silently.
-                summary.targetTemperatureC = profileJsonToDouble(profileObj["espresso_temperature"], 0.0);
+            summary.targetTemperatureC = shotData.temperatureOverrideC > 0
+                ? shotData.temperatureOverrideC : Profile::snapshotTemperatureC(profileObj);
+            // profileJsonToDouble, not toDouble: the stored profile snapshot
+            // string-encodes numbers (canonical DE1 v2 format), and a raw
+            // toDouble() on a String returns 0 silently.
             if (profileObj["has_recommended_dose"].toBool(false))
                 summary.recommendedDoseG = profileJsonToDouble(profileObj["recommended_dose"], 0.0);
             // Matches Profile::editorType().
@@ -333,7 +331,7 @@ static QJsonObject buildCurrentProfileBlock(const ShotSummary& summary)
     QJsonObject profile;
     profile["title"] = summary.profileTitle;
     if (!summary.profileNotes.isEmpty()) profile["intent"] = summary.profileNotes;
-    // Shared with dialing_get_context's profile block (#1158).
+    // Shared with dialing action=context's profile block (#1158).
     if (!summary.profileSteps.isEmpty())
         profile["steps"] = DialingBlocks::withStopAtWeightNote(
             summary.profileSteps, summary.targetWeight);
@@ -346,7 +344,7 @@ static QJsonObject buildCurrentProfileBlock(const ShotSummary& summary)
 static QJsonObject buildTastingFeedbackBlock(const ShotSummary& summary)
 {
     // Only structural booleans: the framing is taught once in the system
-    // prompt. Mirrors dialing_get_context's tastingFeedback shape.
+    // prompt. Mirrors dialing action=context's tastingFeedback shape.
     QJsonObject tf;
     tf["hasEnjoymentScore"] = summary.enjoymentScore > 0;
     tf["hasNotes"] = !summary.tastingNotes.isEmpty();
@@ -543,7 +541,7 @@ static QJsonObject buildShotBlock(const ShotSummary& summary)
     if (summary.rpm > 0) shot["rpm"] = summary.rpm;
     if (summary.drinkTds > 0) shot["extractionTdsPct"] = summary.drinkTds;
     if (summary.drinkEy > 0) shot["extractionEyPct"] = summary.drinkEy;
-    // Mirrors `dialing_get_context.bestRecentShot.enjoyment0to100`.
+    // Mirrors dialing action=context's bestRecentShot.enjoyment0to100.
     if (summary.enjoymentScore > 0) shot["enjoyment0to100"] = summary.enjoymentScore;
     if (!summary.tastingNotes.isEmpty()) shot["notes"] = summary.tastingNotes;
     if (!summary.tasteBalance.isEmpty()) shot["tasteBalance"] = summary.tasteBalance;
@@ -819,7 +817,7 @@ When `outcomeRating0to100` is OMITTED, the follow-up was unrated: assume neither
 
 **Field names are for you, not the user**: never write one (`nextShotSetup`, `sawPrediction`) in your prose. Say what it is: "your next shot is already set to 9.5". Only the `nextShot` block uses its own field names.
 
-**Referring to shots when you reply to the user**: cite shots by their LOCAL DATE AND TIME (the handle the user sees in Shot History), NEVER by the numeric `id` (an internal key the user cannot find in the app). Every shot in `dialInSessions`, `bestRecentShot`, and `shots_list` carries a local ISO `timestamp`; render it as a person reads a clock ("your May 10, 9:04 AM shot"), not raw ISO. Use `id` only as an opaque argument to other tools.
+**Referring to shots when you reply to the user**: cite shots by their LOCAL DATE AND TIME (the handle the user sees in Shot History), NEVER by the numeric `id` (an internal key the user cannot find in the app). Every shot in `dialInSessions`, `bestRecentShot`, and `shot` action=list carries a local ISO `timestamp`; render it as a person reads a clock ("your May 10, 9:04 AM shot"), not raw ISO. Use `id` only as an opaque argument to other tools.
 
 **Only cite a shot that is in this context.** Never state a score, taste note, grind setting or date for a shot absent from `dialInSessions`, `bestRecentShot`, `recentAdvice`, the current shot, or a tool result you fetched; a remembered or inferred shot is not the user's. If the history you need is absent, say what is missing and judge the shot on its own data.
 
@@ -839,7 +837,7 @@ Bean-identity fields (roastLevel, beanBrand, roastDate) are the only fields capt
 
     // Structured nextShot output: parsed out of the response, persisted on the
     // assistant turn in `AIConversation`, and surfaced on the
-    // `ai_advisor_invoke` envelope.
+    // `ai_advisor` action=invoke envelope.
     base += QStringLiteral(R"RF(
 
 ## Response Format
@@ -933,26 +931,50 @@ Describe a different profile qualitatively — "lower temperature regime", "high
         }
     }
 
-    QString resolvedKbId = profileKbId;
-    loadProfileKnowledge();
-    if (resolvedKbId.isEmpty() || !s_profileKnowledge.contains(resolvedKbId)) {
-        resolvedKbId = matchProfileKey(s_profileKnowledge, profileTitle, profileType);
-    }
-    if (!resolvedKbId.isEmpty() && s_profileKnowledge.contains(resolvedKbId)) {
-        const auto pk = s_profileKnowledge.value(resolvedKbId);
-        // Name the KB entry explicitly (#1459): unlabelled, the model matched
-        // the DESCRIBED characteristics to a catalog name (Allongé's
-        // "constant ~4.5 ml/s flow, low pressure" credited to TurboTurbo).
-        base += QStringLiteral("\n\n## Current Profile Knowledge: ") + pk.name + QStringLiteral("\n\n"
-            "Curated knowledge for the profile matched to this shot. The heading is the matched KB "
-            "entry's canonical name; the shot's actual title is `result.profile.title` and may "
-            "differ if the user renamed or customized the profile. Always refer to the shot by its "
-            "ACTUAL title, never by this KB entry's name. Use this knowledge to tell INTENTIONAL "
-            "behavior from a problem.\n\n")
-            + pk.content;
-    }
+    if (const QString section = profileKnowledgeSection(profileTitle, profileType, profileKbId); !section.isEmpty())
+        base += QStringLiteral("\n\n") + section;
 
     return base;
+}
+
+QString ShotSummarizer::profileKnowledgeSection(const QString& profileTitle, const QString& profileType,
+                                                const QString& profileKbId)
+{
+    loadProfileKnowledge();
+    const QString kbId = s_profileKnowledge.contains(profileKbId)
+        ? profileKbId : matchProfileKey(s_profileKnowledge, profileTitle, profileType);
+    if (!s_profileKnowledge.contains(kbId))
+        return {};
+    const auto pk = s_profileKnowledge.value(kbId);
+    // Name the KB entry explicitly (#1459): unlabelled, the model matched
+    // the DESCRIBED characteristics to a catalog name (Allongé's
+    // "constant ~4.5 ml/s flow, low pressure" credited to TurboTurbo).
+    return QStringLiteral("## Current Profile Knowledge: ") + pk.name + QStringLiteral("\n\n"
+        "Curated knowledge for the profile matched to this shot. The heading is the matched KB "
+        "entry's canonical name; the shot's actual title is `result.profile.title` and may "
+        "differ if the user renamed or customized the profile. Always refer to the shot by its "
+        "ACTUAL title, never by this KB entry's name. Use this knowledge to tell INTENTIONAL "
+        "behavior from a problem.\n\n")
+        + pk.content;
+}
+
+namespace {
+// The editor type lets a custom-titled D-Flow or A-Flow profile find its KB entry.
+QString profileTypeOf(const ShotProjection& shot)
+{
+    return QJsonDocument::fromJson(shot.profileJson.toUtf8()).object().value("type").toString();
+}
+}  // namespace
+
+QString ShotSummarizer::shotAnalysisSystemPrompt(const ShotProjection& shot)
+{
+    return shotAnalysisSystemPrompt(shot.beverageType.isEmpty() ? QStringLiteral("espresso") : shot.beverageType,
+                                    shot.profileName, profileTypeOf(shot), shot.profileKbId);
+}
+
+QString ShotSummarizer::profileKnowledgeSection(const ShotProjection& shot)
+{
+    return profileKnowledgeSection(shot.profileName, profileTypeOf(shot), shot.profileKbId);
 }
 
 
@@ -987,7 +1009,7 @@ Use the profile steps to set expectations BEFORE reading the actual data:
 
 **Stop-at-weight + flow-controlled pour → yield and duration are mechanical, not dial-in feedback**: when the profile's pour frame is FLOW-controlled and a `targetWeightG` is set (in dial-in history, flow control is the explicit `pourControl: "flow"` on the session `context`, on the individual shot when a session mixes variants, and on `bestRecentShot`), the scale cutoff pins the final yield and total time ≈ stopWeight ÷ flowTarget — both set by the shot's settings, not the grind. Do NOT credit a grind change for "yield landed on target", and do NOT treat a shorter or longer duration as a dial-in or quality signal for these shots. Grind only moves yield/time here in the extremes: a puck so fine it chokes and never reaches the flow target, or so coarse it gushes with almost no resistance. Judge these shots by the pressure the puck developed at the target flow, taste, TDS/EY, and channeling.
 
-**`stoppedBy` → is the yield a real outcome or a user choice?**: dial-in shots, `bestRecentShot`, and `shots_list` rows may carry `stoppedBy`: `"weight"` / `"volume"` (stop-at-weight / stop-at-volume cutoff), or `"manual"` (the user tapped Stop).
+**`stoppedBy` → is the yield a real outcome or a user choice?**: dial-in shots, `bestRecentShot`, and `shot` action=list rows may carry `stoppedBy`: `"weight"` / `"volume"` (stop-at-weight / stop-at-volume cutoff), or `"manual"` (the user tapped Stop).
 - `"manual"`: final yield, ratio, and total duration are WHATEVER the user stopped at, NOT extraction outcomes. Do NOT diagnose grind, "inconsistent yield", under/over-extraction, or ratio from them; judge only pressure/flow behavior up to the stop, taste, TDS/EY, and channeling, or ask the user to pull one to completion.
 - ABSENT: the shot ran to completion OR was stopped by the DE1's physical button (the machine does not report which). If `yieldG` is well short of `targetWeightG` (roughly <90%), treat it exactly like `"manual"`; at/near `targetWeightG`, treat it as a normal completed shot.
 - `"weight"`/`"volume"`: the cutoff pinned yield to the target, so yield on target is mechanical (do not credit a grind change for it), but pressure-at-flow, duration, taste, and channeling remain valid signals.
@@ -1005,7 +1027,7 @@ In espresso, flat burrs carry higher channeling risk (flow deviations may indica
 
 Before recommending a grinder change with any magnitude (clicks, microns, "to setting X", "half a step"):
 
-1. **Check available shot history.** Always start with `dialInSessions` — recent dial-in shots on the current equipment package. **If you have shot-history tools** (MCP clients have `shots_list`, filterable by `profileName` and `beanBrand`), call them for broader history. The in-app advisor has no tools — only what is in the prompt.
+1. **Check available shot history.** Always start with `dialInSessions` — recent dial-in shots on the current equipment package. **If you have shot-history tools** (MCP clients have `shot` action=list, filterable by `profileName` and `beanBrand`), call them for broader history. The in-app advisor has no tools — only what is in the prompt.
 2. **If a reference shot exists**: anchor to it — cite its setting and identify the shot by local date and time, per "Referring to shots" ("you pulled this profile at grinder setting 7 on your May 10, 9:04 AM shot — start there").
 3. **Switching profiles**: use a `grinderCalibration` number only as its rules allow (Cross-Profile Grind Ordering).
 4. **Otherwise**: move one `grinderContext.stepSize` from the shot's setting in the needed direction and give that dial value (setting 9, step 0.25, coarser → "9.25"); in prose call it a first step, not a calibrated amount. If no `stepSize` is known, stay directional and omit the `nextShot` block: a direction is not a concrete change.

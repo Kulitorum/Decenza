@@ -1,6 +1,8 @@
 #include "mcprecipejson.h"
 
 #include "mcpbagjson.h"
+#include "mcpdrinkblocks.h"
+#include "mcptoolregistry.h"
 
 #include "../controllers/profilemanager.h"
 #include "../core/recipeeditfields.h"
@@ -9,59 +11,8 @@
 #include "../history/recipestorage.h"
 
 #include <QDateTime>
-#include <QJsonDocument>
 
 namespace McpRecipeJson {
-
-namespace {
-
-// Water preset "flowRate" is stored in tenths of mL/s; the MCP surface uses
-// mL/s (flowMlPerSec), matching the water_vessel tool (mcptools_presets.cpp).
-constexpr double kWaterFlowScale = 10.0;
-
-QString isoFromEpoch(qint64 epochSecs)
-{
-    if (epochSecs <= 0)
-        return QString();
-    QDateTime dt = QDateTime::fromSecsSinceEpoch(epochSecs);
-    return dt.toOffsetFromUtc(dt.offsetFromUtc()).toString(Qt::ISODate);
-}
-
-// Stored with the water vessel's NATIVE field names so it round-trips through
-// the vessel preset API; the MCP surface uses water_vessel's names, so an LLM
-// can carry values between the two without a 10x flow error.
-QJsonObject hotWaterBlockToMcp(const QJsonObject& native)
-{
-    QJsonObject o;
-    if (native.contains("hasWater"))    o["hasWater"]    = native["hasWater"];
-    if (native.contains("vesselName"))  o["vesselName"]  = native["vesselName"];
-    if (native.contains("volume"))      o["volumeMl"]    = native["volume"];
-    if (native.contains("mode"))        o["mode"]        = native["mode"];
-    if (native.contains("flowRate"))    o["flowMlPerSec"] = native["flowRate"].toDouble() / kWaterFlowScale;
-    if (native["temperatureC"].toDouble() > 0) o["temperatureC"] = native["temperatureC"];
-    if (native.contains("order"))       o["order"]       = native["order"];
-    if (native.contains("amountMode")) o["amountMode"] = native["amountMode"];
-    if (native.contains("waterToEspressoRatio")) o["waterToEspressoRatio"] = native["waterToEspressoRatio"];
-    if (native.contains("resolvedTargetG")) o["resolvedTargetG"] = native["resolvedTargetG"];
-    return o;
-}
-
-} // namespace
-
-QJsonObject hotWaterBlockFromMcp(const QJsonObject& mcp)
-{
-    QJsonObject o;
-    if (mcp.contains("hasWater"))     o["hasWater"]   = mcp["hasWater"];
-    if (mcp.contains("vesselName"))   o["vesselName"] = mcp["vesselName"];
-    if (mcp.contains("volumeMl"))     o["volume"]     = mcp["volumeMl"].toInt();
-    if (mcp.contains("mode"))         o["mode"]       = mcp["mode"];
-    if (mcp.contains("flowMlPerSec")) o["flowRate"]   = qRound(mcp["flowMlPerSec"].toDouble() * kWaterFlowScale);
-    if (mcp.contains("temperatureC")) o["temperatureC"] = mcp["temperatureC"];
-    if (mcp.contains("order"))        o["order"]      = mcp["order"];
-    if (mcp.contains("amountMode")) o["amountMode"] = mcp["amountMode"];
-    if (mcp.contains("waterToEspressoRatio")) o["waterToEspressoRatio"] = mcp["waterToEspressoRatio"];
-    return o;
-}
 
 QJsonObject recipeToJson(const QVariantMap& row, qint64 activeRecipeId, const ProfileManager* profiles)
 {
@@ -89,11 +40,10 @@ QJsonObject recipeToJson(const QVariantMap& row, qint64 activeRecipeId, const Pr
     if (qAbs(r.tempOffsetC) > 0.05) o["tempOffsetC"] = r.tempOffsetC;
 
     // Grind always lives on the recipe (fix-recipe-grind-integrity).
-    QJsonObject grind;
     if (!r.grindPinned.isEmpty()) {
-        grind["value"] = r.grindPinned;
+        o["grinderSetting"] = r.grindPinned;
         if (r.rpmPinned > 0)
-            grind["rpm"] = r.rpmPinned;
+            o["rpm"] = r.rpmPinned;
     }
     if (!r.bag.isEmpty()) {
         const QJsonObject full = McpBagJson::bagToJson(CoffeeBag::fromVariantMap(r.bag), 0);
@@ -110,20 +60,7 @@ QJsonObject recipeToJson(const QVariantMap& row, qint64 activeRecipeId, const Pr
                 "still activates fully with its own grind; adding a new bag of this "
                 "bean relinks it.");
     }
-    if (!grind.isEmpty())
-        o["grind"] = grind;
-
-    if (!r.steamJson.isEmpty()) {
-        QJsonObject steam = QJsonDocument::fromJson(r.steamJson.toUtf8()).object();
-        if (steam["temperatureC"].toDouble() <= 0) steam.remove("temperatureC");  // 0 is unset
-        if (!steam.isEmpty())
-            o["steam"] = steam;
-    }
-    if (!r.hotWaterJson.isEmpty()) {
-        const QJsonObject water = QJsonDocument::fromJson(r.hotWaterJson.toUtf8()).object();
-        if (!water.isEmpty())
-            o["hotWater"] = hotWaterBlockToMcp(water);
-    }
+    McpDrinkBlocks::addTo(o, r.steamJson, r.hotWaterJson);
     if (r.archived)
         o["archived"] = true;
     if (r.createdFromShotId > 0)
@@ -132,12 +69,9 @@ QJsonObject recipeToJson(const QVariantMap& row, qint64 activeRecipeId, const Pr
         o["clonedFromRecipeId"] = r.clonedFromRecipeId;
     if (row.contains("shotCount"))
         o["shotCount"] = row.value("shotCount").toLongLong();
-    const QString lastUsed = isoFromEpoch(r.lastUsedEpoch);
-    if (!lastUsed.isEmpty())
-        o["lastUsed"] = lastUsed;
-    const QString created = isoFromEpoch(r.createdEpoch);
-    if (!created.isEmpty())
-        o["created"] = created;
+    for (const auto& [key, epoch] : {std::pair{"lastUsed", r.lastUsedEpoch}, std::pair{"created", r.createdEpoch}})
+        if (epoch > 0)
+            o[QLatin1String(key)] = mcpLocalTime(QDateTime::fromSecsSinceEpoch(epoch));
     o["isActive"] = r.id == activeRecipeId;
     return o;
 }

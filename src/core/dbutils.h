@@ -296,8 +296,8 @@ public:
     // Nothing submitted through this worker is still queued or running.
     //
     // Exists so a caller that must not proceed until the DB work has actually
-    // finished can WAIT ON THAT, rather than on a duration (a fixed 500 ms wait in
-    // tst_mcptools_write failed intermittently under the parallel ASan+UBSan run).
+    // finished can WAIT ON THAT, rather than on a duration (a fixed 500 ms wait in a
+    // test failed intermittently under the parallel ASan+UBSan run).
     //
     // For run(), idle additionally means the `done` callback has been delivered on
     // the receiver's thread — the full round trip — because that callback is what a

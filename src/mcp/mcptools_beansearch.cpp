@@ -1,7 +1,7 @@
 // MCP tool for looking beans up: thin calls to the searches the app's bean pickers use.
 
-#include "mcpservices.h"
 #include "mcptoolregistry.h"
+#include "mcptools.h"
 #include "rep_beansearchservice_source.h"
 #include "rep_beanuiservice_source.h"
 
@@ -33,7 +33,7 @@ QJsonObject communitySummaryToJson(const QVariantMap& s)
         };
         if (p.value(QStringLiteral("grinderMatched")).toBool()
             && !p.value(QStringLiteral("grindRepresentative")).toString().isEmpty()) {
-            po.insert("grind", p.value(QStringLiteral("grindRepresentative")).toString());
+            po.insert("grinderSetting", p.value(QStringLiteral("grindRepresentative")).toString());
             po.insert("grinder", p.value(QStringLiteral("grinderDisplayName")).toString());
         }
         profs.append(po);
@@ -81,7 +81,7 @@ void searchBeans(BeanSearchStateSource* search, const QString& query, const McpR
                 {"hint", rows.isEmpty()
                     ? "No matches — the bean may not be in the community database yet."
                     : "A row with a bagId is a bag the user has. To link a bag, pass a row's beanBase as the bag "
-                      "tool's beanBase (action=create or update), then point shots at that bag with shots_update's bagId."}};
+                      "tool's beanBase (action=create or update), then point shots at that bag with the shot tool's bagId (action=update)."}};
             if (!error.isEmpty())
                 reply["warning"] = QString("Part of the search failed: %1").arg(error);
             respond(reply);
@@ -97,7 +97,6 @@ void searchCommunity(BeanUiStateSource* beanUi, const QJsonObject& args, const M
         },
         [=](const QString&, const QVariantMap& summary, const QString& reason) {
             static const QHash<QString, QString> kWhy{
-                {"invalidRequest", "community action needs roaster and coffee"},
                 {"superseded", "Community search superseded by a concurrent search — retry"},
                 {"unsupported", "Community endpoint not available on this server"}};
             respond(reason.isEmpty() ? communitySummaryToJson(summary)
@@ -109,38 +108,34 @@ void searchCommunity(BeanUiStateSource* beanUi, const QJsonObject& args, const M
 
 void registerBeanSearchTool(McpToolRegistry* registry, const McpServices& services)
 {
-    registry->registerAsyncTool(
-        "bean_search",
-        "Coffee lookup. action=search (default): beans by roaster and/or name, as the app's bean picker "
-        "finds them: the user's bags (with a bagId), Visualizer's community database, then past shots. "
-        "beanBase is the database entry; pass it as "
-        "the bag tool's beanBase arg to link a bag (shots take it by bagId). action=community: summarise community shots "
-        "for a bean (needs roaster+coffee, optional canonicalId); returns top profiles ranked by "
-        "rating with dose/yield/ratio/time medians.",
-        QJsonObject{
-            {"type", "object"},
-            {"properties", QJsonObject{
-                {"action", QJsonObject{{"type", "string"},
-                    {"enum", QJsonArray{"search", "community"}},
-                    {"description", "search (default): canonical beans. community: community-shot summary for a bean"}}},
-                {"query", QJsonObject{{"type", "string"},
-                    {"description", "search action: roaster and/or bean name; partial words OK"}}},
-                {"roaster", QJsonObject{{"type", "string"},
-                    {"description", "community action: roaster (bean_brand)"}}},
-                {"coffee", QJsonObject{{"type", "string"},
-                    {"description", "community action: bean/coffee name (bean_type)"}}},
-                {"canonicalId", QJsonObject{{"type", "string"},
-                    {"description", "community action: canonical bag UUID (optional; narrows the match)"}}}
-            }}
-            // No top-level required: `search` needs query, `community` needs roaster+coffee.
-        },
-        [services](const QJsonObject& args, McpRespond respond) {
-            if (args["action"].toString() == "community")
-                searchCommunity(services.beanUi, args, respond);
-            else if (args["query"].toString().trimmed().size() < 2)
+    const QVector<McpToolAction> beanSearchActions{
+        McpRegistryHelpers::asyncAction("search", "read", [services](const QJsonObject& args, McpRespond respond) {
+            if (args["query"].toString().trimmed().size() < 2)
                 respond(QJsonObject{{"error", "query must be at least 2 characters"}});
             else
                 searchBeans(services.beanSearch, args["query"].toString(), respond);
+        }).needs({"query"}),
+        McpRegistryHelpers::asyncAction("community", "read", [services](const QJsonObject& args, McpRespond respond) {
+            searchCommunity(services.beanUi, args, respond);
+        }).needs({"roaster", "coffee"}),
+    };
+
+    registry->registerActionTool(
+        "bean_search",
+        "Coffee lookup. search: beans by roaster and/or name, as the app's bean picker finds them: the "
+        "user's bags (with a bagId), Visualizer's community database, then past shots. beanBase is the "
+        "database entry; pass it as the bag tool's beanBase to link a bag. community: what others brew "
+        "a bean with, as top profiles by rating with dose/yield/ratio/time medians.",
+        QJsonObject{
+            {"type", "object"},
+            {"properties", QJsonObject{
+                {"query", QJsonObject{{"type", "string"},
+                    {"description", "search: roaster and/or bean name; partial words OK"}}},
+                {"roaster", QJsonObject{{"type", "string"}, {"description", "community: roaster"}}},
+                {"coffee", QJsonObject{{"type", "string"}, {"description", "community: bean name"}}},
+                {"canonicalId", QJsonObject{{"type", "string"},
+                    {"description", "community: canonical bag UUID (optional; narrows the match)"}}}
+            }}
         },
-        "read", McpTierNiche);
+        beanSearchActions, McpTierNiche);
 }

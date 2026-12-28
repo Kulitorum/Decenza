@@ -167,7 +167,7 @@ public:
 
     Q_INVOKABLE void resetThemeToDefault();
     Q_INVOKABLE QVariantList getPresetThemes() const;
-    // MCP apply_theme and POST /api/theme/preset take an arbitrary name and must check
+    // MCP theme action=apply and POST /api/theme/preset take an arbitrary name and must check
     // the result; SettingsThemesTab.qml can ignore it. Not [[nodiscard]]: see
     // ProfileManager::loadProfile.
     Q_INVOKABLE bool applyPresetTheme(const QString& name);

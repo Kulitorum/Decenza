@@ -1362,7 +1362,7 @@ void MainController::applyCommunitySuggestion(const QVariantMap& s)
 // ---------------------------------------------------------------------------
 // Recipes (add-recipes)
 //
-// The SINGLE activation path — QML, MCP recipe_activate and the web /activate
+// The SINGLE activation path — QML, MCP recipe action=activate and the web /activate
 // route all land here, so activation semantics cannot drift between surfaces.
 // ---------------------------------------------------------------------------
 
@@ -3341,7 +3341,7 @@ void MainController::computeAutoFlowCalibration(double pouredMultiplier) {
     //
     // pouredMultiplier is the shot-start latch rather than a live read:
     // reportedFlow carries the multiplier in effect DURING the pour, and the MCP
-    // flow_calibration tool can write one mid-shot. A shot that never latched is
+    // calibration tool can write one mid-shot. A shot that never latched is
     // SKIPPED: a guessed multiplier would contaminate a median whose premise is
     // that every member was measured under the same one, and that shot saves
     // flow_calibration as NULL anyway.

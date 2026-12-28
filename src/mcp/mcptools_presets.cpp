@@ -1,394 +1,342 @@
-#include "core/machinecontrolpresets.h"
-// SettingsBrew keeps steam flow in hundredths of mL/s and water flow rate in
-// tenths; the conversions live here so the MCP surface uses mL/s.
+// MCP tool for the steam pitcher, water vessel and flush presets: thin calls to the services the
+// Steam, Hot Water and Flush pages use.
 
 #include "mcptoolregistry.h"
-#include "../core/settings.h"
+#include "mcptools.h"
 #include "../core/settings_brew.h"
 #include "../core/steamcalculations.h"
-#include "../profile/temperatureranges.h"
-#include "../core/settings_hardware.h"
-#include "../controllers/maincontroller.h"
 #include "../machine/machinestate.h"
-#include "../ble/scaledevice.h"
+#include "../network/steameditrequest.h"
+#include "../profile/temperatureranges.h"
+#include "rep_machinecontrolservice_source.h"
+#include "rep_recipecontextservice_source.h"
+#include "rep_steamservice_source.h"
 
-#include <QJsonObject>
 #include <QJsonArray>
-#include <QVariantMap>
 #include <cmath>
 
 namespace {
 
-constexpr double kSteamFlowScale = 100.0;  // steam preset "flow" is hundredths of mL/s
-constexpr double kWaterFlowScale = 10.0;   // water preset "flowRate" is tenths of mL/s
+// `stored` = argument × scale. A steam pitcher is edited one value at a time, by `steamOperation`.
+struct Field {
+    const char* argument;
+    const char* stored;
+    double scale = 1.0;
+    const char* steamOperation = nullptr;
+    const char* steamField = nullptr;
+};
 
-QJsonObject steamPitcherToJson(const QVariantMap& m, double globalTempC)
+struct Kind {
+    QString name;
+    QString domain;  // RecipeContext's; empty for steam pitchers, which SteamService keeps
+    QString selectOperation;
+    QVector<Field> fields;
+    QString limits;
+};
+
+const QVector<Kind>& kinds()
 {
+    static const QVector<Kind> all{
+        {"steam_pitcher", {}, "select-steam-pitcher",
+         {{"name", "name", 1, "rename-preset", "newName"},
+          {"durationSec", "duration", 1, "set-preset-duration", "durationSec"},
+          {"flowMlPerSec", "flow", 100, "set-preset-flow", "flow"},
+          {"temperatureC", "temperature", 1, "set-preset-temperature", "temperatureC"},
+          {"secPerGramMilk", "secondsPerGram", 1, "set-preset-seconds-per-gram", "value"},
+          {"pitcherWeightG", "pitcherWeightG", 1, "set-pitcher-weight", "weightG"}},
+         QStringLiteral("a name no other pitcher has, 1-%1 s, 0.4-2.5 mL/s in steps of 0.05, %2-%3 °C, "
+                        "0-%4 s per gram of milk and an empty weight of 0-1000 g")
+             .arg(SteamCalculations::MaximumSteamSeconds).arg(SteamTemperature::kMinC)
+             .arg(SteamTemperature::kMaxC).arg(SteamCalculations::kMaxSecondsPerGram)},
+        {"water_vessel", "waterVessel", "select-water-vessel",
+         {{"name", "name"}, {"volumeMl", "volume"}, {"mode", "mode"},
+          {"flowMlPerSec", "flowRate", 10}, {"temperatureC", "temperature"}},
+         QStringLiteral("a name no other vessel has, 10-500 mL by weight or 10-255 by volume, 0.5-10 mL/s "
+                        "and %1-%2 °C").arg(HotWaterTemperature::kMinC).arg(HotWaterTemperature::kMaxC)},
+        {"flush", "flush", "select-flush-preset",
+         {{"name", "name"}, {"durationSec", "seconds"}, {"flowMlPerSec", "flow"}},
+         QStringLiteral("a name, 1-45 s and 2-10 mL/s")}};
+    return all;
+}
+
+const Kind& kindOf(const QJsonObject& args)
+{
+    for (const Kind& kind : kinds())
+        if (kind.name == args["kind"].toString())
+            return kind;
+    return kinds().first();  // the schema's enum has refused anything else
+}
+
+QVariantList presetsOf(const McpServices& services, const Kind& kind)
+{
+    return kind.domain.isEmpty() ? services.steam->steamPitcherPresets()
+                                 : services.recipeContext->preferences().value(kind.domain + "Presets").toList();
+}
+
+int selectedIndex(const McpServices& services, const Kind& kind)
+{
+    if (kind.domain.isEmpty())
+        return services.steam->selectedSteamPitcherDisplayIndex();
+    return services.recipeContext->preferences()
+        .value(kind.domain == "flush" ? "selectedFlushPreset" : "selectedWaterVessel").toInt();
+}
+
+QJsonObject toJson(const Kind& kind, const QVariantMap& preset)
+{
+    if (SettingsBrew::isHeaterOffPitcher(preset))
+        return {{"name", SettingsBrew::heaterOffEnglishLabel()}, {"builtin", true}};
     QJsonObject o;
-    const bool disabled = SettingsBrew::isHeaterOffPitcher(m);
-    if (disabled) {
-        // The built-in "Heater off" entry carries no STORED name (the views
-        // translate the label), so name it here. English on purpose: this is a
-        // protocol surface, not UI text.
-        o["name"] = SettingsBrew::heaterOffEnglishLabel();
-        o["builtin"] = true;
-        o["disabled"] = true;
-        return o;
+    for (const Field& field : kind.fields) {
+        const QVariant value = preset.value(QLatin1String(field.stored));
+        if (value.typeId() == QMetaType::QString)
+            o[QLatin1String(field.argument)] = value.toString();
+        else if (value.isValid())
+            o[QLatin1String(field.argument)] = value.toDouble() / field.scale;
     }
-    o["name"] = m.value("name").toString();
-    o["durationSec"] = m.value("duration").toInt();
-    o["flowMlPerSec"] = m.value("flow").toDouble() / kSteamFlowScale;
-    o["temperatureC"] = m.contains("temperature") ? m.value("temperature").toDouble() : globalTempC;
-    if (m.contains("pitcherWeightG")) o["pitcherWeightG"] = m.value("pitcherWeightG").toDouble();
-    if (m.contains("calibMilkG")) o["calibMilkG"] = m.value("calibMilkG").toDouble();
-    o["secPerGramMilk"] = SteamCalculations::presetSecondsPerGram(m);
     return o;
 }
 
-QJsonObject waterVesselToJson(const QVariantMap& m, double globalTempC)
+// The arguments as the services store them; an argument this kind does not have is an error.
+QVariantMap storedFields(const Kind& kind, const QJsonObject& args, QString& error)
 {
-    QJsonObject o;
-    o["name"] = m.value("name").toString();
-    o["volumeMl"] = m.value("volume").toInt();
-    o["mode"] = m.contains("mode") ? m.value("mode").toString() : QStringLiteral("weight");
-    o["flowMlPerSec"] = (m.contains("flowRate") ? m.value("flowRate").toDouble() : 40.0) / kWaterFlowScale;
-    o["temperatureC"] = m.contains("temperature") ? m.value("temperature").toDouble() : globalTempC;
-    return o;
+    QVariantMap stored;
+    QStringList unknown = args.keys();
+    for (const char* common : {"kind", "action", "index", "toIndex"})
+        unknown.removeOne(QLatin1String(common));
+    for (const Field& field : kind.fields) {
+        const QJsonValue value = args[QLatin1String(field.argument)];
+        if (unknown.removeOne(QLatin1String(field.argument)))
+            stored.insert(QLatin1String(field.stored),
+                          value.isString() ? QVariant(value.toString().trimmed())
+                          : field.scale == 1.0 ? value.toVariant()
+                                               : QVariant(int(std::lround(value.toDouble() * field.scale))));
+    }
+    if (!unknown.isEmpty())
+        error = QStringLiteral("A %1 preset has no %2").arg(kind.name, unknown.join(QStringLiteral(", ")));
+    return stored;
 }
 
-bool indexInRange(int index, qsizetype count)
+void answerPreset(const McpServices& services, const Kind& kind, int index, const McpRespond& respond)
 {
-    return index >= 0 && index < static_cast<int>(count);
+    respond({{"success", true}, {"index", index},
+             {"preset", toJson(kind, presetsOf(services, kind).value(index).toMap())},
+             {"selectedIndex", selectedIndex(services, kind)}});
 }
 
-// A missing `index` is NOT index 0: toInt() returns 0 for an absent key, so
-// {"action":"delete"} would delete the first preset, breaking every recipe that
-// snapshots it by name. The tool schema cannot
-// require a per-verb argument without allOf/if-then.
-bool missingIndex(const QJsonObject& args, const QString& action, QJsonObject& result)
+void selectPreset(const McpServices& services, const Kind& kind, int index, const McpRespond& respond)
 {
-    if (args.contains("index")) return false;
-    result["error"] = QStringLiteral("index is required for action=%1 (get it from action=list)")
-                          .arg(action);
-    return true;
+    const QVariantMap preset = presetsOf(services, kind).value(index).toMap();
+    mcpMachineControl(services.machineControl, services.machineState->controlContextId(), kind.selectOperation,
+                      {{"index", index}, {"expectedPreset", preset}}, respond, [=](const QVariantMap&) {
+        respond({{"success", true}, {"selectedIndex", index}, {"preset", toJson(kind, preset)}});
+    });
+}
+
+// One Steam page edit, or why it was refused.
+QString editPitcher(SteamStateSource* steam, const QString& operation, const QVariantMap& fields)
+{
+    const QVariantMap reply = steam->execute("steam-editor", {{"editorOperation", operation}, {"fields", fields}},
+                                             steam->controlContextId() + ':' + steam->editorRevision());
+    return reply.value("success").toBool() ? QString() : reply.value("message").toString();
+}
+
+// Every value is checked before the first is written, and the name goes first, as the one that can
+// clash. `add` sends the name with the new pitcher instead.
+QString editPitcherValues(const McpServices& services, const Kind& kind, int index, QString name,
+                          const QVariantMap& stored, bool write)
+{
+    for (const Field& field : kind.fields) {
+        if (!stored.contains(QLatin1String(field.stored)))
+            continue;
+        const QVariant value = stored.value(QLatin1String(field.stored));
+        const QVariantMap fields{{"index", index}, {"expectedName", name}, {QLatin1String(field.steamField), value}};
+        if (!SteamEditRequest::validateFields(field.steamOperation, QJsonObject::fromVariantMap(fields)).valid)
+            return QStringLiteral("%1 is not a value a steam pitcher can have.").arg(QLatin1String(field.argument));
+        if (!write)
+            continue;
+        if (const QString error = editPitcher(services.steam, field.steamOperation, fields); !error.isEmpty())
+            return error;
+        if (qstrcmp(field.stored, "name") == 0)
+            name = value.toString();
+    }
+    return {};
+}
+
+void editPresets(const McpServices& services, const Kind& kind, const QString& operation,
+                 const QVariantMap& fields, const McpRespond& respond, const std::function<void()>& done)
+{
+    RecipeContextStateSource* context = services.recipeContext;
+    mcpCallService(context, &RecipeContextStateSource::presetEditCompleted,
+        [=](const QString& requestId) {
+            context->executePresetEdit(requestId, kind.domain, operation, fields, context->revision());
+        },
+        [=](const QString&, const QString&, bool success, quint64, const QVariantMap&, const QString&) {
+            if (success)
+                done();
+            else
+                respond({{"error", QStringLiteral("The %1 preset was not changed. It takes %2.")
+                                       .arg(kind.name, kind.limits)}});
+        });
+}
+
+void addPreset(const McpServices& services, const Kind& kind, QVariantMap stored, const McpRespond& respond)
+{
+    const int index = int(presetsOf(services, kind).size()) - (kind.domain.isEmpty() ? 1 : 0);
+    if (kind.domain.isEmpty()) {
+        const QString name = stored.take("name").toString();
+        QString error = editPitcherValues(services, kind, index, name, stored, false);
+        if (error.isEmpty())
+            error = editPitcher(services.steam, "create-preset", {{"name", name}});
+        if (error.isEmpty())
+            error = editPitcherValues(services, kind, index, name, stored, true);
+        if (error.isEmpty())
+            selectPreset(services, kind, index, respond);
+        else
+            respond({{"error", QStringLiteral("%1 It takes %2.").arg(error, kind.limits)}});
+        return;
+    }
+    const QVariantMap defaults = kind.domain == "flush"
+        ? QVariantMap{{"flow", 6.0}, {"seconds", 5.0}}
+        : QVariantMap{{"volume", 200}, {"mode", "weight"}, {"flowRate", 40},
+                      {"temperature", services.recipeContext->preferences().value("waterTemperature")}};
+    for (auto it = defaults.cbegin(); it != defaults.cend(); ++it)
+        if (!stored.contains(it.key()))
+            stored.insert(it.key(), it.value());
+    editPresets(services, kind, "add", stored, respond, [=] { selectPreset(services, kind, index, respond); });
+}
+
+void updatePreset(const McpServices& services, const Kind& kind, int index, const QVariantMap& preset,
+                  const QVariantMap& stored, const McpRespond& respond)
+{
+    const QString name = preset.value("name").toString();
+    if (kind.domain.isEmpty()) {
+        QString error = editPitcherValues(services, kind, index, name, stored, false);
+        if (error.isEmpty())
+            error = editPitcherValues(services, kind, index, name, stored, true);
+        if (error.isEmpty())
+            answerPreset(services, kind, index, respond);
+        else
+            respond({{"error", QStringLiteral("%1 It takes %2.").arg(error, kind.limits)}});
+        return;
+    }
+    QVariantMap fields{{"index", index}, {"expectedName", name}};
+    for (const Field& field : kind.fields) {
+        const QLatin1String key(field.stored);
+        fields.insert(key, stored.value(key, preset.value(key)));
+    }
+    // Committing also puts the values in use, as the pages do for the selected preset.
+    editPresets(services, kind, index == selectedIndex(services, kind) ? "commit" : "update", fields, respond,
+                [=] { answerPreset(services, kind, index, respond); });
+}
+
+using PresetHandler = std::function<void(const Kind&, int index, const QVariantMap& preset,
+                                         const QVariantMap& stored, const QJsonObject& args, const McpRespond&)>;
+
+// An action on one stored preset. "Heater off" holds no values, so it can only be selected.
+McpToolAction presetAction(const McpServices& services, const QString& action, const QString& category,
+                           const PresetHandler& run)
+{
+    return McpRegistryHelpers::asyncAction(action, category, [=](const QJsonObject& args, McpRespond respond) {
+        const Kind& kind = kindOf(args);
+        const QVariantList presets = presetsOf(services, kind);
+        const int index = args["index"].toInt();
+        QString error;
+        const QVariantMap stored = storedFields(kind, args, error);
+        const QVariantMap preset = presets.value(index).toMap();
+        if (preset.isEmpty())
+            error = QStringLiteral("index out of range");
+        else if (SettingsBrew::isHeaterOffPitcher(preset) && action != "select")
+            error = QStringLiteral("The built-in \"Heater off\" entry can only be selected");
+        if (error.isEmpty())
+            run(kind, index, preset, stored, args, respond);
+        else
+            respond({{"error", error}});
+    });
 }
 
 } // namespace
 
-void registerPresetsTools(McpToolRegistry* registry, Settings* settings, MainController* mainController)
+void registerPresetsTools(McpToolRegistry* registry, const McpServices& services)
 {
-    // The same selectSteamPitcher() the idle pill row, Steam widget, Steam page
-    // and recipe activation call, never a copy of it.
-    auto applySteamPitcher = [mainController](int index) {
-        if (mainController)
-            mainController->selectSteamPitcher(index);
-    };
+    QJsonArray kindNames;
+    for (const Kind& kind : kinds())
+        kindNames.append(kind.name);
 
-    // Likewise for a hot water vessel.
-    auto applyWaterVessel = [settings, mainController](int index) {
-        if (!settings) return;
-        if (mainController) {
-            (void)mainController->selectWaterVessel(index);
-        } else {
-            (void)MachineControlPresets::selectWaterVessel(settings->brew(), settings->hardware(), index, {});
-        }
-    };
-
-    // ---------------------------------------------------------------------
-    // Steam pitcher presets. No confirmation: these are small, re-creatable
-    // presets.
-    // ---------------------------------------------------------------------
-
-    const QVector<McpToolAction> pitcherActions{
-        McpRegistryHelpers::syncAction("list", "read",
-        [settings](const QJsonObject&) -> QJsonObject {
-            QJsonObject result;
-            if (!settings) { result["error"] = "Settings unavailable"; return result; }
-            const double globalTemp = settings->brew()->steamTemperature();
+    const QVector<McpToolAction> presetActions{
+        McpRegistryHelpers::syncAction("list", "read", [services](const QJsonObject& args) -> QJsonObject {
+            const Kind& kind = kindOf(args);
             QJsonArray presets;
-            const QVariantList list = settings->brew()->steamPitcherPresets();
-            for (const QVariant& v : list)
-                presets.append(steamPitcherToJson(v.toMap(), globalTemp));
-            result["presets"] = presets;
-            // A POSITION in the array just returned, not the stored value: the
-            // built-in "Heater off" is stored as a positionless sentinel (-1).
-            result["selectedIndex"] = settings->brew()->selectedSteamPitcherDisplayIndex();
-            result["heaterOffSelected"] = settings->brew()->isHeaterOffPitcher(
-                settings->brew()->selectedSteamPitcher());
-            result["count"] = static_cast<int>(list.size());
-            return result;
-        }),
-        McpRegistryHelpers::syncAction("add", "settings",
-        [settings, applySteamPitcher](const QJsonObject& args) -> QJsonObject {
-            QJsonObject result;
-            if (!settings) { result["error"] = "Settings unavailable"; return result; }
-            const QString name = args.value("name").toString().trimmed();
-            if (name.isEmpty()) { result["error"] = "name is required"; return result; }
-            // Presets are addressed by name downstream (recipes snapshot the
-            // pitcher by name), so a duplicate is refused here with a message
-            // rather than silently dropped by the setter, which returns void.
-            if (settings->brew()->steamPitcherNameTaken(name)) {
-                result["error"] = "a steam pitcher named \"" + name + "\" already exists";
-                return result;
-            }
-            // Refused rather than silently creating a normal pitcher the caller
-            // would believe is a heater switch.
-            if (args.value("disabled").toBool()) {
-                result["error"] = "heater-off pitchers cannot be created — every machine has a "
-                                  "built-in \"Heater off\" entry in the pitcher list; select that instead";
-                return result;
-            }
-            const int duration = args.contains("durationSec") ? args.value("durationSec").toInt() : 30;
-            const int flow = args.contains("flowMlPerSec")
-                ? static_cast<int>(std::lround(args.value("flowMlPerSec").toDouble() * kSteamFlowScale)) : 150;
-            const double temp = args.contains("temperatureC")
-                ? args.value("temperatureC").toDouble() : settings->brew()->steamTemperature();
-            const double rate = args.contains("secPerGramMilk")
-                ? args.value("secPerGramMilk").toDouble()
-                : settings->brew()->steamRateForNewPitcher();
-            // Checked: selecting count-1 after a refused add would pick the
-            // PREVIOUS pitcher and report success.
-            if (settings->brew()->tryAddSteamPitcherPreset(name, duration, flow, temp, rate)
-                != SettingsBrew::PresetMutationResult::Applied) {
-                result["error"] = "the pitcher could not be added — the stored preset list could not be read";
-                return result;
-            }
-            const int newIndex = settings->brew()->steamPitcherCount() - 1;
-            settings->brew()->setSelectedSteamCup(newIndex);   // see `select`
-            applySteamPitcher(newIndex);
-            result["success"] = true;
-            result["selectedIndex"] = newIndex;
-            return result;
-        }),
-        McpRegistryHelpers::syncAction("update", "settings",
-        [settings, applySteamPitcher](const QJsonObject& args) -> QJsonObject {
-            QJsonObject result;
-            if (!settings) { result["error"] = "Settings unavailable"; return result; }
-            if (missingIndex(args, QStringLiteral("update"), result)) return result;
-            const int index = args.value("index").toInt();
-            // The built-in is refused before the range check, which covers only
-            // the real presets.
-            if (settings->brew()->isHeaterOffPitcher(index)) {
-                result["error"] = "the built-in \"Heater off\" entry cannot be edited — it carries no "
-                                  "settings to change; select a real pitcher to steam with";
-                return result;
-            }
-            if (!indexInRange(index, settings->brew()->steamPitcherCount())) {
-                result["error"] = "index out of range"; return result;
-            }
-            // Nothing in range can be disabled: the constructor migration removed
-            // stored ones, `add` refuses them, and import drops them.
-            const QVariantMap existing = settings->brew()->getSteamPitcherPreset(index);
-            const QString name = args.contains("name") ? args.value("name").toString() : existing.value("name").toString();
-            const int duration = args.contains("durationSec") ? args.value("durationSec").toInt() : existing.value("duration").toInt();
-            const int flow = args.contains("flowMlPerSec")
-                ? static_cast<int>(std::lround(args.value("flowMlPerSec").toDouble() * kSteamFlowScale))
-                : existing.value("flow").toInt();
-            const double temp = args.contains("temperatureC")
-                ? args.value("temperatureC").toDouble()
-                : (existing.contains("temperature") ? existing.value("temperature").toDouble()
-                                                     : settings->brew()->steamTemperature());
-            if (settings->brew()->steamPitcherNameTaken(name, index)) {
-                result["error"] = "a steam pitcher named \"" + name + "\" already exists";
-                return result;
-            }
-            settings->brew()->updateSteamPitcherPreset(index, name, duration, flow, temp);
-            if (args.contains("secPerGramMilk")) {
-                const auto saved = settings->brew()->trySetSteamPitcherSecondsPerGram(
-                    index, name, args.value("secPerGramMilk").toDouble());
-                if (saved != SettingsBrew::PresetMutationResult::Applied
-                    && saved != SettingsBrew::PresetMutationResult::NoChange) {
-                    result["error"] = "the steam rate could not be saved";
-                    return result;
-                }
-            }
-            // Re-apply so the live settings and the machine reflect the edit.
-            if (index == settings->brew()->selectedSteamPitcher()) applySteamPitcher(index);
-            result["success"] = true;
-            return result;
-        }),
-        McpRegistryHelpers::syncAction("delete", "settings",
-        [settings](const QJsonObject& args) -> QJsonObject {
-            QJsonObject result;
-            if (!settings) { result["error"] = "Settings unavailable"; return result; }
-            if (missingIndex(args, QStringLiteral("delete"), result)) return result;
-            const int index = args.value("index").toInt();
-            if (!indexInRange(index, settings->brew()->steamPitcherCount())) {
-                result["error"] = "index out of range"; return result;
-            }
-            settings->brew()->removeSteamPitcherPreset(index);
-            result["success"] = true;
-            return result;
-        }),
-        // Switching the active pitcher is control, not settings — same call the
-        // Steam page makes when the user taps a pitcher.
-        McpRegistryHelpers::syncAction("select", "control",
-        [settings, applySteamPitcher](const QJsonObject& args) -> QJsonObject {
-            QJsonObject result;
-            if (!settings) { result["error"] = "Settings unavailable"; return result; }
-            if (missingIndex(args, QStringLiteral("select"), result)) return result;
-            const int index = args.value("index").toInt();
-            // SELECT accepts the built-in "Heater off" entry, at the position
-            // `list` shows it (one past the last real preset) or as the sentinel.
-            const bool builtInHeaterOff = settings->brew()->isHeaterOffPitcher(index);
-            if (!builtInHeaterOff && !indexInRange(index, settings->brew()->steamPitcherCount())) {
-                result["error"] = "index out of range"; return result;
-            }
-            // Stored here as well as inside the shared select (idempotent), so
-            // selectedIndex stays true with no controller. The setter owns the
-            // sentinel normalisation; reading the stored value back carries it.
-            settings->brew()->setSelectedSteamCup(index);
-            applySteamPitcher(settings->brew()->selectedSteamPitcher());
-            result["success"] = true;
-            // The same index space `list` reports.
-            result["selectedIndex"] = settings->brew()->selectedSteamPitcherDisplayIndex();
-            result["heaterOffSelected"] = builtInHeaterOff;
-            return result;
-        }),
+            for (const QVariant& preset : presetsOf(services, kind))
+                presets.append(toJson(kind, preset.toMap()));
+            return {{"presets", presets}, {"count", presets.size()}, {"selectedIndex", selectedIndex(services, kind)}};
+        }).needs({"kind"}),
+        McpRegistryHelpers::asyncAction("add", "settings", [services](const QJsonObject& args, McpRespond respond) {
+            QString error;
+            const QVariantMap stored = storedFields(kindOf(args), args, error);
+            if (error.isEmpty())
+                addPreset(services, kindOf(args), stored, respond);
+            else
+                respond({{"error", error}});
+        }).needs({"kind", "name"}),
+        presetAction(services, "update", "settings",
+            [services](const Kind& kind, int index, const QVariantMap& preset, const QVariantMap& stored,
+                       const QJsonObject&, const McpRespond& respond) {
+                updatePreset(services, kind, index, preset, stored, respond);
+            }).needs({"kind", "index"}),
+        presetAction(services, "move", "settings",
+            [services](const Kind& kind, int index, const QVariantMap& preset, const QVariantMap&,
+                       const QJsonObject& args, const McpRespond& respond) {
+                const int to = args["toIndex"].toInt();
+                const QVariantMap fields{{"fromIndex", index}, {"expectedFromName", preset.value("name")},
+                                         {"toIndex", to},
+                                         {"expectedToName", presetsOf(services, kind).value(to).toMap().value("name")}};
+                const auto done = [=] { answerPreset(services, kind, to, respond); };
+                if (!kind.domain.isEmpty())
+                    editPresets(services, kind, "move", fields, respond, done);
+                else if (const QString error = editPitcher(services.steam, "move-preset", fields); error.isEmpty())
+                    done();
+                else
+                    respond({{"error", error}});
+            }).needs({"kind", "index", "toIndex"}),
+        presetAction(services, "delete", "settings",
+            [services](const Kind& kind, int index, const QVariantMap& preset, const QVariantMap&,
+                       const QJsonObject&, const McpRespond& respond) {
+                const QVariantMap fields{{"index", index}, {"expectedName", preset.value("name")}};
+                const auto done = [=] {
+                    respond({{"success", true}, {"selectedIndex", selectedIndex(services, kind)}});
+                };
+                if (!kind.domain.isEmpty())
+                    editPresets(services, kind, "remove", fields, respond, done);
+                else if (const QString error = editPitcher(services.steam, "delete-preset", fields); error.isEmpty())
+                    done();
+                else
+                    respond({{"error", error}});
+            }).needs({"kind", "index"}),
+        presetAction(services, "select", "control",
+            [services](const Kind& kind, int index, const QVariantMap&, const QVariantMap&,
+                       const QJsonObject&, const McpRespond& respond) {
+                selectPreset(services, kind, index, respond);
+            }).needs({"kind", "index"}),
     };
 
     registry->registerActionTool(
-        "steam_pitcher",
-        "Steam pitcher presets: list, add, update, delete, select. A preset carries name, "
-        "durationSec, flowMlPerSec, temperatureC and secPerGramMilk; `select` makes one active and sends it to "
-        "the machine. Indexes come from `list` and shift after a delete. Field meanings, the "
-        "\"Heater off\" entry, and pitcherWeightG/calibMilkG: get_agent_file topic \"steam_pitcher\".",
+        "preset",
+        "The steam pitchers, hot water vessels and flush presets, chosen with kind. select makes one active "
+        "and sends its values to the machine; add also selects what it added. Indexes come from list and "
+        "shift after a delete or move. Selecting the last steam pitcher, \"Heater off\", turns the steam "
+        "heater off. Fields and limits per kind: get_agent_file topic \"preset\".",
         QJsonObject{{"type", "object"}, {"properties", QJsonObject{
-            {"index", QJsonObject{{"type", "integer"}, {"description", "Preset index from `list` (update, delete, select)"}}},
-            {"name", QJsonObject{{"type", "string"}, {"description", "Display name (required for add)"}}},
-            {"durationSec", QJsonObject{{"type", "integer"}, {"description", "Steam duration in seconds (add default 30)"}}},
-            {"flowMlPerSec", QJsonObject{{"type", "number"}, {"description", "Steam flow rate in mL/s (add default 1.5)"}}},
-            {"temperatureC", QJsonObject{{"type", "number"}, {"minimum", SteamTemperature::kMinC}, {"maximum", SteamTemperature::kMaxC},
-                {"description", "Steam temperature in °C (add defaults to the global steam temperature)"}}},
-            {"secPerGramMilk", QJsonObject{{"type", "number"}, {"minimum", 0}, {"maximum", SteamCalculations::kMaxSecondsPerGram},
-                {"description", "Weight-timed steam rate, seconds per gram of milk; 0 = uncalibrated (add defaults to the selected pitcher's)"}}},
-            {"disabled", QJsonObject{{"type", "boolean"}, {"description", "Not supported: select the built-in \"Heater off\" entry instead"}}}
+            {"kind", QJsonObject{{"type", "string"}, {"enum", kindNames}, {"description", "Which presets"}}},
+            {"index", QJsonObject{{"type", "integer"}, {"description", "Preset index from list"}}},
+            {"toIndex", QJsonObject{{"type", "integer"}, {"description", "move: where it goes"}}},
+            {"name", QJsonObject{{"type", "string"}, {"description", "add/update; recipes refer to pitchers and vessels by name"}}},
+            {"durationSec", QJsonObject{{"type", "number"}, {"description", "steam_pitcher, flush"}}},
+            {"flowMlPerSec", QJsonObject{{"type", "number"}, {"description", "Every kind"}}},
+            {"temperatureC", QJsonObject{{"type", "number"}, {"description", "steam_pitcher, water_vessel"}}},
+            {"secPerGramMilk", QJsonObject{{"type", "number"}, {"description", "steam_pitcher: steam time per gram of milk; 0 = use durationSec"}}},
+            {"pitcherWeightG", QJsonObject{{"type", "number"}, {"description", "steam_pitcher: empty weight, for weighing milk"}}},
+            {"volumeMl", QJsonObject{{"type", "integer"}, {"description", "water_vessel"}}},
+            {"mode", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"weight", "volume"}}, {"description", "water_vessel: what ends the pour"}}}
         }}},
-        pitcherActions);
-
-    // ---------------------------------------------------------------------
-    // Hot water vessel presets — same five verbs, same shape
-    // ---------------------------------------------------------------------
-
-    const QVector<McpToolAction> vesselActions{
-        McpRegistryHelpers::syncAction("list", "read",
-        [settings](const QJsonObject&) -> QJsonObject {
-            QJsonObject result;
-            if (!settings) { result["error"] = "Settings unavailable"; return result; }
-            const double globalTemp = settings->brew()->waterTemperature();
-            QJsonArray presets;
-            const QVariantList list = settings->brew()->waterVesselPresets();
-            for (const QVariant& v : list)
-                presets.append(waterVesselToJson(v.toMap(), globalTemp));
-            result["presets"] = presets;
-            result["selectedIndex"] = settings->brew()->selectedWaterVessel();
-            result["count"] = static_cast<int>(list.size());
-            return result;
-        }),
-        McpRegistryHelpers::syncAction("add", "settings",
-        [settings, applyWaterVessel](const QJsonObject& args) -> QJsonObject {
-            QJsonObject result;
-            if (!settings) { result["error"] = "Settings unavailable"; return result; }
-            const QString name = args.value("name").toString().trimmed();
-            if (name.isEmpty()) { result["error"] = "name is required"; return result; }
-            if (settings->brew()->waterVesselNameTaken(name)) {
-                result["error"] = "a water vessel named \"" + name + "\" already exists";
-                return result;
-            }
-            const int volume = args.contains("volumeMl") ? args.value("volumeMl").toInt() : 200;
-            const QString mode = args.contains("mode") ? args.value("mode").toString() : QStringLiteral("weight");
-            const int flowRate = args.contains("flowMlPerSec")
-                ? static_cast<int>(std::lround(args.value("flowMlPerSec").toDouble() * kWaterFlowScale)) : 40;
-            const double temp = args.contains("temperatureC")
-                ? args.value("temperatureC").toDouble() : settings->brew()->waterTemperature();
-            settings->brew()->addWaterVesselPreset(name, volume, mode, flowRate, temp);
-            const int newIndex = static_cast<int>(settings->brew()->waterVesselPresets().size()) - 1;
-            settings->brew()->setSelectedWaterCup(newIndex);
-            applyWaterVessel(newIndex);
-            result["success"] = true;
-            result["selectedIndex"] = newIndex;
-            return result;
-        }),
-        McpRegistryHelpers::syncAction("update", "settings",
-        [settings, applyWaterVessel, mainController](const QJsonObject& args) -> QJsonObject {
-            QJsonObject result;
-            if (!settings) { result["error"] = "Settings unavailable"; return result; }
-            if (missingIndex(args, QStringLiteral("update"), result)) return result;
-            const int index = args.value("index").toInt();
-            const QVariantList list = settings->brew()->waterVesselPresets();
-            if (!indexInRange(index, list.size())) { result["error"] = "index out of range"; return result; }
-            const QVariantMap existing = settings->brew()->getWaterVesselPreset(index);
-            // Recipes snapshot the vessel BY NAME, so a blank name is rejected.
-            const QString name = args.contains("name") ? args.value("name").toString().trimmed()
-                                                       : existing.value("name").toString();
-            if (name.isEmpty()) { result["error"] = "name cannot be empty"; return result; }
-            const int volume = args.contains("volumeMl") ? args.value("volumeMl").toInt() : existing.value("volume").toInt();
-            const QString mode = args.contains("mode") ? args.value("mode").toString()
-                : (existing.contains("mode") ? existing.value("mode").toString() : QStringLiteral("weight"));
-            const int flowRate = args.contains("flowMlPerSec")
-                ? static_cast<int>(std::lround(args.value("flowMlPerSec").toDouble() * kWaterFlowScale))
-                : (existing.contains("flowRate") ? existing.value("flowRate").toInt() : 40);
-            const double temp = args.contains("temperatureC")
-                ? args.value("temperatureC").toDouble()
-                : (existing.contains("temperature") ? existing.value("temperature").toDouble()
-                                                     : settings->brew()->waterTemperature());
-            if (settings->brew()->waterVesselNameTaken(name, index)) {
-                result["error"] = "a water vessel named \"" + name + "\" already exists";
-                return result;
-            }
-            settings->brew()->updateWaterVesselPreset(index, name, volume, mode, flowRate, temp);
-            // Re-apply so the live settings and the machine reflect the edit.
-            if (index == settings->brew()->selectedWaterVessel()) {
-                if (mainController) mainController->applySelectedWaterVessel();
-                else applyWaterVessel(index);
-            }
-            result["success"] = true;
-            return result;
-        }),
-        McpRegistryHelpers::syncAction("delete", "settings",
-        [settings](const QJsonObject& args) -> QJsonObject {
-            QJsonObject result;
-            if (!settings) { result["error"] = "Settings unavailable"; return result; }
-            if (missingIndex(args, QStringLiteral("delete"), result)) return result;
-            const int index = args.value("index").toInt();
-            if (!indexInRange(index, settings->brew()->waterVesselPresets().size())) {
-                result["error"] = "index out of range"; return result;
-            }
-            settings->brew()->removeWaterVesselPreset(index);
-            result["success"] = true;
-            return result;
-        }),
-        McpRegistryHelpers::syncAction("select", "control",
-        [settings, applyWaterVessel](const QJsonObject& args) -> QJsonObject {
-            QJsonObject result;
-            if (!settings) { result["error"] = "Settings unavailable"; return result; }
-            if (missingIndex(args, QStringLiteral("select"), result)) return result;
-            const int index = args.value("index").toInt();
-            if (!indexInRange(index, settings->brew()->waterVesselPresets().size())) {
-                result["error"] = "index out of range"; return result;
-            }
-            settings->brew()->setSelectedWaterCup(index);
-            applyWaterVessel(index);
-            result["success"] = true;
-            result["selectedIndex"] = index;
-            return result;
-        }),
-    };
-
-    registry->registerActionTool(
-        "water_vessel",
-        "Hot water vessel presets: list, add, update, delete, select. A preset carries name, "
-        "volumeMl, mode (\"weight\" or \"volume\"), flowMlPerSec and temperatureC; `select` makes "
-        "one active and sends it to the machine. Indexes come from `list` and shift after a "
-        "delete. Field meanings: get_agent_file topic \"water_vessel\".",
-        QJsonObject{{"type", "object"}, {"properties", QJsonObject{
-            {"index", QJsonObject{{"type", "integer"}, {"description", "Preset index from `list` (update, delete, select)"}}},
-            {"name", QJsonObject{{"type", "string"}, {"description", "Display name (required for add)"}}},
-            {"volumeMl", QJsonObject{{"type", "integer"}, {"description", "Target volume in mL (add default 200)"}}},
-            {"mode", QJsonObject{{"type", "string"}, {"description", "\"weight\" or \"volume\" (add default weight)"}}},
-            {"flowMlPerSec", QJsonObject{{"type", "number"}, {"description", "Hot water flow rate in mL/s (add default 4.0)"}}},
-            {"temperatureC", QJsonObject{{"type", "number"}, {"minimum", HotWaterTemperature::kMinC}, {"maximum", HotWaterTemperature::kMaxC},
-                {"description", "Hot water temperature in °C (add defaults to the global hot water temperature)"}}}
-        }}},
-        vesselActions);
+        presetActions);
 }

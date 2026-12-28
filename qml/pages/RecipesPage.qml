@@ -85,7 +85,6 @@ T.Page {
     function _numbersFromProfileObj(d) {
         if (!d)
             return null
-        var tempC = Number(d.espresso_temperature) || 0
         var yieldG = Number(d.target_weight) || 0
         var temps = []
         var steps = d.steps || []
@@ -95,13 +94,7 @@ T.Page {
             if (stTemp > 0)
                 temps.push(stTemp)
         }
-        // Never an empty array: ShotPlanText's _tempStr would fall through to the
-        // loaded profile and silently drop the recipe's offset.
-        return {
-            tempC: tempC,
-            yieldG: yieldG,
-            stepTemps: temps.length > 0 ? temps : (tempC > 0 ? [tempC] : [])
-        }
+        return { tempC: temps[0] ?? 0, yieldG: yieldG, stepTemps: temps }
     }
 
     function profileNumbersFor(title, profileJson) {

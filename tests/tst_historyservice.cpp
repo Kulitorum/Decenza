@@ -25,6 +25,12 @@
 #include "../src/remote/historyservice.h"
 #include "../src/remote/historyservice_qml.h"
 #include "../src/remote/historyservicesource.h"
+#include "mcp/mcptools.h"
+#include "messagecapture.h"
+#include "mocks/mcpcall.h"
+#include "rep_settingspreferencesservice_source.h"
+#include "rep_shotreviewactions_source.h"
+#include "shotrowfixtures.h"
 
 namespace {
 QByteArray minimalShotSamples()
@@ -33,6 +39,55 @@ QByteArray minimalShotSamples()
         R"({"pressure":{"t":[0.0],"v":[9.5]},"flow":{"t":[0.0],"v":[0.0]}})"));
 }
 }
+
+class FakeShotReview final : public ShotReviewActionStateSimpleSource
+{
+public:
+    using ShotReviewActionStateSimpleSource::setDecentActive;
+    using ShotReviewActionStateSimpleSource::setVisualizerActive;
+    QList<QVariantMap> uploads;
+    void execute(QString requestId, QString operation, QVariantMap arguments) override
+    {
+        uploads.append(arguments);
+        emit actionCompleted(requestId, operation, true, {}, {});
+    }
+};
+
+class FakePreferences final : public SettingsPreferencesStateSimpleSource
+{
+public:
+    FakePreferences() { setPreferences({{"upload.minDuration", 6.0}}); }
+    void refresh() override {}
+    void refreshShotMapLocation() override {}
+    void openShotMapLocationSettings() override {}
+    void setPreference(QString, QString, QString, QVariant, quint64) override {}
+};
+
+// The AI's shot tool over the app's own history service and a real database.
+struct ShotTool
+{
+    explicit ShotTool(const QString& path)
+    {
+        QVERIFY(storage.initialize(path));
+        McpServices services;
+        services.history = &source;
+        services.shotReview = &review;
+        services.preferences = &preferences;
+        registerShotTools(&registry, services);
+    }
+    QJsonObject call(const QString& action, QJsonObject args = {})
+    {
+        args["action"] = action;
+        return callMcpTool(registry, "shot", args);
+    }
+    QString error(const QString& action, const QJsonObject& args = {}) { return call(action, args)["error"].toString(); }
+
+    ShotHistoryStorage storage;
+    NativeHistoryServiceSource source{&storage, nullptr, {}};
+    FakeShotReview review;
+    FakePreferences preferences;
+    McpToolRegistry registry;
+};
 
 class TestHistorySource final : public HistoryStateSimpleSource
 {
@@ -840,6 +895,163 @@ private slots:
         source.completeShotLoad(secondId, shotId, true);
         QCOMPARE(completed.size(), 2);
         QCOMPARE(completed.last().at(0).toString(), secondId);
+    }
+
+    void shotToolListsAsTheHistoryScreenDoes()
+    {
+        ShotTool f(m_tempDir.filePath("shot-tool-list.db"));
+        ShotRowFixtures::withRawDb(f.storage.databasePath(), "shot_tool_list", [&](QSqlDatabase& db) {
+            ShotRowFixtures::insertShot(db, {.timestamp = 1000, .profileName = "Old", .enjoyment = 80, .stoppedBy = "weight"});
+            ShotRowFixtures::insertShot(db, {.timestamp = 2000, .profileName = "New", .targetWeight = 40});
+            ShotRowFixtures::insertShot(db, {.timestamp = 3000, .profileName = "New"});
+            QSqlQuery q(db);
+            QVERIFY(q.exec("INSERT INTO recipes (id, name, profile_title, drink_type, archived) VALUES (5, 'Dad Monday', 'New', 'latte', 0)"));
+            QVERIFY(q.exec("UPDATE shots SET recipe_id = 5 WHERE timestamp = 3000"));
+            // Its recipe has been deleted.
+            QVERIFY(q.exec("UPDATE shots SET recipe_id = 99 WHERE timestamp = 2000"));
+        });
+        const QJsonObject all = f.call("list", {{"limit", 2}});
+        QCOMPARE(all["total"].toInt(), 3);
+        QCOMPARE(all["nextOffset"].toInt(), 2);
+        const QJsonArray rows = all["shots"].toArray();
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows[0]["recipeName"].toString(), QString("Dad Monday"));
+        QVERIFY(rows[0]["enjoyment0to100"].isNull() && !rows[0].toObject().contains("targetWeightG"));
+        QVERIFY(!rows[1].toObject().contains("recipeId") && !rows[1].toObject().contains("recipeName"));
+        QCOMPARE(rows[1]["targetWeightG"].toDouble(), 40.0);
+
+        const QJsonObject rated = f.call("list", {{"minEnjoyment", 1}, {"before", mcpLocalTime(QDateTime::fromSecsSinceEpoch(1500))}});
+        QCOMPARE(rated["total"].toInt(), 1);
+        QVERIFY(rated["nextOffset"].isNull());
+        QCOMPARE(rated["shots"][0]["stoppedBy"].toString(), QString("weight"));
+        QVERIFY(f.error("list", {{"after", "last week"}}).contains("ISO"));
+        QTRY_VERIFY(f.storage.isDbWorkIdle());
+    }
+
+    void shotToolEditsAndDeletes()
+    {
+        ShotTool f(m_tempDir.filePath("shot-tool-edit.db"));
+        qint64 shotId = 0, bagId = 0;
+        ShotRowFixtures::withRawDb(f.storage.databasePath(), "shot_tool_edit", [&](QSqlDatabase& db) {
+            shotId = ShotRowFixtures::insertShot(db, {.timestamp = 1000, .profileName = "P"});
+            CoffeeBag bag;
+            bag.roasterName = bag.coffeeName = "Hometown";
+            bag.frozenDate = "2026-09-03";
+            bagId = CoffeeBagStorage::insertBagStatic(db, bag);
+        });
+        const auto update = [&](QJsonObject values) {
+            values["shotId"] = shotId;
+            return f.error("update", values);
+        };
+        const auto shot = [&] { return f.call("get", {{"shotId", shotId}}); };
+
+        // A bag pick links the bag's bean; the bean itself is not typed here, and 0 clears.
+        QCOMPARE(update({{"bagId", bagId}, {"enjoyment0to100", 70}, {"tasteBalance", "Balanced"}}), QString());
+        QCOMPARE(shot()["beanBrand"].toString(), QString("Hometown"));
+        QCOMPARE(shot()["frozenDate"].toString(), QString("2026-09-03"));
+        QCOMPARE(shot()["tasteBalance"].toString(), QString("balanced"));
+        QVERIFY(update({{"beanBrand", "x"}, {"enjoyment0to100", 40}}).contains("beanBrand"));
+        QCOMPARE(shot()["enjoyment0to100"].toInt(), 70);
+        QCOMPARE(update({{"bagId", 0}}), QString());
+        QCOMPARE(shot()["beanBrand"].toString(), QString());
+
+        // What update takes, its reply and get show under the same names.
+        const QJsonObject values{{"doseG", 18.2}, {"yieldG", 37}, {"grinderSetting", "1+4"}, {"rpm", 1200}, {"notes", "plum"},
+                                 {"drinkTdsPct", 9.1}, {"drinkEyPct", 18.5}};
+        QJsonObject args = values;
+        args["shotId"] = shotId;
+        const QJsonObject updated = f.call("update", args);
+        QCOMPARE(updated, shot());
+        for (const QString& key : values.keys())
+            QCOMPARE(updated[key], values[key]);
+
+        QVERIFY(update({}).contains("nothing to change"));
+        QVERIFY(update({{"tasteBalance", "sweet"}}).contains("balanced"));
+        QVERIFY(update({{"enjoyment0to100", 101}}).contains("100"));
+        ScopedWarningFilter refusals("update refused|No shot with id|Failed to async delete shot|operation=loadShotRecord.*result=missingRow");
+        QVERIFY(!update({{"bagId", 99999}}).isEmpty());
+        QVERIFY(!update({{"equipmentId", 99999}}).isEmpty());
+        // A statement that matched no row is not a change that was made.
+        QVERIFY(!f.error("update", {{"shotId", 99999}, {"enjoyment0to100", 80}}).isEmpty());
+        QVERIFY(!f.error("delete", {{"shotId", 99999}}).isEmpty());
+        QVERIFY(!f.error("get", {{"shotId", 99999}}).isEmpty());
+
+        QCOMPARE(f.error("delete", {{"shotId", shotId}}), QString());
+        QCOMPARE(f.call("list")["total"].toInt(), 0);
+        QTRY_VERIFY(f.storage.isDbWorkIdle());
+    }
+
+    void shotToolDetailsAndComparison()
+    {
+        ShotTool f(m_tempDir.filePath("shot-tool-detail.db"));
+        ShotRecord record;
+        record.summary.uuid = "portal-detail";
+        record.summary.timestamp = 1700000000;
+        record.summary.profileName = "Test";
+        record.summary.duration = 25.0;
+        record.summary.doseWeight = 16.0;
+        record.summary.finalWeight = 32.0;
+        record.weightSource = "physical_scale";
+        record.portalMountingMode = "onScale";
+        record.debugLog = "SAW trigger at 34g\nnothing here\nSAW trigger at 36g";
+        record.pressure = {{0.0, 2.0}, {25.0, 5.0}};
+        for (int s = 5; s <= 25; ++s)
+            record.weight.append(QPointF(s, (s - 5) * 1.6));
+        for (int i = 0; i <= 250; ++i)
+            record.portalSamples.append(PortalSample{i * 0.1, 8.0, 60.0, i == 0});
+        const qint64 first = f.storage.importShotRecord(record, true);
+        record.summary.uuid = "second";
+        record.summary.timestamp += 60;
+        record.summary.finalWeight = 40.0;
+        record.debugLog.clear();
+        const qint64 second = f.storage.importShotRecord(record, true);
+        QVERIFY(first > 0 && second > 0);
+        ShotRowFixtures::withRawDb(f.storage.databasePath(), "shot_tool_steam", [](QSqlDatabase& db) {
+            QVERIFY(QSqlQuery(db).exec(R"(UPDATE shots SET steam_json = '{"hasMilk":true,"flow":80}')"));
+        });
+
+        // The advisor and the AI tools share one PORTAL block, described by the shared prompt.
+        const QJsonObject detail = f.call("get", {{"shotId", first}});
+        QVERIFY(!detail.contains("portalAnalysis") && !detail.contains("pressure") && !detail.contains("debugLog"));
+        QCOMPARE(detail["portal"]["tailMean5gRawEc"].toDouble(), 8.0);
+        QCOMPARE(detail["timestamp"].toString(), mcpLocalTime(QDateTime::fromSecsSinceEpoch(1700000000)));
+        QVERIFY(!detail.contains("timestampIso") && !detail.contains("steamJson"));
+        QCOMPARE(detail["steam"]["flowMlPerSec"].toDouble(), 0.8);
+        QVERIFY(f.call("get", {{"shotId", first}, {"detail", "full"}}).contains("pressure"));
+
+        const QJsonObject log = f.call("debug_log", {{"shotId", first}, {"filter", "SAW.*3[56]g"}, {"regex", true}});
+        QCOMPARE(log["totalLines"].toInt(), 3);
+        QCOMPARE(log["lines"].toArray().size(), 1);
+        QCOMPARE(log["lines"][0]["line"].toInt(), 2);
+        QVERIFY(f.error("debug_log", {{"shotId", second}}).contains("no debug log"));
+
+        const QJsonObject compared = f.call("compare", {{"shotIds", QJsonArray{second, first}}});
+        QCOMPARE(compared["count"].toInt(), 2);
+        QVERIFY(compared["comparison"].isObject());
+        QCOMPARE(compared["sharedProfile"]["profileName"].toString(), QString("Test"));
+        QVERIFY(f.error("compare", {{"shotIds", QJsonArray{first}}}).contains("2 to 10"));
+        ScopedWarningFilter missing("operation=loadShotRecord.*result=missingRow");
+        QVERIFY(f.error("compare", {{"shotIds", QJsonArray{first, 99999}}}).contains("99999"));
+        QTRY_VERIFY(f.storage.isDbWorkIdle());
+    }
+
+    void shotToolUploadsWhatTheAppWould()
+    {
+        ShotTool f(m_tempDir.filePath("shot-tool-upload.db"));
+        qint64 shotId = 0, shortId = 0, cleaningId = 0;
+        ShotRowFixtures::withRawDb(f.storage.databasePath(), "shot_tool_upload", [&](QSqlDatabase& db) {
+            shotId = ShotRowFixtures::insertShot(db, {.timestamp = 1000, .profileName = "P"});
+            shortId = ShotRowFixtures::insertShot(db, {.timestamp = 2000, .profileName = "P", .duration = 3.0});
+            cleaningId = ShotRowFixtures::insertShot(db, {.timestamp = 3000, .profileName = "P", .beverageType = "cleaning"});
+        });
+        QVERIFY(f.error("upload", {{"shotId", shotId}}).contains("No upload destination"));
+        f.review.setDecentActive(true);
+        QVERIFY(f.error("upload", {{"shotId", shortId}}).contains("shorter"));
+        QVERIFY(f.error("upload", {{"shotId", cleaningId}}).contains("cleaning"));
+        QVERIFY(f.review.uploads.isEmpty());
+        QCOMPARE(f.call("upload", {{"shotId", shotId}})["destinations"].toArray(), QJsonArray{"decent"});
+        QCOMPARE(f.review.uploads.last().value("shotId").toLongLong(), shotId);
+        QTRY_VERIFY(f.storage.isDbWorkIdle());
     }
 };
 

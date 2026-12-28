@@ -1,7 +1,7 @@
 # equipment
 
 An equipment package is a grinder identity plus an optional basket identity, referenced by recipes
-and shots. `action` is `list`, `create`, `select`, `update` or `merge`.
+and shots.
 
 `create` adds a package from a grinder and/or basket identity, with optional `name` and
 `puckPrep`. The same gear already in inventory is returned rather than duplicated, and a name
@@ -37,3 +37,9 @@ Folds `sourcePackageId` into `targetPackageId`: the source's shots and recipes m
 and the source package is deleted. This is the repair for a package that was wrongly forked into two — the
 `#1713` symptom, where an edit that only ADDED information created a second grinder identity.
 Irreversible, so it confirms first.
+
+## retire, restore, delete
+
+`retire` hides a package from the pickers; its shots and recipes keep it, and `restore` brings it
+back. `list` shows retired packages with `includeRetired`. `delete` is refused while a shot or
+recipe uses the package.

@@ -141,6 +141,9 @@ public:
     // === Temperature Settings ===
     // The first step's: what is shown, dialed from and held between shots.
     double espressoTemperature() const;
+    // The temperature a saved shot's profile was dialed from. Shots saved by older versions
+    // carry their own number, which their recorded temperature was measured against.
+    static double snapshotTemperatureC(const QJsonObject& snapshot);
 
     QList<double> temperaturePresets() const { return m_temperaturePresets; }
     // What a Pressure or Flow profile brews at: start, preinfusion, hold, decline. All four

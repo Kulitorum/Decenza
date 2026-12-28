@@ -19,7 +19,7 @@
 #include "history/coffeebagstorage.h"
 #include "history/equipmentstorage.h"
 #include "history/unifiedbeansearchmodel.h"
-#include "mcp/mcpservices.h"
+#include "mcp/mcptools.h"
 #include "mcp/mcptoolregistry.h"
 #include "network/beanbaseclient.h"
 #include "remote/beansearchservice_qml.h"
@@ -30,7 +30,6 @@
 
 using ShotRowFixtures::withRawDb;
 
-void registerBeanSearchTool(McpToolRegistry* registry, const McpServices& services);
 
 namespace {
 void createSearchTables(QSqlDatabase& db)
@@ -319,7 +318,7 @@ private slots:
             registry.callAsyncTool("bean_search", args, 2, error, [&](const QJsonObject& r) { replies << r; });
         };
 
-        call({{"query", "monarch"}});
+        call({{"action", "search"}, {"query", "monarch"}});
         QCOMPARE(search.calls.size(), 1);
         const QString id = search.calls.first().requestId;
         emit search.resultsReady(id, {
@@ -334,7 +333,7 @@ private slots:
         QVERIFY(!rows.at(1).toObject().contains("bagId"));
         QCOMPARE(rows.at(1)["beanBase"]["origin"].toString(), QString("Colombia"));
 
-        call({{"query", "geometry"}});
+        call({{"action", "search"}, {"query", "geometry"}});
         emit search.resultsReady(search.calls.last().requestId, {}, false, true, "canonicalSearchFailed");
         QVERIFY(replies.last()["error"].toString().contains("canonicalSearchFailed"));
 

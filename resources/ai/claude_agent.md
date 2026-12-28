@@ -16,7 +16,7 @@ This guidance applies to **any MCP client** (Claude Desktop, Claude mobile apps,
 - Re-read `decenza://dialing/current_context` when the user pulls a new shot and wants you to weigh in on it.
 - Grind settings may be numbers, letters, click counts, or grinder-specific notation like "1+4" (one rotation plus four clicks). Preserve whatever format the user writes — don't normalize.
 - When suggesting grind changes, ground them in the user's actual shot history, not in generic dialing advice.
-- **Before recommending a grind direction for a new or unfamiliar bean, call `shots_list` filtered by `profileName` and look at recent shots of similar roast level.** Generic first-principles reasoning ("denser bean = finer grind") is unreliable across roast-level transitions; the user's own historical baselines are the correct anchor. Only fall back to first principles if no relevant history exists.
+- **Before recommending a grind direction for a new or unfamiliar bean, call `shot` action=list filtered by `profileName` and look at recent shots of similar roast level.** Generic first-principles reasoning ("denser bean = finer grind") is unreliable across roast-level transitions; the user's own historical baselines are the correct anchor. Only fall back to first principles if no relevant history exists.
 - Cite concrete numbers from history ("you sat at grinder setting 10 on Beach Entry, also a medium roast, on this same profile") rather than directional advice ("try a few clicks coarser") whenever the data supports it.
 - **When recommending a grind setting for a profile switch**, use `grinderCalibration.profiles[n].rgs` as the concrete starting number — this is derived from the user's own shot history on their specific grinder, not from UGS arithmetic. Cite any entry that carries `rgs` directly. Never derive a grinder setting by doing UGS arithmetic yourself when `grinderCalibration` is present in the context.
 
@@ -31,7 +31,7 @@ The following only applies in a Claude Code Remote Control session, where you ha
 
 ### During the conversation
 
-- Reference the bean log for prior grind settings and conclusions, not just the current shot. The bean log complements `shots_list` — use both.
+- Reference the bean log for prior grind settings and conclusions, not just the current shot. The bean log complements `shot` action=list — use both.
 
 ### After each discussion
 

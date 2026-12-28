@@ -10,6 +10,8 @@
 #include <QVector>
 #include <QFile>
 #include <QByteArray>
+#include <QDateTime>
+#include <QtNumeric>
 #include <algorithm>
 #include <functional>
 
@@ -37,6 +39,43 @@ struct McpToolAction {
     QString confirmDescription; // shown in the confirmation dialog / chat payload
     McpToolHandler handler;     // null when asyncHandler is set
     McpAsyncToolHandler asyncHandler;
+    QStringList requiredArgs;
+    int confirmLevel = 1;       // the confirmation setting that starts asking: 2 is All Control
+    bool confirmOnMachine = false;
+    std::function<bool()> offered;  // null: always
+    QStringList ownArguments;       // listed only while offered
+
+    McpToolAction needs(const QStringList& arguments) const
+    {
+        McpToolAction a = *this;
+        a.requiredArgs = arguments;
+        return a;
+    }
+    McpToolAction confirm(const QString& description, int level = 1) const
+    {
+        McpToolAction a = *this;
+        a.confirmDescription = description;
+        a.confirmLevel = level;
+        return a;
+    }
+    // Asked in a dialog on the machine's own screen instead of in the chat.
+    McpToolAction confirmAtMachine(const QString& description) const
+    {
+        McpToolAction a = confirm(description);
+        a.confirmOnMachine = true;
+        return a;
+    }
+
+    // For what only some machines have: left out of the listing, with the arguments nothing else
+    // takes, and refused, while the connected machine lacks it.
+    McpToolAction onlyWhile(std::function<bool()> isOffered, const QStringList& arguments) const
+    {
+        McpToolAction a = *this;
+        a.offered = std::move(isOffered);
+        a.ownArguments = arguments;
+        return a;
+    }
+    bool isOffered() const { return !offered || offered(); }
 
     // Confirmation is the presence of the wording for it; no separate bool that
     // could raise a dialog without saying what it will do.
@@ -71,7 +110,9 @@ struct McpToolDefinition {
 
 struct McpConfirmationRequirement {
     bool required = false;
-    QString actionId;     // "steam_pitcher.delete", or just the tool name if unmerged
+    int level = 1;
+    bool onMachine = false;
+    QString actionId;     // "preset.delete", or just the tool name without an action
     QString description;
 };
 
@@ -126,35 +167,33 @@ namespace McpRegistryHelpers {
     }
 
     inline McpToolAction syncAction(const QString& name, const QString& category,
-                                    McpToolHandler handler,
-                                    const QString& confirmDescription = QString())
+                                    McpToolHandler handler)
     {
         McpToolAction a;
         a.name = name;
         a.category = category;
-        a.confirmDescription = confirmDescription;
         a.handler = std::move(handler);
         return a;
     }
 
     inline McpToolAction asyncAction(const QString& name, const QString& category,
-                                     McpAsyncToolHandler handler,
-                                     const QString& confirmDescription = QString())
+                                     McpAsyncToolHandler handler)
     {
         McpToolAction a;
         a.name = name;
         a.category = category;
-        a.confirmDescription = confirmDescription;
         a.asyncHandler = std::move(handler);
         return a;
     }
 
-    // The enum is filled from the actions so the schema cannot drift from dispatch.
+    // The enum is filled from the actions so the schema cannot drift from dispatch. `listed` leaves
+    // out what the connected machine lacks.
     inline QJsonObject actionProperty(const QVector<McpToolAction>& actions,
-                                      const QString& description)
+                                      const QString& description, bool listed = false)
     {
         QJsonArray values;
-        for (const McpToolAction& a : actions) values.append(a.name);
+        for (const McpToolAction& a : actions)
+            if (!listed || a.isOffered()) values.append(a.name);
         return QJsonObject{{"type", "string"},
                            {"enum", values},
                            {"description", description}};
@@ -209,9 +248,7 @@ public:
     // special case; a sync action's result goes to respond() inline, on the main
     // thread.
     //
-    // An absent or unrecognised action is an error naming the valid values, never
-    // a shortcut past the gate: categoryFor()/confirmationFor() resolve it to the
-    // tool's most restrictive verb first.
+    // An absent, unrecognised or unoffered action never reaches it: refusal() names the valid ones.
     void registerActionTool(const QString& name, const QString& description,
                             const QJsonObject& inputSchema,
                             const QVector<McpToolAction>& actions,
@@ -226,6 +263,9 @@ public:
         QJsonObject schema = inputSchema;
         QJsonObject props = schema.value("properties").toObject();
         props["action"] = McpRegistryHelpers::actionProperty(actions, actionDescription);
+        if (std::any_of(actions.cbegin(), actions.cend(), [](const McpToolAction& a) { return a.confirms(); }))
+            props["confirmed"] = QJsonObject{{"type", "boolean"},
+                {"description", "Set to true after user confirms this action in chat"}};
         schema["properties"] = props;
         QJsonArray required = schema.value("required").toArray();
         if (!required.contains(QJsonValue(QStringLiteral("action"))))
@@ -237,28 +277,13 @@ public:
         tool.tier = tier;
         // A safe default only: readers with the call's arguments use categoryFor().
         tool.category = strictestCategory(actions);
-        tool.asyncHandler = [actions, name](const QJsonObject& args,
-                                            std::function<void(QJsonObject)> respond) {
-            const QString requested = args["action"].toString();
+        tool.asyncHandler = [actions](const QJsonObject& args, std::function<void(QJsonObject)> respond) {
             for (const McpToolAction& a : actions) {
-                if (a.name != requested) continue;
-                if (a.asyncHandler) { a.asyncHandler(args, std::move(respond)); return; }
-                // A registration bug, but calling a null std::function would throw
-                // out of a socket read and take the app with it.
-                if (!a.handler) {
-                    respond(QJsonObject{{"error",
-                        QStringLiteral("%1 action \"%2\" has no handler registered")
-                            .arg(name, requested)}});
-                    return;
-                }
-                respond(a.handler(args));
+                if (a.name != args["action"].toString()) continue;
+                if (a.asyncHandler) a.asyncHandler(args, std::move(respond));
+                else respond(a.handler(args));
                 return;
             }
-            // The argument check has already refused a word outside the list.
-            QStringList valid;
-            for (const McpToolAction& a : actions) valid << a.name;
-            respond(QJsonObject{{"error", QStringLiteral("%1 requires an `action`. Valid actions: %2")
-                                              .arg(name, valid.join(QStringLiteral(", ")))}});
         };
         m_tools[name] = tool;
     }
@@ -277,7 +302,6 @@ public:
         return strictestCategory(tool.actions);
     }
 
-    // Unmerged tools report nothing here — McpServer keeps its own name list for those.
     McpConfirmationRequirement confirmationFor(const QString& name, const QJsonObject& args) const
     {
         McpConfirmationRequirement req;
@@ -288,37 +312,23 @@ public:
         for (const McpToolAction& a : actions) {
             if (a.name != requested) continue;
             req.required = a.confirms();
+            req.level = a.confirmLevel;
+            req.onMachine = a.confirmOnMachine;
             req.actionId = name + QLatin1Char('.') + a.name;
             req.description = a.confirmDescription;
-            return req;
-        }
-        // Unmatched action: confirm if ANY verb would have, so a malformed call is
-        // not the cheap way past the dialog. The wording describes the unrecognised
-        // action, never a borrowed verb's ("Start pulling an espresso shot").
-        for (const McpToolAction& a : actions) {
-            if (!a.confirms()) continue;
-            QStringList valid;
-            for (const McpToolAction& each : actions) valid << each.name;
-            req.required = true;
-            req.actionId = name;
-            req.description = requested.isEmpty()
-                ? QStringLiteral("%1 with no action — the request will be rejected. "
-                                 "Valid actions: %2").arg(name, valid.join(QStringLiteral(", ")))
-                : QStringLiteral("%1: unrecognised action \"%2\" — the request will be "
-                                 "rejected. Valid actions: %3")
-                      .arg(name, requested, valid.join(QStringLiteral(", ")));
             return req;
         }
         return req;
     }
 
-    QStringList actionNames(const QString& name) const
+    // Why this call cannot run: an unknown or missing action, one the connected machine lacks, or a
+    // wrong argument. Asked before any confirmation, so nobody approves what would then be refused.
+    QString refusal(const QString& name, const QJsonObject& args) const
     {
-        QStringList names;
-        auto it = m_tools.constFind(name);
-        if (it == m_tools.constEnd()) return names;
-        for (const McpToolAction& a : it.value().actions) names << a.name;
-        return names;
+        QString error;
+        if (const auto it = m_tools.constFind(name); it != m_tools.constEnd())
+            checkedArguments(it.value(), args, error);
+        return error;
     }
 
     // Tools above the access level are still listed so the AI knows they exist;
@@ -368,9 +378,9 @@ public:
             } else {
                 toolJson["description"] = tool.description;
             }
+            const QJsonObject schema = offeredSchema(tool);
             toolJson["inputSchema"] = emitSchemaDialect
-                ? McpRegistryHelpers::withJsonSchemaDialect(tool.inputSchema)
-                : tool.inputSchema;
+                ? McpRegistryHelpers::withJsonSchemaDialect(schema) : schema;
 
             result.append(toolJson);
         }
@@ -447,6 +457,23 @@ public:
     }
 
 private:
+    static QJsonObject offeredSchema(const McpToolDefinition& tool)
+    {
+        QJsonObject schema = tool.inputSchema;
+        if (std::all_of(tool.actions.cbegin(), tool.actions.cend(),
+                        [](const McpToolAction& a) { return a.isOffered(); }))
+            return schema;
+        QJsonObject props = schema["properties"].toObject();
+        for (const McpToolAction& a : tool.actions)
+            if (!a.isOffered())
+                for (const QString& argument : a.ownArguments) props.remove(argument);
+        props["action"] = McpRegistryHelpers::actionProperty(tool.actions,
+                                                             props["action"].toObject()["description"].toString(),
+                                                             true);
+        schema["properties"] = props;
+        return schema;
+    }
+
     // An argument the tool does not declare is refused: ignored, a misspelt or retired one would
     // read as a change that was made.
     static QJsonObject checkedArguments(const McpToolDefinition& tool, const QJsonObject& args, QString& error)
@@ -464,7 +491,29 @@ private:
                 return {};
             }
         }
-        return typedArguments(args, tool.inputSchema, error);
+        if (tool.actions.isEmpty())
+            return typedArguments(args, tool.inputSchema, error);
+        const QString requested = args["action"].toString();
+        QStringList valid;
+        for (const McpToolAction& a : tool.actions) {
+            if (a.isOffered()) valid << a.name;
+            if (a.name != requested) continue;
+            if (!a.isOffered()) {
+                error = QStringLiteral("%1 action=%2 needs a machine that has it, and the connected machine "
+                                       "does not; nothing was changed.").arg(tool.name, a.name);
+                return {};
+            }
+            for (const QString& key : a.requiredArgs)
+                if (args[key].isUndefined() || args[key].isNull() || args[key] == QJsonValue(QString())) {
+                    error = QStringLiteral("%1 action=%2 requires '%3'; nothing was changed.")
+                                .arg(tool.name, a.name, key);
+                    return {};
+                }
+            return typedArguments(args, tool.inputSchema, error);
+        }
+        error = QStringLiteral("%1 has no action \"%2\"; nothing was changed. Valid actions: %3")
+                    .arg(tool.name, requested, valid.join(QStringLiteral(", ")));
+        return {};
     }
 
     // The arguments as the types the schema declares. Clients send 18 as "18" and a grind of
@@ -499,11 +548,12 @@ private:
                 ok = value.isObject();
                 value = typedArguments(value.toObject(), property, error);
             }
-            if (property.contains("minimum")
-                && !(value.toDouble() >= property["minimum"].toDouble()
-                     && value.toDouble() <= property["maximum"].toDouble()))
-                error = QStringLiteral("'%1' must be from %2 to %3; nothing was changed.")
-                            .arg(it.key()).arg(property["minimum"].toDouble()).arg(property["maximum"].toDouble());
+            const QJsonValue minimum = property["minimum"], maximum = property["maximum"];
+            if (minimum.isDouble() && !(value.toDouble() >= minimum.toDouble()
+                                        && value.toDouble() <= maximum.toDouble(qInf())))
+                error = QStringLiteral("'%1' must be %2; nothing was changed.").arg(it.key(), maximum.isDouble()
+                    ? QStringLiteral("from %1 to %2").arg(minimum.toDouble()).arg(maximum.toDouble())
+                    : QStringLiteral("at least %1").arg(minimum.toDouble()));
             if (const QStringList words = property["enum"].toVariant().toStringList(); ok && !words.isEmpty()) {
                 const qsizetype word = words.indexOf(value.toString(), 0, Qt::CaseInsensitive);
                 if (word < 0)
@@ -558,4 +608,11 @@ private:
 inline QString mcpShotInProgressNote()
 {
     return QStringLiteral("A shot is in progress and keeps its target; the change applies to the next shot.");
+}
+
+// ISO 8601 with the local offset; empty for no time.
+inline QString mcpLocalTime(const QDateTime& time)
+{
+    const QDateTime local = time.toLocalTime();
+    return time.isValid() ? local.toOffsetFromUtc(local.offsetFromUtc()).toString(Qt::ISODate) : QString();
 }

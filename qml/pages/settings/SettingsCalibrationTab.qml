@@ -25,6 +25,12 @@ Item {
             operationError = CalibrationService.errorMessage || TranslationManager.translate("common.operationStartFailed", "The operation could not be started")
     }
 
+    // Halfway to the warning is where the AI tools say to watch it, too.
+    function driftColor(progress: real, normal: color): color {
+        const warn = CalibrationService.snapshot.steamWarnProgress
+        return progress >= warn ? Theme.errorColor : progress >= warn / 2 ? Theme.warningColor : normal
+    }
+
     function displayReason(reason: string): string {
         if (reason === "conflict" || reason === "contextChanged" || reason === "stalePreferences")
             return TranslationManager.translate("settings.calibration.conflict",
@@ -520,14 +526,7 @@ Item {
                             Text {
                                 text: TranslationManager.translate("settings.calibration.steamPressure", "Pressure") +
                                       ": " + CalibrationService.snapshot.steamCurrentPressure.toFixed(1) + " bar"
-                                color: {
-                                    var range = CalibrationService.snapshot.steamPressureThreshold - CalibrationService.snapshot.steamBaselinePressure
-                                    if (range <= 0) return Theme.textColor
-                                    var progress = (CalibrationService.snapshot.steamCurrentPressure - CalibrationService.snapshot.steamBaselinePressure) / range
-                                    if (progress >= 0.6) return Theme.errorColor
-                                    if (progress >= 0.3) return Theme.warningColor
-                                    return Theme.textColor
-                                }
+                                color: calibrationTab.driftColor(CalibrationService.snapshot.steamPressureProgress, Theme.textColor)
                                 font.family: Theme.bodyFont.family
                                 font.pixelSize: Theme.scaled(14)
                                 font.bold: true
@@ -554,23 +553,10 @@ Item {
                             color: Theme.backgroundColor
 
                             Rectangle {
-                                width: {
-                                    var range = CalibrationService.snapshot.steamPressureThreshold - CalibrationService.snapshot.steamBaselinePressure
-                                    if (range <= 0) return 0
-                                    var progress = Math.max(0, Math.min(1,
-                                        (CalibrationService.snapshot.steamCurrentPressure - CalibrationService.snapshot.steamBaselinePressure) / range))
-                                    return parent.width * progress
-                                }
+                                width: parent.width * CalibrationService.snapshot.steamPressureProgress
                                 height: parent.height
                                 radius: Theme.scaled(3)
-                                color: {
-                                    var range = CalibrationService.snapshot.steamPressureThreshold - CalibrationService.snapshot.steamBaselinePressure
-                                    if (range <= 0) return Theme.primaryColor
-                                    var progress = (CalibrationService.snapshot.steamCurrentPressure - CalibrationService.snapshot.steamBaselinePressure) / range
-                                    if (progress >= 0.6) return Theme.errorColor
-                                    if (progress >= 0.3) return Theme.warningColor
-                                    return Theme.primaryColor
-                                }
+                                color: calibrationTab.driftColor(CalibrationService.snapshot.steamPressureProgress, Theme.primaryColor)
                             }
                         }
                     }
@@ -588,14 +574,7 @@ Item {
                             Text {
                                 text: TranslationManager.translate("settings.calibration.steamTemperature", "Temperature") +
                                       ": " + Theme.formatTemperature(CalibrationService.snapshot.steamCurrentTemperature, 0)
-                                color: {
-                                    var range = CalibrationService.snapshot.steamTemperatureThreshold - CalibrationService.snapshot.steamBaselineTemperature
-                                    if (range <= 0) return Theme.textColor
-                                    var progress = (CalibrationService.snapshot.steamCurrentTemperature - CalibrationService.snapshot.steamBaselineTemperature) / range
-                                    if (progress >= 0.6) return Theme.errorColor
-                                    if (progress >= 0.3) return Theme.warningColor
-                                    return Theme.textColor
-                                }
+                                color: calibrationTab.driftColor(CalibrationService.snapshot.steamTemperatureProgress, Theme.textColor)
                                 font.family: Theme.bodyFont.family
                                 font.pixelSize: Theme.scaled(14)
                                 font.bold: true
@@ -622,23 +601,10 @@ Item {
                             color: Theme.backgroundColor
 
                             Rectangle {
-                                width: {
-                                    var range = CalibrationService.snapshot.steamTemperatureThreshold - CalibrationService.snapshot.steamBaselineTemperature
-                                    if (range <= 0) return 0
-                                    var progress = Math.max(0, Math.min(1,
-                                        (CalibrationService.snapshot.steamCurrentTemperature - CalibrationService.snapshot.steamBaselineTemperature) / range))
-                                    return parent.width * progress
-                                }
+                                width: parent.width * CalibrationService.snapshot.steamTemperatureProgress
                                 height: parent.height
                                 radius: Theme.scaled(3)
-                                color: {
-                                    var range = CalibrationService.snapshot.steamTemperatureThreshold - CalibrationService.snapshot.steamBaselineTemperature
-                                    if (range <= 0) return Theme.primaryColor
-                                    var progress = (CalibrationService.snapshot.steamCurrentTemperature - CalibrationService.snapshot.steamBaselineTemperature) / range
-                                    if (progress >= 0.6) return Theme.errorColor
-                                    if (progress >= 0.3) return Theme.warningColor
-                                    return Theme.primaryColor
-                                }
+                                color: calibrationTab.driftColor(CalibrationService.snapshot.steamTemperatureProgress, Theme.primaryColor)
                             }
                         }
                     }

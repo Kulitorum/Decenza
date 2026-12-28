@@ -16,9 +16,13 @@
 
 #include "core/crashhandler.h"
 #include "core/diagnosticlogging.h"
+#include "core/memorymonitor.h"
 #include "mcp/mcplogfilter.h"
+#include "mcp/mcptools.h"
+#include "mocks/mcpcall.h"
 #include "network/webdebuglogger.h"
 #include "remote/systemlogservicesource.h"
+#include "rep_updateservice_source.h"
 
 #ifdef Q_OS_MACOS
 #include <mach-o/ldsyms.h>
@@ -58,6 +62,41 @@ QByteArray threadEntry(quint32 tid, const QByteArray& name, const QList<QByteArr
     return len(16, u(1, tid) + len(2, thread + extra));
 }
 } // namespace pb
+
+struct FakeUpdates final : UpdateStateSimpleSource
+{
+    void refresh() override {}
+    void execute(QString id, QString operation, QVariantMap) override { emit operationCompleted(id, operation, true, {}, {}); }
+    void finish(bool checking)
+    {
+        setSnapshot({{"app", QVariantMap{{"checking", checking}, {"updateAvailable", true}, {"latestVersion", "9.9.9"}}},
+                     {"firmware", QVariantMap{{"state", 0}, {"installedVersion", "1352"}}}});
+    }
+};
+
+// The AI's app tool, reading a log file the test wrote.
+struct AppTool
+{
+    explicit AppTool(const QString& logPath) : logger(logPath)
+    {
+        WebDebugLogger::installForTesting(&logger);
+        McpServices services;
+        services.memoryMonitor = &memory;
+        services.updates = &updates;
+        registerAppTools(&registry, services);
+    }
+    ~AppTool() { WebDebugLogger::installForTesting(nullptr); }
+    QJsonObject call(const QString& action, QJsonObject args = {})
+    {
+        args["action"] = action;
+        return callMcpTool(registry, "app", args);
+    }
+
+    WebDebugLogger logger;
+    MemoryMonitor memory;
+    FakeUpdates updates;
+    McpToolRegistry registry;
+};
 
 // Exercises WebDebugLogger::sessionIndex()'s cache: reused across repeated
 // calls when the persisted file hasn't changed, rebuilt when it has
@@ -1824,6 +1863,78 @@ private slots:
         QVERIFY(QByteArray(out).contains("(not in a loaded image)"));
     }
 #endif
+
+    void appToolReadsTheLogBySession()
+    {
+        writeFile(logPath(),
+            "========== SESSION START: 2026-01-01T09:00:00 ==========\n"
+            "[   0.100] INFO  first session line\n"
+            "[   0.200] WARN  first session warning\n"
+            "========== SESSION START: 2026-01-01T10:00:00 ==========\n"
+            "[   0.100] WARN  retrying\n"
+            "[   0.200] WARN  retrying\n"
+            "[   0.300] INFO  done\n");
+        AppTool f(logPath());
+        QCOMPARE(f.call("log")["totalLines"].toInt(), 7);
+        QCOMPARE(f.call("log_sessions")["sessions"].toArray().size(), 2);
+        // Line numbers are the whole log's, not the session's.
+        const QJsonObject last = f.call("log", {{"session", -1}, {"minLevel", "WARN"}, {"dedupe", true}});
+        QCOMPARE(last["session"]["startedAt"].toString(), QString("2026-01-01T10:00:00"));
+        QCOMPARE(last["lines"].toArray().size(), 1);
+        QCOMPARE(last["lines"][0]["line"].toInt(), 4);
+        QCOMPARE(last["lines"][0]["count"].toInt(), 2);
+        QVERIFY(f.call("log", {{"session", 7}})["error"].toString().contains("holds 2"));
+        QVERIFY(f.call("log", {{"minLevel", "WARNING"}}).contains("error"));
+    }
+
+    void appToolCountsTheLogBySubsystem()
+    {
+        writeFile(logPath(),
+            "========== SESSION START: 2026-01-01T09:00:00 ==========\n"
+            "[   0.100] DEBUG [Zebra] old\n"
+            "========== SESSION START: 2026-01-02T09:00:00 ==========\n"
+            "[   0.100] INFO  [Scale][BLEManager] connecting\n"
+            "[   0.200] DEBUG [Scale][USB Scale] polling started\n"
+            "[   0.300] DEBUG [Aardvark] rare\n"
+            "[   0.400] DEBUG [Zebra] common\n"
+            "[   0.500] DEBUG [Zebra] common\n"
+            "[   0.600] WARN  MqttClient: Connection failed\n");
+        AppTool f(logPath());
+        const auto rows = [](std::initializer_list<std::pair<const char*, int>> expected) {
+            QJsonArray out;
+            for (const auto& [filter, lines] : expected)
+                out.append(QJsonObject{{"filter", filter}, {"lines", lines}});
+            return out;
+        };
+        // Most lines first, and each filter can be given back to log.
+        const QJsonObject census = f.call("log_census", {{"session", -1}});
+        QCOMPARE(census["registeredMarkers"].toArray(), rows({{"[Scale]", 2}}));
+        QCOMPARE(census["unregisteredBracketPrefixes"].toArray(), rows({{"[Zebra]", 2}, {"[Aardvark]", 1}}));
+        QCOMPARE(census["classPrefixes"].toArray(), rows({{"MqttClient:", 1}}));
+        QVERIFY(!census.contains("emptyBecause"));
+        QCOMPARE(f.call("log_census")["unregisteredBracketPrefixes"].toArray(), rows({{"[Zebra]", 3}, {"[Aardvark]", 1}}));
+    }
+
+    // Zeros would read as a quiet log when nothing was read at all.
+    void appToolSaysWhyALogIsEmpty()
+    {
+        const QString missing = m_dir.filePath("never-written.log");
+        AppTool f(missing);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("failed to open persisted log for reading"));
+        QVERIFY(f.call("log_census")["emptyBecause"].toString().contains(missing));
+    }
+
+    void appToolAnswersAnUpdateCheckWhenItEnds()
+    {
+        writeFile(logPath(), {});
+        AppTool f(logPath());
+        f.updates.finish(true);
+        QTimer::singleShot(0, &f.updates, [&] { f.updates.finish(false); });
+        const QJsonObject reply = f.call("check_updates");
+        QCOMPARE(reply["app"]["latestVersion"].toString(), QString("9.9.9"));
+        QCOMPARE(reply["machineFirmware"]["installedVersion"].toString(), QString("1352"));
+        QVERIFY(f.call("open_files").contains("supported"));
+    }
 };
 
 QTEST_GUILESS_MAIN(tst_WebDebugLogger)

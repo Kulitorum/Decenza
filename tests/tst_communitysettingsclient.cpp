@@ -445,7 +445,7 @@ void TstCommunitySettingsClient::fetchShotProfile_successParsesTempTitleAndAuth(
     const QVariantMap r = ready.at(0).at(1).toMap();
     QVERIFY(std::abs(r.value("temperatureC").toDouble() - 91.5) < 1e-6);
     QCOMPARE(r.value("title").toString(), QStringLiteral("Test Profile"));
-    QVERIFY(r.value("profileJson").toString().contains(QStringLiteral("espresso_temperature")));
+    QVERIFY(r.value("profileJson").toString().contains(QStringLiteral("\"steps\"")));
     QVERIFY(!server.requests().first().contains(QStringLiteral("authorization"), Qt::CaseInsensitive));
 
     // Connected → Basic header present on the profile fetch too.

@@ -1,701 +1,369 @@
-#include "mcpserver.h"
-#include "mcptoolregistry.h"
-#include "mcplogging.h"
-#include "mcptools_shots_helpers.h"
+// MCP tool for shots: the history screen's search, edits, uploads and comparison.
+
+#include "mcpdrinkblocks.h"
 #include "mcplogfilter.h"
-#include "mcpworker.h"
-#include "../history/bagjoin.h"
+#include "mcplogging.h"
+#include "mcptoolregistry.h"
+#include "mcptools.h"
+#include "mcptools_shots_helpers.h"
+#include "../ai/shotsummarizer.h"
+#include "../history/bagid.h"
 #include "../history/shotcomparison.h"
 #include "../history/shothistorystorage.h"
-#include "../ai/shotsummarizer.h"
-#include "../core/dbutils.h"
+#include "../history/shotprojection.h"
+#include "../network/shotpayloadhelpers.h"
+#include "rep_historyservice_source.h"
+#include "rep_settingspreferencesservice_source.h"
+#include "rep_shotreviewactions_source.h"
 
-#include <QDateTime>
-#include <algorithm>
-#include <QJsonObject>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QSqlDatabase>
-#include <QSqlQuery>
-#include <QSqlError>
-#include <QCoreApplication>
 
-// `gates` thresholds (e.g. chokedFlowMaxMlPerSec) invite the LLM to treat them as dialing parameters.
-static void stripDetectorInternals(QJsonObject& obj)
+namespace {
+
+// An argument, and its name in the history service.
+struct Name {
+    const char* argument;
+    const char* key;
+    QJsonObject schema;
+};
+
+const QVector<Name>& filters()
 {
-    if (!obj.contains("detectorResults"))
-        return;
-    QJsonObject detectorResults = obj.value("detectorResults").toObject();
-    static const char* detectorKeys[] = {
-        "grind", "channeling", "flowTrend", "preinfusion"
+    const QJsonObject number{{"type", "number"}}, flag{{"type", "boolean"}};
+    static const QVector<Name> all{
+        {"search", "searchText", {{"type", "string"}, {"description", "list: words in the notes, bean, profile, grinder or recipe name"}}},
+        {"profileName", "profileName", {{"type", "string"}, {"description", "list: the exact profile title"}}},
+        {"beanBrand", "beanBrand", {{"type", "string"}, {"description", "list: the roaster, exactly"}}},
+        {"beanType", "beanType", {{"type", "string"}, {"description", "list: the coffee, exactly"}}},
+        {"bagSearch", "bagTerm", {{"type", "string"}, {"description", "list: words of a bag's coffee, roaster or roast date (2026-07)"}}},
+        {"roastLevel", "roastLevel", {{"type", "string"}}},
+        {"grinderBrand", "grinderBrand", {{"type", "string"}}},
+        {"grinderModel", "grinderModel", {{"type", "string"}}},
+        {"recipeId", "recipeId", {{"type", "integer"}}},
+        {"recipeName", "recipeName", {{"type", "string"}, {"description", "list: part of the recipe's name"}}},
+        {"minEnjoyment", "minEnjoyment", {{"type", "integer"}, {"description", "list: 1 = only rated shots"}}},
+        {"maxEnjoyment", "maxEnjoyment", {{"type", "integer"}}},
+        {"minDoseG", "minDose", number}, {"maxDoseG", "maxDose", number},
+        {"minYieldG", "minYield", number}, {"maxYieldG", "maxYield", number},
+        {"minDurationSec", "minDuration", number}, {"maxDurationSec", "maxDuration", number},
+        {"minTdsPct", "minTds", {{"type", "number"}, {"description", "list: 0.1 = only shots with a refractometer reading"}}},
+        {"maxTdsPct", "maxTds", number},
+        {"minEyPct", "minEy", number}, {"maxEyPct", "maxEy", number},
+        {"onlyWithNotes", "onlyWithNotes", flag},
+        {"onlyOnVisualizer", "onlyWithVisualizer", flag},
+        {"onlyChanneling", "filterChanneling", flag},
+        {"onlyGrindIssue", "filterGrindIssue", flag},
+        {"onlySkippedFirstStep", "filterSkipFirstFrame", flag},
+        {"onlyPourTruncated", "filterPourTruncated", flag},
     };
-    for (const char* key : detectorKeys) {
-        const QString k = QString::fromLatin1(key);
-        if (!detectorResults.contains(k))
-            continue;
-        QJsonObject d = detectorResults.value(k).toObject();
-        d.remove(QStringLiteral("gates"));
-        detectorResults[k] = d;
-    }
-    obj["detectorResults"] = detectorResults;
+    return all;
 }
 
-using McpShotsHelpers::reshapeDetectorEnvelopes;
-using McpShotsHelpers::stripTimeSeriesFields;
-
-// Unknown values fall back to summary rather than the 200K-char firehose.
-static bool wantsFullDetail(const QJsonObject& args)
+const QVector<Name>& edits()
 {
-    return args.value("detail").toString() == QStringLiteral("full");
-}
-
-// So MCP consumers can tell unrated/unmeasured shots from a deliberate zero,
-// as the QML display's "-" does.
-static void nullifyUnratedFields(QJsonObject& obj)
-{
-    static const char* ratingFields[] = {
-        "enjoyment0to100", "drinkTdsPct", "drinkTdsTempC", "drinkEyPct"
+    static const QVector<Name> all{
+        {"enjoyment0to100", "enjoyment", {{"type", "integer"}, {"minimum", 0}, {"maximum", 100}, {"description", "update: the rating; 0 = unrated"}}},
+        {"notes", "espressoNotes", {{"type", "string"}, {"description", "update: tasting notes"}}},
+        {"tasteBalance", "tasteBalance", {{"type", "string"},
+            {"enum", QJsonArray::fromStringList(QStringList{QString()} + ShotHistoryStorage::tasteBalanceValues())},
+            {"description", "update: empty clears it"}}},
+        {"tasteBody", "tasteBody", {{"type", "string"},
+            {"enum", QJsonArray::fromStringList(QStringList{QString()} + ShotHistoryStorage::tasteBodyValues())},
+            {"description", "update: empty clears it"}}},
+        {"doseG", "doseWeight", {{"type", "number"}, {"minimum", 0}}},
+        {"yieldG", "finalWeight", {{"type", "number"}, {"minimum", 0}}},
+        {"rpm", "rpm", {{"type", "integer"}, {"minimum", 0}, {"description", "update: the grinder's motor speed"}}},
+        {"barista", "barista", {{"type", "string"}}},
+        {"beverageType", "beverageType", {{"type", "string"}, {"description", "update: e.g. espresso; Visualizer does not get it"}}},
+        {"drinkTdsPct", "drinkTds", {{"type", "number"}, {"minimum", 0}}},
+        {"drinkEyPct", "drinkEy", {{"type", "number"}, {"minimum", 0}}},
+        // Both a filter and an edit.
+        {"grinderSetting", "grinderSetting", {{"type", "string"}, {"description", "list: exactly this grind. update: the grind the shot used"}}},
+        {"equipmentId", "equipmentId", {{"type", "integer"}, {"description", "list: this package's shots. update: the package it used; 0 clears"}}},
+        {"bagId", "bagId", {{"type", "integer"}, {"description", "list: this bag's shots. update: the bag it used, with its bean; 0 clears"}}},
     };
-    for (const char* key : ratingFields) {
-        const QString k = QString::fromLatin1(key);
-        if (!obj.contains(k))
-            continue;
-        const double v = obj.value(k).toDouble();
-        if (v <= 0.0)
-            obj[k] = QJsonValue(QJsonValue::Null);
+    return all;
+}
+
+QVariantMap valuesFor(const QVector<Name>& names, const QJsonObject& args)
+{
+    QVariantMap values;
+    for (const Name& name : names)
+        if (const QLatin1String argument(name.argument); args.contains(argument))
+            values.insert(QLatin1String(name.key), args[argument].toVariant());
+    return values;
+}
+
+QString failureText(const QString& reason)
+{
+    static const QHash<QString, QString> kTexts{
+        {"unavailable", "The shot history is not ready"},
+        {"notFound", "There is no such shot"},
+        {"invalidFields", "One of those values was not accepted"},
+        {"writeFailed", "Not saved: there is no such shot, or the history could not be written"},
+        {"tooLarge", "That is too much for one reply; ask for fewer shots"}};
+    return kTexts.value(reason, reason);
+}
+
+void historyRequest(HistoryStateSource* history, const std::function<void(const QString&)>& send,
+                    const McpRespond& respond, const std::function<void(const QVariantMap&)>& done)
+{
+    mcpCallService(history, &HistoryStateSource::operationCompleted, send,
+        [=](const QString&, bool success, const QVariantMap& result, const QString& reason) {
+            if (success) done(result);
+            else respond({{"error", failureText(reason)}});
+        });
+}
+
+void withShot(HistoryStateSource* history, qint64 shotId, const McpRespond& respond,
+              const std::function<void(const QVariantMap&)>& done)
+{
+    historyRequest(history, [=](const QString& id) { history->requestShot(id, shotId); }, respond,
+                   [=](const QVariantMap& result) { done(result.value("shot").toMap()); });
+}
+
+QJsonObject shotDetail(const QVariantMap& shot, bool full)
+{
+    QJsonObject o = QJsonObject::fromVariantMap(shot);
+    if (!full)
+        McpShotsHelpers::stripTimeSeriesFields(o);
+    McpShotsHelpers::reshapeDetectorEnvelopes(o);
+    o["drinkTdsTempC"] = McpShotsHelpers::measured(o["drinkTdsTempC"].toDouble());
+    // What a list row has, get has under the same names.
+    for (const char* key : {"timestampIso", "dateTime", "doseWeightG", "finalWeightG", "espressoNotes", "targetWeightG"})
+        o.remove(QLatin1String(key));
+    const QJsonObject row = McpShotsHelpers::shotRow(shot);
+    for (auto it = row.begin(); it != row.end(); ++it)
+        o[it.key()] = it.value();
+    McpDrinkBlocks::addTo(o, o.take("steamJson").toString(), o.take("hotWaterJson").toString());
+    // An AI cannot reliably read JSON inside a JSON string.
+    if (const QString blob = o.take("beanBaseJson").toString(); !blob.isEmpty()) {
+        const QJsonObject beanBase = QJsonDocument::fromJson(blob.toUtf8()).object();
+        if (beanBase.isEmpty())
+            MCP_WARN_TAGGED("shot", QStringLiteral("corrupt beanBaseJson on shot %1").arg(shot.value("id").toLongLong()));
+        else
+            o["beanBase"] = beanBase;
     }
+    // The advisor reads the same block, described once by the shared prompt.
+    if (const QJsonValue portal = o.take("portalAnalysis"); portal.isObject())
+        o["portal"] = ShotSummarizer::buildPortalBlock(portal.toObject().toVariantMap());
+    return o;
 }
 
-// LLMs cannot reliably read a double-encoded JSON string.
-static void reshapeBeanBase(QJsonObject& obj)
+void answerShot(HistoryStateSource* history, const QJsonObject& args, const McpRespond& respond)
 {
-    if (!obj.contains("beanBaseJson"))
+    withShot(history, args["shotId"].toInteger(), respond, [=](const QVariantMap& shot) {
+        QJsonObject o = shotDetail(shot, args["detail"].toString() == "full");
+        o["_resourceLinks"] = QJsonArray{
+            McpShotsHelpers::shotLink(shot.value("id").toLongLong(), shot.value("profileName").toString())};
+        respond(o);
+    });
+}
+
+void listShots(HistoryStateSource* history, const QJsonObject& args, const McpRespond& respond)
+{
+    QVariantMap filter = valuesFor(filters() + edits(), args);
+    for (const auto& [argument, key] : {std::pair{"after", "dateFrom"}, std::pair{"before", "dateTo"}}) {
+        if (!args.contains(QLatin1String(argument)))
+            continue;
+        const QDateTime time = QDateTime::fromString(args[QLatin1String(argument)].toString(), Qt::ISODate);
+        if (!time.isValid()) {
+            respond({{"error", QStringLiteral("%1 is not an ISO time, such as 2026-03-15T00:00:00").arg(QLatin1String(argument))}});
+            return;
+        }
+        filter.insert(QLatin1String(key), time.toSecsSinceEpoch());
+    }
+    if (args.contains("sortBy"))
+        filter.insert("sortField", args["sortBy"].toString());
+    if (args["oldestOrLowestFirst"].toBool())
+        filter.insert("sortDirection", "ASC");
+    const int offset = qMax(0, args["offset"].toInt()), limit = qBound(1, args["limit"].toInt(20), 100);
+    mcpCallService(history, &HistoryStateSource::pageReady,
+        [=](const QString& id) { history->requestPage(id, filter, offset, limit); },
+        [=](int, const QVariantList& rows, int total, const QString& reason) {
+            if (!reason.isEmpty()) {
+                respond({{"error", failureText(reason)}});
+                return;
+            }
+            QJsonArray shots, links;
+            for (const QVariant& row : rows) {
+                const QVariantMap shot = row.toMap();
+                shots.append(McpShotsHelpers::shotRow(shot));
+                links.append(McpShotsHelpers::shotLink(shot.value("id").toLongLong(), shot.value("profileName").toString()));
+            }
+            const qsizetype next = offset + rows.size();
+            respond({{"currentDateTime", mcpLocalTime(QDateTime::currentDateTime())}, {"shots", shots},
+                     {"count", rows.size()}, {"total", total}, {"offset", offset},
+                     {"nextOffset", next < total ? QJsonValue(next) : QJsonValue()}, {"_resourceLinks", links}});
+        });
+}
+
+// Loads one shot after another, then compares each with the oldest.
+void compareShots(HistoryStateSource* history, QJsonArray ids, const std::shared_ptr<QVariantList>& shots,
+                  bool full, const McpRespond& respond)
+{
+    if (!ids.isEmpty()) {
+        const qint64 shotId = ids.takeAt(0).toInteger();
+        withShot(history, shotId, [=](const QJsonObject&) {
+            respond({{"error", QStringLiteral("Shot id %1 could not be read").arg(shotId)}});
+        }, [=](const QVariantMap& shot) {
+            shots->append(shot);
+            compareShots(history, ids, shots, full, respond);
+        });
         return;
-    const QString raw = obj.take("beanBaseJson").toString();
-    const QJsonDocument doc = QJsonDocument::fromJson(raw.toUtf8());
-    if (doc.isObject() && !doc.object().isEmpty())
-        obj["beanBase"] = doc.object();
-    else if (!raw.isEmpty())
-        // Corruption tripwire — sparse-emit makes a bad blob look "unlinked"
-        // at every consumer; leave one trace.
-        MCP_WARN_TAGGED("shots", QStringLiteral("corrupt beanBaseJson on shot %1")
-                                    .arg(obj.value("id").toVariant().toString()));
+    }
+    QList<ShotProjection> projections;
+    QJsonArray rows;
+    QSet<QString> profiles;
+    for (const QVariant& shot : std::as_const(*shots)) {
+        projections.append(ShotProjection::fromVariantMap(shot.toMap()));
+        rows.append(shotDetail(shot.toMap(), full));
+        profiles.insert(projections.last().profileName + projections.last().profileNotes);
+    }
+    std::stable_sort(projections.begin(), projections.end(),
+                     [](const ShotProjection& a, const ShotProjection& b) { return a.timestamp < b.timestamp; });
+    QJsonObject reply{{"comparison", ShotComparison::compare(projections, 0)}, {"count", rows.size()}};
+    if (profiles.size() == 1) {
+        QJsonObject shared;
+        for (const char* key : {"profileName", "profileKbId", "profileNotes"})
+            shared[QLatin1String(key)] = rows.first()[QLatin1String(key)];
+        for (QJsonValueRef row : rows) {
+            QJsonObject shot = row.toObject();
+            shot.remove("profileNotes");
+            shot.remove("profileKbId");
+            row = shot;
+        }
+        reply["sharedProfile"] = shared;
+    }
+    reply["shots"] = rows;
+    respond(reply);
 }
 
-// MCP and the in-app advisor read PORTAL data in one format, described once by the shared prompt.
-static void reshapePortal(QJsonObject& obj)
+void uploadShot(const McpServices& services, qint64 shotId, const McpRespond& respond)
 {
-    const QJsonValue raw = obj.take(QStringLiteral("portalAnalysis"));
-    if (raw.isObject())
-        obj[QStringLiteral("portal")] = ShotSummarizer::buildPortalBlock(raw.toObject().toVariantMap());
+    ShotReviewActionStateSource* review = services.shotReview;
+    QJsonArray destinations;
+    if (review->visualizerActive()) destinations.append("visualizer");
+    if (review->decentActive()) destinations.append("decent");
+    if (destinations.isEmpty()) {
+        respond({{"error", "No upload destination is switched on and connected"}});
+        return;
+    }
+    withShot(services.history, shotId, respond, [=](const QVariantMap& shot) {
+        const double minDurationSec = services.preferences->preferences().value("upload.minDuration").toDouble();
+        // One already uploaded is updated, whatever it is.
+        if (!shot.value("hasVisualizerUpload").toBool()) {
+            const UploadIneligible why = uploadIneligibility(ShotProjection::fromVariantMap(shot), minDurationSec);
+            if (why != UploadIneligible::None) {
+                respond({{"error", why == UploadIneligible::Maintenance
+                    ? QStringLiteral("Not uploaded: it is a cleaning or descaling run")
+                    : QStringLiteral("Not uploaded: it is shorter than uploadMinDurationSec (%1 s)").arg(minDurationSec)}});
+                return;
+            }
+        }
+        mcpCallService(review, &ShotReviewActionStateSource::actionCompleted,
+            [=](const QString& id) { review->execute(id, "upload", {{"shotId", shotId}}); },
+            [=](const QString&, bool success, const QVariantMap&, const QString& reason) {
+                if (success)
+                    respond({{"success", true}, {"destinations", destinations},
+                             {"message", "Upload started; get shows visualizerId once it is there"}});
+                else
+                    respond({{"error", reason}});
+            });
+    });
 }
 
-void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistory)
+McpToolAction shotAction(const QString& name, const QString& category, const QString& argument,
+                         const std::function<void(const QJsonObject&, const McpRespond&)>& run)
 {
-    registry->registerAsyncTool(
-        "shots_list",
-        "List recent shots with optional filters. Returns summary data (no time-series).",
-        QJsonObject{
-            {"type", "object"},
-            {"properties", QJsonObject{
-                {"limit", QJsonObject{{"type", "integer"}, {"description", "Max shots to return (default 20, max 100)"}}},
-                {"offset", QJsonObject{{"type", "integer"}, {"description", "Offset for pagination"}}},
-                {"profileName", QJsonObject{{"type", "string"}, {"description", "Filter by profile name (substring match)"}}},
-                {"beanBrand", QJsonObject{{"type", "string"}, {"description", "Filter by bean brand"}}},
-                {"minEnjoyment", QJsonObject{{"type", "integer"}, {"description", "Minimum enjoyment rating (1-100, 0 or omit means no filter)"}}},
-                {"hasRating", QJsonObject{{"type", "boolean"}, {"description", "Only shots with an enjoyment score (>0). Composable with other filters; equivalent to minEnjoyment: 1."}}},
-                {"hasNotes", QJsonObject{{"type", "boolean"}, {"description", "Only shots with non-empty espresso notes."}}},
-                {"hasTds", QJsonObject{{"type", "boolean"}, {"description", "Only shots with a refractometer reading (drinkTdsPct > 0)."}}},
-                {"after", QJsonObject{{"type", "string"}, {"description", "Only shots after this ISO timestamp (e.g. 2026-03-15T00:00:00)"}}},
-                {"before", QJsonObject{{"type", "string"}, {"description", "Only shots before this ISO timestamp (e.g. 2026-03-21T23:59:59)"}}}
-            }}
-        },
-        [shotHistory](const QJsonObject& args, std::function<void(QJsonObject)> respond) {
-            if (!shotHistory || !shotHistory->isReady()) {
-                respond(QJsonObject{{"error", "Shot history not available"}});
+    return McpRegistryHelpers::asyncAction(name, category, run).needs({argument});
+}
+
+} // namespace
+
+void registerShotTools(McpToolRegistry* registry, const McpServices& services)
+{
+    HistoryStateSource* history = services.history;
+    QJsonObject properties = McpLogFilter::pageProperties();
+    for (const Name& name : filters() + edits())
+        properties.insert(QLatin1String(name.argument), name.schema);
+    const QJsonObject own{
+        {"shotId", QJsonObject{{"type", "integer"}, {"description", "Shot id from list"}}},
+        {"shotIds", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "integer"}}},
+            {"description", "compare: 2 to 10 shot ids"}}},
+        {"detail", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"summary", "full"}},
+            {"description", "get, compare: full adds every curve, the debug log and the profile, about 85K characters a shot"}}},
+        {"after", QJsonObject{{"type", "string"}, {"description", "list: from this ISO time, e.g. 2026-03-15T00:00:00"}}},
+        {"before", QJsonObject{{"type", "string"}, {"description", "list: up to this ISO time"}}},
+        {"sortBy", QJsonObject{{"type", "string"},
+            {"enum", QJsonArray{"timestamp", "profile_name", "bean_brand", "bean_type", "enjoyment", "ratio",
+                                "duration_seconds", "dose_weight", "final_weight"}},
+            {"description", "list: default timestamp, newest first"}}},
+        {"oldestOrLowestFirst", QJsonObject{{"type", "boolean"}, {"description", "list: reverses the order"}}}};
+    for (auto it = own.begin(); it != own.end(); ++it)
+        properties.insert(it.key(), it.value());
+
+    const QVector<McpToolAction> shotActions{
+        McpRegistryHelpers::asyncAction("list", "read", [history](const QJsonObject& args, McpRespond respond) {
+            listShots(history, args, respond);
+        }),
+        shotAction("get", "read", "shotId", [history](const QJsonObject& args, const McpRespond& respond) {
+            answerShot(history, args, respond);
+        }),
+        shotAction("compare", "read", "shotIds", [history](const QJsonObject& args, const McpRespond& respond) {
+            const QJsonArray ids = args["shotIds"].toArray();
+            if (ids.size() < 2 || ids.size() > 10) {
+                respond({{"error", "Compare 2 to 10 shots"}});
                 return;
             }
-
-            auto now = QDateTime::currentDateTime();
-            QString currentDateTime = now.toOffsetFromUtc(now.offsetFromUtc()).toString(Qt::ISODate);
-
-            int limit = qBound(1, args["limit"].toInt(20), 100);
-            int offset = qMax(0, args["offset"].toInt(0));
-            QString profileFilter = args["profileName"].toString();
-            QString beanFilter = args["beanBrand"].toString();
-            int minEnjoyment = args["minEnjoyment"].toInt(-1);
-            const bool hasRating = args.value("hasRating").toBool();
-            const bool hasNotes = args.value("hasNotes").toBool();
-            const bool hasTds = args.value("hasTds").toBool();
-            qint64 afterEpoch = 0, beforeEpoch = 0;
-            if (args.contains("after")) {
-                QDateTime dt = QDateTime::fromString(args["after"].toString(), Qt::ISODate);
-                if (dt.isValid()) afterEpoch = dt.toSecsSinceEpoch();
-            }
-            if (args.contains("before")) {
-                QDateTime dt = QDateTime::fromString(args["before"].toString(), Qt::ISODate);
-                if (dt.isValid()) beforeEpoch = dt.toSecsSinceEpoch();
-            }
-
-            const QString dbPath = shotHistory->databasePath();
-
-            mcpRespondFromWorker(
-                [dbPath, limit, offset, profileFilter, beanFilter,
-                 minEnjoyment, hasRating, hasNotes, hasTds,
-                 afterEpoch, beforeEpoch, currentDateTime]() -> QJsonObject {
-                QJsonObject result;
-                QJsonArray shots;
-                qint64 totalCount = 0;
-
-                if (!withTempDb(dbPath, "mcp_shots_list", [&](QSqlDatabase& db) {
-                    // Grinder model resolves through equipment_id (migration 23,
-                    // add-equipment-packages task 4.1); recipe identity through
-                    // s.recipe_id, live (history-recipe-identity). A shot-linked
-                    // recipe can only be archived, never deleted.
-                    // EVERY shots column is qualified `s.`: joining `recipes` makes
-                    // ten names ambiguous and SQLite rejects the whole statement.
-                    QString sql = QStringLiteral(
-                                  "SELECT s.id, s.timestamp, s.profile_name, s.dose_weight, s.final_weight, "
-                                  "s.duration_seconds, s.enjoyment, "
-                                  "s.grinder_setting, s.rpm, eg.model AS grinder_model, "
-                                  "s.espresso_notes, %1, s.yield_override, s.profile_json, "
-                                  "s.stopped_by, s.recipe_id, r.name AS recipe_name "
-                                  "FROM shots s %2 "
-                                  "LEFT JOIN equipment_items eg ON eg.package_id = s.equipment_id AND eg.kind = 'grinder' "
-                                  "LEFT JOIN recipes r ON r.id = s.recipe_id "
-                                  "WHERE 1=1 ")
-                        .arg(BagJoin::selectList({BagJoin::Field::Roaster, BagJoin::Field::Coffee}),
-                             BagJoin::joins());
-                    // Aliased `s` too, so the shared WHERE fragments have one spelling.
-                    QString countSql = QStringLiteral("SELECT COUNT(*) FROM shots s %1 WHERE 1=1 ").arg(BagJoin::joins());
-
-                    if (!profileFilter.isEmpty()) {
-                        sql += " AND s.profile_name LIKE :profileFilter";
-                        countSql += " AND s.profile_name LIKE :profileFilter";
-                    }
-                    if (!beanFilter.isEmpty()) {
-                        const QString beanFilterSql =
-                            QStringLiteral(" AND %1 LIKE :beanFilter").arg(BagJoin::col(BagJoin::Field::Roaster));
-                        sql += beanFilterSql;
-                        countSql += beanFilterSql;
-                    }
-                    if (minEnjoyment > 0) {
-                        sql += " AND s.enjoyment >= :minEnjoyment";
-                        countSql += " AND s.enjoyment >= :minEnjoyment";
-                    }
-                    if (hasRating) {
-                        sql += " AND s.enjoyment > 0";
-                        countSql += " AND s.enjoyment > 0";
-                    }
-                    if (hasNotes) {
-                        sql += " AND TRIM(COALESCE(s.espresso_notes, '')) <> ''";
-                        countSql += " AND TRIM(COALESCE(s.espresso_notes, '')) <> ''";
-                    }
-                    if (hasTds) {
-                        sql += " AND s.drink_tds > 0";
-                        countSql += " AND s.drink_tds > 0";
-                    }
-                    if (afterEpoch > 0) {
-                        sql += " AND s.timestamp >= :after";
-                        countSql += " AND s.timestamp >= :after";
-                    }
-                    if (beforeEpoch > 0) {
-                        sql += " AND s.timestamp <= :before";
-                        countSql += " AND s.timestamp <= :before";
-                    }
-                    sql += " ORDER BY s.timestamp DESC LIMIT " + QString::number(limit) + " OFFSET " + QString::number(offset);
-
-                    QSqlQuery query(db);
-                    // exec() after a failed prepare clears lastError and reports
-                    // "Parameter count mismatch" instead of the real error
-                    // (qsqlquery.cpp clears it before delegating; qsql_sqlite.cpp
-                    // clears it again), so exec() is skipped.
-                    const bool prepared = query.prepare(sql);
-                    if (!prepared)
-                        MCP_WARN_TAGGED("shots_list", QStringLiteral("prepare failed - %1").arg(query.lastError().text()));
-                    if (!profileFilter.isEmpty())
-                        query.bindValue(":profileFilter", "%" + profileFilter + "%");
-                    if (!beanFilter.isEmpty())
-                        query.bindValue(":beanFilter", "%" + beanFilter + "%");
-                    if (minEnjoyment > 0)
-                        query.bindValue(":minEnjoyment", minEnjoyment);
-                    if (afterEpoch > 0)
-                        query.bindValue(":after", afterEpoch);
-                    if (beforeEpoch > 0)
-                        query.bindValue(":before", beforeEpoch);
-
-                    if (prepared && query.exec()) {
-                        while (query.next()) {
-                            QJsonObject shot;
-                            shot["id"] = query.value("id").toLongLong();
-                            auto dt = QDateTime::fromSecsSinceEpoch(query.value("timestamp").toLongLong());
-                            shot["timestamp"] = dt.toOffsetFromUtc(dt.offsetFromUtc()).toString(Qt::ISODate);
-                            shot["profileName"] = query.value("profile_name").toString();
-                            shot["doseG"] = query.value("dose_weight").toDouble();
-                            shot["yieldG"] = query.value("final_weight").toDouble();
-                            shot["durationSec"] = query.value("duration_seconds").toDouble();
-                            const int enjoyment = query.value("enjoyment").toInt();
-                            shot["enjoyment0to100"] = enjoyment > 0 ? QJsonValue(enjoyment) : QJsonValue(QJsonValue::Null);
-                            shot["grinderSetting"] = query.value("grinder_setting").toString();
-                            const qint64 rpm = query.value("rpm").toLongLong();
-                            if (rpm > 0)
-                                shot["rpm"] = rpm;
-                            shot["grinderModel"] = query.value("grinder_model").toString();
-                            // Sparse, both or neither: presence alone answers "was
-                            // this a recipe drink?", and an LLM renders an empty
-                            // name literally.
-                            const qint64 recipeId = query.value("recipe_id").toLongLong();
-                            const QString recipeName = query.value("recipe_name").toString();
-                            if (recipeId > 0 && !recipeName.isEmpty()) {
-                                shot["recipeId"] = recipeId;
-                                shot["recipeName"] = recipeName;
-                            }
-                            shot["notes"] = query.value("espresso_notes").toString();
-                            shot["beanBrand"] = BagJoin::value(query, BagJoin::Field::Roaster);
-                            shot["beanType"] = BagJoin::value(query, BagJoin::Field::Coffee);
-                            // #1161: why the shot ended. Sparse-emit the
-                            // meaningful values; omit "profileEnd"/"" (the
-                            // AI falls back to yield-vs-targetWeightG).
-                            {
-                                const QString sb = query.value("stopped_by").toString();
-                                if (sb == QStringLiteral("manual")
-                                    || sb == QStringLiteral("weight")
-                                    || sb == QStringLiteral("volume"))
-                                    shot["stoppedBy"] = sb;
-                            }
-                            double targetWeight = query.value("yield_override").toDouble();
-                            if (targetWeight > 0) {
-                                shot["targetWeightG"] = targetWeight;
-                            } else {
-                                QString profileJson = query.value("profile_json").toString();
-                                if (!profileJson.isEmpty()) {
-                                    QJsonObject profileObj = QJsonDocument::fromJson(profileJson.toUtf8()).object();
-                                    QJsonValue tw = profileObj["target_weight"];
-                                    double twVal = tw.isString() ? tw.toString().toDouble() : tw.toDouble();
-                                    if (twVal > 0)
-                                        shot["targetWeightG"] = twVal;
-                                }
-                            }
-                            shots.append(shot);
-                        }
-                    } else {
-                        // Unreported, a broken query answers `shots: []` beside a
-                        // non-zero `total`: the count query does not join.
-                        const QString why = prepared ? query.lastError().text()
-                                                     : QStringLiteral("statement did not prepare");
-                        MCP_WARN_TAGGED("shots_list", QStringLiteral("query failed - %1").arg(why));
-                        result["error"] = QStringLiteral("Shot list query failed: ") + why;
-                    }
-
-                    QSqlQuery countQuery(db);
-                    if (!countQuery.prepare(countSql))
-                        MCP_WARN_TAGGED("shots_list",
-                                        QStringLiteral("count prepare failed - %1")
-                                            .arg(countQuery.lastError().text()));
-                    if (!profileFilter.isEmpty())
-                        countQuery.bindValue(":profileFilter", "%" + profileFilter + "%");
-                    if (!beanFilter.isEmpty())
-                        countQuery.bindValue(":beanFilter", "%" + beanFilter + "%");
-                    if (minEnjoyment > 0)
-                        countQuery.bindValue(":minEnjoyment", minEnjoyment);
-                    if (afterEpoch > 0)
-                        countQuery.bindValue(":after", afterEpoch);
-                    if (beforeEpoch > 0)
-                        countQuery.bindValue(":before", beforeEpoch);
-                    // Swallowed, totalCount stays 0 and a paginating client gets a
-                    // truncated result set with no error.
-                    if (!countQuery.exec()) {
-                        MCP_WARN_TAGGED("shots_list",
-                                        QStringLiteral("count query failed - %1")
-                                            .arg(countQuery.lastError().text()));
-                        if (!result.contains("error"))
-                            result["error"] = QStringLiteral("Shot count query failed: ")
-                                              + countQuery.lastError().text();
-                    } else if (countQuery.next()) {
-                        totalCount = countQuery.value(0).toLongLong();
-                    }
-                })) {
-                    result["error"] = "Failed to open shot database";
+            compareShots(history, ids, std::make_shared<QVariantList>(), args["detail"].toString() == "full", respond);
+        }),
+        shotAction("debug_log", "read", "shotId", [history](const QJsonObject& args, const McpRespond& respond) {
+            withShot(history, args["shotId"].toInteger(), respond, [=](const QVariantMap& shot) {
+                const QString log = shot.value("debugLog").toString();
+                if (log.isEmpty())
+                    respond({{"error", "That shot has no debug log"}});
+                else
+                    respond(McpLogFilter::pageJson(log.split('\n'), 0, args));
+            });
+        }),
+        shotAction("update", "control", "shotId", [history](const QJsonObject& args, const McpRespond& respond) {
+            // Ignored, one of these would read as a change that was made.
+            for (const Name& filter : filters())
+                if (args.contains(QLatin1String(filter.argument))) {
+                    respond({{"error", QStringLiteral("Nothing was changed: %1 only filters a list. A shot's bean is "
+                                                      "set by bagId and its grinder by equipmentId").arg(filter.argument)}});
+                    return;
                 }
-
-                if (!result.contains("error")) {
-                    result["currentDateTime"] = currentDateTime;
-                    result["shots"] = shots;
-                    result["count"] = shots.size();
-                    result["total"] = totalCount;
-                    result["offset"] = offset;
-                    const qint64 returned = shots.size();
-                    const bool hasMore = (static_cast<qint64>(offset) + returned) < totalCount;
-                    result["hasMore"] = hasMore;
-                    result["nextOffset"] = hasMore
-                        ? QJsonValue(static_cast<qint64>(offset) + returned)
-                        : QJsonValue(QJsonValue::Null);
-
-                    // MCP 2025-06-18 resource_link per shot, so subscribing
-                    // clients can correlate it with future resource updates.
-                    QJsonArray links;
-                    for (const QJsonValue& v : std::as_const(shots)) {
-                        const QJsonObject s = v.toObject();
-                        QJsonObject link;
-                        link["uri"] = QStringLiteral("decenza://shots/")
-                            + QString::number(s.value("id").toVariant().toLongLong());
-                        link["title"] = QStringLiteral("Shot #%1 — %2")
-                            .arg(s.value("id").toVariant().toLongLong())
-                            .arg(s.value("profileName").toString(QStringLiteral("(unknown profile)")));
-                        link["mimeType"] = "application/json";
-                        links.append(link);
-                    }
-                    result["_resourceLinks"] = links;
-                }
-
-                return result;
-            }, respond);
-        },
-        "read", McpTierCore);
-
-    registry->registerAsyncTool(
-        "shots_get_detail",
-        "Get a shot record. Default detail='summary' returns scalars, phase summaries, "
-        "summary lines, detector results (every detector wrapped in its own envelope object: "
-        "grind / channeling / flowTrend / preinfusion / pour / skipFirstFrame / "
-        "verdict), and ratings (~3K chars). Pass detail='full' to include time-series curves "
-        "(pressure, flow, temperature, weight), debug log, and embedded profile JSON (~85K chars "
-        "— only useful for curve-aware analysis).",
-        QJsonObject{
-            {"type", "object"},
-            {"properties", QJsonObject{
-                {"shotId", QJsonObject{{"type", "integer"}, {"description", "Shot ID"}}},
-                {"detail", QJsonObject{
-                    {"type", "string"},
-                    {"enum", QJsonArray{"summary", "full"}},
-                    {"description", "summary (default): omit time-series, debugLog, profileJson. full: include everything."}
-                }}
-            }},
-            {"required", QJsonArray{"shotId"}}
-        },
-        [shotHistory](const QJsonObject& args, std::function<void(QJsonObject)> respond) {
-            if (!shotHistory || !shotHistory->isReady()) {
-                respond(QJsonObject{{"error", "Shot history not available"}});
+            QVariantMap values = valuesFor(edits(), args);
+            if (values.isEmpty()) {
+                respond({{"error", "There is nothing to change; send at least one field"}});
                 return;
             }
+            if (values.contains("bagId") && !bagIdIsSet(values.value("bagId").toLongLong()))
+                values["bagId"] = -1;
+            historyRequest(history, [=](const QString& id) {
+                history->updateMetadata(id, args["shotId"].toInteger(), values);
+            }, respond, [=](const QVariantMap&) { answerShot(history, args, respond); });
+        }),
+        shotAction("delete", "settings", "shotId", [history](const QJsonObject& args, const McpRespond& respond) {
+            historyRequest(history, [=](const QString& id) { history->deleteShot(id, args["shotId"].toInteger()); },
+                           respond, [=](const QVariantMap&) { respond({{"success", true}}); });
+        }).confirm(QStringLiteral("Delete a shot permanently")),
+        shotAction("upload", "control", "shotId", [services](const QJsonObject& args, const McpRespond& respond) {
+            uploadShot(services, args["shotId"].toInteger(), respond);
+        }),
+    };
 
-            qint64 shotId = args["shotId"].toInteger();
-            if (shotId <= 0) {
-                respond(QJsonObject{{"error", "Valid shotId is required"}});
-                return;
-            }
-
-            const bool fullDetail = wantsFullDetail(args);
-            const QString dbPath = shotHistory->databasePath();
-
-            mcpRespondFromWorker([dbPath, shotId, fullDetail]() -> QJsonObject {
-                QJsonObject result;
-
-                if (!withTempDb(dbPath, "mcp_shot_detail", [&](QSqlDatabase& db) {
-                    ShotRecord record = ShotHistoryStorage::loadShotRecordStatic(db, shotId, nullptr, Q_FUNC_INFO);
-                    ShotProjection shot = ShotHistoryStorage::convertShotRecord(record);
-                    if (shot.isValid()) {
-                        result = shot.toJsonObject();
-                        if (!fullDetail)
-                            stripTimeSeriesFields(result);
-                        stripDetectorInternals(result);
-                        reshapeDetectorEnvelopes(result);
-                        nullifyUnratedFields(result);
-                        reshapeBeanBase(result);
-                        reshapePortal(result);
-                    } else {
-                        result["error"] = "Shot not found: " + QString::number(shotId);
-                    }
-                })) {
-                    result["error"] = "Failed to open shot database";
-                }
-
-                if (!result.contains("error")) {
-                    QJsonObject link;
-                    link["uri"] = QStringLiteral("decenza://shots/") + QString::number(shotId);
-                    link["title"] = QStringLiteral("Shot #%1").arg(shotId);
-                    link["mimeType"] = "application/json";
-                    result["_resourceLinks"] = QJsonArray{ link };
-                }
-
-                return result;
-            }, respond);
-        },
-        "read", McpTierCore);
-
-    registry->registerAsyncTool(
-        "shots_compare",
-        "Compare 2 or more shots against the OLDEST one (the base). `comparison` lists, per "
-        "other shot, the inputs it changed and its outcome deltas ({from,to,delta}), whether "
-        "the profile version changed, and measured metrics per shot. Default detail='summary' "
-        "also returns scalars + phase summaries per shot (~3K chars/shot); detail='full' adds "
-        "time-series and debug logs (~85K chars/shot). A profile shared by all shots is "
-        "hoisted to `sharedProfile`.",
-        QJsonObject{
-            {"type", "object"},
-            {"properties", QJsonObject{
-                {"shotIds", QJsonObject{
-                    {"type", "array"},
-                    {"items", QJsonObject{{"type", "integer"}}},
-                    {"description", "Array of shot IDs to compare (2-10)"}
-                }},
-                {"detail", QJsonObject{
-                    {"type", "string"},
-                    {"enum", QJsonArray{"summary", "full"}},
-                    {"description", "summary (default): omit time-series, debugLog, profileJson per shot. full: include everything."}
-                }}
-            }},
-            {"required", QJsonArray{"shotIds"}}
-        },
-        [shotHistory](const QJsonObject& args, std::function<void(QJsonObject)> respond) {
-            if (!shotHistory || !shotHistory->isReady()) {
-                respond(QJsonObject{{"error", "Shot history not available"}});
-                return;
-            }
-
-            QJsonArray idArray = args["shotIds"].toArray();
-            if (idArray.size() < 2 || idArray.size() > 10) {
-                respond(QJsonObject{{"error", "Provide 2-10 shot IDs for comparison"}});
-                return;
-            }
-
-            const bool fullDetail = wantsFullDetail(args);
-            const QString dbPath = shotHistory->databasePath();
-
-            mcpRespondFromWorker([dbPath, idArray, fullDetail]() -> QJsonObject {
-                QJsonObject result;
-                QJsonArray shots;
-                QJsonArray unresolved;
-                QList<ShotProjection> projections;
-
-                if (!withTempDb(dbPath, "mcp_compare", [&](QSqlDatabase& db) {
-                    for (const auto& idVal : idArray) {
-                        qint64 shotId = idVal.toInteger();
-                        ShotRecord record = ShotHistoryStorage::loadShotRecordStatic(db, shotId, nullptr, Q_FUNC_INFO);
-                        ShotProjection shot = ShotHistoryStorage::convertShotRecord(record);
-                        if (!shot.isValid()) {
-                            unresolved.append(shotId);
-                            continue;
-                        }
-                        {
-                            QJsonObject shotJson = shot.toJsonObject();
-                            if (!fullDetail)
-                                stripTimeSeriesFields(shotJson);
-                            stripDetectorInternals(shotJson);
-                            reshapeDetectorEnvelopes(shotJson);
-                            nullifyUnratedFields(shotJson);
-                            reshapeBeanBase(shotJson);
-                            reshapePortal(shotJson);
-                            shots.append(shotJson);
-                            projections.append(std::move(shot));
-                        }
-                    }
-                })) {
-                    result["error"] = "Failed to open shot database";
-                } else if (shots.isEmpty()) {
-                    QStringList ids;
-                    for (const QJsonValue& v : std::as_const(unresolved))
-                        ids << QString::number(v.toInteger());
-                    result["error"] = "No shots found for any of the requested ids: "
-                                      + ids.join(QStringLiteral(", "));
-                }
-
-                if (!result.contains("error")) {
-                    if (!unresolved.isEmpty())
-                        result["unresolvedShotIds"] = unresolved;
-                    // Hoist shared profile metadata: profileNotes is ~700 chars
-                    // per shot, so this saves ~20% of payload at N=2.
-                    if (shots.size() >= 2) {
-                        const QJsonObject first = shots.first().toObject();
-                        const QString sharedName = first.value("profileName").toString();
-                        const QString sharedKbId = first.value("profileKbId").toString();
-                        const QString sharedNotes = first.value("profileNotes").toString();
-                        bool allShare = !sharedName.isEmpty();
-                        for (const QJsonValue& v : std::as_const(shots)) {
-                            const QJsonObject s = v.toObject();
-                            if (s.value("profileName").toString() != sharedName ||
-                                s.value("profileKbId").toString() != sharedKbId ||
-                                s.value("profileNotes").toString() != sharedNotes) {
-                                allShare = false;
-                                break;
-                            }
-                        }
-                        if (allShare) {
-                            QJsonArray dedupedShots;
-                            for (const QJsonValue& v : std::as_const(shots)) {
-                                QJsonObject s = v.toObject();
-                                s.remove("profileNotes");
-                                s.remove("profileKbId");
-                                dedupedShots.append(s);
-                            }
-                            shots = dedupedShots;
-                            QJsonObject sharedProfile;
-                            sharedProfile["profileName"] = sharedName;
-                            if (!sharedKbId.isEmpty())
-                                sharedProfile["profileKbId"] = sharedKbId;
-                            if (!sharedNotes.isEmpty())
-                                sharedProfile["profileNotes"] = sharedNotes;
-                            result["sharedProfile"] = sharedProfile;
-                        }
-                    }
-                    result["shots"] = shots;
-                    result["count"] = shots.size();
-                }
-
-                // Against the oldest shot, the same comparison the Compare page shows.
-                if (projections.size() >= 2) {
-                    std::stable_sort(projections.begin(), projections.end(),
-                                     [](const ShotProjection& x, const ShotProjection& y) {
-                                         return x.timestamp < y.timestamp;
-                                     });
-                    result["comparison"] = ShotComparison::compare(projections, 0);
-                }
-
-                return result;
-            }, respond);
-        },
-        "read", McpTierCore);
-
-    registry->registerAsyncTool(
-        "shots_get_debug_log",
-        "Read the debug log captured during one shot: BLE frames, phase transitions, stop-at-weight "
-        "events, flow calibration, and every qDebug line from the shot. `filter` (substring, or "
-        "regex when `regex` is true) narrows before pagination, `dedupe` collapses consecutive "
-        "repeats, and `tail` beats `offset` when both are given. `minLevel` is accepted but has no "
-        "effect — these lines are not level-tagged. Details: get_agent_file topic "
-        "\"shots_get_debug_log\".",
-        QJsonObject{
-            {"type", "object"},
-            {"properties", QJsonObject{
-                {"shotId", QJsonObject{{"type", "integer"}, {"description", "Shot ID"}}},
-                {"offset", QJsonObject{{"type", "integer"}, {"description", "Line number to start from (0-based). Default: 0. Ignored when tail is set."}}},
-                {"limit", QJsonObject{{"type", "integer"}, {"description", "Maximum lines to return (1-2000). Default: 500"}}},
-                {"filter", QJsonObject{
-                    {"type", "string"},
-                    {"description", "Only return lines containing this text (case-insensitive substring, or regex when `regex` is true)"}
-                }},
-                {"regex", QJsonObject{
-                    {"type", "boolean"},
-                    {"description", "Treat `filter` as a case-insensitive regular expression instead of a literal substring"}
-                }},
-                {"minLevel", QJsonObject{
-                    {"type", "string"},
-                    {"enum", QJsonArray{"DEBUG", "INFO", "WARN", "ERROR", "FATAL"}},
-                    {"description", "Accepted but ignored — shot debug log lines carry no severity level"}
-                }},
-                {"tail", QJsonObject{
-                    {"type", "integer"},
-                    {"description", "Return the last N qualifying lines. Takes precedence over offset when both are set"}
-                }},
-                {"dedupe", QJsonObject{
-                    {"type", "boolean"},
-                    {"description", "Collapse CONSECUTIVE identical lines (ignoring timestamps) into one carrying count/lastLine"}
-                }}
-            }},
-            {"required", QJsonArray{"shotId"}}
-        },
-        [shotHistory](const QJsonObject& args, std::function<void(QJsonObject)> respond) {
-            if (!shotHistory || !shotHistory->isReady()) {
-                respond(QJsonObject{{"error", "Shot history not available"}});
-                return;
-            }
-
-            qint64 shotId = args["shotId"].toInteger();
-            if (shotId <= 0) {
-                respond(QJsonObject{{"error", "Valid shotId is required"}});
-                return;
-            }
-
-            qsizetype offset = qMax(qsizetype(0), static_cast<qsizetype>(args["offset"].toInt(0)));
-            qsizetype limit = qBound(qsizetype(1), static_cast<qsizetype>(args["limit"].toInt(500)), qsizetype(2000));
-            const QString filter = args["filter"].toString();
-            const bool regexMode = args["regex"].toBool(false);
-            // tail <= 0 means "no tail"; treating it as one would force hasMore false.
-            const qsizetype tail = args.contains("tail")
-                ? qMax(qsizetype(0), static_cast<qsizetype>(args["tail"].toInt(0))) : 0;
-            const bool tailActive = tail > 0;
-            const bool dedupe = args["dedupe"].toBool(false);
-
-            const QString dbPath = shotHistory->databasePath();
-
-            mcpRespondFromWorker([dbPath, shotId, offset, limit, filter, regexMode, tailActive, tail, dedupe]() -> QJsonObject {
-                QJsonObject result;
-
-                if (!withTempDb(dbPath, "mcp_shot_debug", [&](QSqlDatabase& db) {
-                    QSqlQuery query(db);
-                    query.prepare("SELECT debug_log FROM shots WHERE id = ?");
-                    query.addBindValue(shotId);
-                    if (query.exec() && query.next()) {
-                        QString debugLog = query.value(0).toString();
-                        if (debugLog.isEmpty()) {
-                            result["error"] = "No debug log for shot " + QString::number(shotId);
-                        } else if (filter.isEmpty() && !tailActive && !dedupe) {
-                            // Unnarrowed: the plain chunk shape.
-                            const QStringList allLines = debugLog.split('\n');
-                            const qsizetype totalLines = allLines.size();
-
-                            QStringList chunk;
-                            for (qsizetype i = offset; i < qMin(offset + limit, totalLines); ++i)
-                                chunk.append(allLines[i]);
-
-                            result["shotId"] = shotId;
-                            result["offsetLines"] = static_cast<int>(offset);
-                            result["limitLines"] = static_cast<int>(limit);
-                            result["totalLines"] = static_cast<int>(totalLines);
-                            result["returnedLines"] = static_cast<int>(chunk.size());
-                            result["hasMore"] = (offset + chunk.size()) < totalLines;
-                            result["log"] = chunk.join('\n');
-                        } else {
-                            const QStringList allLines = debugLog.split('\n');
-                            const qsizetype totalLines = allLines.size();
-
-                            QString filterError;
-                            QList<McpLogFilter::LineMatch> qualifying =
-                                McpLogFilter::filterLines(allLines, 0, filter, regexMode, QString(), &filterError);
-                            if (!filterError.isEmpty()) {
-                                result["error"] = filterError;
-                                return;
-                            }
-                            if (dedupe)
-                                qualifying = McpLogFilter::dedupeConsecutive(qualifying);
-                            const QList<McpLogFilter::LineMatch> page =
-                                McpLogFilter::paginate(qualifying, offset, limit, tail);
-
-                            result["shotId"] = shotId;
-                            result["offsetLines"] = static_cast<int>(offset);
-                            result["limitLines"] = static_cast<int>(limit);
-                            result["totalLines"] = static_cast<int>(totalLines);
-                            result["qualifyingLines"] = static_cast<int>(qualifying.size());
-                            result["returnedLines"] = static_cast<int>(page.size());
-                            result["hasMore"] = tailActive ? false : ((offset + page.size()) < qualifying.size());
-
-                            QStringList texts;
-                            QJsonArray lineArray;
-                            texts.reserve(page.size());
-                            for (const auto& m : page) {
-                                QJsonObject entry{{"line", static_cast<qint64>(m.line)}, {"text", m.text}};
-                                if (dedupe) {
-                                    texts.append(m.count > 1 ? m.text + QStringLiteral(" (x%1)").arg(m.count) : m.text);
-                                    entry["count"] = static_cast<qint64>(m.count);
-                                    entry["lastLine"] = static_cast<qint64>(m.lastLine);
-                                } else {
-                                    texts.append(m.text);
-                                }
-                                lineArray.append(entry);
-                            }
-                            result["log"] = texts.join('\n');
-                            result["lines"] = lineArray;
-                        }
-                    } else {
-                        result["error"] = "Shot not found: " + QString::number(shotId);
-                    }
-                })) {
-                    if (!result.contains("error"))
-                        result["error"] = "Failed to open shot database";
-                }
-
-                return result;
-            }, respond);
-        },
-        "read");
+    registry->registerActionTool(
+        "shot",
+        "Shots in the history. list searches them as the history screen does. get returns one with its phase "
+        "summaries, detector results and ratings. compare sets 2 to 10 against the oldest: what changed and how the "
+        "result moved. debug_log reads what the app logged during a shot. update changes what the shot page can. "
+        "upload sends a shot to Visualizer and the Decent account, or updates it there. Tell the user a shot's date "
+        "and time, never its id.",
+        QJsonObject{{"type", "object"}, {"properties", properties}},
+        shotActions,
+        McpTierCore);
 }

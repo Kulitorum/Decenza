@@ -83,7 +83,7 @@ public:
                                                const QString& profileKbId = QString());
 
     // Before a follow-up. A saved thread holds the prompt it was started with, which an update of the
-    // app may have changed, or none if ai_advisor_invoke started it. Without a profile title the
+    // app may have changed, or none if ai_advisor action=invoke started it. Without a profile title the
     // prompt would lose the profile's section, so a saved one is kept.
     void ensureSystemPrompt(const QString& beverageType, const QString& profileTitle);
 
@@ -128,7 +128,7 @@ public:
     HistoricalAssistantTurn latestReply() const;
 
     /**
-     * For `ai_advisor_invoke`. It does NOT go through repairStaleTurnShotIds, so on an install carrying
+     * For `ai_advisor` action=invoke. It does NOT go through repairStaleTurnShotIds, so on an install carrying
      * pre-remap conversations the ids can still name the source database.
      * That is bounded: DialingBlocks::buildRecentAdviceBlock, the only
      * consumer, drops a turn whose shot row is missing or whose profile_kb_id
@@ -139,7 +139,7 @@ public:
         const QString& storageKey, qsizetype max);
 
     /**
-     * Lets `ai_advisor_invoke` (MCP) turns reach `recentAdvice` without
+     * Lets `ai_advisor` action=invoke (MCP) turns reach `recentAdvice` without
      * mutating the user's active in-app conversation.
      *
      * When the live in-app `AIConversation` has the same `storageKey()`

@@ -324,6 +324,7 @@ struct ShotFilter {
                                // (the sentinel the search box sends for `bag:""`).
 
     bool onlyWithVisualizer = false;
+    bool onlyWithNotes = false;
     bool filterChanneling = false;
     bool filterGrindIssue = false;
     bool filterSkipFirstFrame = false;

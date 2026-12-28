@@ -369,7 +369,7 @@ qint64 WebDebugLogger::writeToFile(const QString& line)
         DIAG_WARN(RUNTIME, "WebDebugLogger") << "cannot write" << m_logFilePath
                    << "-" << file.errorString()
                    << "- all subsequent log lines will be lost from the persisted "
-                      "file, the connections views, Share, and debug_get_log.";
+                      "file, the connections views, Share, and app action=log.";
     }
     return sequence;
 }

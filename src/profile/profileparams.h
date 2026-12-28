@@ -35,9 +35,8 @@ struct ProfileParams {
     double targetVolume = 0.0;          // mL, 0 = disabled
 
     // No `dose` here: the Dose sliders on DFlowEditorPage and SimpleProfileEditorPage
-    // read and write Profile's recommended_dose / has_recommended_dose pair
-    // (ProfileManager::setCurrentProfileRecommendedDose), the same field the advanced
-    // editor, dialing_get_context, the AI advisor and the MCP `dose` parameter use.
+    // read and write Profile's recommended_dose / has_recommended_dose pair, the same
+    // field the advanced editor, the AI advisor and the MCP tools use.
 
     // ADDING A FIELD HERE? Decide whether it affects frame GENERATION and update
     // frameAffectingFieldsEqual() in profileparams.cpp to match. That hand-written

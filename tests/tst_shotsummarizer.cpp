@@ -1568,10 +1568,7 @@ private slots:
                  "an unset recommended dose must not be emitted at all");
     }
 
-    // A profile snapshot with no espresso_temperature key at all (older
-    // exports, and visualizer's /profile?format=json) leaves the target
-    // unset rather than defaulting to something plausible-looking.
-    void summarizeFromHistory_absentTemperatureLeavesTargetUnset()
+    void summarizeFromHistory_absentTemperatureIsTheFirstSteps()
     {
         QVariantMap shot = makeHealthyShotMap();
         shot["profileJson"] = QStringLiteral(R"({
@@ -1587,12 +1584,7 @@ private slots:
         const ShotSummary summary =
             summarizer.summarizeFromHistory(ShotProjection::fromVariantMap(shot));
 
-        QCOMPARE(summary.targetTemperatureC, 0.0);
-        const QJsonObject profile =
-            QJsonDocument::fromJson(summarizer.buildUserPrompt(summary).toUtf8())
-                .object().value(QStringLiteral("profile")).toObject();
-        QVERIFY2(!profile.contains(QStringLiteral("targetTemperatureC")),
-                 "an absent brew temperature must not be emitted at all");
+        QCOMPARE(summary.targetTemperatureC, 93.0);
     }
 
     // ---------------------------------------------------------------------

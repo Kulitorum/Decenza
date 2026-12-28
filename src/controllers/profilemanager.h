@@ -212,10 +212,6 @@ public:
     bool profileHasRecommendedDose() const { return m_currentProfile.hasRecommendedDose(); }
     double profileRecommendedDose() const { return m_currentProfile.recommendedDose(); }
 
-    // Sets the per-profile dose and enables it in one step: a dose stored without
-    // enabling it is a number nothing reads. Passing 0 CLEARS the recommendation.
-    Q_INVOKABLE void setCurrentProfileRecommendedDose(double doseG);
-
     // === Target weight / brew-by-ratio ===
     // The yield ladder's single evaluation point: the session anchor {value, mode}
     // against the effective dose, else the profile's target_weight. Always
@@ -450,12 +446,6 @@ public:
     Q_INVOKABLE bool isCurrentProfileReadOnly() const;
     Q_INVOKABLE bool isBuiltInFilename(const QString& filename) const;
 
-    // === Profile editing ===
-    Q_INVOKABLE void uploadProfileFromParams(const QVariantMap& profileParams);
-    Q_INVOKABLE QVariantMap getOrConvertProfileParams();
-    // `editorType` as currentEditorType() spells it.
-    Q_INVOKABLE void createNewProfile(const QString& editorType, const QString& title);
-
     // === Flow calibration ===
     void applyFlowCalibration();
 
@@ -489,11 +479,7 @@ public slots:
     // the connect sequence wakes the machine and would otherwise upload into
     // the wake transition. See the definition for the failure it prevents.
     void uploadCurrentProfileOnConnect();
-    Q_INVOKABLE void uploadProfile(const QVariantMap& profileData);
     Q_INVOKABLE bool saveProfile(const QString& filename);
-    // Save As may replace the loaded profile's own file, and no other.
-    bool canSaveAs(const QString& filename) const;
-    Q_INVOKABLE bool saveProfileAs(const QString& filename, const QString& title);
     QVariantMap editorProfileDetail(const QString& sourceFilename) const;
     QVariantMap commitEditorDraft(const QString& sourceFilename, const QVariantMap& draft,
                                  const QString& expectedRevision, const QString& saveAsTitle,
@@ -689,8 +675,6 @@ private:
 
 #ifdef DECENZA_TESTING
     friend class tst_ProfileManager;
-    friend class tst_McpToolsProfiles;
-    friend class tst_McpToolsWrite;
 #endif
 };
 

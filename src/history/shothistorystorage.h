@@ -330,7 +330,7 @@ public:
     // names no bag); "" for any other failure.
     static bool updateShotMetadataStatic(QSqlDatabase& db, qint64 shotId, const QVariantMap& metadata,
                                          QString* refusal = nullptr, ShotUploadChange* uploadChanged = nullptr);
-    // Caller owns a DbWriteTxn spanning validation and this write (MCP shots_update).
+    // Caller owns a DbWriteTxn spanning validation and this write (MCP shot action=update).
     static bool updateShotMetadataInTransaction(QSqlDatabase& db, qint64 shotId, const QVariantMap& metadata,
                                                 QString* refusal = nullptr, ShotUploadChange* uploadChanged = nullptr);
     // Strict input guard for requestShotMetadataUpdate transports. The legacy

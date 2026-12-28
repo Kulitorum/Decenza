@@ -84,7 +84,7 @@ void WifiScaleDiscovery::probe(const QStringList& hostnames, int timeoutMs) {
             .arg(timeoutMs));
 
     // A runtime choice, not an #ifdef, so a desktop build can take Android's
-    // A-record path (devices_wifi resolver=mjansson). See MdnsResolver::HostnameResolver.
+    // A-record path (devices action=browse_wifi resolver=mjansson). See MdnsResolver::HostnameResolver.
     const bool direct = MdnsResolver::useDirectHostnameResolver();
 
     for (const QString& hostname : hostnames) {

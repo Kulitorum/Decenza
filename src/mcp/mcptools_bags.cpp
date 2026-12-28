@@ -1,8 +1,8 @@
 // MCP tools for coffee bags: thin calls to the bag and bean services the app's screens use.
 
 #include "mcpbagjson.h"
-#include "mcpservices.h"
 #include "mcptoolregistry.h"
+#include "mcptools.h"
 #include "../core/beanimagekey.h"
 #include "../core/coffeebagfields.h"
 #include "../core/pagefetchfailure.h"
@@ -27,8 +27,8 @@ QVariantMap bagColumns(const QJsonObject& args)
                             "defrostDate", "openedDate", "storageHint", "notes"})
         if (args.contains(QLatin1String(key)))
             fields.insert(QLatin1String(key), args[QLatin1String(key)].toString().trimmed());
-    if (args.contains("doseWeightG"))
-        fields.insert("doseWeightG", args["doseWeightG"].toDouble());
+    if (args.contains("doseG"))
+        fields.insert("doseWeightG", args["doseG"].toDouble());
     if (args.contains("inInventory"))
         fields.insert("inInventory", args["inInventory"].toBool());
     return fields;
@@ -218,11 +218,6 @@ void updateBag(const McpServices& services, const QJsonObject& args, const McpRe
 
 void selectBag(BagStateSource* bags, const QJsonObject& args, const McpRespond& respond)
 {
-    // Absent is not zero: zero clears the selection, an omitted argument means the caller forgot.
-    if (!args.contains("bagId")) {
-        respond(QJsonObject{{"error", "bagId is required for action=select (0 clears the selection)"}});
-        return;
-    }
     const qint64 bagId = args["bagId"].toInteger() > 0 ? args["bagId"].toInteger() : -1;
     runBagOperation(bags, "activate", bagId, {}, respond, [=](const QVariantMap& bag) {
         respond(bagId < 0 ? QJsonObject{{"success", true}, {"message", "Bean selection cleared"}}
@@ -331,22 +326,33 @@ void registerBagTools(McpToolRegistry* registry, const McpServices& services)
         }),
         McpRegistryHelpers::asyncAction("update", "settings", [services](const QJsonObject& args, McpRespond respond) {
             updateBag(services, args, respond);
-        }),
+        }).needs({"bagId"}),
         McpRegistryHelpers::asyncAction("select", "control", [services](const QJsonObject& args, McpRespond respond) {
             selectBag(services.bags, args, respond);
-        }),
+        }).needs({"bagId"}),
+        McpRegistryHelpers::asyncAction("extract_details", "control", [services](const QJsonObject& args, McpRespond respond) {
+            extractBagDetails(services, args, respond);
+        }).needs({"bagId"}),
+        McpRegistryHelpers::asyncAction("delete", "settings", [services](const QJsonObject& args, McpRespond respond) {
+            const qint64 bagId = args["bagId"].toInteger();
+            runBagOperation(services.bags, "delete", bagId, {}, respond, [=](const QVariantMap&) {
+                respond(QJsonObject{{"success", true}, {"deleted", true}, {"bagId", bagId}});
+            });
+        }).needs({"bagId"}).confirm(QStringLiteral("Delete a coffee bag permanently")),
     };
 
     registry->registerActionTool(
         "bag",
-        "Coffee bags: list, create, update, select. A bag carries the beans, roast date, the "
-        "last-used dose; select makes "
-        "one active so new shots record against it. Ids come from action=list. Which fields exist, "
-        "and what a frozen bag is: get_agent_file topic \"bag\".",
+        "Coffee and tea bags: the beans, their dates and the last dose. select makes one active, so new "
+        "shots record against it. extract_details runs the AI page extraction on a bag's product page and returns the "
+        "fields WITHOUT writing them (apply with update); a bag with no usable link gets a page search, "
+        "returned as suggestedUrl. It spends the user's AI credit. delete works only on a bag with no shots or recipes. "
+        "Fields and freezing: get_agent_file topic \"bag\".",
         QJsonObject{
             {"type", "object"},
             {"properties", QJsonObject{
-                {"bagId", QJsonObject{{"type", "integer"}, {"description", "Bag id from action=list. Required by update; select takes it or 0 to clear"}}},
+                {"bagId", QJsonObject{{"type", "integer"}, {"description", "Bag id from action=list; for select, 0 clears the selection"}}},
+                {"url", QJsonObject{{"type", "string"}, {"description", "extract_details only: page to read instead of the bag's link"}}},
                 {"includeEmpty", QJsonObject{{"type", "boolean"}, {"description", "list only: also include bags marked empty"}}},
                 {"kind", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"coffee", "tea"}},
                     {"description", "create only: bag kind, set once. Default coffee"}}},
@@ -358,10 +364,7 @@ void registerBagTools(McpToolRegistry* registry, const McpServices& services)
                 {"defrostDate", QJsonObject{{"type", "string"}, {"description", "YYYY-MM-DD this portion left the freezer, '' to clear"}}},
                 {"storageHint", QJsonObject{{"type", "string"}, {"description", "counter/airtight/vacuum-sealed/fridge, '' to clear. Valid in any freeze state"}}},
                 {"openedDate", QJsonObject{{"type", "string"}, {"description", "YYYY-MM-DD this portion was first used; a shot sets it"}}},
-                {"grinderSetting", QJsonObject{{"type", "string"}, {"description", "Legacy field; non-empty values are rejected"}}},
-                {"rpm", QJsonObject{{"type", "integer"}, {"description", "Legacy field; non-zero values are rejected"}}},
-                {"equipmentId", QJsonObject{{"type", "integer"}, {"description", "Legacy field; only 0 or -1 is accepted"}}},
-                {"doseWeightG", QJsonObject{{"type", "number"}, {"description", "Dose in grams"}}},
+                {"doseG", QJsonObject{{"type", "number"}, {"description", "Dose in grams"}}},
                 {"yieldG", QJsonObject{{"type", "number"}, {"description", "Absolute yield target in grams. Excludes yieldRatio; 0 clears"}}},
                 {"yieldRatio", QJsonObject{{"type", "number"}, {"description", "Yield as a multiple of dose (0.5-100). Excludes yieldG; 0 clears"}}},
                 {"inInventory", QJsonObject{{"type", "boolean"}, {"description", "false: finished (create: made finished, for a past shot's bean); true restores it"}}},
@@ -390,22 +393,4 @@ void registerBagTools(McpToolRegistry* registry, const McpServices& services)
         },
         bagActions,
         McpTierStandard);
-
-    registry->registerAsyncTool(
-        "bag_extract_details",
-        "Run the AI page extraction for a bag's product URL and return the extracted fields "
-        "WITHOUT writing them (use bag action=update to apply). Response reports the stage that ran "
-        "(1 = local fetch, 2 = provider-side fetch), the provider/model, and applied/corrections. "
-        "A bag with no usable link (absent or known dead) gets a product-page search instead, "
-        "returned as suggestedUrl and never stored. Consumes provider tokens.",
-        QJsonObject{
-            {"type", "object"},
-            {"properties", QJsonObject{
-                {"bagId", QJsonObject{{"type", "integer"}, {"description", "Bag ID (bag action=list); its link is the page"}}},
-                {"url", QJsonObject{{"type", "string"}, {"description", "Override URL (defaults to the bag's link)"}}}
-            }},
-            {"required", QJsonArray{"bagId"}}
-        },
-        [services](const QJsonObject& args, McpRespond respond) { extractBagDetails(services, args, respond); },
-        "control", McpTierNiche);
 }

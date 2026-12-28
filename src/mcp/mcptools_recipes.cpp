@@ -1,9 +1,10 @@
 // MCP tools for recipes: thin calls to the recipe service the app's screens use.
 
 #include "mcpbagjson.h"
+#include "mcpdrinkblocks.h"
 #include "mcprecipejson.h"
-#include "mcpservices.h"
 #include "mcptoolregistry.h"
+#include "mcptools.h"
 #include "../controllers/profilemanager.h"
 #include "../core/recipeeditfields.h"
 #include "../history/recipestorage.h"
@@ -13,29 +14,11 @@
 #include "rep_recipeservice_source.h"
 
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
 
 namespace {
 
 using McpRecipeJson::recipeToJson;
-
-QString compactJson(const QJsonObject& block)
-{
-    return QString::fromUtf8(QJsonDocument(block).toJson(QJsonDocument::Compact));
-}
-
-// Runs one recipe service operation; `done` gets the result of a successful one.
-void runRecipeOperation(RecipeStateSource* recipes, const QString& operation, qint64 recipeId,
-                        const QVariantMap& fields, const QVariantMap& expected, const McpRespond& respond,
-                        const std::function<QJsonObject(qint64, const QVariantMap&)>& done)
-{
-    mcpCallService(recipes, &RecipeStateSource::operationCompleted,
-        [=](const QString& requestId) { recipes->execute(requestId, operation, recipeId, fields, expected); },
-        [=](const QString&, bool success, qint64 resultId, const QString& reason, const QVariantMap& result) {
-            respond(success ? done(resultId, result) : McpRecipeJson::failureResponse(operation, reason, result));
-        });
-}
 
 // The stored recipe, or an error to the caller.
 void withStoredRecipe(RecipeStateSource* recipes, qint64 recipeId, const McpRespond& respond,
@@ -49,6 +32,30 @@ void withStoredRecipe(RecipeStateSource* recipes, qint64 recipeId, const McpResp
                     : QString("Recipe %1 could not be read: %2").arg(recipeId).arg(reason)}});
             else
                 done(recipe);
+        });
+}
+
+void answerRecipe(const McpServices& services, qint64 recipeId, const McpRespond& respond)
+{
+    withStoredRecipe(services.recipes, recipeId, respond, [=](const QVariantMap& recipe) {
+        respond(recipeToJson(recipe, services.recipes->activeRecipeId(), services.profileManager));
+    });
+}
+
+// Runs one recipe service operation and answers with the recipe as it now is.
+void runRecipeOperation(const McpServices& services, const QString& operation, qint64 recipeId,
+                        const QVariantMap& fields, const QVariantMap& expected, const McpRespond& respond)
+{
+    RecipeStateSource* recipes = services.recipes;
+    mcpCallService(recipes, &RecipeStateSource::operationCompleted,
+        [=](const QString& requestId) { recipes->execute(requestId, operation, recipeId, fields, expected); },
+        [=](const QString&, bool success, qint64 resultId, const QString& reason, const QVariantMap& result) {
+            if (!success)
+                respond(McpRecipeJson::failureResponse(operation, reason, result));
+            else if (operation == QLatin1String("delete"))
+                respond(QJsonObject{{"deleted", true}, {"recipeId", resultId}});
+            else
+                answerRecipe(services, resultId, respond);
         });
 }
 
@@ -88,17 +95,40 @@ QVariantMap recipeFieldsOver(const QVariantMap& stored, QVariantMap fields, Prof
     return fields;
 }
 
-void createRecipe(const McpServices& services, ProfileManager* profiles, const QVariantMap& fields,
-                  const McpRespond& respond)
+void createRecipe(const McpServices& services, const QVariantMap& fields, const McpRespond& respond)
 {
     QVariantMap blank = Recipe().editableSnapshot();
     blank.remove("archived");
     QVariantMap recipe = blank;
-    recipe.insert(recipeFieldsOver(blank, fields, profiles));
+    recipe.insert(recipeFieldsOver(blank, fields, services.profileManager));
     withKnownBag(services.bags, recipe.value("bagId").toLongLong(), respond, [=] {
-        runRecipeOperation(services.recipes, "create", 0, recipe, {}, respond,
-            [=](qint64, const QVariantMap& created) { return recipeToJson(created, 0, profiles); });
+        runRecipeOperation(services, "create", 0, recipe, {}, respond);
     });
+}
+
+void createRecipeFromShot(const McpServices& services, const QJsonObject& args, const McpRespond& respond)
+{
+    RecipeContextStateSource* context = services.recipeContext;
+    mcpCallService(context, &RecipeContextStateSource::historyCompleted,
+        [=](const QString& requestId) {
+            context->requestHistory(requestId, "shot", {{"shotId", args["shotId"].toInteger()}});
+        },
+        [=](const QString&, bool success, const QVariantMap& shot, const QString& reason) {
+            if (!success) {
+                respond(QJsonObject{{"error", QString("Shot %1 could not be read: %2")
+                                                  .arg(args["shotId"].toInteger()).arg(reason)}});
+                return;
+            }
+            QVariantMap fields = shot.value("recipeFields").toMap();
+            fields.insert("name", args["name"].toString().trimmed());
+            QJsonObject steam = McpDrinkBlocks::toShown(fields.value("steamJson").toString(), McpDrinkBlocks::kSteam);
+            if (args.contains("hasMilk"))
+                steam["hasMilk"] = args["hasMilk"];
+            // The pitcher that was selected is not an espresso's ingredient.
+            fields.insert("steamJson", steam["hasMilk"].toBool() ? McpDrinkBlocks::toStored(steam, McpDrinkBlocks::kSteam)
+                                                                 : QString());
+            createRecipe(services, fields, respond);
+        });
 }
 
 // Only keys present in `args` land in the map. False after answering the caller why not.
@@ -110,24 +140,25 @@ bool recipeFieldsFromArgs(const QJsonObject& args, QVariantMap& fields, const Mc
     }
     if (args.contains("name"))
         fields.insert("name", args["name"].toString().trimmed());
-    for (const char* key : {"profileTitle", "grindPinned", "drinkType"}) {
-        if (args.contains(QLatin1String(key)))
-            fields.insert(QLatin1String(key), args[QLatin1String(key)].toString());
+    for (const auto& [argument, field] : {std::pair{"profileTitle", "profileTitle"}, std::pair{"drinkType", "drinkType"},
+                                          std::pair{"grinderSetting", "grindPinned"}}) {
+        if (args.contains(QLatin1String(argument)))
+            fields.insert(QLatin1String(field), args[QLatin1String(argument)].toString());
     }
     if (args.contains("bagId"))
         fields.insert("bagId", args["bagId"].toInteger());
     if (args.contains("equipmentId"))
         fields.insert("equipmentId", args["equipmentId"].toInteger());
-    if (args.contains("rpmPinned"))
-        fields.insert("rpmPinned", args["rpmPinned"].toInteger());
+    if (args.contains("rpm"))
+        fields.insert("rpmPinned", args["rpm"].toInteger());
     if (args.contains("doseG"))
         fields.insert("doseG", args["doseG"].toDouble());
     if (args.contains("tempOffsetC"))
         fields.insert("tempOffsetC", args["tempOffsetC"].toDouble());
     if (args.contains("steam"))
-        fields.insert("steamJson", compactJson(args["steam"].toObject()));
+        fields.insert("steamJson", McpDrinkBlocks::toStored(args["steam"].toObject(), McpDrinkBlocks::kSteam));
     if (args.contains("hotWater"))
-        fields.insert("hotWaterJson", compactJson(McpRecipeJson::hotWaterBlockFromMcp(args["hotWater"].toObject())));
+        fields.insert("hotWaterJson", McpDrinkBlocks::toStored(args["hotWater"].toObject(), McpDrinkBlocks::kHotWater));
     return true;
 }
 
@@ -135,7 +166,7 @@ QJsonObject steamBlockSchema()
 {
     return QJsonObject{
         {"type", "object"},
-        {"description", "Steam block. The selected pitcher controls heat in recipe mode."},
+        {"description", "Steam block, with the values of a steam_pitcher preset"},
         {"properties", QJsonObject{
             {"hasMilk", QJsonObject{{"type", "boolean"}}},
             {"milkWeightG", QJsonObject{{"type", "number"}}},
@@ -146,9 +177,9 @@ QJsonObject steamBlockSchema()
                 {"description", "Delay pitcher heating until the first espresso shot in recipe mode (default false)"}}},
             {"pitcherName", QJsonObject{{"type", "string"}}},
             {"durationSec", QJsonObject{{"type", "integer"}}},
-            {"flow", QJsonObject{{"type", "integer"},
-                {"description", "Steam flow in the machine's stored unit (hundredths of mL/s), "
-                                "matching the pitcher preset's flow field"}}},
+            {"flowMlPerSec", QJsonObject{{"type", "number"}, {"minimum", 0.4}, {"maximum", 2.5}}},
+            {"secPerGramMilk", QJsonObject{{"type", "number"}, {"description", "Steam time per gram of milk; 0 = use durationSec"}}},
+            {"pitcherWeightG", QJsonObject{{"type", "number"}, {"description", "The pitcher's empty weight"}}},
             {"temperatureC", QJsonObject{{"type", "number"}, {"minimum", SteamTemperature::kMinC}, {"maximum", SteamTemperature::kMaxC}}}
         }}
     };
@@ -168,10 +199,10 @@ QJsonObject hotWaterBlockSchema()
                 {"description", "Added water grams per gram of target espresso. Positive; ratio mode only, no volumeMl."}}},
             {"volumeMl", QJsonObject{{"type", "integer"},
                 {"description", "Water amount — mL when mode='volume', grams when mode='weight' "
-                                "(matches the water_vessel tool's volumeMl)"}}},
+                                "(matches the preset tool's volumeMl)"}}},
             {"mode", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"weight", "volume"}}}},
             {"flowMlPerSec", QJsonObject{{"type", "number"},
-                {"description", "Hot-water flow in mL/s, matching the water_vessel tool's "
+                {"description", "Hot-water flow in mL/s, matching the preset tool's "
                                 "flowMlPerSec field"}}},
             {"temperatureC", QJsonObject{{"type", "number"}, {"minimum", HotWaterTemperature::kMinC}, {"maximum", HotWaterTemperature::kMaxC}}},
             {"order", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"before", "after"}},
@@ -183,26 +214,26 @@ QJsonObject hotWaterBlockSchema()
 
 } // namespace
 
-void registerRecipeTools(McpToolRegistry* registry, const McpServices& services, ProfileManager* profiles)
+void registerRecipeTools(McpToolRegistry* registry, const McpServices& services)
 {
+    using namespace McpRegistryHelpers;
+    ProfileManager* profiles = services.profileManager;
+    RecipeContextStateSource* context = services.recipeContext;
     RecipeStateSource* recipes = services.recipes;
     // No real offset is this large, and every likely brew temperature is larger.
     constexpr double kMaxOffsetC = 50.0;
 
-    registry->registerAsyncTool(
-        "recipe_list",
-        "List the user's recipes. A recipe is the whole drink: profile, linked bag, equipment, "
-        "dose/yield/temperature, the recipe's own grind, and "
-        "steam block. MRU-ordered; the recipe with isActive=true is what the machine is set up "
-        "for right now. A bagStale field flags recipes whose linked bag is finished (they still "
-        "activate). Pass includeArchived=true to also list archived recipes.",
-        QJsonObject{
-            {"type", "object"},
-            {"properties", QJsonObject{
-                {"includeArchived", QJsonObject{{"type", "boolean"}}}
-            }}
-        },
-        [recipes, profiles](const QJsonObject& args, McpRespond respond) {
+    const auto archiveAction = [=](const char* name) {
+        return asyncAction(name, "settings", [=](const QJsonObject& args, McpRespond respond) {
+            withStoredRecipe(recipes, args["recipeId"].toInteger(), respond, [=](const QVariantMap& stored) {
+                runRecipeOperation(services, name, stored.value("id").toLongLong(), {},
+                                   Recipe::editableSnapshot(stored), respond);
+            });
+        }).needs({"recipeId"});
+    };
+
+    const QVector<McpToolAction> recipeActions{
+        asyncAction("list", "read", [=](const QJsonObject& args, McpRespond respond) {
             const bool includeArchived = args["includeArchived"].toBool();
             const auto answer = [=] {
                 if (!recipes->inventoryReady()) {
@@ -212,244 +243,110 @@ void registerRecipeTools(McpToolRegistry* registry, const McpServices& services,
                 QJsonArray list;
                 for (const QVariant& row : recipes->recipes() + (includeArchived ? recipes->archivedRecipes() : QVariantList()))
                     list.append(recipeToJson(row.toMap(), recipes->activeRecipeId(), profiles));
-                respond(QJsonObject{{"recipes", list}, {"count", list.size()}});
+                const qint64 autoLoadId = context->preferences().value("autoLoadRecipeId").toLongLong();
+                respond(QJsonObject{{"recipes", list}, {"count", list.size()},
+                                    {"autoLoadRecipeId", autoLoadId > 0 ? QJsonValue(autoLoadId) : QJsonValue()}});
             };
             // A change still being read back would be missing from the list.
             if (recipes->loading())
                 QObject::connect(recipes, &RecipeStateSource::loadingChanged, recipes, answer, Qt::SingleShotConnection);
             else
                 answer();
-        },
-        "read", McpTierCore);
-
-    registry->registerAsyncTool(
-        "recipe_get",
-        "Get one recipe by id, including the recipe's own grind, the linked bag (the bag tool's "
-        "fields; inInventory false = finished, flagged via bagStale but never blocking "
-        "activation), and the steam block.",
-        QJsonObject{
-            {"type", "object"},
-            {"properties", QJsonObject{
-                {"recipeId", QJsonObject{{"type", "integer"}, {"description", "Recipe ID (from recipe_list)"}}}
-            }},
-            {"required", QJsonArray{"recipeId"}}
-        },
-        [recipes, profiles](const QJsonObject& args, McpRespond respond) {
-            withStoredRecipe(recipes, args["recipeId"].toInteger(), respond, [=](const QVariantMap& recipe) {
-                respond(recipeToJson(recipe, recipes->activeRecipeId(), profiles));
-            });
-        },
-        "read", McpTierCore);
-
-    registry->registerAsyncTool(
-        "recipe_create",
-        "Create a recipe. Only `name` is always required; `profileTitle` is required unless the recipe "
-        "is a profile-less hot-water tea. Bag link, equipment and every parameter are optional. "
-        "The recipe's bean is its bag: pass bagId (bag action=list, or action=create first). "
-        "Grind lives on the recipe and is optional. "
-        "Field rules: get_agent_file topic \"recipe_create\".",
-        QJsonObject{
-            {"type", "object"},
-            {"properties", QJsonObject{
-                {"name", QJsonObject{{"type", "string"}}},
-                {"profileTitle", QJsonObject{{"type", "string"},
-                    {"description", "Installed profile title (see profiles_list). Omit only "
-                                    "for a hot-water-only recipe (hotWater.hasWater true)"}}},
-                {"drinkType", QJsonObject{{"type", "string"},
-                    {"enum", QJsonArray::fromStringList(Recipe::drinkTypes())},
-                    {"description", "The drink this recipe makes. Presentation only; derived from the blocks when omitted"}}},
-                {"bagId", QJsonObject{{"type", "integer"},
-                    {"description", "Coffee bag this recipe is made with (bag action=list); it is the recipe's bean"}}},
-                {"equipmentId", QJsonObject{{"type", "integer"}, {"description", "Equipment package id (equipment action=list)"}}},
-                {"doseG", QJsonObject{{"type", "number"}}},
-                {"yieldG", QJsonObject{{"type", "number"},
-                    {"description", "Absolute yield in grams. Replaces any stored yieldRatio; sending both is rejected; 0 clears"}}},
-                {"yieldRatio", QJsonObject{{"type", "number"},
-                    {"description", "Yield as a multiple of dose (2.0 = 1:2, clamped 0.5-100). Replaces any stored yieldG; 0 clears"}}},
-                {"tempOffsetC", QJsonObject{{"type", "number"}, {"minimum", -kMaxOffsetC}, {"maximum", kMaxOffsetC},
-                    {"description", "Signed temperature delta in Celsius against the recipe's "
-                                    "profile (0/omitted = brew at the profile's own temperature)"}}},
-                {"grindPinned", QJsonObject{{"type", "string"},
-                    {"description", "The recipe's own grind; omitted or empty means no grind"}}},
-                {"rpmPinned", QJsonObject{{"type", "integer"},
-                    {"description", "The recipe's own grinder rpm (0 = unset)"}}},
-                {"steam", steamBlockSchema()},
-                {"hotWater", hotWaterBlockSchema()}
-            }},
-            {"required", QJsonArray{"name"}}
-        },
-        [services, profiles](const QJsonObject& args, McpRespond respond) {
+        }),
+        asyncAction("get", "read", [=](const QJsonObject& args, McpRespond respond) {
+            answerRecipe(services, args["recipeId"].toInteger(), respond);
+        }).needs({"recipeId"}),
+        asyncAction("activate", "control", [=](const QJsonObject& args, McpRespond respond) {
+            runRecipeOperation(services, "activate", args["recipeId"].toInteger(), {}, {}, respond);
+        }).needs({"recipeId"}),
+        asyncAction("create", "settings", [=](const QJsonObject& args, McpRespond respond) {
             QVariantMap fields;
             if (recipeFieldsFromArgs(args, fields, respond))
-                createRecipe(services, profiles, fields, respond);
-        },
-        "settings", McpTierCore);
-
-    registry->registerAsyncTool(
-        "recipe_update",
-        "Update fields on a recipe. Only provided fields change. grindPinned is the recipe's "
-        "own grind ('' clears it). Pass bagId to re-point the recipe "
-        "at a different bag (the bag is the recipe's bean; the recipe's grind is "
-        "untouched). Pass a steam object to "
-        "replace the steam block. Changing the steam/hot-water block or the profile re-derives "
-        "drinkType unless you set it explicitly in the same call.",
-        QJsonObject{
-            {"type", "object"},
-            {"properties", QJsonObject{
-                {"recipeId", QJsonObject{{"type", "integer"}}},
-                {"name", QJsonObject{{"type", "string"}}},
-                {"profileTitle", QJsonObject{{"type", "string"}}},
-                {"drinkType", QJsonObject{{"type", "string"},
-                    {"enum", QJsonArray::fromStringList(Recipe::drinkTypes())}}},
-                {"bagId", QJsonObject{{"type", "integer"},
-                    {"description", "Re-point the recipe at this coffee bag (bag action=list)"}}},
-                {"equipmentId", QJsonObject{{"type", "integer"}}},
-                {"doseG", QJsonObject{{"type", "number"}}},
-                {"yieldG", QJsonObject{{"type", "number"},
-                    {"description", "Absolute yield in grams. Replaces any stored yieldRatio — the anchor is one field; 0 clears"}}},
-                {"yieldRatio", QJsonObject{{"type", "number"},
-                    {"description", "Yield as a multiple of dose (2.0 = 1:2, clamped 0.5-100). Replaces any stored yieldG; 0 clears"}}},
-                {"tempOffsetC", QJsonObject{{"type", "number"}, {"minimum", -kMaxOffsetC}, {"maximum", kMaxOffsetC},
-                    {"description", "Signed temperature delta in Celsius against the recipe's "
-                                    "profile (0 clears it)"}}},
-                {"grindPinned", QJsonObject{{"type", "string"},
-                    {"description", "The recipe's own grind ('' clears it)"}}},
-                {"rpmPinned", QJsonObject{{"type", "integer"}}},
-                {"steam", steamBlockSchema()},
-                {"hotWater", hotWaterBlockSchema()}
-            }},
-            {"required", QJsonArray{"recipeId"}}
-        },
-        [services, recipes, profiles](const QJsonObject& args, McpRespond respond) {
+                createRecipe(services, fields, respond);
+        }).needs({"name"}),
+        asyncAction("create_from_shot", "settings", [=](const QJsonObject& args, McpRespond respond) {
+            createRecipeFromShot(services, args, respond);
+        }).needs({"shotId", "name"}),
+        asyncAction("clone", "settings", [=](const QJsonObject& args, McpRespond respond) {
+            runRecipeOperation(services, "clone", args["recipeId"].toInteger(),
+                               {{"name", args["name"].toString().trimmed()}}, {}, respond);
+        }).needs({"recipeId", "name"}),
+        asyncAction("update", "settings", [=](const QJsonObject& args, McpRespond respond) {
             QVariantMap fields;
             if (!recipeFieldsFromArgs(args, fields, respond))
                 return;
             withKnownBag(services.bags, fields.value("bagId").toLongLong(), respond, [=] {
                 withStoredRecipe(recipes, args["recipeId"].toInteger(), respond, [=](const QVariantMap& stored) {
-                    runRecipeOperation(recipes, "update", stored.value("id").toLongLong(),
-                        recipeFieldsOver(stored, fields, profiles), Recipe::editableSnapshot(stored), respond,
-                        [](qint64 id, const QVariantMap&) {
-                            return QJsonObject{{"updated", true}, {"recipeId", id}};
-                        });
+                    runRecipeOperation(services, "update", stored.value("id").toLongLong(),
+                        recipeFieldsOver(stored, fields, profiles), Recipe::editableSnapshot(stored), respond);
                 });
             });
-        },
-        "settings", McpTierCore);
-
-    registry->registerAsyncTool(
-        "recipe_create_from_shot",
-        "Create a recipe from a shot in history (the promotion path: 'that shot was great — save "
-        "it as a drink'). Prefills profile, the shot's bag as the recipe's linked bag, "
-        "equipment, dose, yield, and temperature from the shot record, and the steam block from "
-        "the shot's steam snapshot (falling back to the current steam settings for older "
-        "shots). The shot's own recorded grind/rpm become the recipe's grind — the exact "
-        "dial that produced the shot.",
-        QJsonObject{
-            {"type", "object"},
-            {"properties", QJsonObject{
-                {"shotId", QJsonObject{{"type", "integer"}, {"description", "Shot ID (from shots_list)"}}},
-                {"name", QJsonObject{{"type", "string"}, {"description", "The new recipe's name"}}},
-                {"hasMilk", QJsonObject{{"type", "boolean"},
-                    {"description", "Keep the saved steam block for a milk drink. False removes it."}}}
-            }},
-            {"required", QJsonArray{"shotId", "name"}}
-        },
-        [services, profiles](const QJsonObject& args, McpRespond respond) {
-            RecipeContextStateSource* context = services.recipeContext;
-            mcpCallService(context, &RecipeContextStateSource::historyCompleted,
-                [=](const QString& requestId) {
-                    context->requestHistory(requestId, "shot", {{"shotId", args["shotId"].toInteger()}});
-                },
-                [=](const QString&, bool success, const QVariantMap& shot, const QString& reason) {
-                    if (!success) {
-                        respond(QJsonObject{{"error", QString("Shot %1 could not be read: %2")
-                                                          .arg(args["shotId"].toInteger()).arg(reason)}});
-                        return;
-                    }
-                    QVariantMap fields = shot.value("recipeFields").toMap();
-                    fields.insert("name", args["name"].toString().trimmed());
-                    QJsonObject steam = QJsonDocument::fromJson(fields.value("steamJson").toString().toUtf8()).object();
-                    if (args.contains("hasMilk"))
-                        steam["hasMilk"] = args["hasMilk"];
-                    // The pitcher that was selected is not an espresso's ingredient.
-                    fields.insert("steamJson", steam["hasMilk"].toBool() ? compactJson(steam) : QString());
-                    createRecipe(services, profiles, fields, respond);
-                });
-        },
-        "settings", McpTierCore);
-
-    registry->registerAsyncTool(
-        "recipe_clone",
-        "Clone a recipe under a new name (e.g. a family member's variant of the same drink). "
-        "Copies every field including the steam block and grind. Provenance points at "
-        "the source recipe; the source's golden-shot link is not copied. Follow with "
-        "recipe_update to change what differs.",
-        QJsonObject{
-            {"type", "object"},
-            {"properties", QJsonObject{
-                {"recipeId", QJsonObject{{"type", "integer"}, {"description", "Source recipe id"}}},
-                {"name", QJsonObject{{"type", "string"}, {"description", "The clone's name"}}}
-            }},
-            {"required", QJsonArray{"recipeId", "name"}}
-        },
-        [recipes, profiles](const QJsonObject& args, McpRespond respond) {
-            runRecipeOperation(recipes, "clone", args["recipeId"].toInteger(),
-                {{"name", args["name"].toString().trimmed()}}, {}, respond,
-                [=](qint64, const QVariantMap& clone) { return recipeToJson(clone, 0, profiles); });
-        },
-        "settings", McpTierCore);
-
-    registry->registerAsyncTool(
-        "recipe_archive",
-        "Archive a recipe (it leaves the pickers and idle pills but stays readable — shots keep "
-        "their provenance; a used recipe can never be hard-deleted, same rule as coffee bags). "
-        "Pass restore=true to unarchive. Pass delete=true to permanently delete a recipe that "
-        "has no shots (fails if any shot references it).",
-        QJsonObject{
-            {"type", "object"},
-            {"properties", QJsonObject{
-                {"recipeId", QJsonObject{{"type", "integer"}}},
-                {"restore", QJsonObject{{"type", "boolean"}, {"description", "Unarchive instead"}}},
-                {"delete", QJsonObject{{"type", "boolean"},
-                    {"description", "Hard-delete (only recipes with zero shots)"}}}
-            }},
-            {"required", QJsonArray{"recipeId"}}
-        },
-        [recipes](const QJsonObject& args, McpRespond respond) {
+        }).needs({"recipeId"}),
+        asyncAction("auto_load", "settings", [=](const QJsonObject& args, McpRespond respond) {
             const qint64 recipeId = args["recipeId"].toInteger();
-            const auto done = [](const char* key) {
-                return [key](qint64 id, const QVariantMap&) { return QJsonObject{{key, true}, {"recipeId", id}}; };
+            const auto choose = [=] {
+                mcpCallService(context, &RecipeContextStateSource::preferenceCompleted,
+                    [=](const QString& id) {
+                        context->setPreference(id, "autoLoadRecipeId", recipeId > 0 ? recipeId : -1, context->revision());
+                    },
+                    [=](const QString&, bool success, const QVariantMap&, const QString& reason) {
+                        respond(success ? QJsonObject{{"success", true}, {"autoLoadRecipeId", recipeId > 0 ? QJsonValue(recipeId) : QJsonValue()}}
+                                        : QJsonObject{{"error", reason}});
+                    });
             };
-            if (args["delete"].toBool()) {
-                runRecipeOperation(recipes, "delete", recipeId, {}, {}, respond, done("deleted"));
-                return;
-            }
-            const bool restore = args["restore"].toBool();
-            withStoredRecipe(recipes, recipeId, respond, [=](const QVariantMap& stored) {
-                runRecipeOperation(recipes, restore ? "restore" : "archive", recipeId, {},
-                                   Recipe::editableSnapshot(stored), respond, done(restore ? "restored" : "archived"));
-            });
-        },
-        "settings", McpTierCore);
+            if (recipeId <= 0)
+                choose();
+            else
+                withStoredRecipe(recipes, recipeId, respond, [=](const QVariantMap& recipe) {
+                    if (recipe.value("archived").toBool())
+                        respond({{"error", "Recipe is archived; restore it first"}});
+                    else
+                        choose();
+                });
+        }).needs({"recipeId"}),
+        archiveAction("archive"),
+        archiveAction("restore"),
+        asyncAction("delete", "settings", [=](const QJsonObject& args, McpRespond respond) {
+            runRecipeOperation(services, "delete", args["recipeId"].toInteger(), {}, {}, respond);
+        }).needs({"recipeId"}).confirm(QStringLiteral("Delete a recipe permanently")),
+    };
 
-    registry->registerAsyncTool(
-        "recipe_activate",
-        "Activate a recipe: loads its profile, selects the linked bag (even when that bag is "
-        "finished — a stale recipe activates fully with its own grind; a bean-less recipe "
-        "clears the active bag) and the "
-        "equipment package, applies dose/yield/temperature and the recipe's own grind, "
-        "applies the steam block, and warms the steam heater when the drink has milk. Exactly "
-        "what tapping the recipe's pill on the idle screen does.",
+    registry->registerActionTool(
+        "recipe",
+        "Recipes: the whole drink, i.e. profile, coffee bag, equipment, dose, yield, temperature, grind and steam or hot "
+        "water. list is most recent first; isActive marks what the machine is set up for. activate does "
+        "what tapping the recipe's pill does. archive hides a recipe; delete works only on one with no shots. "
+        "auto_load picks the recipe the app returns to on start, wake and inactivity; 0 picks none. Field rules: "
+        "get_agent_file topic \"recipe\".",
         QJsonObject{
             {"type", "object"},
             {"properties", QJsonObject{
-                {"recipeId", QJsonObject{{"type", "integer"}, {"description", "Recipe ID (from recipe_list)"}}}
-            }},
-            {"required", QJsonArray{"recipeId"}}
+                {"recipeId", QJsonObject{{"type", "integer"}, {"description", "Recipe id from action=list"}}},
+                {"includeArchived", QJsonObject{{"type", "boolean"}, {"description", "list only: also list archived recipes"}}},
+                {"shotId", QJsonObject{{"type", "integer"}, {"description", "create_from_shot only: the shot to save"}}},
+                {"hasMilk", QJsonObject{{"type", "boolean"},
+                    {"description", "create_from_shot only: true keeps the shot's steam block, false removes it"}}},
+                {"name", QJsonObject{{"type", "string"}, {"description", "Recipe name"}}},
+                {"profileTitle", QJsonObject{{"type", "string"},
+                    {"description", "Installed profile title. Omit only for a hot-water-only recipe (hotWater.hasWater true)"}}},
+                {"drinkType", QJsonObject{{"type", "string"},
+                    {"enum", QJsonArray::fromStringList(Recipe::drinkTypes())},
+                    {"description", "Presentation only; worked out from the profile and blocks when omitted"}}},
+                {"bagId", QJsonObject{{"type", "integer"},
+                    {"description", "The recipe's bean (bag action=list)"}}},
+                {"equipmentId", QJsonObject{{"type", "integer"}, {"description", "Equipment package id (equipment action=list)"}}},
+                {"doseG", QJsonObject{{"type", "number"}}},
+                {"yieldG", QJsonObject{{"type", "number"},
+                    {"description", "Absolute yield in grams. Replaces yieldRatio; 0 clears"}}},
+                {"yieldRatio", QJsonObject{{"type", "number"},
+                    {"description", "Yield as a multiple of dose (2.0 = 1:2, clamped 0.5-100). Replaces yieldG; 0 clears"}}},
+                {"tempOffsetC", QJsonObject{{"type", "number"}, {"minimum", -kMaxOffsetC}, {"maximum", kMaxOffsetC},
+                    {"description", "Celsius added to the profile's own temperature; 0 clears"}}},
+                {"grinderSetting", QJsonObject{{"type", "string"}, {"description", "The recipe's own grind; '' clears"}}},
+                {"rpm", QJsonObject{{"type", "integer"}, {"description", "The recipe's own grinder rpm; 0 = unset"}}},
+                {"steam", steamBlockSchema()},
+                {"hotWater", hotWaterBlockSchema()}
+            }}
         },
-        [recipes](const QJsonObject& args, McpRespond respond) {
-            runRecipeOperation(recipes, "activate", args["recipeId"].toInteger(), {}, {}, respond,
-                [](qint64 id, const QVariantMap&) { return QJsonObject{{"activated", true}, {"recipeId", id}}; });
-        },
-        "control", McpTierCore);
+        recipeActions, McpTierCore);
 }

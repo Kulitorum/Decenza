@@ -22,7 +22,7 @@ class QSqlDatabase;
 class Settings;
 class ProfileManager;
 
-// Shared by `dialing_get_context` (MCP) and the in-app advisor (openspec
+// Shared by `dialing` action=context (MCP) and the in-app advisor (openspec
 // `add-dialing-blocks-to-advisor`).
 //
 // Threading: builders taking a `QSqlDatabase&` run SQL on the caller's thread,
@@ -117,10 +117,10 @@ struct AdvisorContextBlocks {
 constexpr int kRecentAdviceTurns = 3;
 constexpr int kDialInHistoryLimit = 5;
 
-// `dialing_get_context` omits the calibration table (#1164): ~33 rows that
+// `dialing` action=context omits the calibration table (#1164): ~33 rows that
 // change only with dial-in history and matter only when weighing a profile
 // switch, so the MCP client fetches it on demand from
-// `dialing_get_grinder_calibration`. The one-shot advisor paths include it
+// `dialing` action=grinder_calibration. The one-shot advisor paths include it
 // because they have no follow-up tool call.
 //
 // A parameter, never a second assembler: a hand-written copy at the MCP tool
@@ -195,7 +195,7 @@ struct CurrentBeanBlockInputs {
     QString beanBaseJson;
 };
 
-// The one mapping both `dialing_get_context` (MCP) and the advisor's
+// The one mapping both `dialing` action=context (MCP) and the advisor's
 // `summarizeFromHistory` use. Inline so test binaries that link only
 // shotsummarizer.cpp pick it up without dialing_blocks.cpp.
 inline CurrentBeanBlockInputs beanInputsFromProjection(const ShotProjection& sd)

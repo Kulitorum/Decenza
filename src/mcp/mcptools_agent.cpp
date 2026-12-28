@@ -1,6 +1,6 @@
-#include "mcpserver.h"
 #include "mcpagentdocs.h"
 #include "mcptoolregistry.h"
+#include "mcptools.h"
 #include "version.h"
 
 #include <QFile>
@@ -9,7 +9,7 @@
 #include <QString>
 #include <QStringLiteral>
 
-void registerAgentTools(McpToolRegistry* registry)
+void registerAgentTools(McpToolRegistry* registry, const McpServices&)
 {
     // Claude Code Remote Control sessions use `version` to self-update a `CLAUDE.md` in the
     // working directory.
@@ -24,7 +24,7 @@ void registerAgentTools(McpToolRegistry* registry)
             {"type", "object"},
             {"properties", QJsonObject{
                 {"topic", QJsonObject{{"type", "string"},
-                    {"description", "Tool documentation topic (e.g. \"flow_calibration\"). Omit for the session prompt"}}}
+                    {"description", "Tool documentation topic (e.g. \"dialing\"). Omit for the session prompt"}}}
             }}
         },
         [](const QJsonObject& args) -> QJsonObject {

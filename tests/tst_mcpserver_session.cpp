@@ -12,44 +12,6 @@
 #include "mcp/mcptoolregistry.h"
 #include "mcp/mcpresourceregistry.h"
 
-// Stub register functions — this test doesn't exercise tools/resources,
-// only session management, ping, and subscribe. Providing stubs avoids
-// linking the entire tool/resource stack and all their transitive dependencies.
-class DE1Device;
-class MachineState;
-class MainController;
-class ProfileManager;
-class ShotHistoryStorage;
-class Settings;
-class AccessibilityManager;
-class ScreensaverVideoManager;
-class BeanBaseClient;
-class TranslationManager;
-class BatteryManager;
-class CoffeeBagStorage;
-class BLEManager;
-class MemoryMonitor;
-class AIManager;
-class CupWarmer;
-void registerMachineTools(McpToolRegistry*, DE1Device*, MachineState*, MainController*, ProfileManager*, CupWarmer*) {}
-void registerShotTools(McpToolRegistry*, ShotHistoryStorage*) {}
-void registerProfileTools(McpToolRegistry*, ProfileManager*) {}
-void registerPresetsTools(McpToolRegistry*, Settings*, MainController*) {}
-void registerBagTools(McpToolRegistry*, const McpServices&) {}
-void registerEquipmentTools(McpToolRegistry*, const McpServices&) {}
-void registerBeanSearchTool(McpToolRegistry*, const McpServices&) {}
-void registerRecipeTools(McpToolRegistry*, const McpServices&, ProfileManager*) {}
-void registerSettingsReadTools(McpToolRegistry*, Settings*, AccessibilityManager*, ScreensaverVideoManager*, TranslationManager*, BatteryManager*, AIManager*, MainController*) {}
-void registerDialingTools(McpToolRegistry*, MainController*, ProfileManager*, ShotHistoryStorage*, Settings*) {}
-void registerControlTools(McpToolRegistry*, DE1Device*, MachineState*, ProfileManager*, MainController*, Settings*) {}
-void registerWriteTools(McpToolRegistry*, ProfileManager*, ShotHistoryStorage*, Settings*, AccessibilityManager*, ScreensaverVideoManager*, TranslationManager*, BatteryManager*, AIManager*, MainController*) {}
-void registerScaleTools(McpToolRegistry*, MachineState*) {}
-void registerDeviceTools(McpToolRegistry*, BLEManager*, DE1Device*) {}
-void registerDebugTools(McpToolRegistry*, MemoryMonitor*) {}
-void registerMcpResources(McpResourceRegistry*, DE1Device*, MachineState*, ProfileManager*, ShotHistoryStorage*, MemoryMonitor*, Settings*) {}
-void registerAgentTools(McpToolRegistry*) {}
-void registerAITools(McpToolRegistry*, MainController*) {}
-
 // Test McpServer session management: findOrCreateSession, ping, subscribe/unsubscribe.
 // These tests exercise the server directly without full BLE/profile wiring.
 

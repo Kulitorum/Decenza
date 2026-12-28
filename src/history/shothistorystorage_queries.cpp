@@ -176,6 +176,7 @@ ShotFilter ShotHistoryStorage::parseFilterMap(const QVariantMap& filterMap)
     filter.bagId = filterMap.value("bagId", -1).toLongLong();
     filter.bagTerm = filterMap.value("bagTerm").toString();
     filter.onlyWithVisualizer = filterMap.value("onlyWithVisualizer", false).toBool();
+    filter.onlyWithNotes = filterMap.value("onlyWithNotes", false).toBool();
     filter.filterChanneling = filterMap.value("filterChanneling", false).toBool();
     filter.filterGrindIssue = filterMap.value("filterGrindIssue", false).toBool();
     filter.filterSkipFirstFrame = filterMap.value("filterSkipFirstFrame", false).toBool();
@@ -332,6 +333,9 @@ QString ShotHistoryStorage::buildFilterQuery(const ShotFilter& filter, QVariantL
     if (filter.onlyWithVisualizer) {
         conditions << "shots.visualizer_id IS NOT NULL";
     }
+    if (filter.onlyWithNotes) {
+        conditions << "TRIM(COALESCE(shots.espresso_notes, '')) <> ''";
+    }
     if (filter.filterChanneling) {
         conditions << "shots.channeling_detected = 1";
     }
@@ -486,7 +490,9 @@ void ShotHistoryStorage::requestShotsFilteredForRequest(const QString& requestId
         "shots.channeling_detected, shots.grind_issue_detected, "
         "shots.skip_first_frame_detected, shots.pour_truncated_detected, shots.rpm, "
         "shots.recipe_id, r.name, r.drink_type, r.archived, "
-        "shots.portal_mean_ec, %3, shots.portal_estimate_reliable, shots.portal_mounting_mode")
+        "shots.portal_mean_ec, %3, shots.portal_estimate_reliable, shots.portal_mounting_mode, "
+        "shots.espresso_notes, shots.stopped_by, "
+        "(SELECT model FROM equipment_items WHERE package_id = shots.equipment_id AND kind = 'grinder')")
         .arg(BagJoin::col(BagJoin::Field::Roaster, QStringLiteral("shots")),
              BagJoin::col(BagJoin::Field::Coffee, QStringLiteral("shots")),
              BagJoin::col(BagJoin::Field::BagId, QStringLiteral("shots")));
@@ -609,6 +615,9 @@ void ShotHistoryStorage::requestShotsFilteredForRequest(const QString& requestId
                             shot["recipeName"] = query.value(23).toString();
                             shot["recipeDrinkType"] = query.value(24).toString();
                             shot["recipeArchived"] = query.value(25).toInt() != 0;
+                            shot["espressoNotes"] = query.value(30).toString();
+                            shot["stoppedBy"] = query.value(31).toString();
+                            shot["grinderModel"] = query.value(32).toString();
 
                             const double portalMeanEc = query.value(26).toDouble();
                             const qint64 rowBagId = query.value(27).isNull() ? -1 : query.value(27).toLongLong();

@@ -45,7 +45,7 @@ Run it whenever a catalog gains an entry.
 ### 1. Capture real prompts — never reconstruct them
 
 ```
-ai_advisor_invoke  { "shot_id": <id>, "dryRun": true }
+ai_advisor  { "action": "invoke", "shotId": <id>, "dryRun": true }
 ```
 
 `dryRun` returns the exact `systemPromptUsed` + `userPromptUsed` the app would

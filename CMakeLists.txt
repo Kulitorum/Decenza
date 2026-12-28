@@ -1017,6 +1017,8 @@ set(SOURCES
     src/network/shotserver_auth.cpp
     src/network/shotserver_remoteweb.cpp
     src/mcp/mcpserver.cpp
+    src/mcp/mcptools.cpp
+    src/mcp/mcptools_app.cpp
     src/network/remoteaccess.cpp
     src/mcp/mcptunnel_tsnet.cpp
     src/mcp/mcptools_machine.cpp
@@ -1032,11 +1034,8 @@ set(SOURCES
     src/mcp/mcptools_equipment.cpp
     src/mcp/mcptools_dialing.cpp
     src/ai/dialing_blocks.cpp
-    src/mcp/mcptools_control.cpp
     src/mcp/mcpresources.cpp
-    src/mcp/mcptools_scale.cpp
     src/mcp/mcptools_devices.cpp
-    src/mcp/mcptools_write.cpp
     src/mcp/mcptools_agent.cpp
     src/mcp/mcptools_ai.cpp
     src/mcp/mcptools_ai_conversations.cpp
@@ -1336,9 +1335,12 @@ set(HEADERS
     src/network/screencaptureservice.h
     src/mcp/mcpserver.h
     src/mcp/mcpservices.h
+    src/mcp/mcpshotloader.h
+    src/mcp/mcptools.h
     src/mcp/mcpsession.h
     src/mcp/mcptoolregistry.h
     src/mcp/mcpresourceregistry.h
+    src/mcp/mcpdrinkblocks.h
     src/mcp/mcprecipejson.h
     src/mcp/mcpbagjson.h
     src/network/remoteaccess.h

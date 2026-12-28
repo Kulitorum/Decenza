@@ -1,28 +1,22 @@
 #pragma once
 
 #include "mocks/MockTransport.h"
+#include "mocks/mcpcall.h"
 #include "ble/de1device.h"
 #include "machine/machinestate.h"
 #include "core/settings.h"
 #include "controllers/profilemanager.h"
 #include "controllers/steamheaterpolicy.h"
-#include "mcp/mcptoolregistry.h"
+#include "profile/profileeditmodel.h"
 #include "profile/profileparams.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 
-#include <memory>
 #include "../messagecapture.h"   // ScopedWarningFilter
 
-// Shared test fixture for MCP tool tests.
 // Wires ProfileManager with a MockTransport so BLE writes can be verified.
-//
-// Usage:
-//   McpTestFixture f;
-//   registerProfileTools(f.registry, f.profileManager);
-//   auto result = f.callTool("profiles_list", {});
 
 struct McpTestFixture {
     QTemporaryDir tempDir;   // isolated profile storage
@@ -43,11 +37,7 @@ struct McpTestFixture {
     // destroyed in reverse declaration order).
     // Matched on the message text, so it has to track it: the line reads
     // "[DE1][Device] Profile upload FAILED — <reason>" (src/ble/de1device.cpp).
-    // Capitalisation matters — a stale lower-case "profile" here stopped matching
-    // and turned every fixture user that exercises an upload red at once
-    // (tst_mcptools_profiles, tst_mcptools_write, tst_profileeditorapppath,
-    // tst_profilemanager), with a failure that pointed at the upload code rather
-    // than at this pattern.
+    // A stale pattern turns every fixture user that exercises an upload red at once.
     ScopedWarningFilter uploadFilter{"Profile upload FAILED — (BLE disconnect during upload|superseded by a new upload|command queue cleared during upload)"};
     DE1Device device;
     MachineState machineState;
@@ -83,70 +73,7 @@ struct McpTestFixture {
         return result;
     }
 
-    // Helper: call an async tool, block until respond() fires, return result
-    QJsonObject callAsyncTool(const QString& name, const QJsonObject& args, int accessLevel = 2)
-    {
-        QString error;
-        // Shared state, NOT captures of this frame's locals.
-        //
-        // The callback outlives this function on the timeout path below: it
-        // returns after 5 s with queued work still in flight, and that work can
-        // fire during a LATER test's processEvents. Capturing &result/&responded
-        // by reference would then write into a destroyed stack frame — a
-        // stack-use-after-return, which is exactly what the ASan job this
-        // fixture feeds exists to catch. Pre-existing, but the window widened
-        // when bag_update gained a main-thread hop (one more event-loop cycle
-        // before it can respond), so it is fixed here rather than noted.
-        struct AsyncState { QJsonObject result; bool responded = false; };
-        auto state = std::make_shared<AsyncState>();
-
-        registry.callAsyncTool(name, args, accessLevel, error,
-            [state](const QJsonObject& r) {
-                state->result = r;
-                state->responded = true;
-            });
-
-        if (!error.isEmpty()) {
-            qWarning() << "callAsyncTool error:" << error;
-            return state->result;
-        }
-
-        // Process events until the async handler responds
-        QElapsedTimer timer;
-        timer.start();
-        while (!state->responded && timer.elapsed() < 5000)
-            QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-
-        if (!state->responded)
-            qWarning() << "callAsyncTool timed out waiting for response";
-
-        // A leak that lived here, and the two wrong explanations for it.
-        //
-        // tst_mcptools_write leaked 6,540 bytes / 70 allocations under
-        // LeakSanitizer, at the QThread::create sites in mcptools_write.cpp's
-        // headless static-fallback paths. RESOLVED — see the long note at
-        // src/mcp/mcptools_write.cpp:2107. Kept here because both failed
-        // diagnoses pointed at THIS function, and the record is what stops the
-        // next person re-deriving them:
-        //
-        //   1. "There is no event loop, so deleteLater never runs." Wrong about
-        //      this function — the loop above is one.
-        //   2. "The loop returns the instant the response lands, before
-        //      QThread::finished fires, so the queued deleteLater is never
-        //      delivered." Tested: draining events for 250 ms here plus an
-        //      explicit sendPostedEvents(DeferredDelete) changed the leak by
-        //      exactly ZERO bytes. Reverted rather than kept.
-        //
-        // The real cause was neither: respondWithBag() ran on a QThread::create
-        // WORKER, so the QThread it built inherited that worker's affinity and
-        // its deleteLater was posted to a queue nothing would ever pump. #2
-        // failed precisely because the pending delete was never on the main
-        // thread's queue — the thing this loop drains. Fixed by hopping to the
-        // main thread before creating that thread; nightly ASan now reports
-        // zero (run 29707910438).
-        //
-        return state->result;
-    }
+    QJsonObject callAsyncTool(const QString& name, const QJsonObject& args) { return callMcpTool(registry, name, args); }
 
     // Helper: find BLE writes to a specific characteristic UUID
     QList<QByteArray> writesTo(const QBluetoothUuid& uuid) const
@@ -159,6 +86,37 @@ struct McpTestFixture {
         return result;
     }
 };
+
+// The loaded profile edited as the profile editors do it: a copy, changed, then used without
+// saving. False when the app refuses it.
+inline bool tryProfileEdit(McpTestFixture& f, const QVariantMap& edited) {
+    const QString revision = f.profileManager.editorProfileDetail({}).value("_sourceRevision").toString();
+    return !f.profileManager.commitEditorDraft({}, edited, revision, {}, true, nullptr).isEmpty();
+}
+
+// The same through a D-Flow, A-Flow, Pressure or Flow editor's own parameters.
+inline QVariantMap editorParams(const McpTestFixture& f) {
+    return ProfileEditModel::paramsForProfile(f.profileManager.currentProfile());
+}
+inline bool tryEditorParams(McpTestFixture& f, const QVariantMap& params) {
+    Profile edited = f.profileManager.currentProfile();
+    ProfileEditModel::applyParams(edited, params);
+    return tryProfileEdit(f, ProfileEditModel::toVariantMap(edited));
+}
+
+// A new profile of that editor, in use but never saved.
+inline bool tryNewProfile(McpTestFixture& f, const QString& editorType, const QString& title) {
+    return !f.profileManager.commitEditorDraft({},
+        ProfileEditModel::toVariantMap(ProfileEditModel::newEditorProfile(editorType, title)), {}, {}, true, nullptr).isEmpty();
+}
+
+// Save As on the loaded profile. Returns why it was refused, or nothing.
+inline QString saveLoadedProfileAs(McpTestFixture& f, const QString& title) {
+    const QVariantMap draft = f.profileManager.editorProfileDetail({});
+    QString reason;
+    f.profileManager.commitEditorDraft({}, draft, draft.value("_sourceRevision").toString(), title, false, &reason);
+    return reason;
+}
 
 // A minimal D-Flow profile, loaded into the fixture's ProfileManager.
 // withInfuse: a real D-Flow profile is ALWAYS three frames — Filling /

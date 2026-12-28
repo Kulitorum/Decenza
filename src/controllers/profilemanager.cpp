@@ -595,8 +595,7 @@ void ProfileManager::activateBrewWithOverrides(double dose, double yieldValue,
     if (m_settings) {
         // No profile write here (dose-source-precedence): the recipe stamp and
         // bag write-through ride on setDyeBeanWeight, and writing the profile
-        // would go through setCurrentProfileRecommendedDose, marking it MODIFIED
-        // for a 0.2 g dial-in nudge. Brew Settings dials the session; the
+        // would mark it MODIFIED for a 0.2 g dial-in nudge. Brew Settings dials the session; the
         // profile's dose is edited in the profile editors.
         m_settings->dye()->setDyeBeanWeight(dose);
         m_settings->dye()->setDyeGrinderSetting(grind);
@@ -756,7 +755,7 @@ void ProfileManager::applyRecommendedDoseIfProfileOwnsIt() {
                        .arg(title).arg(dose)
                        .arg(recipeOwns ? QStringLiteral("recipe") : QStringLiteral("bag"))
                        .arg(dye->dyeBeanWeight())
-                       .arg(recipeOwns ? QStringLiteral("recipe_update") : QStringLiteral("bag_update"));
+                       .arg(recipeOwns ? QStringLiteral("recipe action=update") : QStringLiteral("bag action=update"));
             return;
         }
         dye->setDyeBeanWeight(dose);
@@ -1966,30 +1965,6 @@ void ProfileManager::clearOverridesReplacedByEdit(const Profile& before) {
         ++m_brewLoadGeneration;
 }
 
-void ProfileManager::uploadProfile(const QVariantMap& profileData) {
-    const Profile before = m_currentProfile;
-    ProfileEditModel::applyFields(m_currentProfile, profileData);
-
-    clearOverridesReplacedByEdit(before);
-    syncMachineStateToCurrentProfile();
-
-    if (!m_profileModified) {
-        m_profileModified = true;
-        emit profileModifiedChanged();
-    }
-
-    // Save to temp file for persistence across restarts
-    QString tempPath = profilesPath() + "/_current.json";
-    if (!m_currentProfile.saveToFile(tempPath)) {
-        DIAG_WARN(PROFILES, "ProfileManager") << "Failed to save modified profile to temp file:" << tempPath;
-    }
-
-    // The caller uploads, once its edits are done (#557).
-
-    emit currentProfileChanged();
-    emit targetWeightChanged();
-}
-
 bool ProfileManager::saveProfile(const QString& filename) {
     if (isCurrentProfileReadOnly()) {
         DIAG_WARN(PROFILES, "ProfileManager") << "saveProfile: Cannot save read-only profile in place:" << filename;
@@ -2021,54 +1996,6 @@ bool ProfileManager::saveProfile(const QString& filename) {
         if (m_currentProfile.mode() == Profile::Mode::FrameBased) {
             uploadCurrentProfile();
         }
-    }
-    return success;
-}
-
-bool ProfileManager::canSaveAs(const QString& filename) const {
-    return !filenameTaken(filename) || (filename == m_baseProfileName && !isBuiltInFilename(filename));
-}
-
-bool ProfileManager::saveProfileAs(const QString& filename, const QString& title) {
-    if (!canSaveAs(filename)) {
-        DIAG_WARN(PROFILES, "ProfileManager") << "saveProfileAs: Another profile has the filename:" << filename;
-        return false;
-    }
-
-    QString oldFilename = m_baseProfileName;
-
-    // A failed save must not rename the loaded profile. User copies are always editable.
-    Profile copy = m_currentProfile;
-    copy.setReadOnly(0);
-    copy.setTitle(title);
-
-    const bool success = persistUserProfile(filename, copy);
-
-    if (success) {
-        m_currentProfile.setReadOnly(0);
-        m_currentProfile.setTitle(title);
-        m_baseProfileName = filename;
-        if (m_settings) {
-            m_settings->app()->setCurrentProfile(filename);
-
-            if (!oldFilename.isEmpty() && oldFilename != filename) {
-                // True "Save As": the original favorite stays.
-                m_settings->app()->addFavoriteProfile(title, filename);
-            } else if (!oldFilename.isEmpty()) {
-                m_settings->app()->updateFavoriteProfile(oldFilename, filename, title);
-            } else {
-                m_settings->app()->addFavoriteProfile(title, filename);
-            }
-        }
-        markProfileClean();
-        refreshProfiles();
-
-        // Catches a previous upload that may not have completed.
-        if (m_currentProfile.mode() == Profile::Mode::FrameBased) {
-            uploadCurrentProfile();
-        }
-
-        emit currentProfileChanged();
     }
     return success;
 }
@@ -2362,76 +2289,6 @@ void ProfileManager::resortFavorites() {
         if (newIndex >= 0 && newIndex != selectedIndex)
             m_settings->app()->setSelectedFavoriteProfile(newIndex);
     }
-}
-
-// === Profile editing (params/frame) ===
-
-void ProfileManager::uploadProfileFromParams(const QVariantMap& profileParams) {
-    const Profile before = m_currentProfile;
-    QStringList issues;
-    const bool refusedFrameRegen = ProfileEditModel::applyParams(m_currentProfile, profileParams, &issues);
-    if (!issues.isEmpty())
-        DIAG_WARN(PROFILES, "ProfileManager") << "ProfileParams validation issues:" << issues.join("; ");
-    if (refusedFrameRegen)
-        DIAG_WARN(PROFILES, "ProfileManager") << "uploadProfileFromParams:" << m_currentProfile.title()
-            << "has" << m_currentProfile.steps().size()
-            << "frames, which its editor cannot read — keeping them rather than regenerating from parameters";
-
-    clearOverridesReplacedByEdit(before);
-
-    // So SAW/volume checks use the edited stop targets.
-    syncMachineStateToCurrentProfile();
-
-    if (!m_profileModified) {
-        m_profileModified = true;
-        emit profileModifiedChanged();
-    }
-    emit currentProfileChanged();
-    emit targetWeightChanged();
-
-    // The caller uploads, as in uploadProfile() (#557).
-
-    DIAG_DEBUG(PROFILES, "ProfileManager") << "Params profile updated with" << m_currentProfile.steps().size() << "frames (BLE upload deferred)";
-}
-
-void ProfileManager::setCurrentProfileRecommendedDose(double doseG) {
-    // 0 CLEARS the recommendation: a zero-gram recommendation would reach
-    // dialing_get_context, the AI advisor and ratio arithmetic, and the .tcl
-    // importer reads de1app's 0 as "not set" (Profile::loadFromTclString).
-    if (doseG <= 0.0) {
-        m_currentProfile.setHasRecommendedDose(false);
-    } else {
-        m_currentProfile.setRecommendedDose(qMin(doseG, 100.0));
-        m_currentProfile.setHasRecommendedDose(true);
-    }
-    m_profileModified = true;
-    emit currentProfileChanged();
-    emit profileModifiedChanged();
-}
-
-QVariantMap ProfileManager::getOrConvertProfileParams() {
-    return ProfileEditModel::paramsForProfile(m_currentProfile);
-}
-
-void ProfileManager::createNewProfile(const QString& editorType, const QString& title) {
-    const QString outgoingName = m_baseProfileName;
-    setCurrentProfile(ProfileEditModel::newEditorProfile(editorType, title),
-                      QStringLiteral("createNewProfile"));
-    m_baseProfileName = "";
-    m_profileModified = true;
-
-    if (m_settings)
-        m_settings->app()->setSelectedFavoriteProfile(-1);
-    resetBrewOverridesForLoadedProfile(outgoingName);
-    syncMachineStateToCurrentProfile();
-
-    emit currentProfileChanged();
-    emit profileModifiedChanged();
-    emit targetWeightChanged();
-    emit profilesChanged();
-
-    uploadCurrentProfile();
-    DIAG_DEBUG(PROFILES, "ProfileManager") << "Created new" << editorType << "profile:" << title;
 }
 
 

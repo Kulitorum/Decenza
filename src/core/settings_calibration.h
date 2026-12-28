@@ -65,7 +65,7 @@ public:
     // Persistence bounds for a per-profile multiplier: the widest range auto-cal can
     // produce (kCalibrationMin/kCalibrationMax in MainController), not the tighter
     // firmware-version ceiling it applies on top. Public so settings import and
-    // flow_calibration action=set can pre-check and report WHY a value was refused.
+    // calibration action=set_profile_flow can pre-check and report WHY a value was refused.
     static constexpr double kProfileFlowCalMin = 0.5;
     static constexpr double kProfileFlowCalMax = 2.7;
 
@@ -79,7 +79,7 @@ public:
 
     // Pending ideals per profile; a full batch's median updates C. The batch size lives
     // here because MainController::computeAutoFlowCalibration commits on it and
-    // flow_calibration action=get reports progress against it.
+    // calibration action=get_profile_flow reports progress against it.
     static constexpr qsizetype kFlowCalBatchSize = 5;
     QVector<double> flowCalPendingIdeals(const QString& profileFilename) const;
     void appendFlowCalPendingIdeal(const QString& profileFilename, double ideal);

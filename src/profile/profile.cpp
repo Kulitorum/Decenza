@@ -64,8 +64,8 @@ static double jsonToDouble(const QJsonValue& val, double defaultVal = 0.0) {
 // must be added, or it is both parsed AND echoed.
 //
 // A key Profile has STOPPED modelling must STAY listed: membership is what drops it.
-// `recipe` is that case: its entry makes a straggler (an old share code, a restored
-// backup) drop its block on the next save. Do not tidy it away.
+// `recipe` and `espresso_temperature` are that case: a straggler (an old share code, a
+// restored backup) drops them on the next save. Do not tidy them away.
 static const QSet<QString> kKnownProfileKeys = {
     QStringLiteral("title"), QStringLiteral("author"), QStringLiteral("notes"),
     QStringLiteral("profile_notes"), QStringLiteral("beverage_type"), QStringLiteral("version"),
@@ -405,7 +405,6 @@ QJsonObject Profile::toJsonObject() const {
     obj["legacy_profile_type"] = m_profileType;
     obj["target_weight"] = num(m_targetWeight, ProfileJson::TargetMass);
     obj["target_volume"] = num(m_targetVolume, ProfileJson::TargetMass);
-    obj["espresso_temperature"] = num(espressoTemperature(), ProfileJson::Temperature);
     obj["maximum_pressure"] = num(m_maximumPressure, ProfileJson::Pressure);
     obj["maximum_flow"] = num(m_maximumFlow, ProfileJson::Flow);
     obj["minimum_pressure"] = num(m_minimumPressure, ProfileJson::Pressure);
@@ -492,7 +491,7 @@ QJsonObject Profile::toJsonObject() const {
 
     // NO RECIPE BLOCK IS WRITTEN, for any editor type. It cached values both upstream
     // plugins (`proc prep`, ProfileAnalyzer::prepDFlow/prepAFlow) and Decenza
-    // (ProfileManager::getOrConvertProfileParams) re-derive from the frames on every
+    // (ProfileEditModel::paramsForProfile) re-derive from the frames on every
     // load: of its 34 keys, `prep` overwrote 8 (D-Flow) or 12 (A-Flow) before any
     // read, 2 shadowed top-level keys, 4 were unmodelled legacy, the rest inert. Its
     // one carried field, `dose`, is promoted to recommended_dose on read. It drifted
@@ -511,6 +510,13 @@ QJsonObject Profile::toJsonObject() const {
 
 QJsonDocument Profile::toJson() const {
     return QJsonDocument(toJsonObject());
+}
+
+double Profile::snapshotTemperatureC(const QJsonObject& snapshot) {
+    const QJsonValue firstStep = snapshot.value(QStringLiteral("steps")).toArray().first()
+                                     .toObject().value(QStringLiteral("temperature"));
+    return profileJsonToDouble(snapshot.value(QStringLiteral("espresso_temperature")),
+                               profileJsonToDouble(firstStep));
 }
 
 double Profile::espressoTemperature() const {
@@ -555,7 +561,7 @@ namespace {
 // Dropping an explicit zero for one of these is real loss, never inert.
 const QSet<QString>& nonZeroDefaultKeys() {
     static const QSet<QString> k = {
-        QStringLiteral("target_weight"), QStringLiteral("espresso_temperature"),
+        QStringLiteral("target_weight"),
         QStringLiteral("maximum_pressure"), QStringLiteral("maximum_flow"),
         QStringLiteral("recommended_dose"), QStringLiteral("espresso_pressure"),
         QStringLiteral("preinfusion_time"), QStringLiteral("preinfusion_flow_rate"),
@@ -572,11 +578,11 @@ const QSet<QString>& nonZeroDefaultKeys() {
     return k;
 }
 
-// Keys the serializer DELIBERATELY stopped emitting (`recipe`, see toJsonObject()).
+// Keys the serializer DELIBERATELY stopped emitting. The brew temperature is the first step's.
 // Unexcused, `profile_sync --rewrite-format` refuses a profile still carrying one.
 // Transitional, unlike the kKnownProfileKeys entry (see the comment there).
 const QSet<QString>& deliberatelyDroppedKeys() {
-    static const QSet<QString> k = { QStringLiteral("recipe") };
+    static const QSet<QString> k = { QStringLiteral("recipe"), QStringLiteral("espresso_temperature") };
     return k;
 }
 

@@ -119,7 +119,7 @@ struct ShotSummary {
     // yieldG looks short.
     QString stoppedBy;
 
-    // The authoritative bean/grinder identity, shared with dialing_get_context
+    // The authoritative bean/grinder identity, shared with dialing action=context
     // so the two cannot drift. The flat fields above mirror a subset for the
     // prose body and the `shot` block; keep them in sync.
     DialingBlocks::CurrentBeanBlockInputs beanInputs;
@@ -139,7 +139,7 @@ public:
     // opens and reaches the advisor via onShotReady.
     ShotSummary summarizeFromHistory(const ShotProjection& shotData) const;
 
-    // Key names mirror dialing_get_context's response so one system prompt
+    // Key names mirror dialing action=context's response so one system prompt
     // reads either surface. Byte-stable for identical input, so prompt
     // caching keeps hitting.
     QString buildUserPrompt(const ShotSummary& summary) const;
@@ -152,7 +152,7 @@ public:
     // `dialInSessions`, `bestRecentShot`, `sawPrediction` and `grinderContext`.
     QJsonObject buildUserPromptObject(const ShotSummary& summary) const;
 
-    // Prose only, so `dialing_get_context` can ship it without
+    // Prose only, so `dialing` action=context can ship it without
     // double-shipping the structured blocks.
     QString buildShotAnalysisProse(const ShotSummary& summary) const;
 
@@ -165,6 +165,12 @@ public:
     static QString shotAnalysisSystemPrompt(const QString& beverageType, const QString& profileTitle,
                                                const QString& profileType = QString(),
                                                const QString& profileKbId = QString());
+    static QString shotAnalysisSystemPrompt(const ShotProjection& shot);
+
+    // The KB entry matched to a profile, under its heading; empty when none matches.
+    static QString profileKnowledgeSection(const QString& profileTitle, const QString& profileType,
+                                           const QString& profileKbId);
+    static QString profileKnowledgeSection(const ShotProjection& shot);
 
     // Empty if no match.
     static QString computeProfileKbId(const QString& profileTitle, const QString& editorType = QString());

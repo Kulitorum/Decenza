@@ -1,476 +1,248 @@
-#include "mcpserver.h"
+// MCP tools for the scale and refractometer, and for finding and connecting devices: thin calls to
+// the service behind Settings > Connections. The scale's timer, its link priority and the WiFi
+// browse diagnostics have no screen, so those go to the scale and BLEManager directly.
+
 #include "mcptoolregistry.h"
+#include "mcptools.h"
 #include "../ble/blemanager.h"
-#include "../ble/de1device.h"
+#include "../ble/scaledevice.h"
+#include "../machine/machinestate.h"
 #include "../network/mdnsresolver.h"
+#include "rep_machinecontrolservice_source.h"
+#include "rep_settingsconnectionsservice_source.h"
+#include "rep_shotreviewactions_source.h"
 
-#include <QJsonObject>
-#include <QJsonArray>
-#include <QMetaObject>
 #include <QDateTime>
+#include <QJsonArray>
 
-void registerDeviceTools(McpToolRegistry* registry, BLEManager* bleManager, DE1Device* device)
+namespace {
+
+QString failureText(const QString& reason)
 {
-    registry->registerTool(
-        "devices_list",
-        "List discovered BLE devices (DE1 machines and scales found during scanning)",
-        QJsonObject{{"type", "object"}, {"properties", QJsonObject{}}},
-        [bleManager](const QJsonObject&) -> QJsonObject {
-            QJsonObject result;
-            if (!bleManager) {
-                result["error"] = "BLE manager not available";
-                return result;
-            }
-            QVariantList devices = bleManager->discoveredDevices();
-            QJsonArray devArr;
-            for (const QVariant& v : devices) {
-                QVariantMap dm = v.toMap();
-                QJsonObject dev;
-                dev["address"] = dm["address"].toString();
-                dev["name"] = dm["name"].toString();
-                dev["type"] = dm["type"].toString();
-                dev["rssi"] = dm["rssi"].toInt();
-                devArr.append(dev);
-            }
-            result["devices"] = devArr;
-            result["count"] = devArr.size();
-            return result;
-        },
-        "read");
+    static const QHash<QString, QString> kTexts{
+        {"deviceUnavailable", "No device with that address was found; use action=scan, then status"},
+        {"staleScaleList", "That scale is not one of the saved scales in status"},
+        {"notPrimary", "Only the scale in use can be forgotten; choose it with use_scale first"},
+        {"invalidAddress", "That is not a host name or IP address"},
+        {"unavailable", "No scale is connected"}};
+    return kTexts.value(reason, QStringLiteral("The request was not accepted (%1)").arg(reason));
+}
 
-    registry->registerTool(
-        "devices_scan",
-        "Start scanning for BLE devices (DE1 machines and scales). Results appear in devices_list after a few seconds.",
-        QJsonObject{{"type", "object"}, {"properties", QJsonObject{}}},
-        [bleManager](const QJsonObject&) -> QJsonObject {
-            QJsonObject result;
-            if (!bleManager) {
-                result["error"] = "BLE manager not available";
-                return result;
-            }
-            QMetaObject::invokeMethod(bleManager, "startScan", Qt::QueuedConnection);
-            result["success"] = true;
-            result["message"] = "BLE scan started. Call devices_list after a few seconds to see results.";
-            return result;
-        },
-        "control");
+// One Connections page operation. `arguments` is read when the call is made, for its revisions.
+McpToolAction connectionAction(const McpServices& services, const QString& action, const QString& operation,
+                               const QString& done, const std::function<QVariantMap(const QJsonObject&)>& arguments)
+{
+    ConnectionsStateSource* connections = services.connections;
+    return McpRegistryHelpers::asyncAction(action, "control", [=](const QJsonObject& args, McpRespond respond) {
+        mcpCallService(connections, &ConnectionsStateSource::operationCompleted,
+            [=](const QString& requestId) { connections->execute(requestId, operation, arguments(args)); },
+            [=](const QString&, bool success, const QVariantMap&, const QString& reason) {
+                respond(success ? QJsonObject{{"success", true}, {"message", done}}
+                                : QJsonObject{{"error", failureText(reason)}});
+            });
+    });
+}
 
-    // devices_wifi: a diagnostic pair, two verbs always used together.
-    const QVector<McpToolAction> wifiActions{
-        McpRegistryHelpers::syncAction("browse", "control",
-        [bleManager](const QJsonObject& args) -> QJsonObject {
-            QJsonObject result;
-            if (!bleManager) {
-                result["error"] = "BLE manager not available";
-                return result;
-            }
-            const QString backend = args.value("backend").toString(QStringLiteral("auto")).toLower();
-            if (backend == QStringLiteral("bonjour"))
-                MdnsResolver::setBrowseBackend(MdnsResolver::BrowseBackend::Bonjour);
-            else if (backend == QStringLiteral("mjansson"))
-                MdnsResolver::setBrowseBackend(MdnsResolver::BrowseBackend::Mjansson);
-            else
-                MdnsResolver::setBrowseBackend(MdnsResolver::BrowseBackend::Auto);
+QVariantMap addressOnly(const QJsonObject& args)
+{
+    return {{"address", args["address"].toString()}};
+}
 
-            // The hostname half, selected separately: a firmware that answers a
-            // DNS-SD browse can still ignore a bare A query.
-            const QString resolver = args.value("resolver").toString(QStringLiteral("auto")).toLower();
+// The timer slots do nothing on a scale without one, so ask first.
+McpToolAction timerAction(MachineState* machineState, const QString& action, void (ScaleDevice::*command)())
+{
+    return McpRegistryHelpers::syncAction(action, "control", [=](const QJsonObject&) -> QJsonObject {
+        ScaleDevice* scale = machineState->scale();
+        if (!scale || scale->isFlowScale() || !scale->isConnected())
+            return {{"error", "No scale is connected"}};
+        if (!scale->supportsTimer())
+            return {{"error", QStringLiteral("%1 has no timer the app can control").arg(scale->name())}};
+        if (action == "reset_timer" && !scale->hasIndependentTimerReset())
+            return {{"error", QStringLiteral("On %1 a reset also starts the timer. Use stop_timer, or start_timer "
+                                             "to begin again.").arg(scale->name())}};
+        (scale->*command)();
+        return {{"success", true}};
+    });
+}
+
+QJsonObject scalePriority(const BLEManager* ble)
+{
+    const bool latched = ble->scaleSkipHighPriority();
+    QJsonObject o{{"scaleLinkPriority", latched ? "balanced" : "high"},
+                  {"latchedToBalanced", latched},
+                  {"backoffMode", BLEManager::backoffModeToString(ble->backoffMode())}};
+    if (latched) {
+        o["triggerKind"] = ble->scaleSkipHighTriggerKind();
+        o["latchedAt"] = mcpLocalTime(ble->scaleSkipHighSetTime());
+        if (const int build = ble->scaleSkipHighBuildCode(); build > 0)
+            o["classifiedByBuildCode"] = build;
+    }
+    QJsonArray events;
+    for (const auto& event : ble->recentObserveEvents())
+        events.append(QJsonObject{{"kind", event.kind}, {"triggerKind", event.triggerKind},
+                                  {"time", mcpLocalTime(event.time)}, {"durationSec", event.durationSec}});
+    o["recentObserveEvents"] = events;
+    return o;
+}
+
+QJsonObject wifiSelection()
+{
+    return {{"backendActive", MdnsResolver::activeBrowseBackendName()},
+            {"resolverActive", MdnsResolver::activeHostnameResolverName()},
+            {"queryPortRequested", MdnsResolver::queryPortName()}};
+}
+
+QJsonObject browseWifi(BLEManager* ble, const QJsonObject& args)
+{
+    using namespace MdnsResolver;
+    const QString resolver = args["resolver"].toString();
 #ifdef Q_OS_ANDROID
-            if (resolver == QStringLiteral("system")) {
-                // Refused, unlike `backend` (only one is compiled on Android):
-                // this setting is process-wide and sticky, and Android's
-                // getaddrinfo returns NXDOMAIN for every ".local" name.
-                result["error"] = "resolver=system is refused on Android: its getaddrinfo "
-                                  "returns NXDOMAIN for .local, so this would disable "
-                                  "hostname discovery for the rest of the session. Use "
-                                  "resolver=mjansson (the default here), or run the "
-                                  "comparison on a desktop build.";
-                result["resolverActive"] = MdnsResolver::activeHostnameResolverName();
-                return result;
-            }
+    // The choice lasts until the app restarts, and Android's getaddrinfo finds no ".local" name.
+    if (resolver == "system")
+        return {{"error", "resolver=system would stop the app finding WiFi scales by name on Android"}};
 #endif
-            if (resolver == QStringLiteral("system"))
-                MdnsResolver::setHostnameResolver(MdnsResolver::HostnameResolver::System);
-            else if (resolver == QStringLiteral("mjansson"))
-                MdnsResolver::setHostnameResolver(MdnsResolver::HostnameResolver::Mjansson);
-            else
-                MdnsResolver::setHostnameResolver(MdnsResolver::HostnameResolver::Auto);
+    static const QHash<QString, BrowseBackend> kBackends{
+        {"bonjour", BrowseBackend::Bonjour}, {"mjansson", BrowseBackend::Mjansson}};
+    static const QHash<QString, HostnameResolver> kResolvers{
+        {"system", HostnameResolver::System}, {"mjansson", HostnameResolver::Mjansson}};
+    static const QHash<QString, QueryPort> kPorts{{"mdns", QueryPort::Mdns}, {"ephemeral", QueryPort::Ephemeral}};
+    setBrowseBackend(kBackends.value(args["backend"].toString(), BrowseBackend::Auto));
+    setHostnameResolver(kResolvers.value(resolver, HostnameResolver::Auto));
+    setQueryPort(kPorts.value(args["queryPort"].toString(), QueryPort::Auto));
+    const int timeoutMs = args["timeoutMs"].toInt(8000);
+    ble->browseWifiScales(timeoutMs);
+    QJsonObject result = wifiSelection();
+    result["success"] = true;
+    result["message"] = QStringLiteral("Looking for WiFi scales; call wifi_results in %1 seconds").arg(timeoutMs / 1000 + 1);
+    return result;
+}
 
-            // The source port our queries go out from, which changes what the
-            // RESPONDER must do: a query from 5353 is answered by multicast, one
-            // from an ephemeral port by unicast. See MdnsResolver::QueryPort.
-            const QString queryPort = args.value("queryPort").toString(QStringLiteral("auto")).toLower();
-            if (queryPort == QStringLiteral("mdns"))
-                MdnsResolver::setQueryPort(MdnsResolver::QueryPort::Mdns);
-            else if (queryPort == QStringLiteral("ephemeral"))
-                MdnsResolver::setQueryPort(MdnsResolver::QueryPort::Ephemeral);
-            else
-                MdnsResolver::setQueryPort(MdnsResolver::QueryPort::Auto);
+} // namespace
 
-            const int timeoutMs = args.value("timeoutMs").toInt(8000);
-            QMetaObject::invokeMethod(bleManager, "browseWifiScales",
-                Qt::QueuedConnection, Q_ARG(int, timeoutMs));
+void registerDeviceTools(McpToolRegistry* registry, const McpServices& services)
+{
+    BLEManager* ble = services.bleManager;
+    MachineState* machineState = services.machineState;
+    ConnectionsStateSource* connections = services.connections;
+    const auto noArguments = [](const QJsonObject&) { return QVariantMap(); };
 
-            result["success"] = true;
-            result["backendRequested"] = backend;
-            result["backendActive"] = MdnsResolver::activeBrowseBackendName();
-            result["resolverRequested"] = resolver;
-            result["resolverActive"] = MdnsResolver::activeHostnameResolverName();
-            // The policy, not the outcome: the bound port is per call, logged as
-            // srcPort=.
-            result["queryPortRequested"] = MdnsResolver::queryPortName();
-            result["timeoutMs"] = timeoutMs;
-            result["message"] = QString("WiFi discovery started using the %1 browse backend and the "
-                                        "%2 hostname resolver. Call action=results after about %3 seconds.")
-                                    .arg(MdnsResolver::activeBrowseBackendName(),
-                                         MdnsResolver::activeHostnameResolverName())
-                                    .arg((timeoutMs / 1000) + 1);
-            return result;
+    const QVector<McpToolAction> scaleActions{
+        McpRegistryHelpers::syncAction("weight", "read", [machineState, connections](const QJsonObject&) {
+            const QVariantMap scale = connections->snapshot().value("scale").toMap();
+            return QJsonObject{{"weightG", machineState->scaleWeight()},
+                               {"flowRateMlPerSec", machineState->scaleFlowRate()},
+                               {"smoothedFlowRateMlPerSec", machineState->smoothedScaleFlowRate()},
+                               {"scaleName", scale.value("name").toString()},
+                               {"scaleType", scale.value("type").toString()},
+                               {"connected", scale.value("connected").toBool()},
+                               {"estimatedFromFlow", scale.value("isFlowScale").toBool()}};
         }),
-        McpRegistryHelpers::syncAction("results", "read",
-        [bleManager](const QJsonObject&) -> QJsonObject {
-            QJsonObject result;
-            if (!bleManager) {
-                result["error"] = "BLE manager not available";
-                return result;
+        connectionAction(services, "tare", "tareScale", "Tare sent to the scale", noArguments),
+        timerAction(machineState, "start_timer", &ScaleDevice::startTimer),
+        timerAction(machineState, "stop_timer", &ScaleDevice::stopTimer),
+        timerAction(machineState, "reset_timer", &ScaleDevice::resetTimer),
+        McpRegistryHelpers::syncAction("refractometer", "read", [services](const QJsonObject&) {
+            const ShotReviewActionStateSource* review = services.shotReview;
+            QJsonObject o{{"saved", review->refractometerConfigured()}, {"connected", review->refractometerConnected()}};
+            if (o["connected"].toBool()) {
+                o["name"] = review->refractometerName();
+                o["measuring"] = review->refractometerMeasuring();
+                o["tdsPercent"] = review->refractometerTds();
+                o["temperatureC"] = review->refractometerTemperature();
             }
-            QJsonArray arr;
-            const QVariantList results = bleManager->wifiScaleResults();
-            for (const QVariant& v : results) {
-                const QVariantMap m = v.toMap();
-                QJsonObject o;
-                o["instanceName"] = m["instanceName"].toString();
-                o["mdnsName"] = m["mdnsName"].toString();
-                o["hostname"] = m["hostname"].toString();
-                o["address"] = m["address"].toString();
-                o["port"] = m["port"].toInt();
-                o["path"] = m["path"].toString();
-                o["firmwareVersion"] = m["firmwareVersion"].toString();
-                o["foundBy"] = m["foundBy"].toString();
-                arr.append(o);
-            }
-            result["results"] = arr;
-            result["count"] = arr.size();
-            result["backendActive"] = MdnsResolver::activeBrowseBackendName();
-            // Beside the results too: browse and results may be minutes apart.
-            result["resolverActive"] = MdnsResolver::activeHostnameResolverName();
-            result["queryPortRequested"] = MdnsResolver::queryPortName();
-            // False means the transport could not run (no backend, socket
-            // refused, Local Network denied), not a LAN with no scales.
-            result["browseRan"] = bleManager->lastWifiBrowseRan();
-            result["fallbackProbeRan"] = bleManager->lastWifiProbeRan();
-            return result;
+            return o;
         }),
     };
-
     registry->registerActionTool(
-        "devices_wifi",
-        "WiFi scale discovery, without a BLE scan. action=browse runs DNS-SD for "
-        "_decentscale._tcp plus the hds/hds-2/hds-3 A-record fallback; action=results reads what "
-        "the last browse found, with the DNS-SD detail the device list flattens away. Wait a few "
-        "seconds between the two. Backends, timeouts and the browseRan/fallbackProbeRan flags: "
-        "get_agent_file topic \"devices_wifi\".",
-        QJsonObject{
-            {"type", "object"},
-            {"properties", QJsonObject{
-                {"backend", QJsonObject{
-                    {"type", "string"},
-                    {"enum", QJsonArray{"auto", "bonjour", "mjansson"}},
-                    {"description", "browse only: which mDNS implementation to use. 'auto' is what ships; 'bonjour' is Apple-only"}}},
-                {"resolver", QJsonObject{
-                    {"type", "string"},
-                    {"enum", QJsonArray{"auto", "system", "mjansson"}},
-                    {"description", "browse only: what resolves hds.local. 'auto' ships; 'mjansson' runs Android's path on desktop; 'system' errors there"}}},
-                {"queryPort", QJsonObject{
-                    {"type", "string"},
-                    {"enum", QJsonArray{"auto", "mdns", "ephemeral"}},
-                    {"description", "browse only: our query source port. 'mdns' (5353) gets multicast answers; 'ephemeral' forces unicast"}}},
-                {"timeoutMs", QJsonObject{
-                    {"type", "integer"},
-                    {"description", "browse only: how long to browse, in milliseconds (default 8000)"}}}
-            }}
-        },
-        wifiActions);
-
-    registry->registerTool(
-        "devices_connect_scale",
-        "Connect to a scale by its BLE address. Use devices_list to find available scales.",
-        QJsonObject{
-            {"type", "object"},
-            {"properties", QJsonObject{
-                {"address", QJsonObject{{"type", "string"}, {"description", "BLE address of the scale to connect"}}}
-            }},
-            {"required", QJsonArray{"address"}}
-        },
-        [bleManager](const QJsonObject& args) -> QJsonObject {
-            QJsonObject result;
-            if (!bleManager) {
-                result["error"] = "BLE manager not available";
-                return result;
-            }
-            QString address = args["address"].toString();
-            if (address.isEmpty()) {
-                result["error"] = "address is required";
-                return result;
-            }
-            QMetaObject::invokeMethod(bleManager, "connectToScale",
-                Qt::QueuedConnection, Q_ARG(QString, address));
-            result["success"] = true;
-            result["message"] = "Connecting to scale at " + address;
-            return result;
-        },
-        "control");
-
-    registry->registerTool(
-        "devices_connection_status",
-        "Get connection status of the DE1 machine and scale, including the "
-        "in-memory (app-run) scale connection-priority dual-HIGH backoff state",
+        "scale",
+        "Read the weight and flow, tare, or run the timer of the connected scale, or read the refractometer's "
+        "last measurement. Without a scale the weight is estimated from the machine's flow. The refractometer "
+        "connects only while a shot is open for review in the app.",
         QJsonObject{{"type", "object"}, {"properties", QJsonObject{}}},
-        [device, bleManager](const QJsonObject&) -> QJsonObject {
-            QJsonObject result;
-            if (device) {
-                result["machineConnected"] = device->isConnected();
-                result["machineAddress"] = device->isConnected() ? "connected" : "disconnected";
-            }
-            result["bleAvailable"] = bleManager != nullptr;
+        scaleActions,
+        McpTierCore);
 
-            // Persisted, epoch-scoped: a same-epoch restart rehydrates it; a deliberate
-            // epoch bump, or devices_reset_scale_priority, re-detects from scratch.
-            QJsonObject sp;
-            const bool latched = bleManager && bleManager->scaleSkipHighPriority();
-            sp["scaleLinkPriority"] = latched ? "balanced" : "high";
-            sp["latchedToBalanced"] = latched;
-            // "Not suppressed by the latch" — arming also needs a scale
-            // connected at HIGH.
-            sp["detectionActive"] = !latched;
-            sp["persisted"] = true;
-            sp["persistenceScope"] = "epoch";
-            sp["detectionEpoch"] = BLEManager::kBleDetectionEpoch;
-            if (latched) {
-                sp["triggerKind"] = bleManager->scaleSkipHighTriggerKind();
-                // Diagnostic ONLY (the epoch is the rehydrate gate). A legacy or
-                // pre-build record has buildCode 0, reported as an explicit
-                // string rather than a missing field.
-                const int byBuild = bleManager->scaleSkipHighBuildCode();
-                if (byBuild > 0)
-                    sp["classifiedByBuildCode"] = byBuild;
-                else
-                    sp["classifiedByBuildCode"] =
-                        QStringLiteral("unknown (legacy / migrated / pre-buildcode)");
-                const QDateTime setT = bleManager->scaleSkipHighSetTime();
-                const QDateTime appStart = bleManager->appStartTime();
-                if (setT.isValid()) {
-                    sp["latchedAtIso8601"] =
-                        setT.toOffsetFromUtc(setT.offsetFromUtc()).toString(Qt::ISODate);
-                }
-                if (setT.isValid() && appStart.isValid()) {
-                    // A persisted latch predates this run, so the offset is negative.
-                    const qint64 s = appStart.secsTo(setT);
-                    if (s >= 0) {
-                        sp["elapsedSinceAppStartSec"] = static_cast<double>(s);
-                        sp["elapsedSinceAppStartHuman"] =
-                            QStringLiteral("%1 min %2 s after app start")
-                                .arg(s / 60).arg(s % 60);
-                    } else {
-                        sp["elapsedSinceAppStartHuman"] =
-                            QStringLiteral("before this app run (restored from an earlier run)");
-                    }
-                }
-            }
-            // The event list is empty unless observe mode has fired.
-            if (bleManager) {
-                sp["backoffMode"] = BLEManager::backoffModeToString(
-                    bleManager->backoffMode());
-                QJsonArray events;
-                const auto recent = bleManager->recentObserveEvents();
-                for (const auto& e : recent) {
-                    QJsonObject ev;
-                    ev["kind"] = e.kind;                 // wouldBackoff | recovered
-                    ev["triggerKind"] = e.triggerKind;
-                    if (e.time.isValid()) {
-                        ev["timeIso8601"] = e.time
-                            .toOffsetFromUtc(e.time.offsetFromUtc())
-                            .toString(Qt::ISODate);
-                    }
-                    if (e.kind == QLatin1String("recovered"))
-                        ev["gapSec"] = e.durationSec;
-                    else
-                        ev["stallSec"] = e.durationSec;
-                    events.append(ev);
-                }
-                sp["recentObserveEvents"] = events;  // most-recent-first
-            }
-
-            result["scaleConnectionPriority"] = sp;
-            return result;
-        },
-        "read");
-
-    // The only operator path to clear the dual-HIGH backoff latch; there is
-    // intentionally no UI.
-    registry->registerTool(
-        "devices_reset_scale_priority",
-        "Reset (clear) the scale connection-priority dual-HIGH backoff latch — "
-        "both the in-memory latch and the persisted (epoch-scoped) record. The "
-        "reset is durable: an app restart will NOT re-apply it. After "
-        "reset, the next scale (re)connect requests HIGH and re-enters "
-        "detection from scratch (as if the device were seen for the first "
-        "time). Eventually-consistent: it does NOT tear down a "
-        "currently-connected scale. Use to recover from a false-positive or to "
-        "re-test a device.",
+    const QVector<McpToolAction> deviceActions{
+        McpRegistryHelpers::syncAction("status", "read", [ble, connections](const QJsonObject&) {
+            const QVariantMap snapshot = connections->snapshot();
+            QJsonObject o;
+            for (const char* key : {"bluetoothAvailable", "scanning", "de1", "usb", "scale", "scaleConnecting",
+                                    "scaleConnectionFailed", "knownScales", "refractometerConnected",
+                                    "savedRefractometerName", "discoveredDevices", "discoveredScales",
+                                    "discoveredRefractometers"})
+                o[QLatin1String(key)] = QJsonValue::fromVariant(snapshot.value(QLatin1String(key)));
+            o["scaleConnectionPriority"] = scalePriority(ble);
+            return o;
+        }),
+        McpRegistryHelpers::asyncAction("scan", "control", [services](const QJsonObject&, McpRespond respond) {
+            mcpMachineControl(services.machineControl, QString(), "scan-for-devices", {}, respond,
+                              [=](const QVariantMap&) {
+                respond({{"success", true}, {"message", "Scanning; call status in a few seconds"}});
+            });
+        }),
+        connectionAction(services, "connect_machine", "connectDe1", "Connecting to the machine", addressOnly)
+            .needs({"address"}),
+        connectionAction(services, "connect_scale", "connectScale", "Connecting to the scale", addressOnly)
+            .needs({"address"}),
+        connectionAction(services, "connect_wifi_scale", "connectManualWifi", "Connecting to the scale",
+                         [](const QJsonObject& args) {
+                             return QVariantMap{{"hostname", args["address"].toString()}};
+                         }).needs({"address"}),
+        connectionAction(services, "connect_refractometer", "connectRefractometer", "Connecting to the refractometer",
+                         addressOnly).needs({"address"}),
+        connectionAction(services, "use_scale", "selectPrimaryScale", "Connecting to that saved scale",
+                         [connections](const QJsonObject& args) {
+            return QVariantMap{{"address", args["address"].toString()},
+                               {"expectedRevision", connections->snapshot().value("knownScalesRevision")}};
+        }).needs({"address"}),
+        connectionAction(services, "forget_scale", "removeScale", "Scale disconnected and forgotten",
+                         [connections](const QJsonObject&) {
+            const QVariantMap snapshot = connections->snapshot();
+            return QVariantMap{{"address", snapshot.value("primaryScaleAddress")},
+                               {"expectedRevision", snapshot.value("knownScalesRevision")}};
+        }).confirm(QStringLiteral("Disconnect and forget the scale in use")),
+        connectionAction(services, "forget_refractometer", "clearRefractometer", "Refractometer forgotten",
+                         [connections](const QJsonObject&) {
+            return QVariantMap{{"expectedRevision", connections->snapshot().value("refractometerRevision")}};
+        }).confirm(QStringLiteral("Disconnect and forget the saved refractometer")),
+        McpRegistryHelpers::syncAction("reset_scale_priority", "control", [ble](const QJsonObject&) -> QJsonObject {
+            const bool wasLatched = ble->scaleSkipHighPriority();
+            ble->clearScaleSkipHighPriority();
+            return {{"success", true}, {"wasLatched", wasLatched}, {"appliesOnNextReconnect", true}};
+        }).confirm(QStringLiteral("Forget that this scale needs the slower Bluetooth link")),
+        McpRegistryHelpers::syncAction("set_scale_priority_mode", "control", [ble](const QJsonObject& args) -> QJsonObject {
+            const QString previous = BLEManager::backoffModeToString(ble->backoffMode());
+            ble->setBackoffMode(BLEManager::backoffModeFromString(args["mode"].toString()));
+            return {{"success", true}, {"previousMode", previous}, {"mode", args["mode"]}, {"appliesOnNextReconnect", true}};
+        }).needs({"mode"}).confirm(QStringLiteral("Change how the app handles a scale with a weak Bluetooth link")),
+        McpRegistryHelpers::syncAction("browse_wifi", "control",
+                                       [ble](const QJsonObject& args) { return browseWifi(ble, args); }),
+        McpRegistryHelpers::syncAction("wifi_results", "read", [ble](const QJsonObject&) {
+            QJsonObject o = wifiSelection();
+            o["results"] = QJsonArray::fromVariantList(ble->wifiScaleResults());
+            // False means the search could not run, not that there is no scale.
+            o["browseRan"] = ble->lastWifiBrowseRan();
+            o["fallbackProbeRan"] = ble->lastWifiProbeRan();
+            return o;
+        }),
+    };
+    registry->registerActionTool(
+        "devices",
+        "Find, connect and forget the machine, scales and refractometer. status lists what is connected, saved "
+        "and found; scan looks for Bluetooth devices. browse_wifi and wifi_results diagnose finding a WiFi "
+        "scale, and the two scale_priority actions its Bluetooth link: get_agent_file topic \"devices\".",
         QJsonObject{{"type", "object"}, {"properties", QJsonObject{
-            {"confirmed", QJsonObject{{"type", "boolean"},
-                {"description", "Set to true after the user confirms this action in chat"}}}
+            {"address", QJsonObject{{"type", "string"}, {"description", "Bluetooth address from status; connect_wifi_scale: host name or IP address"}}},
+            {"mode", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"enforce", "observe"}},
+                {"description", "set_scale_priority_mode: observe only logs what enforce would act on"}}},
+            {"backend", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"auto", "bonjour", "mjansson"}},
+                {"description", "browse_wifi: which mDNS code searches"}}},
+            {"resolver", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"auto", "system", "mjansson"}},
+                {"description", "browse_wifi: what looks up the scale's name"}}},
+            {"queryPort", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"auto", "mdns", "ephemeral"}},
+                {"description", "browse_wifi: the port the search is sent from"}}},
+            {"timeoutMs", QJsonObject{{"type", "integer"}, {"minimum", 1000}, {"maximum", 60000},
+                {"description", "browse_wifi: how long to search (default 8000)"}}}
         }}},
-        [bleManager](const QJsonObject&) -> QJsonObject {
-            QJsonObject result;
-            if (!bleManager) {
-                result["error"] = "BLE manager not available";
-                return result;
-            }
-            const bool wasLatched = bleManager->scaleSkipHighPriority();
-            // Queued to the BLEManager thread, so reported as accepted, not done.
-            QMetaObject::invokeMethod(bleManager, [bleManager]() {
-                bleManager->clearScaleSkipHighPriority();
-            }, Qt::QueuedConnection);
-            result["accepted"] = true;
-            result["wasLatched"] = wasLatched;
-            result["appliesOnNextReconnect"] = true;
-            result["message"] = wasLatched
-                ? "Scale connection-priority latch clear was queued. It applies "
-                  "on the next scale (re)connect (eventually-consistent — the "
-                  "current connection is NOT torn down; this response does not "
-                  "assert the clear has executed yet)."
-                : "Scale connection-priority latch was already clear; clear "
-                  "still queued as a no-op, nothing will change.";
-            return result;
-        },
-        "control");
-
-    // Same queued, accepted-not-applied contract as devices_reset_scale_priority
-    // (OpenSpec scale-priority-backoff-observe-mode).
-    registry->registerTool(
-        "devices_set_scale_priority_mode",
-        "Set the scale connection-priority backoff policy. 'enforce' (default) latches the link to "
-        "BALANCED and reconnects on a detected stall cluster; 'observe' detects and logs without "
-        "acting, so the backoff can be evaluated on a production build. The mode persists across "
-        "restarts and upgrades until changed, and the write is eventually consistent. Full "
-        "semantics: get_agent_file topic \"devices_set_scale_priority_mode\".",
-        QJsonObject{{"type", "object"}, {"properties", QJsonObject{
-            {"mode", QJsonObject{{"type", "string"},
-                {"enum", QJsonArray{"enforce", "observe"}},
-                {"description", "enforce = normal backoff; observe = "
-                                "detect-and-log-only, link forced HIGH"}}},
-            {"confirmed", QJsonObject{{"type", "boolean"},
-                {"description", "Set to true after the user confirms this action in chat"}}}
-        }}, {"required", QJsonArray{"mode"}}},
-        [bleManager](const QJsonObject& args) -> QJsonObject {
-            QJsonObject result;
-            if (!bleManager) {
-                result["error"] = "BLE manager not available";
-                return result;
-            }
-            const QString mode = args.value("mode").toString();
-            if (mode != QLatin1String("enforce") &&
-                mode != QLatin1String("observe")) {
-                result["error"] = "Invalid mode: must be \"enforce\" or "
-                                  "\"observe\" (mode unchanged)";
-                return result;
-            }
-            // Do NOT check `confirmed` here: McpServer strips the key before
-            // any handler runs and owns confirmation via needsChatConfirmation(),
-            // so a handler-side check makes the tool uninvokable (shipped that
-            // way in PR Kulitorum/Decenza#1219).
-            const QString prev = BLEManager::backoffModeToString(
-                bleManager->backoffMode());
-            const auto target = BLEManager::backoffModeFromString(mode);
-            QMetaObject::invokeMethod(bleManager, [bleManager, target]() {
-                bleManager->setBackoffMode(target);
-            }, Qt::QueuedConnection);
-            result["accepted"] = true;
-            result["previousMode"] = prev;
-            result["mode"] = mode;
-            result["appliesOnNextReconnect"] = true;
-            result["message"] = QStringLiteral(
-                "Backoff policy mode change to \"%1\" (was \"%2\") was queued. "
-                "It is applied + persisted on the BLE-manager thread (this "
-                "response does not assert the write has completed); once "
-                "written it survives restarts/build upgrades. %3 "
-                "Eventually-consistent: this does NOT tear down the current "
-                "scale connection — force a scale reconnect (toggle the scale "
-                "or restart the app) for it to take effect.")
-                .arg(mode, prev,
-                     mode == QLatin1String("observe")
-                       ? QStringLiteral("On the next scale reconnect the link "
-                           "is forced HIGH and detection logs only (no latch, "
-                           "no disconnect).")
-                       : QStringLiteral("On the next scale reconnect the "
-                           "normal dual-HIGH backoff resumes and any persisted "
-                           "latch is honoured again."));
-            return result;
-        },
-        "control");
-
-    registry->registerTool(
-        "devices_connect_de1",
-        "Connect to a DE1 machine by its BLE address. Use devices_list to find available machines.",
-        QJsonObject{
-            {"type", "object"},
-            {"properties", QJsonObject{
-                {"address", QJsonObject{{"type", "string"}, {"description", "BLE address of the DE1 to connect"}}}
-            }},
-            {"required", QJsonArray{"address"}}
-        },
-        [device](const QJsonObject& args) -> QJsonObject {
-            QJsonObject result;
-            if (!device) {
-                result["error"] = "DE1 device not available";
-                return result;
-            }
-            QString address = args["address"].toString();
-            if (address.isEmpty()) {
-                result["error"] = "address is required";
-                return result;
-            }
-            if (device->isConnected()) {
-                // Success, distinguishable from a connection this call started.
-                // Whether the connected machine is the one asked for is NOT
-                // answered: DE1Device exposes no address getter, and
-                // devices_connection_status's `machineAddress` carries only
-                // "connected" or "disconnected".
-                result["success"] = true;
-                result["alreadyConnected"] = true;
-                result["requestedAddress"] = address;
-                result["message"] = "Already connected to a DE1 machine";
-                return result;
-            }
-            QMetaObject::invokeMethod(device, "connectToDevice",
-                Qt::QueuedConnection, Q_ARG(QString, address));
-            result["success"] = true;
-            result["alreadyConnected"] = false;
-            result["requestedAddress"] = address;
-            result["message"] = "Connecting to DE1 at " + address;
-            return result;
-        },
-        "control");
-
-    registry->registerTool(
-        "devices_disconnect_scale",
-        "Disconnect and forget the currently connected BLE scale. "
-        "The scale will need to be re-selected via devices_connect_scale.",
-        QJsonObject{{"type", "object"}, {"properties", QJsonObject{
-            {"confirmed", QJsonObject{{"type", "boolean"}, {"description", "Set to true after user confirms this action in chat"}}}
-        }}},
-        [bleManager](const QJsonObject&) -> QJsonObject {
-            QJsonObject result;
-            if (!bleManager) {
-                result["error"] = "BLE manager not available";
-                return result;
-            }
-            bleManager->clearSavedScale();
-            result["success"] = true;
-            result["message"] = "Scale disconnected and forgotten";
-            return result;
-        },
-        "control");
+        deviceActions);
 }

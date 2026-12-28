@@ -79,7 +79,7 @@ public:
         qsizetype lineCount;
     };
 
-    // Session-boundary index for the persisted log (debug_get_log's sessions/session
+    // Session-boundary index for the persisted log (app action=log's sessions/session
     // modes), cached on the file's size + mtime and rebuilt only when either
     // changes.
     QList<SessionBoundary> sessionIndex(qsizetype* totalLines = nullptr) const;
@@ -171,7 +171,7 @@ private:
     static constexpr qint64 MAX_LOG_FILE_SIZE = 2 * 1024 * 1024;  // several days of sessions
     // Set the first time writeToFile() fails to open the file, so the failure is
     // reported once rather than per line. Both connections views and
-    // debug_get_log/Share read only the persisted file, so an unwritable log
+    // app action=log/Share read only the persisted file, so an unwritable log
     // leaves them all empty.
     bool m_writeFailureWarned = false;
     // Same latch for the trim path, separate because it is a different diagnosis:

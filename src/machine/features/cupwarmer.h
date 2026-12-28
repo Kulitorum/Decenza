@@ -15,8 +15,6 @@ public:
 
     // What the machine holds, else what to propose.
     int targetC() const;
-    // Since the machine last answered for the plate's temperature. Empty if it did not.
-    std::optional<qint64> plateReadSecondsAgo() const;
 
     QVariantMap snapshot() const override;
     // "switch" {on}, "target" {celsius}, "warmAhead" {on, minutes}.

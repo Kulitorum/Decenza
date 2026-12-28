@@ -13,11 +13,15 @@
 #include <QStandardPaths>
 
 #include "mocks/McpTestFixture.h"
+#include "ble/protocol/de1characteristics.h"
 #include "controllers/profilemanager.h"
+#include "core/settings_app.h"
+#include "mcp/mcptools.h"
 #include "profile/profile.h"
 #include "../src/remote/profileservice.h"
 #include "../src/remote/profileservice_qml.h"
 #include "../src/remote/profileservicesource.h"
+#include "rep_visualizerprofileimportservice_source.h"
 
 class TestProfileSource final : public ProfileStateSimpleSource
 {
@@ -99,6 +103,41 @@ public:
     }
 };
 
+class FakeProfileImport final : public VisualizerProfileImportStateSimpleSource
+{
+public:
+    QList<std::pair<QString, QVariantMap>> calls;
+    QString id;
+    void refresh() override {}
+    void execute(QString requestId, QString operation, QVariantMap arguments) override
+    {
+        id = requestId;
+        calls.append({operation, arguments});
+    }
+};
+
+// The AI's profile tool over the app's own profile service.
+struct ProfileTool : McpTestFixture
+{
+    ProfileTool()
+    {
+        McpServices services;
+        services.profileManager = &profileManager;
+        services.profiles = &source;
+        services.profileImport = &importer;
+        registerProfileTools(&registry, services);
+    }
+    QJsonObject call(const QString& action, QJsonObject args = {})
+    {
+        args["action"] = action;
+        return callAsyncTool("profile", args);
+    }
+    QString error(const QString& action, const QJsonObject& args = {}) { return call(action, args)["error"].toString(); }
+
+    NativeProfileServiceSource source{profileManager, *settings.app()};
+    FakeProfileImport importer;
+};
+
 class ProfileServiceTest final : public QObject
 {
     Q_OBJECT
@@ -127,8 +166,8 @@ private:
     static void createSavedProfile(McpTestFixture& fixture, const QString& filename,
                                    const QString& title)
     {
-        fixture.profileManager.createNewProfile(QStringLiteral("dflow"), title);
-        QVERIFY(fixture.profileManager.saveProfileAs(filename, title));
+        QVERIFY(tryNewProfile(fixture, QStringLiteral("dflow"), title));
+        QVERIFY(fixture.profileManager.saveProfile(filename));
     }
 
     static QVariantMap row(const QString& filename, const QString& title, int source,
@@ -267,8 +306,10 @@ private slots:
         // sheet must show these current defaults, rather than the disk defaults.
         const double editedTemp = storedTemp + 2.5;
         const double editedYield = storedYield + 9.5;
-        fixture.profileManager.uploadProfile({{QStringLiteral("espresso_temperature"), editedTemp},
-                                               {QStringLiteral("target_weight"), editedYield}});
+        QVariantMap edited = fixture.profileManager.getCurrentProfile();
+        edited.insert({{QStringLiteral("espresso_temperature"), editedTemp},
+                       {QStringLiteral("target_weight"), editedYield}});
+        QVERIFY(tryProfileEdit(fixture, edited));
         QVERIFY(fixture.profileManager.isProfileModified());
         QCOMPARE(source.currentProfileSummary().value(QStringLiteral("espressoTemperatureC")).toDouble(), editedTemp);
         QCOMPARE(source.currentProfileSummary().value(QStringLiteral("targetWeightG")).toDouble(), editedYield);
@@ -302,7 +343,7 @@ private slots:
         QVERIFY(fixture.profileManager.loadProfile(QStringLiteral("service_source")));
         QVariantMap changed = fixture.profileManager.getCurrentProfile();
         changed.insert(QStringLiteral("target_weight"), 44.0);
-        fixture.profileManager.uploadProfile(changed);
+        QVERIFY(tryProfileEdit(fixture, changed));
         QVERIFY(fixture.profileManager.saveProfile(QStringLiteral("service_source")));
 
         source.execute(QStringLiteral("stale-source"), QStringLiteral("saveDraft"),
@@ -344,7 +385,7 @@ private slots:
         QVERIFY(fixture.profileManager.loadProfile(destination));
         changed = fixture.profileManager.getCurrentProfile();
         changed.insert(QStringLiteral("target_weight"), 48.0);
-        fixture.profileManager.uploadProfile(changed);
+        QVERIFY(tryProfileEdit(fixture, changed));
         QVERIFY(fixture.profileManager.saveProfile(destination));
         QVariantMap staleOverwriteFields = saveAsFields;
         staleOverwriteFields.insert(QStringLiteral("overwriteRevision"), overwriteRevision);
@@ -580,6 +621,175 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(f.source.executeCalls, calls);
         QCOMPARE(completed.count(), 3);
+    }
+
+    // An edit must reach the machine, and only the fields its editor shows can be changed.
+    void profileToolEditsWhatTheEditorShows()
+    {
+        ProfileTool f;
+        loadDFlowProfile(f, "D-Flow / Test", 36.0, 93.0, /*withInfuse=*/true);
+        f.transport.clearWrites();
+
+        const QJsonObject edited = f.call("edit", {{"targetWeightG", 40}, {"pourFlowMlPerSec", 2.5}, {"recommendedDoseG", 20.5}});
+        QVERIFY2(edited["success"].toBool(), qPrintable(edited["error"].toString()));
+        QCOMPARE(edited["editorType"].toString(), QString("dflow"));
+        QCOMPARE(f.profileManager.profileTargetWeight(), 40.0);
+        QCOMPARE(f.profileManager.profileRecommendedDose(), 20.5);
+        QVERIFY(!f.writesTo(DE1::Characteristic::HEADER_WRITE).isEmpty());
+        QVERIFY(!f.writesTo(DE1::Characteristic::FRAME_WRITE).isEmpty());
+
+        QJsonObject shown = f.call("get");
+        QCOMPARE(shown["pourFlowMlPerSec"].toDouble(), 2.5);
+        QCOMPARE(shown["recommendedDoseG"].toDouble(), 20.5);
+        QVERIFY(shown["unsavedChanges"].toBool());
+        QVERIFY(!shown.contains("steps") && !shown.contains("holdFlowMlPerSec"));
+
+        // Another editor's field, and the rest of that call, change nothing.
+        const QString refused = f.error("edit", {{"targetWeightG", 30}, {"holdFlowMlPerSec", 1}});
+        QVERIFY2(refused.contains("holdFlowMlPerSec") && refused.contains("pourFlowMlPerSec"), qPrintable(refused));
+        QVERIFY(f.error("edit").contains("nothing to change"));
+        QCOMPARE(f.profileManager.profileTargetWeight(), 40.0);
+
+        // 0 is no recommendation, not one of zero grams.
+        QVERIFY(f.call("edit", {{"recommendedDoseG", 0}})["success"].toBool());
+        QVERIFY(!f.profileManager.profileHasRecommendedDose());
+        QVERIFY(f.call("get")["recommendedDoseG"].isNull());
+    }
+
+    void profileToolChecksAdvancedStepsBeforeAnyEdit()
+    {
+        ProfileTool f;
+        loadAdvancedProfile(f);
+        const QJsonObject before = f.call("get");
+        const QJsonArray steps = before["steps"].toArray();
+        QCOMPARE(steps.size(), 1);
+        f.transport.clearWrites();
+
+        const auto edit = [&](const QJsonArray& frames) {
+            return f.error("edit", {{"recommendedDoseG", 18}, {"steps", frames}});
+        };
+        const auto with = [&](const QString& key, const QJsonValue& value) {
+            QJsonObject frame = steps.first().toObject();
+            if (value.isUndefined()) frame.remove(key);
+            else frame[key] = value;
+            return frame;
+        };
+        QVERIFY(edit({}).contains("every step"));
+        QVERIFY(edit({with("name", QJsonValue::Undefined)}).contains("steps[0].name"));
+        QVERIFY(edit({with("name", 42)}).contains("steps[0].name"));
+        QVERIFY(edit({with("temperature", QJsonValue::Undefined)}).contains("steps[0].temperature"));
+        QVERIFY(edit({steps.first(), with("flow", "fast")}).contains("steps[1].flow"));
+        QVERIFY(edit({with("exit_pressure_over", QJsonValue::Undefined)}).contains("steps[0].exit_type"));
+        QCOMPARE(f.call("get"), before);
+        QVERIFY(f.writesTo(DE1::Characteristic::FRAME_WRITE).isEmpty());
+
+        // Unnamed frames are editable in Decenza but can trigger a Decaid portability warning.
+        ScopedWarningFilter unnamedFrame("Decaid.*step\\[0\\] missing 'name' \\| profile:");
+        QCOMPARE(edit({with("name", "")}), QString());
+        QCOMPARE(f.call("get")["steps"].toArray().first().toObject()["name"].toString(), QString());
+        QVERIFY(!f.writesTo(DE1::Characteristic::FRAME_WRITE).isEmpty());
+    }
+
+    void profileToolTemperatures()
+    {
+        ProfileTool f;
+        loadDFlowProfile(f, "D-Flow / Temperatures", 36.0, 93.0, /*withInfuse=*/true);
+        // The machine brews the steps, so they all shift with the first one's temperature.
+        QCOMPARE(f.error("edit", {{"firstStepTemperatureC", 91}}), QString());
+        for (const ProfileFrame& frame : f.profileManager.currentProfile().steps())
+            QCOMPARE(frame.temperature, 91.0);
+        QCOMPARE(f.call("get")["firstStepTemperatureC"].toDouble(), 91.0);
+        QVERIFY(f.error("edit", {{"firstStepTemperatureC", 300}}).contains("firstStepTemperatureC"));
+
+        f.profileManager.loadProfileFromJson(QJsonDocument(QJsonObject{
+            {"title", "Mcp Steps"}, {"legacy_profile_type", "settings_2a"}, {"espresso_temperature", 90.0},
+            {"target_weight", 36.0}, {"temp_steps_enabled", true},
+            {"temperature_presets", QJsonArray{90.0, 88.0, 88.0, 88.0}}}).toJson());
+        QCOMPARE(f.call("get")["tempStepsEnabled"], QJsonValue(true));
+        // Off stays off with a new start temperature; a later step's own turns them on.
+        QCOMPARE(f.error("edit", {{"tempStepsEnabled", false}, {"tempStartC", 92}}), QString());
+        QJsonObject shown = f.call("get");
+        QCOMPARE(shown["tempStepsEnabled"], QJsonValue(false));
+        QCOMPARE(shown["tempDeclineC"].toDouble(), 92.0);
+        QCOMPARE(f.error("edit", {{"tempHoldC", 89}}), QString());
+        shown = f.call("get");
+        QCOMPARE(shown["tempStepsEnabled"], QJsonValue(true));
+        QCOMPARE(shown["tempHoldC"].toDouble(), 89.0);
+        QCOMPARE(shown["tempDeclineC"].toDouble(), 92.0);
+    }
+
+    // Saving never replaces another profile, and a built-in one cannot be changed at all.
+    void profileToolKeepsOtherProfiles()
+    {
+        clearTestProfileStore();
+        ProfileTool f;
+        const QJsonObject created = f.call("create", {{"editorType", "dflow"}, {"title", "Mcp First"}});
+        QVERIFY2(created["success"].toBool(), qPrintable(created["error"].toString()));
+        QCOMPARE(created["title"].toString(), QString("D-Flow / Mcp First"));
+        const QString first = created["filename"].toString();
+        QCOMPARE(f.error("save", {{"title", "D-Flow / Mcp Second"}}), QString());
+        QVERIFY(f.error("save", {{"title", "D-Flow / Mcp First"}}).contains("Another profile"));
+
+        const auto row = [&](const QString& filename) {
+            for (const QJsonValue& value : f.call("list")["profiles"].toArray())
+                if (value["filename"].toString() == filename) return value.toObject();
+            return QJsonObject();
+        };
+        QVERIFY(row(first)["favorite"].toBool());
+        QCOMPARE(row(first)["category"].toString(), QString("D-Flow"));
+        QVERIFY(row("default")["readOnly"].toBool());
+        QCOMPARE(f.call("list", {{"nameContains", "mcp"}})["count"].toInt(), 2);
+
+        // Only a favorite can be the profile the app returns to; "" picks none.
+        QVERIFY(f.error("auto_load", {{"filename", "default"}}).contains("favorite"));
+        QCOMPARE(f.error("auto_load", {{"filename", first}}), QString());
+        QVERIFY(row(first)["autoLoad"].toBool());
+        QCOMPARE(f.error("auto_load", {{"filename", ""}}), QString());
+        QVERIFY(!row(first)["autoLoad"].toBool());
+
+        ScopedWarningFilter refusals("cannot rename built-in profile|deleteProfile|duplicateProfile");
+        QCOMPARE(f.error("activate", {{"filename", "default"}}), QString());
+        QCOMPARE(f.error("edit", {{"targetWeightG", 41}}), QString());
+        QVERIFY(f.error("save").contains("cannot be changed"));
+        QVERIFY(f.error("rename", {{"filename", "default"}, {"title", "Mine"}}).contains("built-in"));
+        QVERIFY(f.error("delete", {{"filename", "default"}}).contains("cannot be deleted"));
+        QVERIFY(f.error("duplicate", {{"filename", first}, {"title", "D-Flow / Mcp Second"}}).contains("Another profile"));
+        QVERIFY(f.error("rename", {{"filename", "no_such"}, {"title", "Mine"}}).contains("no profile"));
+
+        const QJsonObject renamed = f.call("rename", {{"filename", first}, {"title", "D-Flow / Mcp Renamed"}});
+        QCOMPARE(renamed["title"].toString(), QString("D-Flow / Mcp Renamed"));
+        QCOMPARE(renamed, row(first));
+        // The title's prefix is what opens the D-Flow editor.
+        const QJsonObject copy = f.call("duplicate", {{"filename", first}, {"title", "Mcp Copy"}});
+        QCOMPARE(copy["editorType"].toString(), QString("advanced"));
+        QCOMPARE(copy, row(copy["filename"].toString()));
+
+        for (const bool wanted : {true, false, false, true})
+            QCOMPARE(f.call("favorite", {{"filename", first}, {"favorite", wanted}})["favorite"], QJsonValue(wanted));
+        QCOMPARE(f.error("delete", {{"filename", first}}), QString());
+        QVERIFY(row(first).isEmpty());
+    }
+
+    void profileToolImportAsksBeforeATakenTitle()
+    {
+        ProfileTool f;
+        QVERIFY(f.error("import").contains("shareCode"));
+        QJsonObject reply;
+        const auto start = [&](const QJsonObject& args) {
+            QString error;
+            reply = {};
+            f.registry.callAsyncTool("profile", args, 2, error, [&](const QJsonObject& r) { reply = r; });
+            emit f.importer.duplicateFound(f.importer.id, "Taken");
+        };
+        start({{"action", "import"}, {"shareCode", "AB12"}});
+        QCOMPARE(f.importer.calls.last().first, QString("cancelPending"));
+        emit f.importer.operationCompleted(f.importer.id, "importFromShareCode", false, {}, "cancelled");
+        QVERIFY(reply["error"].toString().contains("already have"));
+
+        start({{"action", "import"}, {"visualizerShotId", "x"}, {"title", "Mine"}});
+        QCOMPARE(f.importer.calls.last(), std::pair(QString("saveWithNewName"), QVariantMap{{"name", "Mine"}}));
+        emit f.importer.operationCompleted(f.importer.id, "importFromShotId", true, {{"title", "Mine"}}, {});
+        QCOMPARE(reply["title"].toString(), QString("Mine"));
     }
 };
 

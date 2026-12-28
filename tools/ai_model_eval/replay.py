@@ -175,7 +175,7 @@ Capture step — do this before any replay.
 The prompts must come from the running app, never be reconstructed here.
 For each scenario in scenarios.json, call the MCP tool:
 
-    ai_advisor_invoke  { "shot_id": <id>, "dryRun": true }
+    ai_advisor  { "action": "invoke", "shotId": <id>, "dryRun": true }
 
 dryRun assembles the real system + user prompt with NO network call, NO token
 cost, and NO conversation side effects. The result exceeds the tool's inline

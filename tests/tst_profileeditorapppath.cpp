@@ -6,11 +6,8 @@
 // that is provably correct in isolation can still be handed wrong parameters by
 // the layer above it, and only this file sees that.
 //
-// This file therefore drives the
-// two Q_INVOKABLEs QML actually binds and nothing else:
-//
-//   getOrConvertProfileParams()   what the editor DISPLAYS
-//   uploadProfileFromParams(params)  what Save WRITES
+// This file therefore drives what the editor displays (editorParams) and what using or
+// saving its edit does (tryEditorParams), through ProfileManager's own commit.
 //
 // Two questions, in that order — and the first matters even when the second
 // passes, because a user dialling from wrong numbers is misled whether or not
@@ -184,7 +181,7 @@ private slots:
         const double wantRamp      = std::round(r.rampUp().seconds + r.rampDown().seconds);
         const bool   wantRampDown  = r.rampDown().seconds > 0;
 
-        const QVariantMap shown = f.profileManager.getOrConvertProfileParams();
+        const QVariantMap shown = editorParams(f);
 
         QStringList wrong;
         auto check = [&](const char* what, double got, double want) {
@@ -216,7 +213,7 @@ private slots:
         QFETCH(QString, name);
         McpTestFixture f;
         QVERIFY(installProfile(f, aflow(name)));
-        QCOMPARE(f.profileManager.getOrConvertProfileParams().value("editorType").toString(),
+        QCOMPARE(editorParams(f).value("editorType").toString(),
                  QStringLiteral("aflow"));
         QCOMPARE(f.profileManager.currentEditorType(), QStringLiteral("aflow"));
     }
@@ -233,7 +230,7 @@ private slots:
         QVERIFY(installProfile(f, aflow(name)));
         const QList<ProfileFrame> before = f.profileManager.currentProfile().steps();
 
-        f.profileManager.uploadProfileFromParams(f.profileManager.getOrConvertProfileParams());
+        QVERIFY(tryEditorParams(f, editorParams(f)));
 
         const QStringList d = frameDivergences(before, f.profileManager.currentProfile().steps());
         QVERIFY2(d.isEmpty(),
@@ -255,7 +252,7 @@ private slots:
         QVERIFY(installProfile(f, dflow(name)));
         const QList<ProfileFrame> before = f.profileManager.currentProfile().steps();
 
-        f.profileManager.uploadProfileFromParams(f.profileManager.getOrConvertProfileParams());
+        QVERIFY(tryEditorParams(f, editorParams(f)));
 
         const QStringList d = frameDivergences(before, f.profileManager.currentProfile().steps());
         QVERIFY2(d.isEmpty(),
@@ -276,10 +273,10 @@ private slots:
         QVERIFY(installProfile(f, aflow("medium")));
         const QList<ProfileFrame> before = f.profileManager.currentProfile().steps();
 
-        QVariantMap params = f.profileManager.getOrConvertProfileParams();
+        QVariantMap params = editorParams(f);
         const double newTemp = params.value("pourTemperature").toDouble() + 1.0;
         params["pourTemperature"] = newTemp;
-        f.profileManager.uploadProfileFromParams(params);
+        QVERIFY(tryEditorParams(f, params));
 
         const QList<ProfileFrame> after = f.profileManager.currentProfile().steps();
         QCOMPARE(after.size(), before.size());
@@ -315,10 +312,10 @@ private slots:
             f.profileManager.currentProfile().steps()[8].flow;
 
         for (int i = 0; i < 3; ++i) {
-            QVariantMap params = f.profileManager.getOrConvertProfileParams();
+            QVariantMap params = editorParams(f);
             // A real edit, on a field unrelated to flow, so needFrameRegen fires.
             params["pourTemperature"] = params.value("pourTemperature").toDouble() + 0.1;
-            f.profileManager.uploadProfileFromParams(params);
+            QVERIFY(tryEditorParams(f, params));
         }
 
         const double endFlow = f.profileManager.currentProfile().steps()[8].flow;
@@ -416,9 +413,9 @@ private slots:
         McpTestFixture f;
         QVERIFY(installProfile(f, profile));
 
-        QVariantMap params = f.profileManager.getOrConvertProfileParams();
+        QVariantMap params = editorParams(f);
         params[param] = value;
-        f.profileManager.uploadProfileFromParams(params);
+        QVERIFY(tryEditorParams(f, params));
 
         const QStringList diff =
             goldenDivergences(goldenText, f.profileManager.currentProfile());
@@ -471,9 +468,9 @@ private slots:
         McpTestFixture f;
         QVERIFY(installProfile(f, profile));
         for (const auto& [param, value] : std::as_const(edits)) {
-            QVariantMap params = f.profileManager.getOrConvertProfileParams();
+            QVariantMap params = editorParams(f);
             params[param] = value;
-            f.profileManager.uploadProfileFromParams(params);
+            QVERIFY(tryEditorParams(f, params));
         }
 
         const QStringList diff =
@@ -490,9 +487,9 @@ private slots:
         McpTestFixture f;
         QVERIFY(installProfile(f, dflow("La_Pavoni")));
 
-        QVariantMap params = f.profileManager.getOrConvertProfileParams();
+        QVariantMap params = editorParams(f);
         params["infusePressure"] = 6.0;
-        f.profileManager.uploadProfileFromParams(params);
+        QVERIFY(tryEditorParams(f, params));
 
         const QList<ProfileFrame> after = f.profileManager.currentProfile().steps();
         QCOMPARE(after[0].pressure, 6.0);            // fill pressure IS the soak pressure

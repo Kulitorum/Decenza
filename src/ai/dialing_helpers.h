@@ -12,7 +12,7 @@
 #include <QVariantMap>
 #include <QtGlobal>
 
-// Pure-logic helpers shared by the MCP `dialing_get_context` tool and the
+// Pure-logic helpers shared by the MCP `dialing` action=context tool and the
 // in-app advisor. In src/ai/ so the AI subsystem never includes from MCP (#1040).
 
 namespace DialingHelpers {
