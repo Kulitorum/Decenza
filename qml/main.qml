@@ -5,6 +5,7 @@ import QtQuick.Templates as T
 import QtQuick.Window
 import Decenza
 import "components/OperationNavigationPolicy.js" as OperationNavigationPolicy
+import "components/TapFocus.js" as TapFocus
 
 // Rooted at QtQuick.Templates: a Controls root resolves to the style's composite, whose base
 // chain qmlcachegen cannot walk, so every `root.<prop>` lost AOT compilation (583 skips).
@@ -3576,10 +3577,12 @@ T.ApplicationWindow {
             onClicked: {
                 // Clear focus BEFORE hiding, or KeyboardAwareContainer sees focus with
                 // no keyboard and reopens it
-                var window = globalHideKeyboardButton.Window.window
-                if (window && window.activeFocusItem)
-                    window.activeFocusItem.focus = false
-                Keyboard.hide()
+                TapFocus.leaveField(function() {
+                    var window = globalHideKeyboardButton.Window.window
+                    if (window && window.activeFocusItem)
+                        window.activeFocusItem.focus = false
+                    Keyboard.hide()
+                })
             }
         }
     }

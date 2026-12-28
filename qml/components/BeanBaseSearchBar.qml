@@ -6,6 +6,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Decenza
+import "TapFocus.js" as TapFocus
 
 // Bean Base autocomplete via BeanUiService. Debounce and cache live in C++, so every
 // keystroke may call search(). Presentational: the parent applies the selected entry
@@ -320,8 +321,7 @@ Item {
 
                 onClicked: {
                     resultsPopup.close()
-                    // Deferred: iOS QIOSTapRecognizer race (SuggestionField.selectSuggestion)
-                    Qt.callLater(function() {
+                    TapFocus.leaveField(function() {
                         root.forceActiveFocus()
                         Keyboard.hide()
                     })

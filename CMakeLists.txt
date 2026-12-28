@@ -1838,6 +1838,7 @@ set(QML_FILES
     qml/components/NativeButtonStyle.qml
     qml/components/SharedCardTapArea.qml
     qml/components/HideKeyboardButton.qml
+    qml/components/TapFocus.js
     qml/components/ExpandableTextArea.qml
     qml/components/FocusIndicator.qml
     qml/components/ColorEditor.qml
