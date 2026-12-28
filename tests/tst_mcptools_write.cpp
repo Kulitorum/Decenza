@@ -246,6 +246,14 @@ private slots:
         // The reply reports what took effect, read after the setters ran.
         QCOMPARE(result["brew"].toObject()["targetWeightG"].toDouble(), 50.0);
 
+        // Out of range is limited, and the reply says so.
+        for (const auto& [key, sent, stored] : {std::tuple{"yieldRatio", 150.0, 100.0},
+                                                std::tuple{"targetWeight", 900.0, 500.0}}) {
+            result = f.callAsyncTool("settings_set", {{key, sent}});
+            QCOMPARE(f.settings.brew()->brewYieldOverride(), stored);
+            QVERIFY(QJsonDocument(result).toJson().contains("was clamped"));
+        }
+
         // 0 clears; it must not clamp up to the minimum ratio.
         QJsonObject clear;
         clear["yieldRatio"] = 0.0;
@@ -312,12 +320,19 @@ private slots:
     // MainController.
     void brewBaselineLadderPicksOneRung()
     {
-        const QVariantMap recipe{{"yieldMode", "ratio"}, {"yieldValue", 2.2}, {"tempOffsetC", -3.0}};
+        const QVariantMap recipe{{"yieldMode", "ratio"}, {"yieldValue", 2.2}, {"tempOffsetC", -3.0},
+                                 {"profileTitle", "Test"}};
         BrewBaseline::Yield y = BrewBaseline::resolveYield(recipe, QStringLiteral("absolute"), 40.0, 36.0);
         QCOMPARE(y.source, BrewBaseline::sourceRecipe());
         QCOMPARE(y.mode, QStringLiteral("ratio"));
         QCOMPARE(y.value, 2.2);
         QCOMPARE(BrewBaseline::temperatureC(recipe, 93.0), 90.0);
+        QCOMPARE(BrewBaseline::temperatureC({{"tempOffsetC", 40.0}}, 84.0), 105.0);
+        // A hot-water recipe's leftover yield and offset must not reach the loaded profile.
+        QCOMPARE(BrewBaseline::brewDesign(recipe), recipe);
+        QVariantMap hotWater = recipe;
+        hotWater["profileTitle"] = " ";
+        QVERIFY(BrewBaseline::brewDesign(hotWater).isEmpty());
         QCOMPARE(BrewBaseline::persistTarget(y, true, true), BrewBaseline::sourceRecipe());
         QCOMPARE(BrewBaseline::anchorToRestore(y, 36.0).value, 2.2);
 
@@ -365,6 +380,11 @@ private slots:
             if (v.toString() == "steamTemperature") found = true;
         }
         QVERIFY2(found, "steamTemperature should be in updated list");
+
+        // What the app's own sliders do not offer.
+        QVERIFY(f.callAsyncTool("settings_set", {{"steamTemperature", 255}}).contains("error"));
+        QVERIFY(f.callAsyncTool("settings_set", {{"waterTemperature", 0}}).contains("error"));
+        QCOMPARE(f.settings.brew()->steamTemperature(), 155.0);
     }
 
     // The grinder is the equipment package's, not a setting. These keys were once
@@ -523,6 +543,14 @@ private slots:
         QCOMPARE(beanBase2["roastName"].toString(), QString("First Batch 2026"));
         QCOMPARE(beanBase2["tastingNotes"].toString(), QString("floral, bergamot"));
 
+        // Sent twice, the second changes nothing: the typed detail stays in the entry.
+        const QJsonObject linked{{"bagId", bagId}, {"origin", "Kenya"}, {"beanBase", QJsonObject{
+            {"id", "canon-first"}, {"roasterName", "Prodigal"}, {"roastName", "First Batch 2026"}}}};
+        for (int i = 0; i < 2; ++i) {
+            const QJsonObject again = f.callAsyncTool("bag", withAction("update", linked));
+            QCOMPARE(again["bag"].toObject()["beanBase"].toObject()["origin"].toString(), QString("Kenya"));
+        }
+
         // A column-only edit on a detail-less bag must NOT conjure a blob.
         qint64 plainBagId = -1;
         withTempDb(storage.databasePath(), "bagupd_seed2", [&](QSqlDatabase& db) {
@@ -545,20 +573,15 @@ private slots:
         drainDbWorkAndClose(storage);
     }
 
-    // equipment_update: a name-only rename must be REPORTED as a success, not
-    // merely performed as one.
-    //
-    // The regression this pins: the success flag used to be set by
-    // `ok = updatePackageFieldsStatic(...) || ok`. Removing that expression to
-    // stop a successful identity edit masking a failed rename also removed the
-    // only place `ok` was set for a rename — so a call carrying just a name
-    // committed the rename and then answered "Package not found or update
-    // failed". Nothing else in the suite inspects this tool's response shape.
-    void equipmentUpdateNameOnlyReportsSuccess()
+    // Nothing else in the suite inspects this tool's response shape.
+    void equipmentUpdateReportsWhatChangedAndTellsTheApp()
     {
         McpTestFixture f;
         ShotHistoryStorage storage;
         QVERIFY(storage.initialize(f.tempDir.filePath("equpd.db")));
+        EquipmentStorage equipment;
+        equipment.initialize(storage.databasePath());
+        f.settings.dye()->setEquipmentStorage(&equipment);
         registerWriteTools(&f.registry, &f.profileManager, &storage, &f.settings,
                           nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
 
@@ -589,6 +612,31 @@ private slots:
             stored = EquipmentStorage::loadPackageStatic(db, packageId).name;
         });
         QCOMPARE(stored, QString("Bench Grinder (renamed)"));
+
+        // New burrs on a grinder with shots make a new package, and the app follows it.
+        withTempDb(storage.databasePath(), "equpd_shot", [&](QSqlDatabase& db) {
+            QSqlQuery q(db);
+            q.prepare("INSERT INTO shots (uuid, timestamp, profile_name, duration_seconds, equipment_id) "
+                      "VALUES ('equpd-shot-1', 1000, 'P', 25.0, ?)");
+            q.addBindValue(packageId);
+            QVERIFY2(q.exec(), qPrintable(q.lastError().text()));
+        });
+        f.settings.dye()->setActiveEquipmentId(packageId);
+        QSignalSpy changed(&equipment, &EquipmentStorage::packagesChanged);
+        result = f.callAsyncTool("equipment", withAction("update",
+            QJsonObject{{"packageId", packageId}, {"grinderBurrs", "71mm flat"}}));
+        const qint64 newId = result["package"].toObject()["id"].toInteger();
+        QVERIFY2(newId > 0 && newId != packageId, qPrintable(QJsonDocument(result).toJson()));
+        QVERIFY(result["package"].toObject()["isActive"].toBool());
+        QCOMPARE(f.settings.dye()->activeEquipmentId(), newId);
+        QCOMPARE(changed.count(), 1);
+
+        // The package it replaced is history: editing it would add a second copy of the grinder.
+        result = f.callAsyncTool("equipment", withAction("update",
+            QJsonObject{{"packageId", packageId}, {"basketBrand", "VST"}, {"basketModel", "18g"}}));
+        QVERIFY2(result.contains("error"), qPrintable(QJsonDocument(result).toJson()));
+        QCOMPARE(changed.count(), 1);
+        QTRY_VERIFY(equipment.isDbWorkIdle());
 
         // Drain BEFORE close(). close() calls QSqlDatabase::removeDatabase(), which
         // qWarns "connection is still in use" if background work still holds one —
@@ -687,8 +735,7 @@ private slots:
         QVERIFY(shotId > 0);
 
         const QJsonObject entry{{"id", "canon-guji"}, {"roasterName", "Onyx"}, {"roastName", "Guji"}};
-        // Anything but a bool (the registry coerces "true"/"false") would read as
-        // false: a finished bag nobody asked for.
+        // Would read as false: a finished bag nobody asked for.
         const QJsonObject notBool = f.callAsyncTool("bag", withAction("create",
             QJsonObject{{"beanBase", entry}, {"inInventory", 1}}));
         QVERIFY(!notBool["success"].toBool());
@@ -746,6 +793,9 @@ private slots:
         QCOMPARE(bag["kind"].toString(), QString("tea"));
         QCOMPARE(bag["teaType"].toString(), QString("black"));
         QCOMPARE(bag["brewTemperatureC"].toDouble(), 100.0);
+        r = f.callAsyncTool("bag", withAction("update", {{"bagId", bag["bagId"]}, {"brewTempC", 0}}));
+        QVERIFY2(r["success"].toBool(), qPrintable(QJsonDocument(r).toJson()));
+        QVERIFY(!r["bag"].toObject().contains("brewTemperatureC"));
 
         // kind=coffee + a tea field: rejected (synchronous, before storage).
         QJsonObject bad1;
@@ -823,6 +873,43 @@ private slots:
         drainDbWorkAndClose(storage);
     }
 
+    // An AI client that sends the brew temperature as the offset would add 90 °C to the profile's.
+    void recipeOffsetRefusesAnAbsoluteTemperature()
+    {
+        for (const QJsonValue& offset : {QJsonValue(-3.5), QJsonValue(0)})
+            QCOMPARE(McpRecipeJson::recipeArgsError({{"tempOffsetC", offset}}), QString());
+        QVERIFY(McpRecipeJson::recipeArgsError({{"tempOffsetC", 90}}).contains("signed change"));
+    }
+
+    // toDouble() reads null or "heavy" as 0, and toString() reads 8.25 as "": both mean "clear".
+    void toolArgumentsHaveTheirSchemaTypeOrAreRefused()
+    {
+        McpTestFixture f;
+        QJsonObject properties;
+        for (const char* type : {"number", "integer", "boolean", "string"})
+            properties[QLatin1String(type)] = QJsonObject{{"type", type}};
+        properties["array"] = QJsonObject{{"type", "array"}};
+        properties["ranged"] = QJsonObject{{"type", "number"}, {"minimum", 1}, {"maximum", 5}};
+        properties["object"] = QJsonObject{{"type", "object"}, {"properties", properties}};
+        f.registry.registerTool("echo", "", QJsonObject{{"type", "object"}, {"properties", properties}},
+                                [](const QJsonObject& args) { return args; }, "read");
+
+        QCOMPARE(f.callTool("echo", {{"number", "18.5"}, {"integer", "3"}, {"boolean", "TRUE"}, {"string", 8.25}}),
+                 QJsonObject({{"number", 18.5}, {"integer", 3}, {"boolean", true}, {"string", "8.25"}}));
+        QCOMPARE(f.callTool("echo", {{"object", QJsonObject{{"boolean", "true"}, {"other", 1}}}}),
+                 QJsonObject({{"object", QJsonObject{{"boolean", true}, {"other", 1}}}}));
+        const QList<std::pair<QString, QJsonValue>> wrong{
+            {"number", "heavy"}, {"number", QJsonValue()}, {"integer", 2.5}, {"integer", QJsonValue()},
+            {"boolean", 1}, {"string", QJsonValue()}, {"string", QJsonObject()},
+            {"array", "a,b"}, {"object", QJsonValue()}, {"object", "{}"},
+            {"ranged", 0}, {"ranged", "5.1"}, {"ranged", "nan"}};
+        for (const auto& [key, value] : wrong)
+            QVERIFY2(f.callTool("echo", {{key, value}})["error"].toString().contains(key), qPrintable(key));
+        QVERIFY(f.callTool("echo", {{"object", QJsonObject{{"boolean", 1}}}})["error"].toString().contains("boolean"));
+        for (const double edge : {1.0, 5.0})
+            QCOMPARE(f.callTool("echo", {{"ranged", edge}}), QJsonObject({{"ranged", edge}}));
+    }
+
     // recipe_create, recipe_create_from_shot and recipe_clone all answer through
     // createdResponse() with the map recipeCreated carries. create_from_shot reaches
     // storage through requestCreateRecipe, as create does; its bagId-only field map is
@@ -861,10 +948,14 @@ private slots:
             QCOMPARE(bag["inInventory"].toBool(), true);
         };
 
-        recipes.requestCreateRecipe({{"name", "Geometry shot"}, {"profileTitle", "P"},
-                                     {"bagId", bagId}});
+        recipes.requestCreateRecipe({{"name", "Geometry shot"}, {"profileTitle", "P"}, {"bagId", bagId},
+                                     {"steamJson", R"({"hasMilk":true,"pitcherName":"Small","temperatureC":0})"}});
         QTRY_COMPARE(created.count(), 1);
         checkBag("create: ");
+        // A stored 0 is unset, and recipe_update would refuse it back.
+        const QJsonObject steam = McpRecipeJson::recipeToJson(
+            Recipe::fromVariantMap(created.last().at(1).toMap()), &f.settings)["steam"].toObject();
+        QVERIFY(steam.contains("pitcherName") && !steam.contains("temperatureC"));
         const qint64 sourceId = created.last().at(0).toLongLong();
 
         recipes.requestCloneRecipe(sourceId, "Geometry for two");

@@ -14,7 +14,6 @@ T.Page {
 
     // Set by each editor.
     property string editorTitle
-    property alias defaultEditorType: editorSession.defaultEditorType
     property alias titlePrefix: editorSession.titlePrefix
     property alias saveAsDefaultTitle: editorSession.saveAsDefaultTitle
     // { name, item } for each parameter section, in page order.
@@ -31,7 +30,7 @@ T.Page {
     background: ThemedPageBackground { suppressShotChart: true }
 
     property alias profile: editorSession.profile
-    property alias editorEntryType: editorSession.editorEntryType
+    property alias editorEntryType: editorSession.editorType
     property alias editorEntryTitle: editorSession.editorEntryTitle
     property alias editorEntryFilename: editorSession.editorEntryFilename
     property alias editorEntryIsNew: editorSession.editorEntryIsNew
@@ -206,12 +205,7 @@ T.Page {
                         accessibleName: TranslationManager.translate("profileEditor.accessible.profileDescription", "Profile description")
                         text: root.profile ? (root.profile.profile_notes || "") : ""
                         textFont: Theme.labelFont
-                        onEditingFinished: {
-                            if (root.profile) {
-                                root.profile.profile_notes = text
-                                root.session.uploadProfile()
-                            }
-                        }
+                        onEditingFinished: root.session.uploadProfile()
                     }
                 }
 

@@ -71,7 +71,7 @@ DecenzaDialog {
         root.fixedAmount = Number(vessel.volume ?? (incomingPreview.valid ? incomingPreview.amountG : 100))
         root.measureMode = String(vessel.mode || "weight")
         root.temperatureC = Number(vessel.temperatureC ?? vessel.temperature ?? RecipeContext.preferences.waterTemperature ?? 90)
-        root.flowRate = Number(vessel.flowRate ?? 40)
+        root.flowRate = Number(vessel.flowRate ?? writer.selectedPreset.flowRate ?? 40)
         root.saveError = ""
         nameField.text = root.vesselName
         root.initialSnapshot = JSON.stringify(root.snapshot())
@@ -210,8 +210,8 @@ DecenzaDialog {
                     ValueInput {
                         Layout.fillWidth: true
                         value: Theme.cToDisplay(root.temperatureC)
-                        from: Theme.cToDisplay(40)
-                        to: Theme.cToDisplay(100)
+                        from: Theme.cToDisplay(TemperatureDisplay.minHotWaterC)
+                        to: Theme.cToDisplay(TemperatureDisplay.maxHotWaterC)
                         stepSize: 1
                         suffix: Theme.tempUnitSuffix()
                         accessibleName: TranslationManager.translate("hotwater.label.temperature", "Temperature")

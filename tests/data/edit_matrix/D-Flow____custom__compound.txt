@@ -1,0 +1,6 @@
+# fields: idx	name	popup	temperature	pressure	flow	seconds	volume	weight	max_flow_or_pressure	max_flow_or_pressure_range	exit_if	exit_type	exit_pressure_over	exit_pressure_under	exit_flow_over	exit_flow_under	pump	transition	sensor
+# edit: compound -> Dflow_soaking_pressure 5.5 Dflow_pouring_temperature 91.5
+# espresso_temperature 88
+0	My step 0	Swirl 0	88	5.5	3.1	23.00	40	1.1	6.1	0.3	1	pressure_over	3.4	0.3	4.1	0.4	pressure	smooth	water
+1	My step 1	Swirl 1	91.5	5.5	3.2	60.0	41	1.2	6.2	0.4	1	flow_under	5.2	0.4	4.2	0.5	pressure	smooth	water
+2	My step 2	Swirl 2	91.5	2.3	3.3	111	42	1.3	6.3	0.5	1	flow_over	5.3	0.5	4.3	0.6	flow	smooth	water

@@ -12,6 +12,7 @@
 #include "core/settings_graph.h"
 #include "core/graphpreferences.h"
 #include "core/machinecontrolpresets.h"
+#include "profile/temperatureranges.h"
 #include "history/shotprojection.h"
 #include "history/shothistorystorage.h"
 
@@ -679,7 +680,7 @@ void NativeRecipeContextSource::executePresetEdit(QString requestId, QString dom
                                  mode == QLatin1String("volume") ? 255 : 500, &volume)
                 && boundedInteger(fields.value(QStringLiteral("flowRate")), 5, 100, &flowRate)
                 && finiteNumber(fields.value(QStringLiteral("temperature")), &temperature)
-                && temperature >= 40.0 && temperature <= 100.0
+                && HotWaterTemperature::isInRange(temperature)
                 && !brew->waterVesselNameTaken(name);
             if (valid) {
                 registered = true;
@@ -708,7 +709,7 @@ void NativeRecipeContextSource::executePresetEdit(QString requestId, QString dom
                                  mode == QLatin1String("volume") ? 255 : 500, &volume)
                 && boundedInteger(fields.value(QStringLiteral("flowRate")), 5, 100, &flowRate)
                 && finiteNumber(fields.value(QStringLiteral("temperature")), &temperature)
-                && temperature >= 40.0 && temperature <= 100.0
+                && HotWaterTemperature::isInRange(temperature)
                 && !brew->waterVesselNameTaken(name, index)
                 && (operation != QLatin1String("commit")
                     || brew->selectedWaterVessel() == index);

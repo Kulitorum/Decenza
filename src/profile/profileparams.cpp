@@ -1,4 +1,5 @@
 #include "profileparams.h"
+#include "temperatureranges.h"
 #include "profile.h"
 #include <QtMath>
 
@@ -34,32 +35,13 @@ bool ProfileParams::frameAffectingFieldsEqual(const ProfileParams& other) const 
         && eq(limiterValue, other.limiterValue)
         && eq(limiterRange, other.limiterRange)
         // Per-step temperatures
+        && tempStepsEnabled == other.tempStepsEnabled
         && eq(tempStart, other.tempStart)
         && eq(tempPreinfuse, other.tempPreinfuse)
         && eq(tempHold, other.tempHold)
         && eq(tempDecline, other.tempDecline)
         // BLE header
         && preinfuseFrameCount == other.preinfuseFrameCount;
-}
-
-// Legacy pourStyle/flowLimit/pressureLimit fields
-static void migratePourStyle(ProfileParams& params, const QString& oldStyle,
-                             double pourPressure, double pourFlow,
-                             double flowLimit, bool hasFlowLimit,
-                             double pressureLimit, bool hasPressureLimit)
-{
-    if (!oldStyle.isEmpty()) {
-        if (oldStyle == "pressure") {
-            params.pourPressure = pourPressure;
-            params.pourFlow = (hasFlowLimit && flowLimit > 0) ? flowLimit : pourFlow;
-        } else {
-            params.pourFlow = pourFlow;
-            params.pourPressure = hasPressureLimit ? pressureLimit : pourPressure;
-        }
-    } else {
-        params.pourPressure = pourPressure;
-        params.pourFlow = pourFlow;
-    }
 }
 
 void ProfileParams::applyEditorDefaults() {
@@ -104,8 +86,8 @@ QStringList ProfileParams::validate() const {
         issues << "targetVolume out of range [0, 500]";
 
     auto checkTemp = [&](double temp, const char* name) {
-        if (temp < 0 || temp > 110)
-            issues << QString("%1 out of range [0, 110]: %2").arg(name).arg(temp);
+        if (temp < 0 || temp > BrewTemperature::kMaxC)
+            issues << QString("%1 out of range [0, %2]: %3").arg(name).arg(BrewTemperature::kMaxC).arg(temp);
     };
     checkTemp(fillTemperature, "fillTemperature");
     checkTemp(pourTemperature, "pourTemperature");
@@ -161,7 +143,7 @@ void ProfileParams::clamp() {
     clampVal(targetVolume, 0.0, 500.0);
 
     for (double* t : {&fillTemperature, &pourTemperature, &tempStart, &tempPreinfuse, &tempHold, &tempDecline})
-        clampVal(*t, 0.0, 110.0);
+        clampVal(*t, 0.0, BrewTemperature::kMaxC);
 
     for (double* p : {&infusePressure, &pourPressure, &espressoPressure, &pressureEnd})
         clampVal(*p, 0.0, 12.0);
@@ -178,131 +160,6 @@ void ProfileParams::clamp() {
     // editor imposes its own ceiling for the unit it is showing.
     clampVal(limiterValue, 0.0, Profile::kMaxSettableFlow);
     clampVal(limiterRange, 0.0, 10.0);
-}
-
-QJsonObject ProfileParams::toJson() const {
-    QJsonObject obj;
-
-    // Core
-    obj["targetWeight"] = targetWeight;
-    obj["targetVolume"] = targetVolume;
-
-    // Fill
-    obj["fillTemperature"] = fillTemperature;
-
-    // Infuse
-    obj["infusePressure"] = infusePressure;
-    obj["infuseTime"] = infuseTime;
-    obj["infuseWeight"] = infuseWeight;
-    obj["infuseVolume"] = infuseVolume;
-
-    // Pour
-    obj["pourTemperature"] = pourTemperature;
-    obj["pourPressure"] = pourPressure;
-    obj["pourFlow"] = pourFlow;
-    obj["rampTime"] = rampTime;
-
-    // A-Flow specific
-    obj["rampDownEnabled"] = rampDownEnabled;
-    obj["flowExtractionUp"] = flowExtractionUp;
-    obj["secondFillEnabled"] = secondFillEnabled;
-
-    // Simple profile parameters (pressure/flow editors)
-    obj["preinfusionTime"] = preinfusionTime;
-    obj["preinfusionFlowRate"] = preinfusionFlowRate;
-    obj["preinfusionStopPressure"] = preinfusionStopPressure;
-    obj["holdTime"] = holdTime;
-    obj["espressoPressure"] = espressoPressure;
-    obj["holdFlow"] = holdFlow;
-    obj["simpleDeclineTime"] = simpleDeclineTime;
-    obj["pressureEnd"] = pressureEnd;
-    obj["flowEnd"] = flowEnd;
-    obj["limiterValue"] = limiterValue;
-    obj["limiterRange"] = limiterRange;
-
-    // Per-step temperatures
-    obj["tempStart"] = tempStart;
-    obj["tempPreinfuse"] = tempPreinfuse;
-    obj["tempHold"] = tempHold;
-    obj["tempDecline"] = tempDecline;
-
-    // BLE header
-    if (preinfuseFrameCount >= 0)
-        obj["preinfuseFrameCount"] = preinfuseFrameCount;
-
-    return obj;
-}
-
-ProfileParams ProfileParams::fromJson(const QJsonObject& json) {
-    ProfileParams params;
-
-    // Core
-    params.targetWeight = json["targetWeight"].toDouble(36.0);
-    params.targetVolume = json["targetVolume"].toDouble(0.0);
-
-    // Fill
-    params.fillTemperature = json["fillTemperature"].toDouble(88.0);
-    // Legacy key
-    if (!json.contains("fillTemperature") && json.contains("temperature")) {
-        params.fillTemperature = json["temperature"].toDouble(88.0);
-    }
-
-    // Infuse
-    params.infusePressure = json["infusePressure"].toDouble(3.0);
-    params.infuseTime = json["infuseTime"].toDouble(20.0);
-    params.infuseWeight = json["infuseWeight"].toDouble(4.0);
-    params.infuseVolume = json["infuseVolume"].toDouble(100.0);
-
-    // Pour
-    params.pourTemperature = json["pourTemperature"].toDouble(93.0);
-    // Legacy key
-    if (!json.contains("pourTemperature") && json.contains("temperature")) {
-        params.pourTemperature = json["temperature"].toDouble(93.0);
-    }
-
-    migratePourStyle(params,
-        json["pourStyle"].toString(""),
-        json["pourPressure"].toDouble(9.0),
-        json["pourFlow"].toDouble(2.0),
-        json["flowLimit"].toDouble(0.0),
-        json.contains("flowLimit"),
-        json["pressureLimit"].toDouble(6.0),
-        json.contains("pressureLimit"));
-
-    params.rampTime = json["rampTime"].toDouble(5.0);
-
-    // A-Flow specific
-    params.rampDownEnabled = json["rampDownEnabled"].toBool(false);
-    params.flowExtractionUp = json["flowExtractionUp"].toBool(true);
-    params.secondFillEnabled = json["secondFillEnabled"].toBool(false);
-
-    // Simple profile parameters
-    params.preinfusionTime = json["preinfusionTime"].toDouble(20.0);
-    params.preinfusionFlowRate = json["preinfusionFlowRate"].toDouble(8.0);
-    params.preinfusionStopPressure = json["preinfusionStopPressure"].toDouble(4.0);
-    params.holdTime = json["holdTime"].toDouble(10.0);
-    params.espressoPressure = json["espressoPressure"].toDouble(8.4);
-    params.holdFlow = json["holdFlow"].toDouble(2.2);
-    params.simpleDeclineTime = json["simpleDeclineTime"].toDouble(30.0);
-    params.pressureEnd = json["pressureEnd"].toDouble(6.0);
-    params.flowEnd = json["flowEnd"].toDouble(1.8);
-    params.limiterValue = json["limiterValue"].toDouble(3.5);
-    params.limiterRange = json["limiterRange"].toDouble(1.0);
-
-    // Per-step temperatures
-    params.tempStart = json["tempStart"].toDouble(json["pourTemperature"].toDouble(90.0));
-    params.tempPreinfuse = json["tempPreinfuse"].toDouble(json["pourTemperature"].toDouble(90.0));
-    params.tempHold = json["tempHold"].toDouble(json["pourTemperature"].toDouble(90.0));
-    params.tempDecline = json["tempDecline"].toDouble(json["pourTemperature"].toDouble(90.0));
-
-    // Editor type
-    params.editorType = editorTypeFromString(json["editorType"].toString("dflow"));
-
-    // BLE header
-    if (json.contains("preinfuseFrameCount"))
-        params.preinfuseFrameCount = json["preinfuseFrameCount"].toInt(-1);
-
-    return params;
 }
 
 QVariantMap ProfileParams::toVariantMap() const {
@@ -346,6 +203,7 @@ QVariantMap ProfileParams::toVariantMap() const {
     map["limiterRange"] = limiterRange;
 
     // Per-step temperatures
+    map["tempStepsEnabled"] = tempStepsEnabled;
     map["tempStart"] = tempStart;
     map["tempPreinfuse"] = tempPreinfuse;
     map["tempHold"] = tempHold;
@@ -370,10 +228,6 @@ ProfileParams ProfileParams::fromVariantMap(const QVariantMap& map) {
 
     // Fill
     params.fillTemperature = map.value("fillTemperature", 88.0).toDouble();
-    // Legacy support
-    if (!map.contains("fillTemperature") && map.contains("temperature")) {
-        params.fillTemperature = map.value("temperature", 88.0).toDouble();
-    }
 
     // Infuse
     params.infusePressure = map.value("infusePressure", 3.0).toDouble();
@@ -383,20 +237,8 @@ ProfileParams ProfileParams::fromVariantMap(const QVariantMap& map) {
 
     // Pour
     params.pourTemperature = map.value("pourTemperature", 93.0).toDouble();
-    // Legacy support
-    if (!map.contains("pourTemperature") && map.contains("temperature")) {
-        params.pourTemperature = map.value("temperature", 93.0).toDouble();
-    }
-
-    migratePourStyle(params,
-        map.value("pourStyle", "").toString(),
-        map.value("pourPressure", 9.0).toDouble(),
-        map.value("pourFlow", 2.0).toDouble(),
-        map.value("flowLimit", 0.0).toDouble(),
-        map.contains("flowLimit"),
-        map.value("pressureLimit", 6.0).toDouble(),
-        map.contains("pressureLimit"));
-
+    params.pourPressure = map.value("pourPressure", 9.0).toDouble();
+    params.pourFlow = map.value("pourFlow", 2.0).toDouble();
     params.rampTime = map.value("rampTime", 5.0).toDouble();
 
     // A-Flow specific
@@ -419,6 +261,7 @@ ProfileParams ProfileParams::fromVariantMap(const QVariantMap& map) {
 
     // Per-step temperatures
     double defaultTemp = map.value("pourTemperature", 90.0).toDouble();
+    params.tempStepsEnabled = map.value("tempStepsEnabled", false).toBool();
     params.tempStart = map.value("tempStart", defaultTemp).toDouble();
     params.tempPreinfuse = map.value("tempPreinfuse", defaultTemp).toDouble();
     params.tempHold = map.value("tempHold", defaultTemp).toDouble();

@@ -116,6 +116,7 @@ TestCase {
             property int editShotId: 0
             property var shotIds: []
             property bool autoClose: false
+            property bool followReviewBag: false
             readonly property var navigationContext: ({editShotId: editShotId, shotIds: shotIds, autoClose: autoClose})
         }
     }
@@ -428,6 +429,16 @@ TestCase {
         compare(restored.editShotId, 11)
         compare(restored.shotIds.length, 3)
         compare(restored.shotIds[2], 10)
+    }
+
+    function test_steppedAutomaticReviewRestoresBagScopeWithoutRestartingTimer() {
+        const entry = {route: "postShotReview", args: {editShotId: 11, autoClose: false,
+                                                       followReviewBag: true, shotIds: []}}
+        const state = BrowserRouteHistory.makeState("context-session", 2, [{route: "home"}, entry])
+        const props = BrowserRouteHistory.pageProperties(BrowserRouteHistory.parseState(state).stack[1])
+        verify(props.followReviewBag)
+        verify(!props.autoClose)
+        compare(props.editShotId, 11)
     }
 
     function test_inventorySearchAndShelvesSurviveContextRoundTrip() {
@@ -788,6 +799,12 @@ TestCase {
         const current = BrowserRouteHistory.resolveLocationEntry(
             BrowserRouteHistory.normalizeLocationHash("profileEditor"), rows, {editorType: "dflow"})
         compare(current.args.editorEntryType, "dflow")
+        // A stored entry follows the profile now in use; a new draft keeps its own type.
+        compare(BrowserRouteHistory.resolveLocationEntry(current, rows, {editorType: "pressure"}).args.editorEntryType,
+                "pressure")
+        current.args.editorEntryIsNew = true
+        compare(BrowserRouteHistory.resolveLocationEntry(current, rows, {editorType: "pressure"}).args.editorEntryType,
+                "dflow")
     }
 
     function test_recordFragmentBoundsRejectPathsAndUnrecognizedMetadata() {

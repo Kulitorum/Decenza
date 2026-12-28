@@ -207,7 +207,7 @@ private slots:
             QVERIFY2(!loaded.isError(), qPrintable(loaded.toString()));
         }
         // Execute the shipping close handler as well as form replacement.
-        const qsizetype closed = source.indexOf(QStringLiteral("    onClosed: {"));
+        const qsizetype closed = source.indexOf(QStringLiteral("\n    onClosed: {"));
         QVERIFY(closed >= 0);
         const qsizetype closeStart = source.indexOf(QLatin1Char('{'), closed);
         qsizetype closeEnd = -1;
@@ -234,6 +234,7 @@ private slots:
             var _infoOperationId = '', _extractionRequestId = '', _fetchUrl = '', _pageFailure = '';
             var blockedEverywhereText = 'blocked everywhere';
             var _pageSearchOperationId = '', _awaitingCreate = false;
+            var finishBagPicker = {close: function() {}};
             var fetchingInfo = false, infoStatus = '', _extractionCorrections = [];
             var fBeanBaseId = '', fBeanBaseData = '', fRoastLevel = '';
             var EquipmentService = {activePackageId: -1};

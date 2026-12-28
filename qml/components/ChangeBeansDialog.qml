@@ -7,6 +7,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Decenza
+import "ValueText.js" as ValueText
 import "BagName.js" as BagName
 import "DateUtils.js" as DateUtils
 
@@ -97,12 +98,12 @@ DecenzaDialog {
     property string fYieldRatio: ""   // text form; "" = unset
     property string fYieldAnchor: "none"   // "none" | "absolute" | "ratio"
     function syncDerivedBagYield() {
-        var d = parseFloat(fDose) || 0
+        var d = ValueText.typedNumber(fDose)
         if (fYieldAnchor === "ratio") {
-            let r = parseFloat(fYieldRatio) || 0
+            let r = ValueText.typedNumber(fYieldRatio)
             fYield = (d > 0 && r > 0) ? (d * r).toFixed(1) : ""
         } else if (fYieldAnchor === "absolute") {
-            let y = parseFloat(fYield) || 0
+            let y = ValueText.typedNumber(fYield)
             fYieldRatio = (d > 0 && y > 0) ? (y / d).toFixed(1) : ""
         }
     }
@@ -887,11 +888,6 @@ DecenzaDialog {
         }
     }
 
-    function parseWeight(text) {
-        var v = parseFloat(String(text).replace(",", "."))
-        return (isNaN(v) || v < 0) ? 0 : v
-    }
-
     function confirmForm() {
         Keyboard.commit()
         for (const field of [roastDateField, frozenDateField, defrostDateField, openedDateField])
@@ -940,14 +936,14 @@ DecenzaDialog {
             "roastLevel": isTea ? "" : fRoastLevel,
             "beanBaseId": fBeanBaseId,
             "beanBaseData": mergedBlob,
-            "doseWeightG": parseWeight(fDose),
+            "doseWeightG": ValueText.typedNumber(fDose),
             // Only the anchor is stored.
             "yieldValue": fYieldAnchor === "ratio"
-                ? ((parseFloat(fYieldRatio) || 0) > 0
-                   ? Math.max(RecipeContext.preferences.minRatio, Math.min(RecipeContext.preferences.maxRatio, parseFloat(fYieldRatio))) : 0)
-                : parseWeight(fYield),
-            "yieldMode": (fYieldAnchor === "ratio" && (parseFloat(fYieldRatio) || 0) > 0) ? "ratio"
-                       : (fYieldAnchor === "absolute" && parseWeight(fYield) > 0) ? "absolute"
+                ? (ValueText.typedNumber(fYieldRatio) > 0
+                   ? Math.max(RecipeContext.preferences.minRatio, Math.min(RecipeContext.preferences.maxRatio, ValueText.typedNumber(fYieldRatio))) : 0)
+                : ValueText.typedNumber(fYield),
+            "yieldMode": (fYieldAnchor === "ratio" && ValueText.typedNumber(fYieldRatio) > 0) ? "ratio"
+                       : (fYieldAnchor === "absolute" && ValueText.typedNumber(fYield) > 0) ? "absolute"
                        : "none",
             "notes": fNotes,
             "frozenDate": fFreeze ? (fFrozenDate.length === 10 ? fFrozenDate : DateUtils.toIso()) : "",
@@ -1061,18 +1057,71 @@ DecenzaDialog {
                 reusedBagToast.show(reusedMessage)
                 AccessibilityManager.announce(reusedMessage)
             }
-            // A bag all in the freezer doesn't take over from the bag in use: a new
-            // one the form froze, or a reused one frozen with no portion thawed.
-            const inFreezer = reused ? (bag.frozenDate ?? "") !== "" && (bag.defrostDate ?? "") === ""
-                                     : root.fFreeze
-            const keepActive = inFreezer && BagService.activeBagId > 0
-            root.applySelection(bagId, bag, keepActive)
-            // The Apply or Create recipe chosen in the form, now that the bag exists.
-            if (root.context !== "postShot" && root.context !== "historicalShot"
-                && root._suggestionsShown && newBagSuggestions.pendingAction !== "")
-                newBagSuggestions.runPending(bagId, bag.roasterName ?? "", bag.coffeeName ?? "", bag.beanBaseId ?? "",
-                                             !keepActive)
+            if (bag.openedBags?.length && root.context !== "postShot" && root.context !== "historicalShot") {
+                root._awaitingCreate = true
+                finishBagPicker.newBag = bag
+                finishBagPicker.chosen = -1
+                finishBagPicker.open()
+                return
+            }
+            root.selectCreatedBag(bagId, bag)
         }
+
+        function onOperationCompleted(requestId, operation, bagId, success, result, reason) {
+            if (!finishBagPicker.finishRequest || requestId !== finishBagPicker.finishRequest) return
+            finishBagPicker.finishRequest = ""
+            if (!success) {
+                const message = TranslationManager.translate("changebeans.finishFailed",
+                    "New bag saved. Could not finish the other bag. Check Beans.")
+                reusedBagToast.parent = root.parent
+                reusedBagToast.show(message)
+                AccessibilityManager.announce(message)
+            }
+            finishBagPicker.resume()
+        }
+    }
+
+    SelectionDialog {
+        id: finishBagPicker
+        property var newBag: null
+        property int chosen: -1
+        property string finishRequest: ""
+        title: TranslationManager.translate("changebeans.finishTitle", "Finish an open bag?")
+        cancelLabel: TranslationManager.translate("changebeans.keepOpen", "Keep all bags open")
+        options: (newBag?.openedBags ?? []).map(bag => bag.roastDate
+            ? TranslationManager.translate("changebeans.finishRoast", "Finish roast %1").arg(BagLifecycleLabels.formatDate(bag.roastDate))
+            : TranslationManager.translate("changebeans.finishOpened", "Finish bag opened %1 (#%2)").arg(BagLifecycleLabels.formatDate(bag.openedDate)).arg(bag.id))
+        onSelected: function(index, value) { chosen = index }
+        onClosed: {
+            if (!newBag || !root.visible) return
+            if (chosen < 0) {
+                resume()
+                return
+            }
+            const old = newBag.openedBags[chosen]
+            finishRequest = BagService.requestUpdateBag(old.id, {inInventory: false}, old)
+        }
+
+        function resume() {
+            const saved = newBag
+            newBag = null
+            root._awaitingCreate = false
+            if (root.visible && saved) root.selectCreatedBag(saved.id, saved)
+        }
+    }
+
+    function selectCreatedBag(bagId, bag) {
+        // A bag all in the freezer doesn't take over from the bag in use: a new
+        // one the form froze, or a reused one frozen with no portion thawed.
+        const inFreezer = bag.reused === true ? (bag.frozenDate ?? "") !== "" && (bag.defrostDate ?? "") === ""
+                                 : root.fFreeze
+        const keepActive = inFreezer && BagService.activeBagId > 0
+        root.applySelection(bagId, bag, keepActive)
+        // The Apply or Create recipe chosen in the form, now that the bag exists.
+        if (root.context !== "postShot" && root.context !== "historicalShot"
+            && root._suggestionsShown && newBagSuggestions.pendingAction !== "")
+            newBagSuggestions.runPending(bagId, bag.roasterName ?? "", bag.coffeeName ?? "", bag.beanBaseId ?? "",
+                                         !keepActive)
     }
 
     // One instance for every result's info button, re-pointed at the tapped row.
@@ -1117,6 +1166,9 @@ DecenzaDialog {
         root._pageSearchOperationId = ""
         abandonInfoExtraction()
         _awaitingCreate = false
+        finishBagPicker.newBag = null
+        finishBagPicker.finishRequest = ""
+        finishBagPicker.close()
         // A late page result must not spend an AI call for a closed form.
         fetchingInfo = false
         infoStatus = ""
@@ -2476,7 +2528,7 @@ DecenzaDialog {
                             inputMethodHints: Qt.ImhFormattedNumbersOnly
                             onTextEdited: {
                                 root.fYield = text
-                                root.fYieldAnchor = (parseFloat(text) || 0) > 0 ? "absolute" : "none"
+                                root.fYieldAnchor = ValueText.typedNumber(text) > 0 ? "absolute" : "none"
                                 if (root.fYieldAnchor === "none")
                                     root.fYieldRatio = ""
                                 root.syncDerivedBagYield()
@@ -2501,7 +2553,7 @@ DecenzaDialog {
                             inputMethodHints: Qt.ImhFormattedNumbersOnly
                             onTextEdited: {
                                 root.fYieldRatio = text
-                                root.fYieldAnchor = (parseFloat(text) || 0) > 0 ? "ratio" : "none"
+                                root.fYieldAnchor = ValueText.typedNumber(text) > 0 ? "ratio" : "none"
                                 if (root.fYieldAnchor === "none")
                                     root.fYield = ""
                                 root.syncDerivedBagYield()

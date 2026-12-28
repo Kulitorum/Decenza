@@ -539,10 +539,10 @@ void tst_MachineControlService::brewSettingsRequestsCarrySnapshotCasAndContext()
     QCOMPARE(completed.last().at(0).toString(), applyId);
     QCOMPARE(completed.last().at(1).toString(), QStringLiteral("brew-settings-apply"));
 
-    const QString tempId = service->updateProfileTemperature(revision, 94.0,
-                                                              QStringLiteral("brew-context-2"));
+    const QString tempId = service->saveBrewTemperature(revision, 94.0,
+                                                         QStringLiteral("brew-context-2"));
     QTRY_COMPARE(source.calls, 3);
-    QCOMPARE(source.operation, QStringLiteral("brew-settings-update-profile-temperature"));
+    QCOMPARE(source.operation, QStringLiteral("brew-settings-save-temperature"));
     QCOMPARE(source.expectedContextId, QStringLiteral("brew-context-2"));
     QCOMPARE(source.fields,
              (QVariantMap{{QStringLiteral("expectedRevision"), revision},
@@ -551,9 +551,22 @@ void tst_MachineControlService::brewSettingsRequestsCarrySnapshotCasAndContext()
     QTRY_COMPARE(completed.size(), 3);
     QCOMPARE(completed.last().at(0).toString(), tempId);
     QCOMPARE(completed.last().at(1).toString(),
-             QStringLiteral("brew-settings-update-profile-temperature"));
+             QStringLiteral("brew-settings-save-temperature"));
     QVERIFY(!completed.last().at(2).toBool());
     QCOMPARE(completed.last().at(3).toString(), QStringLiteral("revision conflict"));
+
+    const QString yieldId = service->saveBrewYield(revision, QStringLiteral("ratio"), 2.5,
+                                                    QStringLiteral("brew-context-3"));
+    QTRY_COMPARE(source.calls, 4);
+    QCOMPARE(source.operation, QStringLiteral("brew-settings-save-yield"));
+    QCOMPARE(source.expectedContextId, QStringLiteral("brew-context-3"));
+    QCOMPARE(source.fields,
+             (QVariantMap{{QStringLiteral("expectedRevision"), revision},
+                          {QStringLiteral("yieldMode"), QStringLiteral("ratio")},
+                          {QStringLiteral("yieldValue"), 2.5}}));
+    source.complete(yieldId, source.operation, true);
+    QTRY_COMPARE(completed.size(), 4);
+    QCOMPARE(completed.last().at(0).toString(), yieldId);
 }
 
 void tst_MachineControlService::espressoActionsCarryContextAndExactPayloads()

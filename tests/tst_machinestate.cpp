@@ -277,6 +277,18 @@ private slots:
         QCOMPARE(f.settings.brew()->waterVolumeMode(), QStringLiteral("volume"));
         QCOMPARE(f.settings.hardware()->hotWaterFlowRate(), 51);
         QCOMPARE(f.settings.brew()->waterTemperature(), 92.0);
+        fixed.insert("temperatureC", 0);  // unset: saved by the wizard when the recipe had none
+        fixed.remove("flowRate");
+        f.water->recipeSetup(1, fixed, 40, false);
+        QCOMPARE(f.settings.brew()->waterVolume(), 150);
+        QCOMPARE(f.settings.brew()->waterTemperature(), 85.0);  // the vessel's own
+        QCOMPARE(f.settings.hardware()->hotWaterFlowRate(), 31);
+        f.settings.hardware()->setHotWaterFlowRate(47);
+        f.settings.brew()->setWaterTemperature(88);
+        fixed.insert("vesselName", "Runtime missing cup");
+        f.water->recipeSetup(1, fixed, 40, false);
+        QCOMPARE(f.settings.brew()->waterTemperature(), 88.0);
+        QCOMPARE(f.settings.hardware()->hotWaterFlowRate(), 47);
         f.setupWater(40);
         const int index = f.settings.brew()->selectedWaterVessel();
         f.settings.brew()->updateWaterVesselPreset(index, "Renamed shared cup", 200, "volume", 30, 85);

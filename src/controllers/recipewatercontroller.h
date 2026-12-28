@@ -6,6 +6,7 @@
 #include "core/recipeeditfields.h"
 #include "core/settings.h"
 #include "machine/machinestate.h"
+#include "profile/temperatureranges.h"
 #include "ble/de1device.h"
 #include <QObject>
 #include <QScopedValueRollback>
@@ -133,9 +134,10 @@ private:
                                              : QJsonObject::fromVariantMap(presets.at(index).toMap());
         water = WaterAmount::withPresetFallback(water, preset);
         if (water.value(QStringLiteral("hasWater")).toBool()) {
-            if (!water.contains(QStringLiteral("temperatureC")))
+            if (!HotWaterTemperature::isInRange(water.value(QStringLiteral("temperatureC")).toDouble()))
                 water.insert(QStringLiteral("temperatureC"), m_settings->brew()->waterTemperature());
-            if (!water.contains(QStringLiteral("flowRate"))) water.insert(QStringLiteral("flowRate"), 40);
+            if (water.value(QStringLiteral("flowRate")).toInt() <= 0)
+                water.insert(QStringLiteral("flowRate"), m_settings->hardware()->hotWaterFlowRate());
         }
         return water;
     }

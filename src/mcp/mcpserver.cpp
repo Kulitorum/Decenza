@@ -1573,7 +1573,8 @@ QJsonObject McpServer::handleToolsCall(const QJsonObject& params, McpSession* se
     }
 
     // Chat-based confirmation: tool returns needs_confirmation, AI re-calls with confirmed:true
-    if (needsChatConfirmation(toolName, arguments) && !arguments.contains("confirmed")) {
+    const QString confirmed = arguments.take("confirmed").toVariant().toString();
+    if (needsChatConfirmation(toolName, arguments) && confirmed.toLower() != QLatin1String("true")) {
         QJsonObject confirmPayload;
         confirmPayload["needs_confirmation"] = true;
         confirmPayload["action"] = confirmationActionId(toolName, arguments);
@@ -1581,9 +1582,6 @@ QJsonObject McpServer::handleToolsCall(const QJsonObject& params, McpSession* se
         confirmPayload["parameters"] = arguments;
         return buildToolCallResponse(confirmPayload, protocolVersion);
     }
-
-    if (arguments.contains("confirmed"))
-        arguments.remove("confirmed");
 
     // In-app confirmation: hold HTTP response, show QML dialog on machine screen
     if (needsInAppConfirmation(toolName, arguments)) {
@@ -2063,6 +2061,38 @@ bool McpServer::needsInAppConfirmation(const QString& toolName, const QJsonObjec
     return toolName == QLatin1String("machine_start");
 }
 
+namespace {
+struct ChatConfirmation {
+    int level;  // the confirmation level that starts asking: 2 is All Control
+    QString description;
+};
+
+// The tools confirmed in chat, apart from merged tools' own verbs.
+const QHash<QString, ChatConfirmation>& chatConfirmations()
+{
+    static const QHash<QString, ChatConfirmation> rules = {
+        {"machine_wake", {2, "Wake the machine from sleep"}},
+        {"machine_sleep", {2, "Put the machine to sleep"}},
+        {"machine_stop", {2, "Stop the current operation"}},
+        {"machine_skip_frame", {2, "Skip to next profile frame"}},
+        {"cup_warmer", {2, "Change the cup warmer"}},
+        {"profiles_set_active", {1, "Activate a different profile"}},
+        {"profiles_edit_params", {1, "Edit profile parameters"}},
+        {"profiles_save", {1, "Save profile to disk"}},
+        {"profiles_delete", {1, "Delete a profile"}},
+        {"profiles_create", {1, "Create a new profile"}},
+        {"profiles_rename", {1, "Rename a profile"}},
+        {"shots_delete", {1, "Delete a shot permanently"}},
+        {"settings_set", {1, "Change machine settings"}},
+        {"devices_set_scale_priority_mode",
+         {1, "Change the scale connection-priority backoff policy (enforce/observe)"}},
+        {"devices_reset_scale_priority", {1, "Clear the scale connection-priority backoff latch"}},
+        {"devices_disconnect_scale", {1, "Disconnect and forget the saved scale (must be re-paired)"}},
+    };
+    return rules;
+}
+} // namespace
+
 bool McpServer::needsChatConfirmation(const QString& toolName, const QJsonObject& arguments) const
 {
     if (!m_settings) return false;
@@ -2085,29 +2115,12 @@ bool McpServer::needsChatConfirmation(const QString& toolName, const QJsonObject
     if (needsInAppConfirmation(toolName, arguments))
         return false;
 
-    // Level 2 (All Control): also machine control that starts no operation.
-    if (level >= 2
-        && (toolName == "machine_wake" || toolName == "machine_sleep" || toolName == "machine_stop"
-            || toolName == "machine_skip_frame" || toolName == "cup_warmer"))
-        return true;
-
     // A merged tool answers per verb; an unresolvable `action` fails closed.
     if (m_toolRegistry->confirmationFor(toolName, arguments).required)
         return true;
-    if (!m_toolRegistry->actionNames(toolName).isEmpty())
-        return false;  // merged tool, and this verb declared no confirmation
 
-    if (toolName == "profiles_set_active" || toolName == "profiles_edit_params" ||
-        toolName == "profiles_save" || toolName == "profiles_delete" ||
-        toolName == "profiles_create" || toolName == "shots_delete" ||
-        toolName == "settings_set" ||
-        toolName == "devices_set_scale_priority_mode" ||
-        toolName == "devices_reset_scale_priority" ||
-        // Forget-the-scale (same class as the PR Kulitorum/Decenza#1219 bug above).
-        toolName == "devices_disconnect_scale")
-        return true;
-
-    return false;
+    const auto rule = chatConfirmations().constFind(toolName);
+    return rule != chatConfirmations().cend() && level >= rule->level;
 }
 
 QString McpServer::confirmationActionId(const QString& toolName,
@@ -2125,27 +2138,8 @@ QString McpServer::confirmationDescription(const QString& toolName,
     const McpConfirmationRequirement req = m_toolRegistry->confirmationFor(toolName, arguments);
     if (!req.description.isEmpty()) return req.description;
 
-    static const QHash<QString, QString> descriptions = {
-        {"machine_wake", "Wake the machine from sleep"},
-        {"machine_sleep", "Put the machine to sleep"},
-        {"machine_stop", "Stop the current operation"},
-        {"machine_skip_frame", "Skip to next profile frame"},
-        {"cup_warmer", "Change the cup warmer"},
-        {"profiles_set_active", "Activate a different profile"},
-        {"profiles_edit_params", "Edit profile parameters"},
-        {"profiles_save", "Save profile to disk"},
-        {"profiles_delete", "Delete a profile"},
-        {"profiles_create", "Create a new profile"},
-        {"shots_delete", "Delete a shot permanently"},
-        {"settings_set", "Change machine settings"},
-        {"devices_set_scale_priority_mode",
-         "Change the scale connection-priority backoff policy (enforce/observe)"},
-        {"devices_reset_scale_priority",
-         "Clear the scale connection-priority backoff latch"},
-        {"devices_disconnect_scale",
-         "Disconnect and forget the saved scale (must be re-paired)"},
-    };
-    return descriptions.value(toolName, toolName);
+    const auto rule = chatConfirmations().constFind(toolName);
+    return rule == chatConfirmations().cend() ? toolName : rule->description;
 }
 
 void McpServer::sendJsonRpcResponse(QTcpSocket* socket, const QJsonObject& result,

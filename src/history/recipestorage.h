@@ -305,7 +305,8 @@ public:
     // Roll-on-finish: relink the finished bag's recipes to the newest open
     // bag of the same bean identity (dup-guard: skip when the target bag
     // already has a recipe with the same profile title + drink type).
-    Q_INVOKABLE void requestRelinkForFinishedBag(qint64 finishedBagId);
+    // `done` runs after the signals, also when nothing could be read; never once this is destroyed.
+    void relinkFinishedBag(qint64 finishedBagId, std::function<void()> done);
     // Wake-on-restock: relink stale recipes matching the new bag's bean
     // identity onto it, MRU-first, same dup-guard.
     Q_INVOKABLE void requestRelinkForRestockedBag(qint64 newBagId);
@@ -408,7 +409,7 @@ public:
     // marker and retry next launch.
     void requestLegacyTempOffsetConversion(const QHash<QString, double>& profileTempsByTitle);
 
-    // Synchronous core of requestRelinkForFinishedBag. Returns the moved
+    // Synchronous core of relinkFinishedBag. Returns the moved
     // recipe ids; *outTargetBagId names the successor when one was found.
     static QVector<qint64> relinkForFinishedBagStatic(QSqlDatabase& db, qint64 finishedBagId,
                                                       qint64* outTargetBagId = nullptr);

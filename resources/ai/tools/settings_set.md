@@ -11,13 +11,14 @@ starting it and without editing the profile.
 - `dyeBeanWeight` (dose), `dyeGrinderSetting`, `dyeGrinderRpm`.
 - `targetWeight`: stop-at weight in grams. `yieldRatio`: yield as a multiple of the dose
   (2.5 = 1:2.5). Send one, not both. `0` clears the yield override.
-- `espressoTemperature`: brew temperature override, 70-100 °C. The profile's own temperature
+- `espressoTemperature`: brew temperature override, 1-105 °C. The profile's own temperature
   clears it.
 - `clearBrewOverrides: true`: Brew Settings Clear. The yield goes back to the active recipe's, else
   the bean's, else the profile's; the temperature to the recipe's, else the profile's.
 - `ratioPreset1`-`3`, `doseCupTareWeight`, `doseCaptureSoundEnabled`.
 
-Values must be numbers; anything else is refused. The reply's `brew` object is what took effect
+A number may be sent as text; anything else, or a temperature outside its range (steam 120-170 °C, hot
+water 40-100 °C), is refused. The reply's `brew` object is what took effect
 (`targetWeightG`, `brewYieldMode`, `brewYieldValue`, `espressoTemperatureC`), with a `note` when it
 differs from the request: a clamp, a gram target equal to the profile's, or a ratio with no dose.
 

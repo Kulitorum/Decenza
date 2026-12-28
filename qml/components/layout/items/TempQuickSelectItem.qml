@@ -2,8 +2,8 @@ import QtQuick
 import QtQuick.Layouts
 import Decenza
 
-// Brew-temperature quick-select (composable-brew-bar). Outside the quick-select range
-// (a tea or calibration profile) the pill is a read-out rather than a button over an empty picker.
+// Brew-temperature quick-select (composable-brew-bar). With no temperature to step from (a
+// steam-only profile) the pill is a read-out rather than a button over an empty picker.
 // Values are stepped and stored in Celsius and displayed in the user's unit.
 LayoutWidgetItem {
     id: root
@@ -24,8 +24,8 @@ LayoutWidgetItem {
     implicitWidth: col.implicitWidth
     implicitHeight: col.implicitHeight
 
-    // Clamped to 70–100 °C, the override editor's window (BrewDialog.qml). An out-of-range
-    // current temperature marks no row isCurrent, which canQuickSelect gates on. Each row:
+    // An out-of-range current temperature marks no row isCurrent, which canQuickSelect
+    // gates on. Each row:
     //   { value: <Celsius double>, label: <display string>, isCurrent: bool }, ascending.
     // Theme.formatTemperature reads the unit setting, so a unit change re-evaluates this.
     readonly property var rows: {
@@ -35,7 +35,7 @@ LayoutWidgetItem {
         var seen = ({})
         for (let n = -5; n <= 5; n++) {
             let v = cur + n * step
-            if (!(v >= 70 && v <= 100)) continue    // NaN-safe
+            if (!(v >= TemperatureDisplay.minBrewC && v <= TemperatureDisplay.maxBrewC)) continue    // NaN-safe
             let key = v.toFixed(2)                   // fold float dirt + de-duplicate
             if (seen[key]) continue
             seen[key] = true

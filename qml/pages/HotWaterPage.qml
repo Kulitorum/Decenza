@@ -938,8 +938,8 @@ T.Page {
                             Layout.preferredWidth: Theme.scaled(180)
                             // Stored in Celsius; shown and entered in the user's unit.
                             value: Theme.cToDisplay(page.vesselTemperature)
-                            from: Theme.cToDisplay(40)
-                            to: Theme.cToDisplay(100)
+                            from: Theme.cToDisplay(TemperatureDisplay.minHotWaterC)
+                            to: Theme.cToDisplay(TemperatureDisplay.maxHotWaterC)
                             stepSize: 1
                             suffix: Theme.tempUnitSuffix()
                             valueColor: Theme.temperatureColor

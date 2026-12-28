@@ -139,7 +139,6 @@ MachineUiSnapshot NativeHostSessionServiceSource::captureMachineUi(DE1Device& m_
     machineUi.temperatureIsRealOverride = m_mainController.temperatureIsRealOverride();
     machineUi.yieldIsRealOverride = m_mainController.yieldIsRealOverride();
     machineUi.activeBaselineYieldG = m_mainController.activeBaselineYieldG();
-    machineUi.activeRecipeTempOffsetC = m_mainController.activeRecipeTempOffsetC();
     machineUi.hardwareSteamTwoTapStop = m_settings.hardware()->steamTwoTapStop();
     machineUi.primaryScaleAddress = m_settings.primaryScaleAddress();
     machineUi.brewHasTemperatureOverride = m_settings.brew()->hasTemperatureOverride();

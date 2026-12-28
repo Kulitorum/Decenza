@@ -72,7 +72,6 @@
     DOUBLE_FIELD(profileBrewByRatioDose)       \
     BOOL_FIELD(profileBrewByRatioActive)       \
     DOUBLE_FIELD(activeBaselineYieldG)         \
-    DOUBLE_FIELD(activeRecipeTempOffsetC)      \
     BOOL_FIELD(yieldIsRealOverride)            \
     STRING_FIELD(portalState, QStringLiteral("disconnected"))\
     BOOL_FIELD(portalActive)                   \

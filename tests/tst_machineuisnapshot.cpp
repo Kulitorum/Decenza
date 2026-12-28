@@ -78,7 +78,6 @@ QJsonObject validObject()
         {QStringLiteral("profileBrewByRatioDose"), 18.2},
         {QStringLiteral("profileBrewByRatioActive"), true},
         {QStringLiteral("activeBaselineYieldG"), 40.0},
-        {QStringLiteral("activeRecipeTempOffsetC"), 1.5},
         {QStringLiteral("yieldIsRealOverride"), false},
         {QStringLiteral("portalState"), QStringLiteral("streaming")},
         {QStringLiteral("portalActive"), true},
@@ -195,7 +194,6 @@ private slots:
         source.profileBrewByRatioDose = 18.2;
         source.profileBrewByRatioActive = true;
         source.activeBaselineYieldG = 40.0;
-        source.activeRecipeTempOffsetC = 1.5;
         source.yieldIsRealOverride = true;
         source.portalState = QStringLiteral("streaming");
         source.portalActive = true;
@@ -268,7 +266,6 @@ private slots:
         QCOMPARE(parsed.profileBrewByRatioDose, source.profileBrewByRatioDose);
         QCOMPARE(parsed.profileBrewByRatioActive, source.profileBrewByRatioActive);
         QCOMPARE(parsed.activeBaselineYieldG, source.activeBaselineYieldG);
-        QCOMPARE(parsed.activeRecipeTempOffsetC, source.activeRecipeTempOffsetC);
         QCOMPARE(parsed.yieldIsRealOverride, source.yieldIsRealOverride);
         QCOMPARE(parsed.portalState, source.portalState);
         QCOMPARE(parsed.portalActive, source.portalActive);
@@ -354,7 +351,6 @@ private slots:
             {"profileBrewByRatioDose", false},
             {"profileBrewByRatioActive", 1},
             {"activeBaselineYieldG", QStringLiteral("40")},
-            {"activeRecipeTempOffsetC", false},
             {"yieldIsRealOverride", 1},
             {"portalState", false},
             {"portalActive", QStringLiteral("true")},
@@ -395,7 +391,7 @@ private slots:
             "brewTemperatureOverride", "brewSteamTemperature", "brewDoseCupTareWeight",
             "brewLastSteamMilkG", "brewLastSteamTimeS",
             "profileTargetTemperature", "profileTargetWeight", "profileEffectiveTargetWeight", "profileBrewByRatio",
-            "profileBrewByRatioDose", "activeBaselineYieldG", "activeRecipeTempOffsetC", "portalEcRaw"
+            "profileBrewByRatioDose", "activeBaselineYieldG", "portalEcRaw"
         };
         for (const char* field : doubleFields) {
             QJsonObject object = validObject();

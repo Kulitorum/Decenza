@@ -2,7 +2,6 @@
 #include "servicevalue.h"
 
 #include "core/settings_dye.h"
-#include "core/yieldspec.h"
 #include "history/coffeebagstorage.h"
 
 #include <QMetaObject>
@@ -136,6 +135,31 @@ bool normalizeExpectedEditable(const QVariantMap& expected, QVariantMap* normali
         normalized->insert(it.key(), value);
     }
     return true;
+}
+
+QVariantList openedBagsForCoffee(const QVariantMap& created, const QVariantList& inventory)
+{
+    const CoffeeBag fresh = CoffeeBag::fromVariantMap(created);
+    if (created.value("reused").toBool() || !fresh.inInventory || fresh.isTea()
+        || !fresh.frozenDate.isEmpty())
+        return {};
+
+    QVariantList matches;
+    for (const QVariant& row : inventory) {
+        const CoffeeBag old = CoffeeBag::fromVariantMap(row.toMap());
+        if (old.id == fresh.id || !old.inInventory || old.openedDate.isEmpty()
+            || !old.frozenDate.isEmpty())
+            continue;
+        const int match = CoffeeBagStorage::sameBeanMatch(fresh, old);
+        if (!match || (match == 1 && fresh.coffeeName.trimmed().isEmpty()))
+            continue;
+        // Only the identity and lifecycle fields the finish action must recheck.
+        matches.append(QVariantMap{{"id", old.id}, {"roasterName", old.roasterName},
+                                   {"coffeeName", old.coffeeName}, {"beanBaseId", old.beanBaseId},
+                                   {"roastDate", old.roastDate}, {"openedDate", old.openedDate},
+                                   {"frozenDate", old.frozenDate}, {"inInventory", true}});
+    }
+    return matches;
 }
 
 QString operationError(const QString& reason)
@@ -341,8 +365,7 @@ void NativeBagServiceSource::finishOperation(const QString& requestId, const QSt
 }
 
 void NativeBagServiceSource::execute(QString requestId, QString operation, qint64 bagId,
-                                     QVariantMap fields,
-                                     QVariantMap expectedEditable, qint64 expectedActiveBagId)
+                                     QVariantMap fields, QVariantMap expectedEditable)
 {
     const RequestStart start = m_requests.begin(requestId);
     if (start != RequestStart::Accepted) {
@@ -360,8 +383,7 @@ void NativeBagServiceSource::execute(QString requestId, QString operation, qint6
     };
     if (operation == QLatin1String("activate")) {
         if ((bagId != -1 && (bagId <= 0 || bagId > std::numeric_limits<int>::max()))
-            || !fields.isEmpty() || !expectedEditable.isEmpty()
-            || expectedActiveBagId != -1) {
+            || !fields.isEmpty() || !expectedEditable.isEmpty()) {
             reject(QStringLiteral("invalidRequest"));
             return;
         }
@@ -378,13 +400,21 @@ void NativeBagServiceSource::execute(QString requestId, QString operation, qint6
                     return;
                 }
                 m_dye.setActiveBagId(static_cast<int>(id));
-                finishOperation(requestId, operation, id, true, bag, {});
+                const auto finish = [this, requestId, operation, id, bag] {
+                    finishOperation(requestId, operation, id, true, bag, {});
+                };
+                // Done once the bag's dose and yield are in the live setup, so the
+                // caller reads them. Queued: the signal comes before the dose is applied.
+                if (m_dye.activeBagLoaded())
+                    finish();
+                else
+                    connect(&m_dye, &SettingsDye::activeBagYieldSpecChanged, this, finish,
+                            static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
             });
         return;
     }
     if (operation == QLatin1String("create")) {
-        if (bagId > 0 || !expectedEditable.isEmpty() || expectedActiveBagId != -1
-            || !validPatch(fields, true)
+        if (bagId > 0 || !expectedEditable.isEmpty() || !validPatch(fields, true)
             || !CoffeeBag::writeError({}, fields, QDate::currentDate()).isEmpty()) {
             reject(QStringLiteral("invalidFields"));
             return;
@@ -392,62 +422,34 @@ void NativeBagServiceSource::execute(QString requestId, QString operation, qint6
         m_storage.requestCreateBagWithCompletion(fields, this,
             [this, requestId, operation](qint64 resultId, bool success,
                                          const QVariantMap& bag, const QString& reason) {
-                finishOperation(requestId, operation, resultId, success, bag, reason);
+                QVariantMap result = bag;
+                if (success) {
+                    const auto matches = openedBagsForCoffee(bag, m_inventory);
+                    if (!matches.isEmpty())
+                        result.insert(QStringLiteral("openedBags"), matches);
+                }
+                finishOperation(requestId, operation, resultId, success, result, reason);
             });
         return;
     }
     if (operation == QLatin1String("update") || operation == QLatin1String("markEmpty")
         || operation == QLatin1String("restore")) {
         if (bagId <= 0 || (operation != QLatin1String("update") &&
-            (!fields.isEmpty() || !expectedEditable.isEmpty() || expectedActiveBagId != -1))) {
+            (!fields.isEmpty() || !expectedEditable.isEmpty()))) {
             reject(QStringLiteral("invalidRequest"));
             return;
         }
-        if (expectedActiveBagId != -1 && (operation != QLatin1String("update")
-            || expectedActiveBagId != bagId || m_dye.activeBagId() != expectedActiveBagId)) {
-            reject(QStringLiteral("staleData"));
-            return;
-        }
         QVariantMap normalizedExpected;
-        if ((!expectedEditable.isEmpty()
-             && !normalizeExpectedEditable(expectedEditable, &normalizedExpected))
-            || (expectedActiveBagId != -1 && expectedEditable.isEmpty())) {
+        if (!expectedEditable.isEmpty()
+            && !normalizeExpectedEditable(expectedEditable, &normalizedExpected)) {
             reject(QStringLiteral("invalidFields"));
             return;
-        }
-        const bool writesYieldSpec = fields.contains(QStringLiteral("yieldValue"))
-            || fields.contains(QStringLiteral("yieldMode"));
-        if (writesYieldSpec && !expectedEditable.isEmpty()) {
-            // A compare-and-set yield update must carry both displayed fields
-            // and their captured values. When the caller supplies an active
-            // bag identity, the check above binds the write to that bag.
-            if (operation != QLatin1String("update") || !fields.contains(QStringLiteral("yieldValue"))
-                || !fields.contains(QStringLiteral("yieldMode"))
-                || !normalizedExpected.contains(QStringLiteral("yieldValue"))
-                || !normalizedExpected.contains(QStringLiteral("yieldMode"))) {
-                reject(QStringLiteral("invalidFields"));
-                return;
-            }
-        }
-        // Validate update values before any normalization; malformed or
-        // non-finite input must not turn into an apparently valid zero anchor.
-        const bool updatePatchValidated = operation == QLatin1String("update");
-        if (updatePatchValidated && !validPatch(fields, false)) {
-            reject(QStringLiteral("invalidFields"));
-            return;
-        }
-        if (writesYieldSpec && !expectedEditable.isEmpty()) {
-            const double value = fields.value(QStringLiteral("yieldValue")).toDouble();
-            const QString mode = YieldSpec::normalizedMode(fields.value(QStringLiteral("yieldMode")).toString());
-            const bool hasValue = YieldSpec::isSet(mode) && value > 0;
-            fields.insert(QStringLiteral("yieldValue"), hasValue ? YieldSpec::clampValue(mode, value) : 0.0);
-            fields.insert(QStringLiteral("yieldMode"), hasValue ? mode : YieldSpec::modeNone());
         }
         if (operation == QLatin1String("markEmpty"))
             fields.insert(QStringLiteral("inInventory"), false);
         else if (operation == QLatin1String("restore"))
             fields.insert(QStringLiteral("inInventory"), true);
-        if (!updatePatchValidated && !validPatch(fields, false)) {
+        if (!validPatch(fields, false)) {
             reject(QStringLiteral("invalidFields"));
             return;
         }
@@ -460,8 +462,7 @@ void NativeBagServiceSource::execute(QString requestId, QString operation, qint6
         return;
     }
     if (operation == QLatin1String("delete")) {
-        if (bagId <= 0 || !fields.isEmpty() || !expectedEditable.isEmpty()
-            || expectedActiveBagId != -1) {
+        if (bagId <= 0 || !fields.isEmpty() || !expectedEditable.isEmpty()) {
             reject(QStringLiteral("invalidRequest"));
             return;
         }
@@ -472,8 +473,7 @@ void NativeBagServiceSource::execute(QString requestId, QString operation, qint6
         return;
     }
     if (operation == QLatin1String("markAiPageSearched")) {
-        if (bagId <= 0 || !fields.isEmpty() || !expectedEditable.isEmpty()
-            || expectedActiveBagId != -1) {
+        if (bagId <= 0 || !fields.isEmpty() || !expectedEditable.isEmpty()) {
             reject(QStringLiteral("invalidRequest"));
             return;
         }
@@ -484,8 +484,7 @@ void NativeBagServiceSource::execute(QString requestId, QString operation, qint6
         return;
     }
     if (operation == QLatin1String("touchLastUsed")) {
-        if (bagId <= 0 || !fields.isEmpty() || !expectedEditable.isEmpty()
-            || expectedActiveBagId != -1) {
+        if (bagId <= 0 || !fields.isEmpty() || !expectedEditable.isEmpty()) {
             reject(QStringLiteral("invalidRequest"));
             return;
         }

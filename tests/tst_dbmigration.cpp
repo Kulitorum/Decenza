@@ -2999,6 +2999,13 @@ private slots:
         QCOMPARE(spy.last().at(3).toInt(), 2);
         QCOMPARE(spy.last().at(2).toList().size(), 2);
 
+        const auto july = spy.last().at(2).toList();
+        s.requestShotsFilteredForRequest(QStringLiteral("review"),
+                                         {{"bagId", seed.julyId}, {"idsOnly", true}}, 0, 5000);
+        QVERIFY(spy.wait(3000));
+        const QVariantList expectedIds{july.first().toMap().value("id"), july.last().toMap().value("id")};
+        QCOMPARE(spy.last().at(2).toList(), expectedIds);
+
         s.requestShotsFilteredForRequest(QStringLiteral("test"), {{"bagId", seed.augustId}}, 0, 50);
         QVERIFY(spy.wait(3000));
         QCOMPARE(spy.last().at(3).toInt(), 1);

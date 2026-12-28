@@ -95,14 +95,8 @@ DecenzaDialog {
         }
         if (popup.reservedAction === "")
             return TranslationManager.translate("customeditor.action.none", "None")
-        var r = LayoutService.layoutActionLabels()[popup.reservedAction]
-        var rLabel = r === undefined ? popup.reservedAction
-                                     : TranslationManager.translate(r.key, r.fallback)
-        // "Opens Recipes", not "Opens Go to Recipes". Strip the translated prefix.
-        var goTo = TranslationManager.translate("customaction.prefix.goTo", "Go to ")
-        if (rLabel.indexOf(goTo) === 0)
-            rLabel = rLabel.substring(goTo.length)
-        return TranslationManager.translate("gesturerow.opens", "Opens %1").arg(rLabel)
+        return TranslationManager.translate("gesturerow.opens", "Opens %1")
+            .arg(LayoutActions.shortLabel(popup.reservedAction))
     }
 
     function setGesture(key, actionId) {

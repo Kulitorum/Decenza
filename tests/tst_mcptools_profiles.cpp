@@ -124,13 +124,7 @@ private slots:
                  "the retired spelling was reported only in a sibling key");
     }
 
-    // `dose` is the one key read straight as a double rather than through
-    // toVariant(), and QJsonValue::toDouble() answers 0 for anything that is not
-    // a number — which setCurrentProfileRecommendedDose reads as "clear the
-    // recommendation". A stringified number is safe (normalizeArguments coerces
-    // "18" off the schema type, asserted below so the two layers stay honest
-    // about which one is doing the work); an unparseable one is not, and used to
-    // delete the profile's dose and report success.
+    // Read as 0, it would clear the recommendation and report success.
     void aNonNumericDoseIsRejectedRatherThanClearingTheRecommendation() {
         McpTestFixture f;
         registerProfileTools(&f.registry, &f.profileManager);
@@ -145,7 +139,6 @@ private slots:
         QCOMPARE(f.profileManager.profileRecommendedDose(), 19.0);
         QVERIFY(f.profileManager.profileHasRecommendedDose());
 
-        // A numeric string still works — the registry normalises it first.
         const QJsonObject ok = f.callTool(
             "profiles_edit_params",
             QJsonObject{{"dose", QStringLiteral("18")}, {"confirmed", true}});
@@ -256,6 +249,58 @@ private slots:
         QVERIFY(result.contains("profiles"));
         QVERIFY(result["profiles"].isArray());
         QVERIFY(result.contains("count"));
+
+        bool builtInReadOnly = false;
+        for (const QJsonValue& profile : result["profiles"].toArray())
+            if (profile["filename"].toString() == "default")
+                builtInReadOnly = profile["readOnly"].toBool();
+        QVERIFY(builtInReadOnly);
+    }
+
+    // The schema's own spelling takes effect, and a field the editor drops is not success.
+    void editAdvancedReadsItsSchemaAndReportsTheRest()
+    {
+        McpTestFixture f;
+        registerProfileTools(&f.registry, &f.profileManager);
+        loadAdvancedProfile(f, "Advanced Edit");
+
+        QJsonObject result = f.callTool("profiles_edit_params", {{"targetWeight", 41.0}, {"pourFlow", 2.0}});
+        QVERIFY(result["success"].toBool());
+        QCOMPARE(f.profileManager.profileTargetWeight(), 41.0);
+        QCOMPARE(result["ignoredFields"].toArray(), QJsonArray{"pourFlow"});
+
+        result = f.callTool("profiles_edit_params", {{"targetVolume", 55.0}});
+        QVERIFY(result["success"].toBool());
+        QCOMPARE(f.profileManager.currentProfile().targetVolume(), 55.0);
+
+        // The machine brews the frames, so they move with the profile's temperature.
+        const double frameC = f.profileManager.currentProfile().steps().first().temperature;
+        const double profileC = f.profileManager.currentProfile().espressoTemperature();
+        result = f.callTool("profiles_edit_params", {{"espresso_temperature", profileC + 2.0}});
+        QVERIFY(result["success"].toBool());
+        QCOMPARE(f.profileManager.currentProfile().espressoTemperature(), profileC + 2.0);
+        QCOMPARE(f.profileManager.currentProfile().steps().first().temperature, frameC + 2.0);
+        QVERIFY(f.callTool("profiles_edit_params", {{"espresso_temperature", 300.0}}).contains("error"));
+        const QJsonValue steps = f.callTool("profiles_get_params", {})["steps"];
+        // Steps sent back unchanged move with it too.
+        result = f.callTool("profiles_edit_params", {{"espresso_temperature", profileC}, {"steps", steps}});
+        QVERIFY(result["success"].toBool());
+        QCOMPARE(f.profileManager.currentProfile().steps().first().temperature, frameC);
+        f.callTool("profiles_edit_params", {{"espresso_temperature", profileC + 2.0}});
+        QVERIFY(f.callTool("profiles_edit_params", {{"espresso_temperature", 300.0}, {"steps", steps}})["error"]
+                    .toString().contains("espresso_temperature"));
+        QCOMPARE(f.profileManager.currentProfile().espressoTemperature(), profileC + 2.0);
+
+        result = f.callTool("profiles_edit_params", {{"pourFlow", 2.0}});
+        QVERIFY(!result["success"].toBool());
+        QVERIFY(result["error"].toString().contains("pourFlow"));
+
+        // Every editor's parameters share one struct, so the field exists there too.
+        loadDFlowProfile(f, "D-Flow / Test", 36.0, 93.0, /*withInfuse=*/true);
+        result = f.callTool("profiles_edit_params", {{"pourFlow", 2.5}, {"holdFlow", 1.0}, {"editorType", "flow"}});
+        QVERIFY(result["success"].toBool());
+        QCOMPARE(result["ignoredFields"].toArray(), (QJsonArray{"editorType", "holdFlow"}));
+        QCOMPARE(f.profileManager.currentEditorType(), QStringLiteral("dflow"));
     }
 
     // ===== profiles_get_active =====
@@ -313,7 +358,14 @@ private slots:
         QJsonObject args;
         args["targetWeight"] = 40.0;
         args["pourFlow"] = 2.5;
+        // The edit clears the overrides, so a currentProfileChanged listener must see
+        // the new generation to re-seed the active recipe's.
+        const quint64 generation = f.profileManager.brewLoadGeneration();
+        quint64 seen = generation;
+        connect(&f.profileManager, &ProfileManager::currentProfileChanged, this,
+                [&] { seen = f.profileManager.brewLoadGeneration(); });
         QJsonObject result = f.callTool("profiles_edit_params", args);
+        QVERIFY(seen != generation);
 
         QVERIFY(result["success"].toBool());
         QCOMPARE(result["editorType"].toString(), QString("dflow"));
@@ -379,7 +431,12 @@ private slots:
 
         QJsonObject args;
         args["espresso_temperature"] = 95.0;
+        const quint64 generation = f.profileManager.brewLoadGeneration();
+        quint64 seen = generation;
+        connect(&f.profileManager, &ProfileManager::currentProfileChanged, this,
+                [&] { seen = f.profileManager.brewLoadGeneration(); });
         QJsonObject result = f.callTool("profiles_edit_params", args);
+        QVERIFY(seen != generation);
 
         QVERIFY(result["success"].toBool());
         QCOMPARE(result["editorType"].toString(), QString("advanced"));
@@ -496,12 +553,97 @@ private slots:
 
         QJsonObject args;
         args["espressoTemperature"] = profileTemp - 1.0;
+        const quint64 generation = f.profileManager.brewLoadGeneration();
         const QJsonObject result = f.callTool("profiles_edit_params", args);
 
         QVERIFY2(result["success"].toBool(), qPrintable(QJsonDocument(result).toJson()));
         QVERIFY(result["saved"].toBool());
         QCOMPARE(f.profileManager.profileTargetTemperature(), profileTemp - 1.0);
         QVERIFY(!f.settings.brew()->hasTemperatureOverride());
+        // The saved temperature is the user's choice: nothing re-seeds over it.
+        QCOMPARE(f.profileManager.brewLoadGeneration(), generation);
+    }
+
+    // A filename already in use, or a title alone, once wrote over a profile and reported success.
+    void saveAsNeverReplacesAProfile()
+    {
+        McpTestFixture f;
+        registerProfileTools(&f.registry, &f.profileManager);
+        const QString folder = f.profileManager.userProfilesPath();
+        const auto removeFiles = qScopeGuard([&] {
+            for (const char* name : {"mcp_save_first", "mcp_save_second"})
+                QFile::remove(folder + QLatin1Char('/') + QLatin1String(name) + QStringLiteral(".json"));
+        });
+        const auto save = [&](const char* filename, const char* title) {
+            QJsonObject args;
+            if (filename) args["filename"] = filename;
+            if (title) args["title"] = title;
+            return f.callTool("profiles_save", args);
+        };
+        loadDFlowProfile(f, "D-Flow / Mcp Save", 36.0, 93.0, /*withInfuse=*/true);
+        QVERIFY(save("mcp_save_first", "D-Flow / First")["success"].toBool());
+        QVERIFY(save("mcp_save_second", "D-Flow / Second")["success"].toBool());
+
+        QVERIFY(save("mcp_save_first", "D-Flow / Third")["error"].toString().contains("mcp_save_first"));
+        QVERIFY(save(nullptr, "D-Flow / Third")["error"].toString().contains("filename is required"));
+        QCOMPARE(Profile::loadFromFile(folder + "/mcp_save_first.json").title(), QStringLiteral("D-Flow / First"));
+        QCOMPARE(Profile::loadFromFile(folder + "/mcp_save_second.json").title(), QStringLiteral("D-Flow / Second"));
+
+        // The loaded profile's own file is not another profile.
+        QVERIFY(save("mcp_save_second", "D-Flow / Third")["success"].toBool());
+    }
+
+    void temperatureStepsAreReadAndTurnedOff()
+    {
+        McpTestFixture f;
+        registerProfileTools(&f.registry, &f.profileManager);
+        f.profileManager.loadProfileFromJson(QJsonDocument(QJsonObject{
+            {"title", "Mcp Steps"}, {"legacy_profile_type", "settings_2a"}, {"espresso_temperature", 90.0},
+            {"target_weight", 36.0}, {"temp_steps_enabled", true},
+            {"temperature_presets", QJsonArray{90.0, 88.0, 88.0, 88.0}}}).toJson());
+        QCOMPARE(f.callTool("profiles_get_params", {})["tempStepsEnabled"], QJsonValue(true));
+
+        QVERIFY(f.callTool("profiles_edit_params", {{"tempStepsEnabled", false}})["success"].toBool());
+        QJsonObject params = f.callTool("profiles_get_params", {});
+        QCOMPARE(params["tempStepsEnabled"], QJsonValue(false));
+        QCOMPARE(params["tempDecline"].toDouble(), 90.0);
+
+        // Off stays off with a new start temperature; a later step's own turns them on.
+        QVERIFY(f.callTool("profiles_edit_params", {{"tempStepsEnabled", false}, {"tempStart", 92.0}})["success"].toBool());
+        params = f.callTool("profiles_get_params", {});
+        QCOMPARE(params["tempStepsEnabled"], QJsonValue(false));
+        QCOMPARE(params["tempDecline"].toDouble(), 92.0);
+        QVERIFY(f.callTool("profiles_edit_params", {{"tempHold", 89.0}})["success"].toBool());
+        params = f.callTool("profiles_get_params", {});
+        QCOMPARE(params["tempStepsEnabled"], QJsonValue(true));
+        QCOMPARE(params["tempHold"].toDouble(), 89.0);
+        QCOMPARE(params["tempDecline"].toDouble(), 92.0);
+    }
+
+    // Nothing is uploaded mid-shot, so the reply must not say it was.
+    void editDuringAShotSaysItWaits()
+    {
+        McpTestFixture f;
+        registerProfileTools(&f.registry, &f.profileManager);
+        loadDFlowProfile(f, "Mcp Edit During Shot", 36.0, 93.0, /*withInfuse=*/true);
+        const QJsonObject weight{{"targetWeight", 20.0}};
+        const QJsonObject temperature{{"espressoTemperature", 91.0}};
+        const auto edited = [&](const QJsonObject& args) {
+            return f.callTool("profiles_edit_params", args)["message"].toString();
+        };
+        QVERIFY(edited(weight).contains("Uploaded to machine"));
+
+        f.transport.setConnectedSim(false);
+        QVERIFY(edited(weight).contains("not connected"));
+        f.transport.setConnectedSim(true);
+
+        f.profileManager.latchForShot();
+        for (const QJsonObject& args : {weight, temperature}) {
+            const QString message = f.callTool("profiles_edit_params", args)["message"].toString();
+            QVERIFY2(message.contains("applies to the next shot"), qPrintable(message));
+            QVERIFY2(!message.contains("ploaded to machine"), qPrintable(message));
+        }
+        f.profileManager.releaseShotLatch();
     }
 };
 

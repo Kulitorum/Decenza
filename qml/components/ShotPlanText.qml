@@ -18,7 +18,7 @@ Item {
 
     property string profileName: ProfileService.currentProfileSummary.name || ""
     property double profileTemp: ProfileManager.profileTargetTemperature
-    property double overrideTemp: Settings.brew.hasTemperatureOverride ? Settings.brew.temperatureOverride : profileTemp
+    readonly property double brewTemp: Settings.brew.hasTemperatureOverride ? Settings.brew.temperatureOverride : profileTemp
     property string roasterBrand: RecipeContext.preferences.dyeBeanBrand || ""
     property string coffeeName: RecipeContext.preferences.dyeBeanType || ""
     property string roastDate: RecipeContext.preferences.dyeRoastDate || ""
@@ -26,15 +26,15 @@ Item {
     property double dose: RecipeContext.preferences.dyeBeanWeight || 0
     property double profileYield: ProfileManager.profileTargetWeight
     property double targetWeight: ProfileManager.targetWeight
-    property bool yieldOverridden: RecipeContext.preferences.hasBrewYieldOverride === true
-    property bool tempOverridden: Settings.brew.hasTemperatureOverride
+    // Off the active store's own yield or temperature (recipe, bag, profile), not
+    // merely set for the session.
+    property bool yieldOverridden: MainController.yieldIsRealOverride
+    property bool tempOverridden: MainController.temperatureIsRealOverride
     property string yieldAnchorMode: RecipeContext.preferences.brewYieldMode || ""
     property double yieldAnchorRatio: yieldAnchorMode === "ratio" ? RecipeContext.preferences.brewYieldOverride : 0
     property double baselineYieldG: 0
-    property double recipeBaselineTemp: 0
     property var profileStepTemps: []
     property double recipeTempOffsetC: 0
-    readonly property double _tempHlBaseline: recipeBaselineTemp > 0 ? recipeBaselineTemp : profileTemp
     property int grindRpm: RecipeContext.preferences.dyeGrinderRpm || 0
     property bool rpmCapable: RecipeContext.preferences.grinderRpmCapable === true
     property string beverageType: ProfileService.currentProfileSummary.beverageType || ""
@@ -57,10 +57,9 @@ Item {
         if (profileStepTemps && profileStepTemps.length > 0)
             return TemperatureDisplay.formatForSteps(profileStepTemps, profileTemp, false, 0,
                 Settings.app.temperatureUnit === "fahrenheit", recipeTempOffsetC)
-        var effectiveTemp = tempOverridden ? overrideTemp : _tempHlBaseline
         return TemperatureDisplay.formatForSteps(ProfileService.currentProfileSummary.stepTempsC || [],
-            effectiveTemp, false, effectiveTemp, Settings.app.temperatureUnit === "fahrenheit",
-            effectiveTemp - profileTemp)
+            brewTemp, false, brewTemp, Settings.app.temperatureUnit === "fahrenheit",
+            brewTemp - profileTemp)
     }
 
     readonly property string _beverage: {
@@ -78,8 +77,6 @@ Item {
         recipeName: recipeName,
         temperatureText: _tempStr,
         tempOverridden: tempOverridden,
-        overrideTemp: overrideTemp,
-        tempHlBaseline: _tempHlBaseline,
         profileYield: profileYield,
         baselineYieldG: baselineYieldG,
         targetWeight: targetWeight,

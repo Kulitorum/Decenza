@@ -1,5 +1,6 @@
 #include "core/diagnosticlogging.h"
 #include "profile.h"
+#include "temperatureranges.h"
 #include "de1apptclfields.h"
 #include "profilejson.h"
 #include "profilegenerator.h"
@@ -487,8 +488,7 @@ QJsonObject Profile::toJsonObject() const {
     }
 
     // RULE: a key the reader consumes as a migration source must never be echoed
-    // back. Preserving it converts a one-shot migration into a permanent override
-    // (ProfileParams::fromJson's `pourStyle` / `flowLimit` / `pressureLimit`).
+    // back. Preserving it converts a one-shot migration into a permanent override.
 
     // NO RECIPE BLOCK IS WRITTEN, for any editor type. It cached values both upstream
     // plugins (`proc prep`, ProfileAnalyzer::prepDFlow/prepAFlow) and Decenza
@@ -513,30 +513,26 @@ QJsonDocument Profile::toJson() const {
     return QJsonDocument(toJsonObject());
 }
 
+QList<double> Profile::stepTemperatures() const {
+    QList<double> temperatures = m_tempStepsEnabled ? m_temperaturePresets : QList<double>();
+    temperatures.resize(4, m_espressoTemperature);
+    return temperatures;
+}
+
 QVector<ProfileFrame> Profile::materializedSteps() const {
     if (!m_steps.isEmpty())
         return m_steps;
     if (m_profileType != "settings_2a" && m_profileType != "settings_2b")
         return m_steps;
 
-    double temp0 = m_temperaturePresets.value(0, m_espressoTemperature);
-    double temp1 = m_temperaturePresets.value(1, m_espressoTemperature);
-    double temp2 = m_temperaturePresets.value(2, m_espressoTemperature);
-    double temp3 = m_temperaturePresets.value(3, m_espressoTemperature);
-
-    // Stepping off: de1app overwrites all four presets with espresso_temperature
-    // (profile.tcl:28-33). regenerateSimpleFrames() and fromJson() both route
-    // through here, so load and re-activation hand the DE1 the same frames.
-    if (!m_tempStepsEnabled)
-        temp0 = temp1 = temp2 = temp3 = m_espressoTemperature;
-
+    const QList<double> temps = stepTemperatures();
     if (m_profileType == "settings_2a") {
         return generatePressureProfileFrames(
             m_preinfusionTime, m_preinfusionFlowRate, m_preinfusionStopPressure,
             m_espressoHoldTime, m_espressoPressure,
             m_espressoDeclineTime, m_pressureEnd,
             m_maximumFlow, m_maximumFlowRangeDefault,
-            temp0, temp1, temp2, temp3,
+            temps[0], temps[1], temps[2], temps[3],
             m_tempStepsEnabled);
     }
     return generateFlowProfileFrames(
@@ -544,7 +540,7 @@ QVector<ProfileFrame> Profile::materializedSteps() const {
         m_espressoHoldTime, m_flowProfileHold,
         m_espressoDeclineTime, m_flowProfileDecline,
         m_maximumPressure, m_maximumPressureRangeDefault,
-        temp0, temp1, temp2, temp3,
+        temps[0], temps[1], temps[2], temps[3],
         m_tempStepsEnabled);
 }
 
@@ -572,9 +568,7 @@ const QSet<QString>& nonZeroDefaultKeys() {
 }
 
 // Keys the serializer DELIBERATELY stopped emitting (`recipe`, see toJsonObject()).
-// Unexcused, every jsonParityErrors caller refuses a profile still carrying one:
-// ProfileManager's stored-encoding upgrade, espresso_temperature repair and
-// strip-on-load write-back, and `profile_sync --rewrite-format`.
+// Unexcused, `profile_sync --rewrite-format` refuses a profile still carrying one.
 // Transitional, unlike the kKnownProfileKeys entry (see the comment there).
 const QSet<QString>& deliberatelyDroppedKeys() {
     static const QSet<QString> k = { QStringLiteral("recipe") };
@@ -887,10 +881,7 @@ Profile Profile::fromJson(const QJsonDocument& doc) {
     // (MCP, and the Dose sliders on both parameter editors) that nothing else carries.
     // Promote it only when it says something: every block carries the struct default
     // of 18. An explicit has_recommended_dose (from the editor) always wins.
-    // m_recipeBlockStripped makes ProfileManager write the profile back once, so the
-    // block leaves disk even if the user never re-saves.
     if (obj.contains(QStringLiteral("recipe"))) {
-        profile.m_recipeBlockStripped = true;
         const QJsonObject block = obj[QStringLiteral("recipe")].toObject();
         if (!profile.m_hasRecommendedDose && block.contains(QStringLiteral("dose"))) {
             // jsonToDouble: this format string-encodes numbers ("dose": "20.5").
@@ -902,7 +893,7 @@ Profile Profile::fromJson(const QJsonDocument& doc) {
                 profile.m_recommendedDose = blockDose;
                 profile.m_hasRecommendedDose = true;
             } else {
-                // The block is about to leave disk: this is the value's only trace.
+                // The next save drops the block: this is the value's only trace.
                 DIAG_WARN(PROFILES, "Profile") << "fromJson:" << profile.m_title
                            << "carries a recipe dose of" << blockDose
                            << "g, outside [0, 100] — not promoted to recommended_dose";
@@ -910,33 +901,12 @@ Profile Profile::fromJson(const QJsonDocument& doc) {
         }
     }
 
-    // An authored espresso_temperature may legitimately differ from steps[0] (a
-    // cooler preheat target before a hotter ramp, as on D-Flow / A-Flow; PR
-    // Kulitorum/Decenza#961). Re-derive from the first frame only when:
-    //   1. the key is absent (Visualizer's /profile?format=json omits it), or
-    //   2. it is the bare 93.0 default OUTSIDE the frame range: case 1's default
-    //      leaked into a saved import. An authored scalar lies inside the frames.
-    // m_espressoTemperatureHealed lets ProfileManager::loadProfile persist it once.
-    if (!profile.m_steps.isEmpty()) {
-        double minTemp = profile.m_steps.first().temperature;
-        double maxTemp = minTemp;
-        for (const ProfileFrame& step : profile.m_steps) {
-            minTemp = qMin(minTemp, step.temperature);
-            maxTemp = qMax(maxTemp, step.temperature);
-        }
-        constexpr double kDefaultTemp = 93.0;  // matches m_espressoTemperature / jsonToDouble fallback
-        const bool leakedDefault = hadEspressoTemperature
-            && qFuzzyCompare(profile.m_espressoTemperature, kDefaultTemp)
-            && (kDefaultTemp > maxTemp + 0.1 || kDefaultTemp < minTemp - 0.1);
-        if (!hadEspressoTemperature || leakedDefault) {
-            if (leakedDefault) {
-                DIAG_DEBUG(PROFILES, "Profile") << "fromJson: replacing leaked 93.0 default espresso_temperature"
-                         << "(frames" << minTemp << ".." << maxTemp << ") with first-frame temp for"
-                         << profile.m_title;
-            }
-            profile.m_espressoTemperature = profile.m_steps.first().temperature;
-            profile.m_espressoTemperatureHealed = true;
-        }
+    // Visualizer's /profile?format=json omits the brew temperature. A stored one always
+    // stands, even away from steps[0] (a cooler preheat before a hotter ramp, as on D-Flow
+    // / A-Flow; PR Kulitorum/Decenza#961).
+    if (!hadEspressoTemperature && !profile.m_steps.isEmpty()) {
+        profile.m_espressoTemperature = profile.m_steps.first().temperature;
+        profile.m_espressoTemperatureDerived = true;
     }
 
     // Do NOT derive the preinfuse count for advanced profiles: their author sets
@@ -979,8 +949,7 @@ Profile Profile::loadFromFile(const QString& filePath) {
 }
 
 bool Profile::saveToFile(const QString& filePath) const {
-    // QSaveFile: an interrupted write keeps the previous file, and ProfileManager's
-    // encoding upgrade rewrites user profiles purely to reformat them.
+    // QSaveFile: an interrupted write keeps the previous file.
     QSaveFile file(filePath);
     // Without the fallback open() fails when the DIRECTORY forbids creating the
     // temporary even though the target is writable; Qt recommends it "to save
@@ -1305,14 +1274,6 @@ Profile Profile::loadFromTclString(const QString& content) {
     return profile;
 }
 
-void Profile::moveStep(int from, int to) {
-    if (from < 0 || from >= m_steps.size() || to < 0 || to >= m_steps.size()) {
-        DIAG_WARN(PROFILES, "Profile") << "Cannot move step: invalid indices from" << from << "to" << to << "(size:" << m_steps.size() << ")";
-        return;
-    }
-    m_steps.move(from, to);
-}
-
 bool Profile::isValid() const {
     // Invalid on purpose, so every import path refuses it without its own check: we
     // would brew such a frame without whatever the key asked for.
@@ -1522,9 +1483,8 @@ QVector<ProfileFieldDelta> Profile::fieldDeltas(const Profile& a, const Profile&
 
     // An AUTHORED value that may legitimately differ from steps[0] (PR
     // Kulitorum/Decenza#961), so a preheat-only edit must not read as unchanged.
-    // Skipped when either side was healed by fromJson: that difference describes
-    // our repair, not the user's edit.
-    if (!a.espressoTemperatureHealed() && !b.espressoTemperatureHealed())
+    // Skipped when either side had none stored: that difference is ours, not an edit.
+    if (!a.espressoTemperatureDerived() && !b.espressoTemperatureDerived())
         num(QStringLiteral("espressoTemperature"), kC,
             a.espressoTemperature(), b.espressoTemperature(), false, true);
 
@@ -1802,8 +1762,9 @@ QStringList Profile::validationErrors() const {
         if (step.seconds < 0) {
             errors << QString("Step %1 has negative duration").arg(i + 1);
         }
-        if (step.temperature < 70 || step.temperature > 100) {
-            errors << QString("Step %1 temperature out of range (70-100°C)").arg(i + 1);
+        if (!BrewTemperature::isInRange(step.temperature)) {
+            errors << QStringLiteral("Step %1 temperature out of range (%2-%3°C)")
+                          .arg(i + 1).arg(BrewTemperature::kMinC).arg(BrewTemperature::kMaxC);
         }
     }
 
@@ -1962,6 +1923,15 @@ int Profile::applyDefaultPressureFlowLimit() {
     return changed;
 }
 
+void Profile::shiftTemperatureTo(double targetC) {
+    const double deltaC = targetC - m_espressoTemperature;
+    for (ProfileFrame& step : m_steps)
+        step.temperature += deltaC;
+    for (double& preset : m_temperaturePresets)
+        preset += deltaC;
+    m_espressoTemperature = targetC;
+}
+
 void Profile::regenerateSimpleFrames() {
     if (m_profileType != QLatin1String("settings_2a")
         && m_profileType != QLatin1String("settings_2b")) {
@@ -1979,10 +1949,9 @@ void Profile::regenerateSimpleFrames() {
     // (ProfileEditModel) sets it from tempStart.
 }
 
-// The plugins mutate frames IN PLACE (`array set filling [lindex ... 0]`), so every
-// field they do not name survives; Decenza builds frames from constants. This
-// restores that semantics (findings DF-1, DF-2, DF-5, AF-6) rather than patching
-// fields one by one (issue #331 restored only volume and exitWeight).
+// The plugins edit frames IN PLACE (`array set filling [lindex ... 0]`), so every
+// field they do not name survives. Decenza generates frames from constants, so each
+// old frame is kept and takes only the generated fields the plugin assigns.
 // Roles are POSITIONAL, as in the plugins, and frames are matched by role, not
 // index: a 6-frame profile upgraded to 9 restores Filling onto Filling, not Pre
 // Fill. A role with no old counterpart keeps the generator's values, which are
@@ -2024,14 +1993,14 @@ void Profile::restoreFieldsThePluginNeverWrites(const QList<ProfileFrame>& oldSt
         }
     };
 
-    // Exactly what each plugin's update_* proc assigns. Everything absent here is
-    // restored from the old frame.
+    // Exactly what each plugin's update_* proc assigns.
     //   D-Flow — plugin.tcl:338-353
     //   A-Flow — code.tcl:251-296
     struct Written {
         bool temperature = false, pressure = false, flow = false, seconds = false;
         bool volume = false, weight = false, limiter = false;
         bool exitPressureOver = false, exitFlowOver = false, exitFlowUnder = false;
+        bool exitCondition = false;  // exit_if and exit_type
     };
     // The 2nd Fill / Pause write-set is CONDITIONAL on the toggle, so this takes
     // the flag rather than being a pure function of the role (code.tcl:372-380):
@@ -2080,7 +2049,7 @@ void Profile::restoreFieldsThePluginNeverWrites(const QList<ProfileFrame>& oldSt
             // (code.tcl:276-283), so elsewhere an arriving exit_if 1 stays live
             // (stock profiles carry exit_if 0).
             w.temperature = w.flow = w.seconds = true;
-            w.exitFlowOver = shortRamp;
+            w.exitFlowOver = w.exitCondition = shortRamp;
             break;
         case Pouring:
             w.temperature = w.flow = w.limiter = true;
@@ -2108,20 +2077,25 @@ void Profile::restoreFieldsThePluginNeverWrites(const QList<ProfileFrame>& oldSt
         const qsizetype newIdx = roleIndex(m_steps.size(), Role(r));
         if (oldIdx < 0 || newIdx < 0) continue;
 
-        const ProfileFrame& o = oldSteps[oldIdx];
-        ProfileFrame& n = m_steps[newIdx];
+        ProfileFrame frame = oldSteps[oldIdx];
+        const ProfileFrame& generated = m_steps[newIdx];
         const Written w = written(Role(r));
 
-        if (!w.temperature)      n.temperature = o.temperature;
-        if (!w.pressure)         n.pressure = o.pressure;
-        if (!w.flow)             n.flow = o.flow;
-        if (!w.seconds)          n.seconds = o.seconds;
-        if (!w.volume)           n.volume = o.volume;
-        if (!w.weight)           n.exitWeight = o.exitWeight;
-        if (!w.limiter)          n.maxFlowOrPressure = o.maxFlowOrPressure;
-        if (!w.exitPressureOver) n.exitPressureOver = o.exitPressureOver;
-        if (!w.exitFlowOver)     n.exitFlowOver = o.exitFlowOver;
-        if (!w.exitFlowUnder)    n.exitFlowUnder = o.exitFlowUnder;
+        if (w.temperature)      frame.temperature = generated.temperature;
+        if (w.pressure)         frame.pressure = generated.pressure;
+        if (w.flow)             frame.flow = generated.flow;
+        if (w.seconds)          frame.seconds = generated.seconds;
+        if (w.volume)           frame.volume = generated.volume;
+        if (w.weight)           frame.exitWeight = generated.exitWeight;
+        if (w.limiter)          frame.maxFlowOrPressure = generated.maxFlowOrPressure;
+        if (w.exitPressureOver) frame.exitPressureOver = generated.exitPressureOver;
+        if (w.exitFlowOver)     frame.exitFlowOver = generated.exitFlowOver;
+        if (w.exitFlowUnder)    frame.exitFlowUnder = generated.exitFlowUnder;
+        if (w.exitCondition) {
+            frame.exitIf = generated.exitIf;
+            frame.exitType = generated.exitType;
+        }
+        m_steps[newIdx] = frame;
     }
 }
 
@@ -2156,8 +2130,9 @@ void Profile::regenerateFromParams() {
 
     m_targetWeight = m_profileParams.targetWeight;
     m_targetVolume = m_profileParams.targetVolume;
-    // Use first frame temperature (matches de1app behavior)
-    if (!m_steps.isEmpty()) {
+    // update_D-Flow sets the brew temperature to the fill's (plugin.tcl:334). update_A-Flow
+    // never writes it (code.tcl:243-400).
+    if (!m_steps.isEmpty() && et != QLatin1String("aflow")) {
         m_espressoTemperature = m_steps.first().temperature;
     }
 

@@ -11,6 +11,7 @@
 #include "../core/basketaliases.h"
 #include "../core/puckprep.h"
 #include "../core/yieldspec.h"
+#include "../profile/temperatureranges.h"
 #include "../history/bagid.h"
 #include "../network/beanbase_blob.h"
 
@@ -54,11 +55,6 @@ QString retiredShotBeanKeyError(const QJsonObject& args)
 
 bool beanBaseEntryArg(const QJsonObject& args, QJsonObject* entry, QString* error)
 {
-    // A string here would coerce to {}, turning "link this bean" into "unlink".
-    if (!args.value(QStringLiteral("beanBase")).isObject()) {
-        *error = QStringLiteral("beanBase must be a JSON object (a bean_search result, or {} to unlink)");
-        return false;
-    }
     *entry = args.value(QStringLiteral("beanBase")).toObject();
     if (!entry->isEmpty() && entry->value(QStringLiteral("id")).toVariant().toString().isEmpty()) {
         *error = QStringLiteral("beanBase must carry a non-empty id (pass a bean_search result)");
@@ -142,10 +138,25 @@ QJsonObject brewStateAfterSet(ProfileManager* profileManager, Settings* settings
     if (args.contains("espressoTemperature") && !brew->hasTemperatureOverride())
         notes << QStringLiteral("espressoTemperature equals the profile's own temperature, so no override is needed.");
     if (profileManager->isShotLatched())
-        notes << QStringLiteral("A shot is in progress and keeps its target; the change applies to the next shot.");
+        notes << mcpShotInProgressNote();
     if (!notes.isEmpty())
         state["note"] = notes.join(QLatin1Char(' '));
     return state;
+}
+
+// The bean and tea details among the arguments; they live in the beanBaseData blob, not in
+// columns, where an empty value clears one. A number has no "", so its 0 does that.
+QVariantMap bagDetailEdits(const QJsonObject& args)
+{
+    static const QStringList kKeys = {
+        "origin", "region", "farm", "producer", "variety", "elevation",
+        "process", "harvest", "qualityScore", "placeOfPurchase", "tastingNotes", "link",
+        "teaType", "garden", "cultivar", "flush", "brewTempC", "leafGramsPer100Ml", "steepTime"};
+    QVariantMap edits;
+    for (const QString& key : kKeys)
+        if (args.contains(key))
+            edits.insert(key, args[key].isDouble() && args[key].toDouble() == 0 ? QVariant(QString()) : args[key].toVariant());
+    return edits;
 }
 }  // namespace
 
@@ -508,7 +519,10 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                                                     "is active now."}});
                     return;
                 }
-                respond(QJsonObject{{"success", true}, {"message", "Profile activated: " + filename}});
+                QString message = "Profile activated: " + filename + ".";
+                if (profileManager->isShotLatched())
+                    message += QLatin1Char(' ') + mcpShotInProgressNote();
+                respond(QJsonObject{{"success", true}, {"message", message}});
             }, Qt::QueuedConnection);
         },
         "settings", McpTierCore);
@@ -521,7 +535,8 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             {"type", "object"},
             {"properties", QJsonObject{
                 // Brew Settings: brew overrides, applied like its OK button (never a profile edit)
-                {"espressoTemperature", QJsonObject{{"type", "number"}, {"description", "Brew temperature override (Celsius); the profile's own temperature clears it"}}},
+                {"espressoTemperature", QJsonObject{{"type", "number"}, {"minimum", BrewTemperature::kMinC}, {"maximum", BrewTemperature::kMaxC},
+                    {"description", "Brew temperature override (Celsius); the profile's own temperature clears it"}}},
                 {"targetWeight", QJsonObject{{"type", "number"}, {"description", "Stop-at weight override (grams); excludes yieldRatio; 0 clears the yield override"}}},
                 {"yieldRatio", QJsonObject{{"type", "number"}, {"description", "Yield as a multiple of the dose (2.5 = 1:2.5); excludes targetWeight; 0 clears"}}},
                 {"clearBrewOverrides", QJsonObject{{"type", "boolean"}, {"description", "true: Brew Settings Clear. Yield back to the recipe's, else bean's; temperature to the recipe's, else profile's"}}},
@@ -531,7 +546,8 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 {"doseCupTareWeight", QJsonObject{{"type", "number"}, {"description", "Dose cup weight (grams), subtracted from scale dose captures"}}},
                 {"doseCaptureSoundEnabled", QJsonObject{{"type", "boolean"}, {"description", "Play a sound when a dose is captured from the scale"}}},
                 // Steam
-                {"steamTemperature", QJsonObject{{"type", "number"}, {"description", "Steam temperature in Celsius"}}},
+                {"steamTemperature", QJsonObject{{"type", "number"}, {"minimum", SteamTemperature::kMinC}, {"maximum", SteamTemperature::kMaxC},
+                    {"description", "Steam temperature in Celsius"}}},
                 {"steamTimeout", QJsonObject{{"type", "integer"}, {"description", "Steam timeout in seconds"}}},
                 {"steamFlowMlPerSec", QJsonObject{{"type", "number"}, {"description", "Steam flow rate in mL/s"}}},
                 {"milkTargetC", QJsonObject{{"type", "number"}, {"description", "Milk temperature that ends steam, 30-85 Celsius, 0 for off. Works only with a milk probe"}}},
@@ -540,7 +556,8 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 {"steamAutoFlushSeconds", QJsonObject{{"type", "integer"}, {"description", "Auto-flush after steam (0 to disable)"}}},
                 {"steamTwoTapStop", QJsonObject{{"type", "boolean"}, {"description", "Require two taps to stop steaming"}}},
                 // Hot water
-                {"waterTemperature", QJsonObject{{"type", "number"}, {"description", "Hot water temperature in Celsius"}}},
+                {"waterTemperature", QJsonObject{{"type", "number"}, {"minimum", HotWaterTemperature::kMinC}, {"maximum", HotWaterTemperature::kMaxC},
+                    {"description", "Hot water temperature in Celsius"}}},
                 {"waterVolume", QJsonObject{{"type", "integer"}, {"description", "Hot water volume in ml"}}},
                 {"waterVolumeMode", QJsonObject{{"type", "string"}, {"description", "Hot water mode: 'weight' or 'volume'"}}},
                 {"hotWaterFlowRateMlPerSec", QJsonObject{{"type", "number"}, {"description", "Hot water flow rate in mL/s (0.5-10.0)"}}},
@@ -785,24 +802,13 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 respond(QJsonObject{{"error", "clearBrewOverrides restores the baseline; send it without targetWeight, yieldRatio or espressoTemperature."}});
                 return;
             }
-            // toDouble() answers 0 for "heavy", null or an object, and 0 means
-            // "clear" here (or a 0 °C override): refuse instead of coercing.
-            for (const char* key : {"targetWeight", "yieldRatio", "espressoTemperature", "ratioPreset1",
+            for (const char* key : {"targetWeight", "yieldRatio", "ratioPreset1",
                                     "ratioPreset2", "ratioPreset3", "doseCupTareWeight"}) {
                 const QString k = QLatin1String(key);
-                if (args.contains(k) && (!args.value(k).isDouble() || args.value(k).toDouble() < 0)) {
+                if (args.value(k).toDouble() < 0) {
                     respond(QJsonObject{{"error", QStringLiteral("'%1' must be a non-negative number.").arg(k)}});
                     return;
                 }
-            }
-            if (args.contains("clearBrewOverrides") && !args.value("clearBrewOverrides").isBool()) {
-                respond(QJsonObject{{"error", "'clearBrewOverrides' must be true or false."}});
-                return;
-            }
-            if (setBrewTemp && !ProfileManager::isBrewTemperatureInRange(args.value("espressoTemperature").toDouble())) {
-                respond(QJsonObject{{"error", QStringLiteral("'espressoTemperature' must be between %1 and %2 °C, the Brew Settings range.")
-                                                  .arg(ProfileManager::kMinBrewTemperatureC).arg(ProfileManager::kMaxBrewTemperatureC)}});
-                return;
             }
             // Clear restores the recipe's yield; before its row loads (startup
             // restore) there is no recipe to restore from.
@@ -1451,15 +1457,7 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                     respond(QJsonObject{{"error", "No DE1 device object - no settings were changed."}});
                     return;
                 }
-                // Serials are numbers, so clients often send one unquoted.
-                const QJsonValue raw = args["simulatorSerialNumber"];
-                const bool wholeNumber = raw.isDouble() && raw.toDouble() == double(raw.toInteger());
-                if (!raw.isString() && !wholeNumber) {
-                    respond(QJsonObject{{"error", "simulatorSerialNumber must be a string or a whole number - "
-                                                  "no settings were changed."}});
-                    return;
-                }
-                const QString v = raw.isString() ? raw.toString() : QString::number(raw.toInteger());
+                const QString v = args["simulatorSerialNumber"].toString();
                 addSetter([device, v]() { device->setSimulatedSerialNumber(v); });
                 updated << "simulatorSerialNumber";
             }
@@ -1558,7 +1556,8 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                     double tempC = brew->hasTemperatureOverride() ? brew->temperatureOverride()
                                                                   : profileManager->profileTargetTemperature();
                     if (clearBrew) {
-                        const QVariantMap recipe = mainController ? mainController->activeRecipe() : QVariantMap();
+                        const QVariantMap recipe = mainController
+                            ? BrewBaseline::brewDesign(mainController->activeRecipe()) : QVariantMap();
                         const BrewBaseline::Yield baseline = BrewBaseline::resolveYield(
                             recipe, dye->activeBagYieldMode(), dye->activeBagYieldValue(),
                             profileManager->profileTargetWeight());
@@ -1989,11 +1988,6 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             for (const QString& key : CoffeeBagFields::legacyDialKeys())
                 if (args.contains(key)) bag.insert(key, args[key].toVariant());
             if (args.contains("doseWeightG")) bag.insert("doseWeightG", args["doseWeightG"].toDouble());
-            // toBool() reads anything but a JSON bool as false: a finished bag.
-            if (args.contains("inInventory") && !args["inInventory"].isBool()) {
-                respond(QJsonObject{{"error", "inInventory must be true or false"}});
-                return;
-            }
             bag.insert("inInventory", args.contains("inInventory") ? args["inInventory"].toBool() : true);
             if (!entry.isEmpty()) {
                 bag.insert("beanBaseId", entry.value("id").toVariant().toString());
@@ -2004,15 +1998,7 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 return;
             }
 
-            // Details land in the blob (same vocabulary as action=update).
-            static const QStringList kBlobKeys = {
-                "origin", "region", "producer", "variety", "process", "harvest",
-                "tastingNotes", "link",
-                "teaType", "garden", "cultivar", "flush", "brewTempC",
-                "leafGramsPer100Ml", "steepTime"};
-            QVariantMap blobEdits;
-            for (const QString& key : kBlobKeys)
-                if (args.contains(key)) blobEdits.insert(key, args[key].toVariant());
+            const QVariantMap blobEdits = bagDetailEdits(args);
             if (!blobEdits.isEmpty())
                 bag.insert("beanBaseData", BeanBaseBlob::mergeBeanDetails(bag.value("beanBaseData").toString(), blobEdits));
 
@@ -2090,20 +2076,7 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 fields.insert("yieldValue", ratio > 0 ? YieldSpec::clampRatio(ratio) : 0.0);
                 fields.insert("yieldMode", ratio > 0 ? QStringLiteral("ratio") : QStringLiteral("none"));
             }
-            // Bean-detail edits live in the beanBaseData blob, not columns, and
-            // merge below via the bag editor's BeanBaseBlob helper.
-            static const QStringList kBlobKeys = {
-                "origin", "region", "farm", "producer", "variety", "elevation",
-                "process", "harvest", "qualityScore", "placeOfPurchase",
-                "tastingNotes", "link",
-                // Tea vocabulary
-                "teaType", "garden", "cultivar", "flush", "brewTempC",
-                "leafGramsPer100Ml", "steepTime"};
-            QVariantMap blobEdits;
-            for (const QString& key : kBlobKeys) {
-                if (args.contains(key))
-                    blobEdits.insert(key, args[key].toVariant());
-            }
+            const QVariantMap blobEdits = bagDetailEdits(args);
             if (fields.isEmpty() && blobEdits.isEmpty()) {
                 respond(QJsonObject{{"error", "No fields to update"}});
                 return;
@@ -2263,7 +2236,7 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                     // A beanBase in this call replaces the blob the details merge into.
                     const QString merged = BeanBaseBlob::mergeBeanDetails(
                         fields.value("beanBaseData", currentBlob).toString(), edits);
-                    if (merged != currentBlob)
+                    if (merged != currentBlob || fields.contains("beanBaseData"))
                         finalFields.insert("beanBaseData", merged);
 
                     // A `link` change makes the cached photo describe the OLD
@@ -2384,22 +2357,22 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 {"notes", QJsonObject{{"type", "string"}, {"description", "Free-text notes"}}},
                 {"origin", QJsonObject{{"type", "string"}, {"description", "Origin country, '' to clear"}}},
                 {"region", QJsonObject{{"type", "string"}, {"description", "Growing region"}}},
-                {"farm", QJsonObject{{"type", "string"}, {"description", "update only: farm"}}},
+                {"farm", QJsonObject{{"type", "string"}, {"description", "Farm"}}},
                 {"producer", QJsonObject{{"type", "string"}, {"description", "Producer / farmer"}}},
                 {"variety", QJsonObject{{"type", "string"}, {"description", "Coffee variety; tea cultivar goes in cultivar"}}},
-                {"elevation", QJsonObject{{"type", "string"}, {"description", "update only: display string, e.g. '1900-2100 m'"}}},
+                {"elevation", QJsonObject{{"type", "string"}, {"description", "Display string, e.g. '1900-2100 m'"}}},
                 {"process", QJsonObject{{"type", "string"}, {"description", "Processing method, e.g. 'Washed'"}}},
                 {"harvest", QJsonObject{{"type", "string"}, {"description", "Harvest time, e.g. 'Late 2025'"}}},
-                {"qualityScore", QJsonObject{{"type", "string"}, {"description", "update only: cupping score"}}},
-                {"placeOfPurchase", QJsonObject{{"type", "string"}, {"description", "update only: where it was bought"}}},
+                {"qualityScore", QJsonObject{{"type", "string"}, {"description", "Cupping score"}}},
+                {"placeOfPurchase", QJsonObject{{"type", "string"}, {"description", "Where it was bought"}}},
                 {"tastingNotes", QJsonObject{{"type", "string"}, {"description", "Roaster's tasting notes"}}},
                 {"link", QJsonObject{{"type", "string"}, {"description", "Product-page URL, '' to clear"}}},
                 {"teaType", QJsonObject{{"type", "string"}, {"description", "Tea bags only: black/green/oolong/white/herbal/pu-erh"}}},
                 {"garden", QJsonObject{{"type", "string"}, {"description", "Tea bags only: estate/garden"}}},
                 {"cultivar", QJsonObject{{"type", "string"}, {"description", "Tea bags only"}}},
                 {"flush", QJsonObject{{"type", "string"}, {"description", "Tea bags only: harvest/flush"}}},
-                {"brewTempC", QJsonObject{{"type", "number"}, {"description", "Tea bags only: vendor brew temperature, Celsius"}}},
-                {"leafGramsPer100Ml", QJsonObject{{"type", "number"}, {"description", "Tea bags only: leaf dose per 100 ml water"}}},
+                {"brewTempC", QJsonObject{{"type", "number"}, {"description", "Tea bags only: vendor brew temperature, Celsius; 0 clears"}}},
+                {"leafGramsPer100Ml", QJsonObject{{"type", "number"}, {"description", "Tea bags only: leaf dose per 100 ml water; 0 clears"}}},
                 {"steepTime", QJsonObject{{"type", "string"}, {"description", "Tea bags only: display string, e.g. '3-5 minutes'"}}}
             }}
         },
@@ -2599,98 +2572,51 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
             }
             const qint64 packageId = args["packageId"].toInteger();
             if (packageId <= 0) { respond(QJsonObject{{"error", "Valid packageId is required"}}); return; }
-            const bool touchesGrinder = args.contains("grinderBrand") || args.contains("grinderModel")
-                || args.contains("grinderBurrs");
-            const bool touchesBasket = args.contains("basketBrand") || args.contains("basketModel");
-            QVariantMap pkgFields;
-            if (args.contains("name")) pkgFields.insert("name", args["name"].toString());
-            const QString brand = args["grinderBrand"].toString();
-            const QString model = args["grinderModel"].toString();
-            const QString burrs = args["grinderBurrs"].toString();
-            const bool haveBrand = args.contains("grinderBrand");
-            const bool haveModel = args.contains("grinderModel");
-            const bool haveBurrs = args.contains("grinderBurrs");
-            const QString basketBrand = args["basketBrand"].toString();
-            const QString basketModel = args["basketModel"].toString();
-            const bool haveBasketBrand = args.contains("basketBrand");
-            const bool haveBasketModel = args.contains("basketModel");
-            const bool touchesPuckPrep = args.contains("puckPrep");
-            QVariantMap puckOverrides;
-            if (touchesPuckPrep) {
-                const QJsonObject pp = args["puckPrep"].toObject();
-                for (const QString& k : PuckPrep::flagKeys())
-                    if (pp.contains(k))
-                        puckOverrides.insert(QStringLiteral("puckPrep_") + k, pp.value(k).toBool());
+            const QPointer<SettingsDye> dye = settings ? settings->dye() : nullptr;
+            if (!dye || !dye->equipmentStorage()) {
+                respond(QJsonObject{{"error", "Equipment storage not available"}});
+                return;
             }
-            const qint64 activeId = settings ? settings->dye()->activeEquipmentId() : -1;
+            QVariantMap fields;
+            for (const char* key : {"name", "grinderBrand", "grinderModel", "grinderBurrs",
+                                    "basketBrand", "basketModel"})
+                if (args.contains(QLatin1String(key)))
+                    fields.insert(QLatin1String(key), args[QLatin1String(key)].toString());
+            const QJsonObject puckPrep = args["puckPrep"].toObject();
+            for (const QString& flag : PuckPrep::flagKeys())
+                if (puckPrep.contains(flag))
+                    fields.insert(QStringLiteral("puckPrep_") + flag, puckPrep.value(flag).toBool());
             const QString dbPath = shotHistory->databasePath();
-            QThread* thread = QThread::create([=]() {
-                bool ok = false;
-                qint64 resultId = packageId;
-                EquipmentPackageView view;
-                // Active-name uniqueness (block-duplicate-active-names), repeated
-                // here because this path never reaches
-                // EquipmentStorage::requestUpdatePackage. Only an actual RENAME can
-                // collide, and it is checked before anything is written.
-                bool nameInUse = false;
-                withTempDb(dbPath, "mcp_equip_upd", [&](QSqlDatabase& db) {
-                    if (pkgFields.contains(QStringLiteral("name"))) {
-                        const QString newName = pkgFields.value(QStringLiteral("name")).toString().trimmed();
-                        const QString oldName = EquipmentStorage::loadPackageStatic(db, packageId).name.trimmed();
-                        if (QString::compare(newName, oldName, Qt::CaseInsensitive) != 0
-                            && EquipmentStorage::findPackageByNameStatic(db, newName, packageId) > 0) {
-                            nameInUse = true;
-                            return;
-                        }
-                    }
-                    if (touchesGrinder || touchesBasket || touchesPuckPrep) {
-                        // Copy-on-write over the full identity; may yield a new id.
-                        const EquipmentItem cur = EquipmentStorage::loadGrinderItemStatic(db, packageId);
-                        const EquipmentItem curBasket = EquipmentStorage::loadBasketItemStatic(db, packageId);
-                        const EquipmentItem curPuck = EquipmentStorage::loadPuckPrepItemStatic(db, packageId);
-                        resultId = EquipmentStorage::supersedeOrEditStatic(db, packageId,
-                                haveBrand ? brand : cur.brand,
-                                haveModel ? model : cur.model,
-                                haveBurrs ? burrs : cur.burrs,
-                                haveBasketBrand ? basketBrand : curBasket.brand,
-                                haveBasketModel ? basketModel : curBasket.model,
-                                PuckPrep::canonicalMerged(curPuck.model, puckOverrides));
-                        // -1 = the identity edit rolled back; stop rather than
-                        // apply the rest against a sentinel id (see supersedeOrEditStatic).
-                        if (resultId <= 0) {
-                            ok = false;
-                            return;
-                        }
-                        ok = true;
-                    }
-                    if (!pkgFields.isEmpty()) {
-                        // A failed rename must not hide behind a successful
-                        // identity edit, and a name-only update must still set ok.
-                        if (!EquipmentStorage::updatePackageFieldsStatic(db, resultId, pkgFields)) {
-                            ok = false;
-                            return;
-                        }
-                        ok = true;
-                    }
-                    view = EquipmentStorage::loadPackageViewStatic(db, resultId);
-                    fillShotCount(db, resultId, view);
+            dye->equipmentStorage()->requestUpdatePackageWithCompletion(packageId, fields, dye,
+                [=](qint64, qint64 resultId, bool success, const QString& reason) {
+                if (!success) {
+                    respond(QJsonObject{{"error", reason == QLatin1String("nameInUse")
+                        ? QStringLiteral("That name is already in use by another equipment "
+                                         "package — choose a different name")
+                        : QStringLiteral("Package %1 is not in the inventory, or the update failed. "
+                                         "equipment list gives the current packages").arg(packageId)}});
+                    return;
+                }
+                // An identity edit can move the package to a new id.
+                if (dye->activeEquipmentId() == packageId)
+                    dye->setActiveEquipmentId(resultId);
+                const qint64 activeId = dye->activeEquipmentId();
+                QThread* thread = QThread::create([=]() {
+                    EquipmentPackageView view;
+                    withTempDb(dbPath, "mcp_equip_upd", [&](QSqlDatabase& db) {
+                        view = EquipmentStorage::loadPackageViewStatic(db, resultId);
+                        fillShotCount(db, resultId, view);
+                    });
+                    QMetaObject::invokeMethod(qApp, [=]() {
+                        respond(view.package.isValid()
+                            ? QJsonObject{{"success", true}, {"package", packageToJson(view, activeId)}}
+                            : QJsonObject{{"error", QStringLiteral("Package %1 was updated but could not be read back")
+                                                        .arg(resultId)}});
+                    }, Qt::QueuedConnection);
                 });
-                QMetaObject::invokeMethod(qApp, [ok, nameInUse, view, activeId, packageId, packageToJson, respond]() {
-                    if (nameInUse) {
-                        respond(QJsonObject{{"error", "That name is already in use by another equipment "
-                                                      "package — choose a different name"}});
-                        return;
-                    }
-                    if (!ok || !view.package.isValid()) {
-                        respond(QJsonObject{{"error", "Package not found or update failed: "
-                                                      + QString::number(packageId)}});
-                        return;
-                    }
-                    respond(QJsonObject{{"success", true}, {"package", packageToJson(view, activeId)}});
-                }, Qt::QueuedConnection);
+                QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+                thread->start();
             });
-            QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);
-            thread->start();
         }),
         McpRegistryHelpers::asyncAction("merge", "settings",
 [shotHistory, settings, packageToJson, fillShotCount](const QJsonObject& args, std::function<void(QJsonObject)> respond) {

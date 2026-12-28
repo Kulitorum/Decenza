@@ -200,6 +200,35 @@ private slots:
         QCOMPARE(original.steps().last().flow, originalPourFlow);
     }
 
+    // The step editor edits the map in place. D-Flow / default ships at 86 °C over an 88 °C fill.
+    void editedStepsSetTheBrewTemperature()
+    {
+        Profile source = dflowProfile();
+        const double fillC = source.steps().first().temperature;
+        source.setEspressoTemperature(fillC - 2.0);
+        ProfileEditorDraft draft;
+        QVERIFY(draft.load(ProfileEditModel::toVariantMap(source), QStringLiteral("d"), QStringLiteral("r")));
+        const auto brewC = [&draft] {
+            return draft.profile().value(QStringLiteral("espresso_temperature")).toDouble();
+        };
+        QCOMPARE(brewC(), fillC - 2.0);
+
+        QVariantMap edited = draft.profile();
+        edited.insert(QStringLiteral("profile_notes"), QStringLiteral("typed"));
+        QVERIFY(draft.setProfile(edited));
+        QCOMPARE(draft.profile().value(QStringLiteral("profile_notes")).toString(), QStringLiteral("typed"));
+        QCOMPARE(brewC(), fillC - 2.0);
+
+        edited = draft.profile();
+        QVariantList steps = edited.value(QStringLiteral("steps")).toList();
+        QVariantMap first = steps.first().toMap();
+        first.insert(QStringLiteral("temperature"), fillC + 1.0);
+        steps.first() = first;
+        edited.insert(QStringLiteral("steps"), steps);
+        QVERIFY(draft.setProfile(edited));
+        QCOMPARE(brewC(), fillC + 1.0);
+    }
+
     void editorDraftIsIsolatedAndRetainsItsSourceRevision()
     {
         const QVariantMap source = ProfileEditModel::toVariantMap(dflowProfile());
@@ -207,12 +236,20 @@ private slots:
                                       .value(QStringLiteral("flow")).toDouble();
         ProfileEditorDraft draft;
         QVERIFY(draft.load(source, QStringLiteral("draft_test.json"), QStringLiteral("catalog-rev-17")));
+        // The editors publish on the way out, edited or not.
+        QVERIFY(draft.setProfile(draft.profile()));
         QVERIFY(!draft.modified());
         QCOMPARE(draft.sourceFilename(), QStringLiteral("draft_test.json"));
         QCOMPARE(draft.sourceRevision(), QStringLiteral("catalog-rev-17"));
 
         const QVariantMap before = draft.profile();
-        QVERIFY(draft.setFrameProperty(0, QStringLiteral("flow"), 3.75));
+        QVariantMap edited = before;
+        QVariantList steps = edited.value(QStringLiteral("steps")).toList();
+        QVariantMap first = steps.first().toMap();
+        first.insert(QStringLiteral("flow"), 3.75);
+        steps.first() = first;
+        edited.insert(QStringLiteral("steps"), steps);
+        QVERIFY(draft.setProfile(edited));
         QVERIFY(draft.modified());
         QCOMPARE(draft.profile().value(QStringLiteral("steps")).toList().first().toMap()
                      .value(QStringLiteral("flow")).toDouble(), 3.75);

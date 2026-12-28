@@ -147,6 +147,11 @@ private slots:
         QVERIFY(updated.value(QStringLiteral("linkChecked")).toBool());
         QCOMPARE(updated.value(QStringLiteral("link")).toString(), link);
 
+        // A bag deleted before its card asked is nothing to check, not a failure.
+        controller.inspectBag(bagId + 1, QStringLiteral("deleted"));
+        QTRY_COMPARE_WITH_TIMEOUT(inspected.count(), 3, 5000);
+        QVERIFY(inspected.at(2).at(1).toBool());
+
         qDeleteAll(heldSockets);
         heldSockets.clear();
         QTRY_VERIFY_WITH_TIMEOUT(storage.isDbWorkIdle(), 5000);

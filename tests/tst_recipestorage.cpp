@@ -1343,7 +1343,7 @@ private slots:
                 QCOMPARE(imported.yieldValue, recipe.yieldValue);
                 QCOMPARE(imported.hotWaterJson, recipe.hotWaterJson);
                 QVERIFY(!RecipeStorage::updateRecipeFieldsStatic(destination, imported.id,
-                    {{"name", "Invalid known target"}}, {true, 300.0}));
+                    {{"name", "Invalid known target"}, {"hotWaterJson", recipe.hotWaterJson}}, {true, 300.0}));
                 QCOMPARE(RecipeStorage::loadRecipeStatic(destination, imported.id).name, recipe.name);
             });
         });
@@ -1386,7 +1386,7 @@ private slots:
             for (const auto& amount : QJsonArray{0, -1, 1, 501, 1e100, 150.5, "150", QJsonValue(QJsonValue::Null)}) {
                 auto water = QJsonDocument::fromJson(recipe.hotWaterJson.toUtf8()).object();
                 water.insert("volume", amount);
-                QCOMPARE(WaterAmount::withPresetFallback(water, preset), water);
+                QCOMPARE(WaterAmount::withPresetFallback(water, preset).value("volume"), water.value("volume"));
                 const auto json = QString::fromUtf8(QJsonDocument(water).toJson(QJsonDocument::Compact));
                 QVERIFY(!RecipeStorage::updateRecipeFieldsStatic(db, id,
                     {{"name", "Must not save"}, {"hotWaterJson", json}}));
@@ -1449,10 +1449,10 @@ private slots:
         });
     }
 
-    // Archive is never refused for what the stored row contains. Each row is
-    // forced past the write-time checks with raw SQL, then archived through the
-    // path the app uses.
-    void malformedRecipeStillArchives_data() {
+    // A change is never refused for what the stored row already contained. Each row is
+    // forced past the write-time checks with raw SQL, then changed through the path the
+    // app uses. Water sent with the change is still checked.
+    void malformedRecipeStillTakesOtherChanges_data() {
         QTest::addColumn<QString>("name");
         QTest::addColumn<QString>("profileTitle");
         QTest::addColumn<QString>("hotWaterJson");
@@ -1465,7 +1465,7 @@ private slots:
         QTest::newRow("no-name") << "" << "Espresso" << "";
         QTest::newRow("no-profile-no-water") << "Legacy" << "" << "";
     }
-    void malformedRecipeStillArchives() {
+    void malformedRecipeStillTakesOtherChanges() {
         QFETCH(QString, name);
         QFETCH(QString, profileTitle);
         QFETCH(QString, hotWaterJson);
@@ -1479,9 +1479,13 @@ private slots:
         storage.initialize(path);
         storage.setProfileBrewSnapshotProvider([] { return QHash<QString, WaterAmount::ProfileDefaults>{}; });
         QSignalSpy spy(&storage, &RecipeStorage::recipeUpdated);
+        storage.requestUpdateRecipe(id, {{"grindPinned", "9"}});
         storage.requestArchiveRecipe(id);
-        QTRY_COMPARE(spy.count(), 1);
+        storage.requestUpdateRecipe(id, {{"grindPinned", "8"}, {"hotWaterJson", kVesselLessWater}});
+        QTRY_COMPARE(spy.count(), 3);
         QCOMPARE(spy.at(0).at(1).toBool(), true);
+        QCOMPARE(spy.at(1).at(1).toBool(), true);
+        QCOMPARE(spy.at(2).at(1).toBool(), false);
     }
 
     // Import copies stored rows; a malformed one must not fail the import
@@ -1551,7 +1555,7 @@ private slots:
         QVERIFY(created.last().at(0).toLongLong() <= 0);
         const auto cloneError = WaterAmount::validationResponse(created.last().at(1).toMap().value("error").toString());
         QCOMPARE(cloneError.value("code").toString(), QStringLiteral("invalidWaterAmount"));
-        storage.requestUpdateRecipe(id, {{"yieldValue", 2.2}});
+        storage.requestUpdateRecipe(id, {{"yieldValue", 2.2}, {"hotWaterJson", water}});
         QTRY_COMPARE(updated.count(), 2);
         QVERIFY(!updated.last().at(1).toBool());
         QTRY_VERIFY(storage.isDbWorkIdle());
@@ -2811,8 +2815,9 @@ private slots:
         withRawDb(path, "wrap_setup", [&](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
             QVERIFY(ShotRowFixtures::createBagTables(db));
-            createMinimalShots(db);  // the drain read below joins shot counts
+            createMinimalShots(db);
             insertBeanPair(db, &finishedId, &openId);
+            QVERIFY(CoffeeBagStorage::updateBagFieldsStatic(db, finishedId, {{"inInventory", true}}));
             Recipe r = sampleRecipe(); r.bagId = finishedId;
             recipeId = RecipeStorage::insertRecipeStatic(db, r);
         });
@@ -2821,6 +2826,12 @@ private slots:
         RecipeStorage storage;
         storage.initialize(path);
 
+        CoffeeBagStorage bags;
+        bags.initialize(path);
+        bags.setRecipeRollHandler([&storage](qint64 id, std::function<void()> done) {
+            storage.relinkFinishedBag(id, std::move(done));
+        });
+
         // Moves: one relinked emission naming the target bag, + recipesChanged.
         // finishedBagRolled carries the same successor and moved ids, which
         // MainController follows with the active bag.
@@ -2828,8 +2839,18 @@ private slots:
             QSignalSpy relinked(&storage, &RecipeStorage::recipesRelinked);
             QSignalSpy changed(&storage, &RecipeStorage::recipesChanged);
             QSignalSpy rolled(&storage, &RecipeStorage::finishedBagRolled);
-            storage.requestRelinkForFinishedBag(finishedId);
-            QTRY_COMPARE(relinked.count(), 1);
+            // The dialog can activate the new bag as soon as the write replies.
+            // The active recipe must already have received its new link by then.
+            qsizetype rollsAtReply = -1;
+            bags.requestUpdateBagWithCompletion(finishedId, {{"inInventory", false}}, this,
+                [&](qint64 id, bool ok, const QString&, const QString& reason) {
+                    rollsAtReply = rolled.count();
+                    QCOMPARE(id, finishedId);
+                    QVERIFY2(ok, qPrintable(reason));
+                }, {{"inInventory", true}});
+            QTRY_VERIFY(rollsAtReply >= 0);
+            QCOMPARE(rollsAtReply, 1);
+            QCOMPARE(relinked.count(), 1);
             QCOMPARE(rolled.count(), 1);
             QCOMPARE(rolled.at(0).at(1).toLongLong(), openId);
             QCOMPARE(rolled.at(0).at(2).toList().first().toLongLong(), recipeId);
@@ -2847,7 +2868,7 @@ private slots:
             QSignalSpy relinked(&storage, &RecipeStorage::recipesRelinked);
             QSignalSpy changed(&storage, &RecipeStorage::recipesChanged);
             QSignalSpy rolled(&storage, &RecipeStorage::finishedBagRolled);
-            storage.requestRelinkForFinishedBag(finishedId);
+            storage.relinkFinishedBag(finishedId, {});
             // Drain the worker with an unrelated read so the relink job has
             // definitely completed before asserting silence.
             QSignalSpy inv(&storage, &RecipeStorage::inventoryReady);

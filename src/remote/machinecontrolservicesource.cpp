@@ -13,9 +13,13 @@
 #include "core/batterymanager.h"
 #include "core/machinecontrolpresets.h"
 #include "core/machinecontrolstartpolicy.h"
+#include "core/yieldspec.h"
+#include "history/coffeebagstorage.h"
+#include "history/recipestorage.h"
 #include "machinecontrolespressopolicy.h"
 #include "machine/machinestate.h"
 #include "models/shotdatamodel.h"
+#include "profile/temperatureranges.h"
 #include "screensaver/screensavervideomanager.h"
 
 #include <QMetaType>
@@ -48,6 +52,7 @@ QVariantMap brewDialogSnapshot(const MainController& controller)
     return {
         {QStringLiteral("activeRecipe"), QVariantMap{
             {QStringLiteral("name"), activeRecipe.value(QStringLiteral("name"))},
+            {QStringLiteral("profileTitle"), activeRecipe.value(QStringLiteral("profileTitle"))},
             {QStringLiteral("yieldValue"), activeRecipe.value(QStringLiteral("yieldValue"))},
             {QStringLiteral("yieldMode"), activeRecipe.value(QStringLiteral("yieldMode"))}
         }},
@@ -63,18 +68,9 @@ QVariantMap brewDialogSnapshot(const MainController& controller)
 QVariantMap brewSettingsSnapshotMap(const BrewSettingsSnapshot& snapshot,
                                     const MainController& controller)
 {
-    const QVariantMap dialog = brewDialogSnapshot(controller);
-    QJsonObject revisionView{
-        {QStringLiteral("profileManagerRevision"), snapshot.revision},
-        {QStringLiteral("brewDialog"), QJsonObject::fromVariantMap(dialog)}
-    };
-    const QString viewRevision = QString::fromLatin1(QCryptographicHash::hash(
-        QJsonDocument(revisionView).toJson(QJsonDocument::Compact),
-        QCryptographicHash::Sha256).toHex());
-
     QVariantMap result{
-        {QStringLiteral("revision"), viewRevision},
         {QStringLiteral("activeBagId"), snapshot.activeBagId},
+        {QStringLiteral("beanReplacements"), QString::number(snapshot.beanReplacements)},
         {QStringLiteral("activeRecipeId"), snapshot.activeRecipeId},
         {QStringLiteral("activeEquipmentId"), snapshot.activeEquipmentId},
         {QStringLiteral("activeBagYieldMode"), snapshot.activeBagYieldMode},
@@ -96,7 +92,16 @@ QVariantMap brewSettingsSnapshotMap(const BrewSettingsSnapshot& snapshot,
         {QStringLiteral("profileTargetWeightG"), snapshot.profileTargetWeightG},
         {QStringLiteral("profileTemperatureC"), snapshot.profileTemperatureC}
     };
-    result.insert(QStringLiteral("brewDialog"), dialog);
+    result.insert(QStringLiteral("brewDialog"), brewDialogSnapshot(controller));
+
+    // The dose is left out: the dialog follows a capture as it lands (#2463), so
+    // it is never something the user has yet to see.
+    QJsonObject revisionView = QJsonObject::fromVariantMap(result);
+    for (const char* doseKey : {"doseG", "activeRecipeDoseG", "doseLadderResolved"})
+        revisionView.remove(QLatin1String(doseKey));
+    result.insert(QStringLiteral("revision"), QString::fromLatin1(QCryptographicHash::hash(
+        QJsonDocument(revisionView).toJson(QJsonDocument::Compact),
+        QCryptographicHash::Sha256).toHex()));
     return result;
 }
 
@@ -551,7 +556,7 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
             && expectedValue.metaType().id() != QMetaType::QString
             && expectedValueOk && std::isfinite(expectedValueC)
             && (expectedHasOverride.toBool()
-                    ? expectedValueC >= 70.0 && expectedValueC <= 100.0
+                    ? BrewTemperature::isInRange(expectedValueC)
                     : qAbs(expectedValueC) <= 1e-6);
         const bool expectedProfileValid = expectedProfile.size() == 2
             && expectedProfile.contains(QStringLiteral("filename"))
@@ -569,7 +574,7 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
             && temperatureValue.metaType().id() != QMetaType::Bool
             && temperatureValue.metaType().id() != QMetaType::QString
             && temperatureOk && std::isfinite(valueC)
-            && valueC >= 70.0 && valueC <= 100.0;
+            && BrewTemperature::isInRange(valueC);
         if (!payloadValid || !currentContext()) {
             finish(requestId, operation, false,
                    QStringLiteral("Temperature override is unavailable or the machine state changed."));
@@ -681,41 +686,81 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
         return;
     }
 
-    if (operation == QLatin1String("brew-settings-update-profile-temperature")) {
+    // The dialog's Update buttons. The host picks the store and replies with the
+    // setup its write left behind, which the dialog adopts as its new baseline.
+    const bool savesYield = operation == QLatin1String("brew-settings-save-yield");
+    if (savesYield || operation == QLatin1String("brew-settings-save-temperature")) {
         ProfileManager* profiles = m_controller.profileManager();
+        const auto view = [this] {
+            return brewSettingsSnapshotMap(m_controller.profileManager()->brewSettingsSnapshot(),
+                                           m_controller);
+        };
+        const QString yieldMode = fields.value(QStringLiteral("yieldMode")).toString();
         QString expectedRevision;
-        double valueC = 0.0;
-        if (!currentContext() || fields.size() != 2
+        double value = 0.0;
+        if (!currentContext() || fields.size() != (savesYield ? 3 : 2)
             || !validBrewRevision(fields.value(QStringLiteral("expectedRevision")),
                                   &expectedRevision)
-            || !strictFiniteNumber(fields.value(QStringLiteral("valueC")), &valueC)
-            || !ProfileManager::isBrewTemperatureInRange(valueC)) {
+            || !strictFiniteNumber(fields.value(savesYield ? QStringLiteral("yieldValue")
+                                                           : QStringLiteral("valueC")), &value)
+            || (savesYield ? !YieldSpec::isSet(yieldMode) || value <= 0
+                           : !BrewTemperature::isInRange(value))) {
             finish(requestId, operation, false,
-                   QStringLiteral("Profile temperature is invalid or the machine state changed."));
+                   QStringLiteral("Brew settings are invalid or the machine state changed."));
             return;
         }
-        const BrewSettingsSnapshot before = profiles->brewSettingsSnapshot();
-        const QVariantMap beforeView = brewSettingsSnapshotMap(before, m_controller);
-        if (expectedRevision != beforeView.value(QStringLiteral("revision")).toString()) {
+        const QVariantMap before = view();
+        if (expectedRevision != before.value(QStringLiteral("revision")).toString()) {
             finish(requestId, operation, false,
                    QStringLiteral("Brew settings changed; review the current values before saving."),
-                   {{QStringLiteral("status"), QStringLiteral("conflict")},
-                    {QStringLiteral("snapshot"), beforeView},
-                    {QStringLiteral("revision"), beforeView.value(QStringLiteral("revision"))}});
+                   {{QStringLiteral("status"), QStringLiteral("conflict")}});
             return;
         }
-        if (before.activeRecipeId >= 0) {
-            finish(requestId, operation, false,
-                   QStringLiteral("Update the active recipe's temperature instead of the shared profile."));
+
+        // Storage applies the committed row to the live setup before it completes.
+        const auto stored = [this, requestId, operation, view](bool success, const QString& reason) {
+            if (success)
+                finish(requestId, operation, true, {}, {{QStringLiteral("snapshot"), view()}});
+            else
+                finish(requestId, operation, false,
+                       QStringLiteral("The brew settings could not be saved."),
+                       {{QStringLiteral("status"), reason}});
+        };
+        const qint64 recipeId = before.value(QStringLiteral("activeRecipeId")).toLongLong();
+        const auto saveToRecipe = [this, recipeId, stored](const QVariantMap& patch) {
+            m_controller.recipeStorage()->requestUpdateRecipeWithCompletion(recipeId, patch, this,
+                [stored](qint64, bool success, const QString& reason, const QString&) {
+                    stored(success, reason);
+                });
+        };
+
+        if (savesYield) {
+            const QVariantMap patch{
+                {QStringLiteral("yieldValue"), YieldSpec::clampValue(yieldMode, value)},
+                {QStringLiteral("yieldMode"), yieldMode}};
+            const QString target = m_controller.yieldPersistTarget();
+            if (target == QLatin1String("recipe"))
+                saveToRecipe(patch);
+            else if (target == QLatin1String("bag"))
+                m_controller.bagStorage()->requestUpdateBagWithCompletion(
+                    before.value(QStringLiteral("activeBagId")).toLongLong(), patch, this,
+                    [stored](qint64, bool success, const QString&, const QString& reason) {
+                        stored(success, reason);
+                    });
+            else
+                stored(false, QStringLiteral("noTarget"));
             return;
         }
-        const bool saved = profiles->applyTemperatureToProfile(valueC);
-        const QVariantMap snapshot = brewSettingsSnapshotMap(profiles->brewSettingsSnapshot(),
-                                                              m_controller);
+        if (recipeId >= 0) {
+            // The OFFSET, never the absolute (recipe-relative-temp-offset). Writing the
+            // shared profile here would leak into every recipe on it.
+            const double offset = value - profiles->profileTargetTemperature();
+            saveToRecipe({{QStringLiteral("tempOffsetC"), qAbs(offset) < 0.05 ? 0.0 : offset}});
+            return;
+        }
+        const bool saved = profiles->applyTemperatureToProfile(value);
         finish(requestId, operation, true, {},
-               {{QStringLiteral("saved"), saved},
-                {QStringLiteral("snapshot"), snapshot},
-                {QStringLiteral("revision"), snapshot.value(QStringLiteral("revision"))}});
+               {{QStringLiteral("saved"), saved}, {QStringLiteral("snapshot"), view()}});
         return;
     }
 

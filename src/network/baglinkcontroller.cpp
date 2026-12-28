@@ -59,12 +59,9 @@ void BagLinkController::inspectBag(qint64 bagId, const QString& requestId)
     m_storage->requestBagWithCompletion(bagId, this,
         [this, requestId](qint64 id, bool success, const QVariantMap& bag,
                           const QString& reason) {
-            if (!success) {
-                emit inspectionFinished(requestId, false,
-                    reason.isEmpty() ? QStringLiteral("readFailed") : reason);
-                return;
-            }
-            const QString failure = inspectRow(id, bag);
+            // A card can ask just after its bag was deleted: nothing to check, not a failure.
+            const QString failure = success ? inspectRow(id, bag)
+                : reason == QLatin1String("notFound") ? QString() : reason;
             emit inspectionFinished(requestId, failure.isEmpty(), failure);
         });
 }

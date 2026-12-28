@@ -62,6 +62,7 @@ struct ProfileInfo {
 struct BrewSettingsSnapshot {
     QString revision;
     qint64 activeBagId = 0;
+    quint64 beanReplacements = 0;
     qint64 activeRecipeId = 0;
     qint64 activeEquipmentId = 0;
     QString activeBagYieldMode;
@@ -121,7 +122,7 @@ class ProfileManager : public QObject {
     Q_PROPERTY(QString currentProfileTitle READ currentProfileTitle NOTIFY currentProfileChanged)
     Q_PROPERTY(QString baseProfileName READ baseProfileName NOTIFY currentProfileChanged)
     Q_PROPERTY(bool profileModified READ isProfileModified NOTIFY profileModifiedChanged)
-    Q_PROPERTY(double targetWeight READ targetWeight WRITE setTargetWeight NOTIFY targetWeightChanged)
+    Q_PROPERTY(double targetWeight READ targetWeight NOTIFY targetWeightChanged)
     Q_PROPERTY(bool brewByRatioActive READ brewByRatioActive NOTIFY targetWeightChanged)
     Q_PROPERTY(double brewByRatioDose READ brewByRatioDose NOTIFY targetWeightChanged)
     Q_PROPERTY(double brewByRatio READ brewByRatio NOTIFY targetWeightChanged)
@@ -221,12 +222,13 @@ public:
     // grams — a ratio never crosses MachineState.
     double targetWeight() const;
     double configuredTargetWeight() const;
-    void setTargetWeight(double weight);
     // True iff the session anchor's mode is "ratio" — read from the stored
     // mode, never inferred by comparing grams against the profile target.
     bool brewByRatioActive() const;
-    // Bumped by every runtime profile load's override reset, so a
-    // currentProfileChanged listener can tell a load from an edit.
+    // Bumped when a runtime profile load, or an edit to the loaded profile,
+    // resets the brew overrides: a currentProfileChanged listener then re-seeds
+    // what the active recipe or bag designs. A temperature saved into the
+    // profile (applyTemperatureToProfile) is the user's choice and does not bump it.
     quint64 brewLoadGeneration() const { return m_brewLoadGeneration; }
     // The canonical effective dose for ratio math and display: the latched
     // dose during a shot, else the live dyeBeanWeight. 0 = no dose known
@@ -238,16 +240,21 @@ public:
     // a transport guard must combine this revision with its recipe snapshot.
     BrewSettingsSnapshot brewSettingsSnapshot() const;
     // Why applyBrewSettings() would refuse these values as Invalid; empty when it would not.
-    static QString brewSettingsError(const BrewSettingsValues& values);
+    QString brewSettingsError(const BrewSettingsValues& values) const;
     BrewSettingsApplyResult applyBrewSettings(const QString& expectedRevision,
                                               const BrewSettingsValues& values);
-    // The Brew Settings temperature range; MCP writes are held to it too.
-    static constexpr double kMinBrewTemperatureC = 70.0;
-    static constexpr double kMaxBrewTemperatureC = 100.0;
-    static bool isBrewTemperatureInRange(double c) { return c >= kMinBrewTemperatureC && c <= kMaxBrewTemperatureC; }
     // What the next shot brews at: the temperature override, except on a
     // cleaning/descale/calibrate profile, which never uses brew overrides.
     double getGroupTemperature() const;
+    // False on a cleaning/descale/calibrate profile: it keeps the brew overrides
+    // for the next drink but never brews with them.
+    bool brewOverridesApply() const { return !Profile::isMaintenanceBeverageType(m_currentProfile.beverageType()); }
+    // Arms the override, or clears it when `temperatureC` is unset or the
+    // profile's own. Returns whether one is armed. Uploads nothing.
+    bool armBrewTemperature(double temperatureC);
+    // The machine frames carry the temperature: re-send them if it is no longer
+    // the getGroupTemperature() read before the change.
+    void uploadIfTemperatureChanged(double uploadedTemperatureC);
     // Arm the session overrides from Brew Settings OK. The yield arrives as a
     // spec: value + mode ("none" | "absolute" | "ratio"); the 4-arg form
     // (tests) anchors an absolute. Ratio mode also updates the ratio chooser's
@@ -258,7 +265,6 @@ public:
                                                double temperature, const QString& grind,
                                                int rpm = -1);
     Q_INVOKABLE void activateBrewWithOverrides(double dose, double yield, double temperature, const QString& grind);
-    Q_INVOKABLE void clearBrewOverrides();
 
     // Arm (or clear) ONLY the brew-temperature override, then re-upload. The
     // profile's own temperature disarms rather than pins a redundant override.
@@ -274,11 +280,17 @@ public:
     void latchForShot();
     void releaseShotLatch();
 
-    // The snapshot the last shot STARTED with: the resolved grams that ran
-    // plus the anchor that produced them. Survives releaseShotLatch() because
-    // the shot-save path runs after settling, well after the latch releases,
-    // and must record what ran. Valid once any shot has started this session.
+    // The snapshot the last shot STARTED with: its profile, its temperature, the
+    // resolved grams that ran and the anchor that produced them. Survives
+    // releaseShotLatch() because a weight-stopped shot saves after settling, well
+    // after the latch releases, and must record what ran. Valid once any shot has
+    // started this session.
     bool hasShotSnapshot() const { return m_shotSnapshotValid; }
+    // What the machine is running (or last ran), whatever has been loaded or edited
+    // since. The live profile until a first shot starts.
+    const Profile& shotProfile() const { return m_shotSnapshotValid ? m_shotProfile : m_currentProfile; }
+    QString shotBaseProfileName() const { return m_shotSnapshotValid ? m_shotBaseProfileName : m_baseProfileName; }
+    double shotTemperatureC() const { return m_shotSnapshotValid ? m_latchedTemperatureC : getGroupTemperature(); }
     double latchedTargetG() const { return m_latchedTargetG; }
     QString latchedYieldMode() const { return m_latchedYieldMode; }
     bool isShotLatched() const { return m_shotLatched; }
@@ -294,7 +306,7 @@ public:
     // arms on every espressoCycleStarted, including rinses and start-then-stop
     // cycles that never save. A cycle aborted in preheat never reaches
     // onShotEnded(); latchForShot() zeroing unconditionally covers that. Do not
-    // clear in releaseShotLatch(): it fires on espressoCycleEnded, before the save.
+    // clear in releaseShotLatch(): that can fire before the save.
     double takeFlowCalibrationLatch() {
         return std::exchange(m_latchedFlowCalibration, 0.0);
     }
@@ -447,24 +459,15 @@ public:
     // === Profile editing ===
     Q_INVOKABLE void uploadProfileFromParams(const QVariantMap& profileParams);
     Q_INVOKABLE QVariantMap getOrConvertProfileParams();
-    Q_INVOKABLE void createNewDFlowProfile(const QString& title = "New D-Flow Profile");
-    Q_INVOKABLE void createNewAFlowProfile(const QString& title = "New A-Flow Profile");
-    Q_INVOKABLE void createNewPressureProfile(const QString& title = "New Pressure Profile");
-    Q_INVOKABLE void createNewFlowProfile(const QString& title = "New Flow Profile");
-    Q_INVOKABLE void createNewProfile(const QString& title = "New Profile");
-
-    // === Frame operations (advanced editor) ===
-    Q_INVOKABLE void addFrame(int afterIndex = -1);
-    Q_INVOKABLE void deleteFrame(int index);
-    Q_INVOKABLE void moveFrameUp(int index);
-    Q_INVOKABLE void moveFrameDown(int index);
-    Q_INVOKABLE void duplicateFrame(int index);
-    Q_INVOKABLE void setFrameProperty(int index, const QString& property, const QVariant& value);
-    Q_INVOKABLE QVariantMap getFrameAt(int index) const;
-    Q_INVOKABLE int frameCount() const;
+    // `editorType` as currentEditorType() spells it.
+    Q_INVOKABLE void createNewProfile(const QString& editorType, const QString& title);
 
     // === Flow calibration ===
     void applyFlowCalibration();
+
+    // Where the last upload request left the profile.
+    enum class UploadState { Sent, WaitingForMachine, NotConnected };
+    UploadState uploadState() const;
 
 public slots:
     // Returns whether the REQUESTED profile became the active one. False when it
@@ -480,7 +483,9 @@ public slots:
     // which has no handlers, so the switch to default is silent: a known gap.
     bool loadProfile(const QString& profileName);
     Q_INVOKABLE bool loadProfileFromJson(const QString& jsonContent);
-    bool persistCurrentProfile();  // Save to downloaded folder if not already installed (no re-upload)
+    // The profile a shot or recipe names: the installed one, else its stored copy, which
+    // is installed. False: neither could be loaded, and the current profile stands.
+    bool loadProfileByTitleOrJson(const QString& title, const QString& json);
     void refreshProfiles();
     Q_INVOKABLE void uploadCurrentProfile();
     // Restore after maintenance; defer quietly until the device is idle.
@@ -492,6 +497,8 @@ public slots:
     void uploadCurrentProfileOnConnect();
     Q_INVOKABLE void uploadProfile(const QVariantMap& profileData);
     Q_INVOKABLE bool saveProfile(const QString& filename);
+    // Save As may replace the loaded profile's own file, and no other.
+    bool canSaveAs(const QString& filename) const;
     Q_INVOKABLE bool saveProfileAs(const QString& filename, const QString& title);
     QVariantMap editorProfileDetail(const QString& sourceFilename) const;
     QVariantMap commitEditorDraft(const QString& sourceFilename, const QVariantMap& draft,
@@ -503,26 +510,6 @@ public slots:
     // has a file; returns whether it reached disk.
     Q_INVOKABLE bool applyTemperatureToProfile(double newTemperature);
 
-    // Adaptive temperature string for the shot-plan widget / Brew Settings dialog.
-    // anchorTemp is the reference the delta tag is measured from (the profile's
-    // espressoTemperature normally; the active recipe's own temp in recipe mode).
-    // When hasOverride, a signed delta tag (overrideTemp - anchorTemp) is appended.
-    // baselineShiftC shifts the shown frame temps to a non-profile baseline: when a
-    // recipe is active its own temps are the baseline, so pass the recipe temp as
-    // anchorTemp AND (recipeTemp - espressoTemperature) as baselineShiftC to render
-    // the recipe's actual temps (e.g. "81 · 91°C") with no profile-relative delta.
-    Q_INVOKABLE QString temperatureDisplay(double anchorTemp, bool hasOverride,
-                                           double overrideTemp,
-                                           double baselineShiftC = 0.0) const;
-    // Same adaptive string, but for an EXPLICIT frame-temperature list instead
-    // of the currently loaded profile's frames (recipe-relative-temp-offset):
-    // recipe cards render THEIR OWN profile's temps, which are unrelated to
-    // whatever profile the machine holds. stepTempsC is a plain number list
-    // (QML array); an empty list falls back to anchorTemp alone.
-    Q_INVOKABLE QString temperatureDisplayForSteps(const QVariantList& stepTempsC,
-                                                   double anchorTemp, bool hasOverride,
-                                                   double overrideTemp,
-                                                   double baselineShiftC = 0.0) const;
     // Fed at startup and on every shot save (profile-usage-history). Re-sorts
     // favorites under `usage` mode; a no-op under `alpha`/`custom`.
     QVariantMap profileUsage() const { return m_profileUsage; }
@@ -607,52 +594,37 @@ private:
     // The non-consuming half of the four-step profile lookup: SAF storage, user
     // folder, downloaded folder, `:/profiles`. Returns an invalid Profile when
     // the filename is in none of them. loadProfile() keeps its own walk: it
-    // CONSUMES m_profileJsonCache with take() and tracks an Origin, neither of
-    // which a read-only query wants.
+    // CONSUMES m_profileJsonCache with take(), which a read-only query must not.
     Profile loadProfileByFilename(const QString& filename, bool* found = nullptr) const;
     bool persistUserProfile(const QString& filename, const Profile& profile);
+    bool filenameTaken(const QString& filename) const;
 
     static QVariantMap dialInDiffFor(const Profile& p);
-
-
-    // Current profile's frames with every temperature shifted so the reference
-    // temperature (espressoTemperature) becomes targetTemp. Single source of truth
-    // for the override delta, shared by the live-brew and save-to-profile paths.
-    QList<ProfileFrame> framesShiftedToTemperature(double targetTemp) const;
 
     void loadDefaultProfile();
 
     // THE one place m_currentProfile is assigned. Every path that makes a profile current
     // goes through here, and `currentProfileAssignedOnlyBySetCurrentProfile`
-    // (tst_profilemanager) fails the build if a new one does not. There are SIX such
-    // paths (startup's _current.json restore, the default profile and both new-profile
-    // paths among them); wiring the load-time pressure flow cap at de1app's two call
-    // sites alone left four brewing uncapped.
+    // (tst_profilemanager) fails the build if a new one does not. Wiring the load-time
+    // pressure flow cap at de1app's two call sites alone left four others brewing uncapped.
     // `context` names the path in the log.
     void setCurrentProfile(Profile profile, const QString& context);
 
-    // Through the ladder (targetWeight()), not the raw profile value: they resolve
-    // identically when idle, but mid-shot targetWeight() honours the latch while the raw
-    // read would shove a new target at the machine during the pour (reachable from MCP /
-    // the web editor, which can save a profile at any time). So settle brew overrides
-    // BEFORE calling this — the ladder reads them.
+    // Pushes the stop targets. Inert while a shot is latched: MCP, MQTT and the web page
+    // can load or edit a profile at any time, and the running shot keeps the weight and volume
+    // it started with; releaseShotLatch() catches up. Settle brew overrides BEFORE calling
+    // this, since targetWeight() reads them.
     void syncMachineStateToCurrentProfile();
-
-    // Rewrite a just-loaded profile in the canonical encoding, but only where that
-    // is provably lossless. Runs on load rather than as a one-time migration: the
-    // user can drop a profile into the folder at any time, so a pass that completes
-    // would miss every later arrival. `filePath` empty means the ProfileStorage
-    // tier; its concrete file is resolved and written directly.
-    // Built-in profiles are never passed here — `:/profiles/` is a read-only resource.
-    void upgradeStoredEncoding(const QString& resolvedName,
-                               const QString& filePath,
-                               const Profile& loaded);
 
     // Reset brew overrides for a freshly loaded profile. After startup: clears the
     // temperature and an absolute yield, and a ratio when the beverage group
     // changes; a maintenance profile clears nothing. During startup, persisted
     // overrides survive unless they equal the incoming profile's own defaults.
-    void resetBrewOverridesForLoadedProfile();
+    void resetBrewOverridesForLoadedProfile(const QString& outgoingName);
+    // An edited temperature (any step's: the override shifts them all) or yield replaces
+    // the override dialed over it; the other override stays. Call once the edit is in
+    // m_currentProfile.
+    void clearOverridesReplacedByEdit(const Profile& before);
     // Apply the loaded profile's recommended dose to the live dose — but only
     // when the dose ladder names the profile as the owner, i.e. no active
     // recipe or bag supplies one (dose-source-precedence). Also a no-op during
@@ -661,26 +633,9 @@ private:
     void applyRecommendedDoseIfProfileOwnsIt();
     void ensureProfileFolders();
 
-    enum class WriteBack { Written, Refused, Failed, NotWritable };
-
-    // Rewrites a profile over whichever stored copy it came from, but ONLY when
-    // re-serializing it loses nothing. It reads the "before" bytes from the SAME
-    // place the write will land, so the audit and the write cannot diverge. An
-    // unreadable "before" is a REFUSAL, not a clean audit.
-    //
-    // `excludedKey` is dropped from both sides for a repair whose whole purpose is to
-    // change one key. Refusal detail lands in *parityOut so each caller keeps its own
-    // wording and log level.
-    WriteBack writeProfileBackIfLossless(const QString& resolvedName, const QString& filePath,
-                                         bool preferStorage, const Profile& profile,
-                                         const QString& excludedKey, QStringList* parityOut);
-    void createNewProfileWithEditorType(EditorType type, const QString& title);
     QString profilesPath() const;
     QString userProfilesPath() const;
     QString downloadedProfilesPath() const;
-    // False on a cleaning/descale/calibrate profile: it keeps the brew overrides
-    // for the next drink but never brews with them.
-    bool brewOverridesApply() const { return !Profile::isMaintenanceBeverageType(m_currentProfile.beverageType()); }
 
     Settings* m_settings = nullptr;
     DE1Device* m_device = nullptr;
@@ -715,10 +670,13 @@ private:
     // hasShotSnapshot(). m_shotSnapshotValid is set on the first latch and
     // never cleared; m_shotLatched is the freeze flag and clears at shot end.
     bool m_shotSnapshotValid = false;
+    Profile m_shotProfile;
+    QString m_shotBaseProfileName;
+    double m_latchedTemperatureC = 0.0;
     quint64 m_brewLoadGeneration = 0;
     QString m_brewBeverageGroup;  // Profile::beverageGroup of the last loaded drink profile
-    QString m_brewProfileTitle;   // title of the last loaded drink profile
-    bool m_maintenanceSinceBrewLoad = false;  // the last load was cleaning/descale/calibrate
+    // Filename of the drink profile a cleaning/descale/calibrate run interrupted; empty otherwise.
+    QString m_interruptedProfileName;
     QString m_latchedYieldMode = QStringLiteral("none");
     double m_latchedYieldAnchorValue = 0.0;
     // See takeFlowCalibrationLatch(). 0.0 = not recorded, never "1.0".

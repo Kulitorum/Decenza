@@ -260,7 +260,7 @@ For operations that physically affect the machine, confirmation happens on the d
 
 For operations where the user is at their desk interacting with the AI remotely (not at the machine):
 
-1. `McpServer::handleToolsCall()` checks if the tool needs chat confirmation and `"confirmed"` is not in the arguments
+1. `McpServer::handleToolsCall()` checks if the tool needs chat confirmation and `"confirmed"` is not `true`
 2. If not confirmed, returns immediately with: `{"needs_confirmation": true, "action": "settings_set", "description": "Change machine settings", "parameters": {...}}`. For a merged tool the `action` field carries `<tool>.<verb>`, e.g. `steam_pitcher.delete`
 3. The AI sees this response and asks the user in chat: "I'd like to change the brew temperature to 94°C. Should I proceed?"
 4. If the user approves, the AI re-calls the tool with `"confirmed": true` in the arguments
@@ -392,7 +392,7 @@ by request), and the shared node through `ShotServerSettingsService`.
 | `bag` action=`select` | Set the active bag — what the next shot is pulled with (applies bean identity and available dose/yield defaults). `bagId: 0` clears the selection. | control |
 | `bag_extract_details` | Run the "Get info from page" AI extraction for a bag's URL and return the fields WITHOUT writing (`bag` action=update applies them). Reports stage (1 local fetch / 2 provider web-fetch fallback) + provider/model. Consumes provider tokens. Stays a separate tool: parsing a photographed label is a different job that happens to share the noun. | control |
 | `bag` action=`create` | Create an inventory bag; `kind` = coffee (default) \| tea, stamped at creation and immutable — the MCP counterpart of Add Coffee / Add Tea. Tea vocabulary only on tea bags; roastLevel only on coffee; non-empty obsolete bag equipment/grind fields are rejected. Accepts `beanBase` and every storage date; `inInventory:false` creates a finished bag, for a past shot's bean. NOT auto-activated (use action=select). | settings |
-| `bag` action=`update` | Update bag fields (metadata + freeze lifecycle + bean/tea details). Partial: only provided keys change; `""` clears a text/date field. `inInventory=false` = "Bag finished"; `beanBase` links a `bean_search` result (`{}` unlinks); setting `defrostDate` records a thaw; clearing `frozenDate` clears it. Dates are YYYY-MM-DD and never in the future (`CoffeeBag::lifecycleFieldError`). `kind` is NOT editable; tea vocabulary is rejected on coffee bags; grinder identity belongs to the equipment package. | settings |
+| `bag` action=`update` | Update bag fields (metadata + freeze lifecycle + bean/tea details). Partial: only provided keys change; `""` clears a text/date field, `0` a number. `inInventory=false` = "Bag finished"; `beanBase` links a `bean_search` result (`{}` unlinks); setting `defrostDate` records a thaw; clearing `frozenDate` clears it. Dates are YYYY-MM-DD and never in the future (`CoffeeBag::lifecycleFieldError`). `kind` is NOT editable; tea vocabulary is rejected on coffee bags; grinder identity belongs to the equipment package. | settings |
 
 ### Equipment Packages (add-equipment-packages)
 The grinder is a first-class, switchable **equipment package**. Its last grind and RPM are independent of bags; recipes may also store their own grind.
@@ -428,7 +428,7 @@ A recipe is the whole drink: profile + bean link + equipment + dose/yield/temp +
 | `profiles_get_params` | Get the current profile's editable profile parameters, tailored to its editor type (dflow, aflow, pressure, flow). Returns all parameters that can be passed to `profiles_edit_params`. Always reports `recommendedDoseG` **together with** `hasRecommendedDose` — every profile holds a dose whether one was set or not (the default is 18 g), so a bare figure would read as a recommendation that does not exist. | read |
 | `profiles_set_active` | Load and activate a profile | settings |
 | `profiles_edit_params` | Edit the current profile's parameters and regenerate frames. Unspecified top-level fields keep their current values. For advanced profiles, `steps` replaces the whole array. Edit the complete frames returned by `profiles_get_params` and send them together. Triggers frame regeneration and uploads to machine. Profile is marked modified but not saved to disk — call `profiles_save` to persist. `dose` sets the profile's `recommended_dose` and enables it (clamped 0–100 g, must be a number, 0 clears it); it is handled for every editor type, advanced included, before the unrecognised-key check. `recommended_dose` / `has_recommended_dose` are retired and reported in `retiredFields`. `espressoTemperature` (any editor) is Brew Settings' Update Profile: `applyTemperatureToProfile` shifts every frame, clears the override, uploads, and saves a profile that has a file. It must be sent on its own; `saved` and the message say whether it saved and why not. | settings |
-| `profiles_save` | Save the current (modified) profile to disk. Without this, edits are active on the machine but lost if another profile is loaded. Optionally provide filename + title for Save As. | settings |
+| `profiles_save` | Save the current (modified) profile to disk. Without this, edits are active on the machine but lost if another profile is loaded. Save As takes `filename` and `title` together and refuses a filename another profile has. | settings |
 | `profiles_delete` | Delete a user/downloaded profile. For built-in profiles, removes local overrides and reverts to the original built-in version. | settings |
 | `profiles_create` | Create a new blank profile with a given editor type (dflow, aflow, pressure, flow, advanced) and title. Uses the same creation functions as the QML UI. | settings |
 | `profiles_rename` | Rename a user/downloaded profile in place — changes only the display title, keeps the filename so favorites/auto-load/selected references stay valid. Built-in profiles are read-only and rejected (use `profiles_save` Save As to copy). | settings |
@@ -554,11 +554,6 @@ for anyone changing this:
 - It clamps to `[0, 100]`, replacing the bound that `ProfileParams::clamp()` used to provide.
   `Profile::setRecommendedDose` is a bare assignment. A clamped value is reported back in
   `adjustedFields` / `adjustedNote` rather than echoed as if it had been stored verbatim.
-- **`dose` must be a JSON number.** It is the one key read straight as a double instead of going
-  through `toVariant()`, and `QJsonValue::toDouble()` answers `0` for anything else — which
-  `setCurrentProfileRecommendedDose` reads as "clear the recommendation". A stringified `"18"`
-  would therefore have silently deleted the profile's dose, so a non-number is now rejected with
-  `success: false` instead of coerced.
 - **`0` clears the recommendation** (sets `has_recommended_dose` false); it does not store a
   recommendation of zero grams.
 
@@ -1233,7 +1228,7 @@ The following QML capabilities do not yet have MCP equivalents. Organized by pri
 
 #### High Priority (needed for initial release)
 
-14. **Profile creation**: `profiles_create` — create a new blank profile with a given editor type and title. Calls `createNewDFlowProfile()`, `createNewPressureProfile()`, `createNewFlowProfile()`, or `createNewProfile()` depending on editor type. Category: settings.
+14. **Profile creation**: `profiles_create` — create a new blank profile with a given editor type and title. Calls `ProfileManager::createNewProfile()`. Category: settings.
 
 15. **Shot management**: Replace `shots_set_feedback` with a broader `shots_update` that accepts any metadata field the QML shot editors can change (enjoyment, notes, dose, bean brand/type, roast level/date, grinder brand/model/burrs/setting, barista, TDS, EY). Add `shots_delete` for deleting individual shots. Category: settings.
 
@@ -1270,7 +1265,7 @@ Each setting should use the same `Settings` property that the QML binding uses �
 
 18. **Profile favorites**: Read/write favorite profiles list. IdlePage shows favorites as quick-switch buttons.
 
-19. **Advanced frame manipulation**: Individual frame operations (`addFrame`, `deleteFrame`, `moveFrame`, `setFrameProperty`). Alternative: rely on `profiles_edit_params` with full steps array (already works).
+19. **Advanced frame manipulation**: `profiles_edit_params` with a full steps array.
 
 #### Low Priority (future phases)
 

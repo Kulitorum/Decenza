@@ -141,15 +141,20 @@ public:
     double espressoTemperature() const { return m_espressoTemperature; }
     void setEspressoTemperature(double temp) { m_espressoTemperature = temp; }
 
-    // True when fromJson() re-derived espresso_temperature from the first frame
-    // because the stored value was missing, or was the bare 93.0 default sitting
-    // outside the frame range (a stale Visualizer import). Transient (not
-    // serialized) — lets callers persist the repair once. See Profile::fromJson /
-    // ProfileManager::loadProfile.
-    bool espressoTemperatureHealed() const { return m_espressoTemperatureHealed; }
+    // True when fromJson() took it from the first frame because none was stored.
+    // Not serialized.
+    bool espressoTemperatureDerived() const { return m_espressoTemperatureDerived; }
 
     QList<double> temperaturePresets() const { return m_temperaturePresets; }
     void setTemperaturePresets(const QList<double>& presets) { m_temperaturePresets = presets; }
+    // What a simple profile brews at: start, preinfusion, hold, decline. The stored presets
+    // count only with stepping on; without it de1app overwrites all four with
+    // espresso_temperature (profile.tcl:28-33).
+    QList<double> stepTemperatures() const;
+
+    // Brews at `targetC` with the differences between frames kept. The presets move too:
+    // the Pressure and Flow editors rebuild the frames from them.
+    void shiftTemperatureTo(double targetC);
 
     // === Recommended Dose ===
     // The read default, shared by the member initialiser, fromJson's fallback and the
@@ -207,10 +212,8 @@ public:
     void setTankDesiredWaterTemperature(double temp) { m_tankDesiredWaterTemperature = temp; }
 
     double maximumFlowRangeAdvanced() const { return m_maximumFlowRangeAdvanced; }
-    void setMaximumFlowRangeAdvanced(double range) { m_maximumFlowRangeAdvanced = range; }
 
     double maximumPressureRangeAdvanced() const { return m_maximumPressureRangeAdvanced; }
-    void setMaximumPressureRangeAdvanced(double range) { m_maximumPressureRangeAdvanced = range; }
 
     // === Steps/Frames ===
     const QList<ProfileFrame>& steps() const { return m_steps; }
@@ -231,34 +234,6 @@ public:
         }
         m_steps.append(step);
         return true;
-    }
-    bool insertStep(int index, const ProfileFrame& step) {
-        if (m_steps.size() >= MAX_FRAMES) {
-            DIAG_WARN(PROFILES, "Profile") << "insertStep: already at MAX_FRAMES" << MAX_FRAMES;
-            return false;
-        }
-        if (index < 0 || index > m_steps.size()) {
-            DIAG_WARN(PROFILES, "Profile") << "insertStep: index" << index << "out of range [0," << m_steps.size() << "]";
-            return false;
-        }
-        m_steps.insert(index, step);
-        return true;
-    }
-    bool removeStep(int index) {
-        if (index < 0 || index >= m_steps.size()) {
-            DIAG_WARN(PROFILES, "Profile") << "removeStep: index" << index << "out of range [0," << m_steps.size() << ")";
-            return false;
-        }
-        m_steps.removeAt(index);
-        return true;
-    }
-    void moveStep(int from, int to);
-    void setStepAt(int index, const ProfileFrame& step) {
-        if (index < 0 || index >= m_steps.size()) {
-            DIAG_WARN(PROFILES, "Profile") << "setStepAt: index" << index << "out of range [0," << m_steps.size() << ")";
-            return;
-        }
-        m_steps[index] = step;
     }
 
     int preinfuseFrameCount() const { return m_preinfuseFrameCount; }
@@ -282,11 +257,6 @@ public:
         m_profileParams = params;
         m_hasProfileParams = true;
     }
-
-    // True when the profile was loaded from a source that still carried a `recipe`
-    // block. See ProfileManager::loadProfile, which persists the stripped form once.
-    bool recipeBlockStripped() const { return m_recipeBlockStripped; }
-    void clearRecipeBlockStripped() { m_recipeBlockStripped = false; }
 
     void regenerateFromParams();
 
@@ -327,14 +297,9 @@ public:
     // reader in this format).
     //
     // Because additions are allowed, this CANNOT detect content the reader derived
-    // rather than read — a key absent from `before` is never visited. A caller that
-    // needs "nothing changed", not merely "nothing was lost", has to exclude the
-    // deriving cases itself; ProfileManager::upgradeStoredEncoding does that with
-    // Profile::espressoTemperatureHealed().
+    // rather than read — a key absent from `before` is never visited.
     //
-    // Callers: profile_sync's rewrite audit, the built-in parity tests and
-    // ProfileManager::upgradeStoredEncoding — the last runs against real user
-    // profiles, so a format change that silently drops data fails all three.
+    // Callers: profile_sync's rewrite audit and the built-in parity tests.
     static QStringList jsonParityErrors(const QJsonObject& before, const QJsonObject& after);
 
     // === File I/O ===
@@ -542,16 +507,12 @@ private:
 
     // Temperature
     double m_espressoTemperature = 93.0;
-    bool m_espressoTemperatureHealed = false;
+    bool m_espressoTemperatureDerived = false;
     QList<double> m_temperaturePresets = {88.0, 90.0, 93.0, 96.0};
 
     // Recommended dose
     bool m_hasRecommendedDose = false;
     double m_recommendedDose = kDefaultRecommendedDose;
-
-    // Not serialized — the block is gone from the output either way, and this
-    // only says whether the copy ON DISK still has one.
-    bool m_recipeBlockStripped = false;
 
     // Limits
     double m_maximumPressure = 12.0;

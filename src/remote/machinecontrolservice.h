@@ -75,9 +75,10 @@ public:
     Q_INVOKABLE QString applyBrewSettings(const QString& expectedRevision,
                                           const QVariantMap& values,
                                           const QString& expectedContextId);
-    Q_INVOKABLE QString updateProfileTemperature(const QString& expectedRevision,
-                                                 double valueC,
-                                                 const QString& expectedContextId);
+    Q_INVOKABLE QString saveBrewYield(const QString& expectedRevision, const QString& yieldMode,
+                                      double yieldValue, const QString& expectedContextId);
+    Q_INVOKABLE QString saveBrewTemperature(const QString& expectedRevision, double valueC,
+                                            const QString& expectedContextId);
 
     Q_INVOKABLE QString setHotWaterFlow(const QString& expectedContextId, int flow);
     Q_INVOKABLE QString stopHotWater(const QString& expectedContextId);

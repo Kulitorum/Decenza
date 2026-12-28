@@ -33,8 +33,6 @@ DecenzaDialog {
     property bool _planDragging: false
     property double editorRevision: -1
     property bool conflictNeedsReload: false
-    property var _activeRecipe: ({})
-    property int _requestedActiveRecipeId: -1
     property string _openedDraft: ""
 
     browserUnloadDirty: visible
@@ -111,7 +109,6 @@ DecenzaDialog {
         shotPlanStacked = props.shotPlanStacked === true
         shotPlanYieldTargetOnly = props.shotPlanYieldTargetOnly === true
         shotPlanShowSteamPlan = typeof props.shotPlanShowSteamPlan === "boolean" ? props.shotPlanShowSteamPlan : true
-        syncActiveRecipe()
         _openedDraft = draftSnapshot()
         open()
     }
@@ -131,26 +128,6 @@ DecenzaDialog {
             shotPlanYieldTargetOnly: shotPlanYieldTargetOnly,
             shotPlanShowSteamPlan: shotPlanShowSteamPlan
         })
-    }
-
-    function syncActiveRecipe() {
-        const recipeId = RecipeService.activeRecipeId
-        if (recipeId === _requestedActiveRecipeId) return
-        _requestedActiveRecipeId = recipeId
-        _activeRecipe = ({})
-        if (recipeId >= 0) RecipeService.requestRecipe(recipeId)
-    }
-
-    Connections {
-        target: RecipeService
-        function onStateChanged() {
-            if (popup.visible) popup.syncActiveRecipe()
-        }
-        function onRecipeReady(id, recipe) {
-            if (id === RecipeService.activeRecipeId
-                    && id === popup._requestedActiveRecipeId)
-                popup._activeRecipe = recipe
-        }
     }
 
     function reloadCurrentItem() {
@@ -807,10 +784,6 @@ DecenzaDialog {
                             // As ShotPlanItem: the active store's yield/temp are the
                             // baseline, not overrides (yield ladder: recipe -> bag -> profile).
                             baselineYieldG: MainController.activeBaselineYieldG
-                            recipeBaselineTemp: (RecipeService.activeRecipeId >= 0
-                                                 && ProfileManager.profileTargetTemperature > 0
-                                                 && Math.abs(popup._activeRecipe.tempOffsetC || 0) > 0.05)
-                                                ? ProfileManager.profileTargetTemperature + popup._activeRecipe.tempOffsetC : 0
                             // As ShotPlanItem: no 3-line budget for fragments with a stale stacked flag.
                             maxLines: popup.shotPlanStacked && popup.shotPlanSentence ? 3 : 2
                             Accessible.ignored: true

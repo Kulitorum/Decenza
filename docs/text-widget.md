@@ -165,8 +165,7 @@ When an action is assigned, the text widget becomes a tappable button. These act
 | Go to Settings | Opens the settings page |
 | Go to History | Opens shot history |
 | Go to Profiles | Opens the profile selector |
-| Go to Profile Editor | Opens the profile editor |
-| Go to D-Flow Editor | Opens the D-Flow / A-Flow profile editor |
+| Go to Profile Editor | Opens the editor for the current profile |
 | Go to Recipes | Opens the drink recipe list |
 | Go to Descaling | Opens the descaling page |
 | Go to AI Settings | Opens AI settings |

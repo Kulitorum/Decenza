@@ -20,7 +20,8 @@
 # re-derives its parameters from the frames the first update wrote, so an
 # extraction error that survives one save compounds across two.
 #
-# Output: one line per resulting frame, "<index> <key> <value> <key> <value> ...".
+# Output: the resulting brew temperature, "espresso_temperature <value>", then one line per
+# resulting frame, "<index> <key> <value> <key> <value> ...".
 #
 # WHY EXTRACT RATHER THAN SOURCE. Both plugin files are GUI code — `dui add ...`
 # at top level, thousands of lines of layout — and sourcing either needs the
@@ -148,6 +149,9 @@ if {![regexp -line {^settings_profile_type\s+(\S+)$} $content -> ptype]} {
            silently no-op"
 }
 set ::settings(settings_profile_type) $ptype
+if {![regexp -line {^espresso_temperature\s+(\S+)$} $content -> ::settings(espresso_temperature)]} {
+    error "no espresso_temperature in $profile"
+}
 ::profile::apply_default_flow_limit_to_pressure_steps
 
 # One prep -> edit -> update cycle per pair. prep populates the plugin's globals
@@ -159,6 +163,7 @@ foreach {globalname newvalue} $edits {
     update_${suffix}
 }
 
+puts "espresso_temperature $::settings(espresso_temperature)"
 set i 0
 foreach f $::settings(advanced_shot) {
     puts "$i $f"

@@ -1,0 +1,12 @@
+# fields: idx	name	popup	temperature	pressure	flow	seconds	volume	weight	max_flow_or_pressure	max_flow_or_pressure_range	exit_if	exit_type	exit_pressure_over	exit_pressure_under	exit_flow_over	exit_flow_under	pump	transition	sensor
+# edit: infuseTime -> Aflow_soaking_seconds 42
+# espresso_temperature 95.0
+0	My step 0	Swirl 0	93	2.1	3.1	2.50	40	1.1	6.1	0.3	1	flow_under	5.1	0.3	4.1	0.4	flow	smooth	water
+1	My step 1	Swirl 1	93	2.2	3.2	17	41	1.2	6.2	0.4	1	pressure_over	5.2	0.4	4.2	0.5	flow	smooth	water
+2	My step 2	Swirl 2	93	2.3	3.3	42	42	1.3	6.3	0.5	1	flow_under	5.3	0.5	4.3	0.6	pressure	smooth	water
+3	My step 3	Swirl 3	95	2.4	3.4	0	43	1.4	6.4	0.2	1	flow_over	5.4	0.6	4.4	0.7	flow	smooth	water
+4	My step 4	Swirl 4	95	2.5	3.5	0	44	1.5	6.5	0.7	0	flow_under	5.5	0.7	4.5	0.8	pressure	smooth	water
+5	My step 5	Swirl 5	93	2.6	3.6	10	45	1.6	6.6	0.3	1	flow_over	5.6	0.8	3.8	0.9	pressure	fast	water
+6	My step 6	Swirl 6	93	2.7	3.7	0	46	1.7	6.7	0.4	0	flow_under	5.7	0.9	4.7	3.9	pressure	fast	water
+7	My step 7	Swirl 7	93	2.8	3.8	0	47	1.8	6.8	0.5	1	flow_under	5.8	1.0	4.8	1.1	flow	smooth	water
+8	My step 8	Swirl 8	93	2.9	7.6	55	48	1.9	2.6	0.8	1	flow_under	5.9	1.1	4.9	1.2	flow	fast	water

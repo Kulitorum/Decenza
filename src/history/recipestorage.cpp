@@ -40,14 +40,6 @@ WaterAmount::ValidationContext waterContext(const QHash<QString, WaterAmount::Pr
     }
     return context;
 }
-// Archiving and restoring never depend on what the row contains: a recipe
-// saved before a vessel was mandatory, or whose profile is gone, must still
-// archive. Every content check on the update path asks this first.
-bool isArchiveOnly(const QVariantMap& fields)
-{
-    return fields.size() == 1 && fields.contains(QStringLiteral("archived"));
-}
-
 QString writableWaterJson(const QString& json)
 {
     if (json.isEmpty()) return {};
@@ -717,8 +709,9 @@ void RecipeStorage::requestUpdateRecipeImpl(
             }
             // Storage-level invariant: a recipe must stay saveable — a name,
             // and a profile unless hot-water-only. Enforced against the
-            // RESULTING row so every surface inherits it.
-            if (!isArchiveOnly(patchFields)
+            // RESULTING row so every surface inherits it; one already without
+            // them still takes other changes, archiving included.
+            if (Recipe::saveValidationPasses(before.name, before.profileTitle, before.hotWaterJson)
                 && !Recipe::saveValidationPasses(updated.name, updated.profileTitle,
                                                  updated.hotWaterJson)) {
                 DIAG_WARN(RECIPES, "RecipeStorage") << "rejecting update that would strand recipe"
@@ -1346,12 +1339,16 @@ bool RecipeStorage::updateRecipeFieldsStatic(QSqlDatabase& db, qint64 recipeId, 
                                              WaterAmount::ValidationContext context, QString* waterError)
 {
     auto fields = inputFields;
-    QString error;
-    if (!isArchiveOnly(fields)) {
-        auto merged = loadRecipeStatic(db, recipeId).toVariantMap();
-        for (auto it = fields.cbegin(); it != fields.cend(); ++it) merged.insert(it.key(), it.value());
-        error = recipeWaterError(db, Recipe::fromVariantMap(merged), context);
-    }
+    const Recipe before = loadRecipeStatic(db, recipeId);
+    auto merged = before.toVariantMap();
+    for (auto it = fields.cbegin(); it != fields.cend(); ++it) merged.insert(it.key(), it.value());
+    QString error = recipeWaterError(db, Recipe::fromVariantMap(merged), context);
+    // Water that was already invalid, from before a vessel was required, must not refuse
+    // changes to anything else. `context` describes the new profile, so a switch is checked.
+    const bool setsWater = fields.contains(QStringLiteral("hotWaterJson"))
+        || fields.contains(QStringLiteral("profileTitle")) || fields.contains(QStringLiteral("profileJson"));
+    if (!error.isEmpty() && !setsWater && !recipeWaterError(db, before, context).isEmpty())
+        error.clear();
     if (waterError) *waterError = error;
     if (!error.isEmpty()) return false;
     if (fields.contains(QStringLiteral("hotWaterJson")))
@@ -1615,8 +1612,12 @@ QVector<qint64> RecipeStorage::relinkForRestockedBagStatic(QSqlDatabase& db, qin
     return moved;
 }
 
-void RecipeStorage::requestRelinkForFinishedBag(qint64 finishedBagId)
+void RecipeStorage::relinkFinishedBag(qint64 finishedBagId, std::function<void()> done)
 {
+    if (m_dbPath.isEmpty()) {
+        if (done) done();
+        return;
+    }
     auto movedIds = std::make_shared<QVariantList>();
     auto targetBagId = std::make_shared<qint64>(-1);
     auto targetName = std::make_shared<QString>();
@@ -1630,19 +1631,20 @@ void RecipeStorage::requestRelinkForFinishedBag(qint64 finishedBagId)
             if (!moved.isEmpty())
                 *targetName = bagDisplayName(CoffeeBagStorage::loadBagStatic(db, target));
         },
-        [this, finishedBagId, movedIds, targetBagId, targetName](bool dbOpened) {
+        [this, finishedBagId, movedIds, targetBagId, targetName, complete = std::move(done)](bool dbOpened) {
             // A roll that never ran says nothing about a successor; reporting -1
             // would clear the active bag while one exists.
             if (!dbOpened) {
                 DIAG_WARN(RECIPES, "RecipeStorage") << "roll for finished bag" << finishedBagId
                     << "not run: database would not open - recipes and the active bag stay put";
-                return;
+            } else {
+                emit finishedBagRolled(finishedBagId, *targetBagId, *movedIds);
+                if (!movedIds->isEmpty()) {
+                    emit recipesRelinked(*movedIds, *targetBagId, *targetName);
+                    emit recipesChanged();
+                }
             }
-            emit finishedBagRolled(finishedBagId, *targetBagId, *movedIds);
-            if (movedIds->isEmpty())
-                return;
-            emit recipesRelinked(*movedIds, *targetBagId, *targetName);
-            emit recipesChanged();
+            if (complete) complete();
         });
 }
 

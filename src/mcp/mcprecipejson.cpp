@@ -2,6 +2,7 @@
 
 #include "mcpbagjson.h"
 
+#include "../core/recipeeditfields.h"
 #include "../core/settings.h"
 #include "../core/settings_dye.h"
 #include "../core/wateramount.h"
@@ -40,7 +41,7 @@ QJsonObject hotWaterBlockToMcp(const QJsonObject& native)
     if (native.contains("volume"))      o["volumeMl"]    = native["volume"];
     if (native.contains("mode"))        o["mode"]        = native["mode"];
     if (native.contains("flowRate"))    o["flowMlPerSec"] = native["flowRate"].toDouble() / kWaterFlowScale;
-    if (native.contains("temperatureC")) o["temperatureC"] = native["temperatureC"];
+    if (native["temperatureC"].toDouble() > 0) o["temperatureC"] = native["temperatureC"];
     if (native.contains("order"))       o["order"]       = native["order"];
     if (native.contains("amountMode")) o["amountMode"] = native["amountMode"];
     if (native.contains("waterToEspressoRatio")) o["waterToEspressoRatio"] = native["waterToEspressoRatio"];
@@ -125,7 +126,8 @@ QJsonObject recipeToJson(const Recipe& r, Settings* settings, qint64 shotCount,
         o["grind"] = grind;
 
     if (!r.steamJson.isEmpty()) {
-        const QJsonObject steam = QJsonDocument::fromJson(r.steamJson.toUtf8()).object();
+        QJsonObject steam = QJsonDocument::fromJson(r.steamJson.toUtf8()).object();
+        if (steam["temperatureC"].toDouble() <= 0) steam.remove("temperatureC");  // 0 is unset
         if (!steam.isEmpty())
             o["steam"] = steam;
     }
@@ -168,6 +170,24 @@ QJsonObject createdResponse(qint64 recipeId, const QVariantMap& recipe, Settings
     if (recipeId > 0)
         return recipeToJson(Recipe::fromVariantMap(recipe), settings);
     return failureResponse(recipe.value(QStringLiteral("error")).toString(), failureMessage);
+}
+
+QString recipeArgsError(const QJsonObject& args)
+{
+    if (args.contains("temperatureOverrideC"))
+        return "temperatureOverrideC was replaced by tempOffsetC — a SIGNED DELTA in Celsius against the recipe's profile (recipe-relative-temp-offset). Rejected rather than silently dropped: an absolute written into the delta field would corrupt the recipe's temperature.";
+    // No real offset is this large, and every likely brew temperature is larger.
+    constexpr double kMaxOffsetC = 50.0;
+    if (qAbs(args.value("tempOffsetC").toDouble()) > kMaxOffsetC)
+        return "tempOffsetC is a signed change in Celsius against the recipe's profile, such as -3, not an absolute temperature.";
+    if (const QString retired = RecipeEditFields::retiredBeanKeyError(args.toVariantMap()); !retired.isEmpty())
+        return retired;
+    if (args.contains("yieldG") && args.contains("yieldRatio"))
+        return "yieldG and yieldRatio are mutually exclusive — a recipe holds ONE yield anchor (an absolute gram target OR a ratio of the dose). Send exactly one; writing it replaces the other automatically.";
+    if (const QString type = args.value("drinkType").toString(); !type.isEmpty() && !Recipe::isKnownDrinkType(type))
+        return QString("Unknown drinkType '%1' — one of espresso, "
+                       "filter, americano, long_black, latte, latte_hotwater, tea, tea_hotwater").arg(type);
+    return {};
 }
 
 } // namespace McpRecipeJson

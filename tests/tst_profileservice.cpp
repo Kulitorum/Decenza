@@ -127,7 +127,7 @@ private:
     static void createSavedProfile(McpTestFixture& fixture, const QString& filename,
                                    const QString& title)
     {
-        fixture.profileManager.createNewDFlowProfile(title);
+        fixture.profileManager.createNewProfile(QStringLiteral("dflow"), title);
         QVERIFY(fixture.profileManager.saveProfileAs(filename, title));
     }
 

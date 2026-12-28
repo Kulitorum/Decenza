@@ -16,6 +16,8 @@
 #include "steampageeditor.h"
 #include "steamheaterpolicy.h"
 #include "recipeselectionmodel.h"
+#include <memory>
+#include "brewbaselinearmer.h"
 #include "recipewiringcontroller.h"
 #include "core/logcollapse.h"
 #include "core/steamstopstate.h"
@@ -129,7 +131,6 @@ class MainController : public QObject,
     // The active recipe's full row (empty map = none); the id lives in
     // Settings.dye.activeRecipeId.
     Q_PROPERTY(QVariantMap activeRecipe READ activeRecipe NOTIFY activeRecipeChanged)
-    Q_PROPERTY(double activeRecipeTempOffsetC READ activeRecipeTempOffsetC NOTIFY activeRecipeChanged)
 
     // Recipe-aware brew baseline (recipe-baseline-not-override, #1485): with a
     // recipe active, ITS yield/temp are the baseline, not overrides of the
@@ -251,7 +252,6 @@ public:
     EquipmentStorage* equipmentStorage() const { return m_equipmentStorage; }
     RecipeStorage* recipeStorage() const { return m_recipeStorage; }
     QVariantMap activeRecipe() const { return m_recipeWiring.activeRecipe(); }
-    double activeRecipeTempOffsetC() const { return m_recipeWiring.activeRecipe().value(QStringLiteral("tempOffsetC")).toDouble(); }
     double activeBaselineTemperatureC() const;
     double activeBaselineYieldG() const;
     double activeBaselineYieldValue() const;
@@ -562,7 +562,7 @@ private slots:
 
 private:
     // Replaces the earlier shot behind the live graph with the one chosen in settings.
-    void loadPriorShot();
+    void loadPriorShot(const Profile& profile);
     struct EndedEspressoOperation {
         qint64 operationId = 0;
         QString stopReason;
@@ -583,7 +583,6 @@ private:
                                  qint64 equipmentId, bool sameGrinder, const QString& requestId);
     void finishShotMetadataLoad(qint64 shotId, bool success, const QString& requestId);
     void queueDoseWrite(double grams);
-    bool armTemperatureOverrideIfDiffers(double tempC);
     void applyWaterRefillLevel();
     void applyRefillKitOverride();
     void applyHeaterTweaks();
@@ -635,7 +634,6 @@ private:
     ShotWaterJoin m_waterResultJoin;
     RecipeApplyQueue m_recipeApplyQueue;
     RecipeWaterController* m_recipeWater = nullptr;
-    void queueRecipeBrewWrite(std::function<void(Settings*)> write);
     void refreshRecipeWater(bool targetEdited = false);
     void persistWaterResult(const std::optional<ShotWaterJoin::Write>& write);
     SteamStopState m_steamStopState;
@@ -740,6 +738,8 @@ private:
     // Owns the active-recipe cache and the write-through decisions; this class
     // forwards the recipe/dial signals to it and implements its four ports.
     RecipeWiringController m_recipeWiring{*this, *this, *this, *this};
+    // Created in the constructor, before anything that changes a bag or recipe.
+    std::unique_ptr<BrewBaselineArmer> m_brewBaseline;
     // Event-based guard (never a timer): true while activation is applying
     // the recipe's values, so the deactivate-on-ingredient-swap watchers and
     // the write-through stamps ignore self-inflicted change signals. The
@@ -765,20 +765,10 @@ private:
     // Apply the activation bundle on the main thread (recipeActivationReady).
     void applyActivatedRecipe(qint64 recipeId, const QVariantMap& recipe,
                               qint64 linkedBagId, const QVariantMap& linkedBag);
+    QVariantMap activeBrewDesign() const { return BrewBaseline::brewDesign(m_recipeWiring.activeRecipe()); }
     // The single walk of the baseline ladder (BrewBaseline::resolveYield).
     BrewBaseline::Yield resolveBaselineYield() const;
-    // After a runtime profile load left no yield anchor, arm the one the recipe
-    // or bean designs (not on a cleaning/descale/calibrate profile). Also
-    // satisfies SideEffectPort::restoreYieldAnchorAfterProfileLoad.
-    void restoreYieldAnchorAfterProfileLoad() override;
     quint64 m_seenBrewLoadGeneration = 0;
-    bool m_yieldRestorePending = false;  // a restore skipped before the recipe row arrived
-    // Re-seed the SESSION yield/temperature overrides from a recipe's spec,
-    // replacing whatever is armed. Shared by activation and the
-    // active-recipe edit refresh. Pass an empty linkedBag to resolve the bag rung
-    // from the live dye cache. Returns true when an override was armed.
-    bool applyRecipeBrewOverrides(const QVariantMap& recipe,
-                                  const QVariantMap& linkedBag = QVariantMap());
     // No-op when no recipe is active or activation is applying.
     void stampActiveRecipe(const QString& field, const QVariant& value);
     bool canStartHomeOperation() const;
@@ -786,12 +776,12 @@ private:
                                  const QString& expectedContextId);
     void finishHomeRecipeStart(bool success, const QString& reason = {});
 
-    // --- RecipeWiringController ports (two SideEffectPort methods are declared
-    // above, marked as such).
+    // --- RecipeWiringController ports.
     // DialPort:
     qint64 activeRecipeId() const override;
     qint64 activeBagId() const override;
     qint64 activeEquipmentId() const override;
+    void setDose(double doseG) override;
     void setGrinderSetting(const QString& value) override;
     void setGrinderRpm(int rpm) override;
     void setActiveRecipe(int recipeId, double doseG) override;
@@ -802,7 +792,6 @@ private:
     QString currentProfileTitle() const override;
     bool steamPitcherDiverged(const QString& steamJson) const override;
     bool waterVesselDiverged(const QString& hotWaterJson) const override;
-    bool yieldRestorePending() const override;
     // SideEffectPort:
     quint64 beginRecipeRefresh() override;
     void finishRecipeRefresh(quint64 generation) override;
@@ -811,7 +800,7 @@ private:
     void deactivateForProfileDivergence(qint64 recipeId, const QString& recipeProfileTitle,
                                         const QString& loadedProfileTitle) override;
     void deactivateForIngredientDivergence(qint64 recipeId, bool pitcherGone) override;
-    void applyRecipeBrewOverridesAndUpload(const QVariantMap& recipe) override;
+    void resetBrewToBaseline(bool temperature, bool yield) override;
 
     // THE single ShotSettings write for every steam entry point. The four
     // non-steam fields are read live from Settings here, so no caller can push

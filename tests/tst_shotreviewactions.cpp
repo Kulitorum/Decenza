@@ -932,17 +932,20 @@ private slots:
     {
         QFile picker(QStringLiteral(DECENZA_SOURCE_DIR "/qml/components/ChangeBeansDialog.qml"));
         QVERIFY(picker.open(QIODevice::ReadOnly | QIODevice::Text));
-        const QString handler = sourceFunction(QString::fromUtf8(picker.readAll()), QStringLiteral("onBagCreated"));
+        const QString source = QString::fromUtf8(picker.readAll());
+        const QString handler = sourceFunction(source, QStringLiteral("onBagCreated"));
+        const QString select = sourceFunction(source, QStringLiteral("selectCreatedBag"));
+        QVERIFY(!select.isEmpty());
         QVERIFY(!handler.isEmpty());
         QJSEngine engine;
-        auto result = engine.evaluate(handler + QStringLiteral(R"JS(
+        auto result = engine.evaluate(handler + select + QStringLiteral(R"JS(
             var selections = 0, closed = 0, recipeActions = 0;
-            var root = {_awaitingCreate:true, _extractedImageUrl:"", fBeanBaseId:"",
+            var root = {selectCreatedBag:selectCreatedBag, _awaitingCreate:true, _extractedImageUrl:"", fBeanBaseId:"",
                         fLink:"", fFreeze:false, _suggestionsShown:true, context:"postShot",
                         applySelection:function() {++selections;}, close:function(){++closed;}};
             var BagService = {activeBagId:1};
             var newBagSuggestions = {pendingAction:"apply", runPending:function(){++recipeActions;}};
-            onBagCreated(42, {coffeeName:"Coffee"});
+            onBagCreated(42, {coffeeName:"Coffee", openedBags:[{id:1}]});
             JSON.stringify([selections, closed, recipeActions]);
         )JS"));
         QVERIFY2(!result.isError(), qPrintable(result.toString()));
@@ -1119,6 +1122,64 @@ private slots:
         QCOMPARE(result.toInt(), 1); // Navigation leaves the already-sent host write alone.
     }
 
+    void automaticReviewFollowsBagCorrectionsAndRejectsStalePages()
+    {
+        QFile file(QStringLiteral(DECENZA_SOURCE_DIR "/qml/pages/PostShotReviewPage.qml"));
+        QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
+        const QString source = QString::fromUtf8(file.readAll());
+        QJSEngine engine;
+        const QString handlers = QStringLiteral("function openReview() ")
+            + sourceBody(source, QStringLiteral("Component.onCompleted:"))
+            + QStringLiteral("\nfunction bagChanged() ")
+            + sourceBody(source, QStringLiteral("onEditShotDataChanged:"))
+            + sourceFunction(source, QStringLiteral("_completeShotLoad"))
+            + sourceFunction(source, QStringLiteral("onPageReady"));
+        const auto loaded = engine.evaluate(handlers);
+        QVERIFY2(!loaded.isError(), qPrintable(loaded.toString()));
+        const auto result = engine.evaluate(QStringLiteral(R"JS(
+            var postShotReviewPage = this, Settings = {graph:{advancedMode:false}};
+            var autoClose = true, followReviewBag = false, shotIds = [], editShotId = 101;
+            var _pendingStepShotId = 0, _heldShotId = 0, _shotLoadRequestId = "";
+            var _reviewBagId = -1, _bagShotsRequest = "", _carryLeaveIntent = -1;
+            var requests = [], data = {}, lists = [];
+            var HistoryService = {requestPage:function(filter, offset) {
+                if (!filter.idsOnly || offset !== 0) throw Error("expected first ID page");
+                return "page-" + requests.push(filter.bagId);
+            }};
+            function loadShotForEditing() { _shotLoadRequestId = "load" }
+            function _ensureReviewLease() {}
+            function _abandonCarryForward() { _carryLeaveIntent = -1 }
+            Object.defineProperty(this, "editShotData", {
+                get:function(){ return data }, set:function(value){ data = value; bagChanged() }
+            });
+            function _applyLoadedShot(id, shot) { editShotData = shot }
+            openReview();
+            _completeShotLoad("load", true, {shotId:101, shot:{id:101, bagId:7}}, "");
+            onPageReady("page-1", 0, [101,99], 2, "");
+            autoClose = false;
+            editShotData = {id:101, bagId:7};
+            lists.push(shotIds);
+            _carryLeaveIntent = 1;
+            editShotData = {id:101, bagId:8};
+            lists.push(shotIds);
+            editShotData = {id:101, bagId:9};
+            onPageReady("page-2", 0, [101,80], 2, "");
+            lists.push(shotIds);
+            onPageReady("page-3", 0, [101,90], 2, "");
+            lists.push(shotIds);
+            editShotData = {id:101};
+            lists.push(shotIds);
+            followReviewBag = false;
+            shotIds = [101,42];
+            openReview();
+            editShotData = {id:101, bagId:10};
+            lists.push(shotIds);
+            JSON.stringify([requests, lists, _carryLeaveIntent])
+        )JS"));
+        QVERIFY2(!result.isError(), qPrintable(result.toString()));
+        QCOMPARE(result.toString(), QStringLiteral("[[7,8,9],[[101,99],[],[],[101,90],[],[101,42]],-1]"));
+    }
+
     void steppedShotFailureRetainsDraftAndLeaseUntilCorrelatedRetry_data()
     {
         QTest::addColumn<QString>("reason");
@@ -1148,6 +1209,7 @@ private slots:
         }
         QJSValue result = engine.evaluate(QStringLiteral(R"JS(
             var postShotReviewPage = this;
+            var autoClose = false, shotIds = [101, 102];
             var editShotId = 101, _heldShotId = 101, _reviewSessionId = "old-view";
             var _leasedClientId = "client", _leaseRequestId = "", _pendingStepShotId = 0;
             var _shotLoadRequestId = "", _deleteRequestId = "", _baristaRequestId = "";

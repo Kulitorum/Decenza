@@ -303,9 +303,9 @@ Per-profile persistence (`Settings::setProfileFlowCalibration`) and the settings
 - Effective multiplier: per-profile if auto-cal is on and one exists, otherwise falls back to global `flowCalibrationMultiplier`
 - Clearing a profile's calibration (via MCP or settings UI) also clears its pending batch. So does *setting* one: `setProfileFlowCalibration()` clears the pending ideals itself, because they were computed against the old C and would otherwise be folded into the next batch median at the new one. The auto-cal path already cleared them a few lines earlier, so there it is a no-op; the manual (MCP) and settings-import writers are the ones that need it.
 
-### Profile Load Hook
+### Sent With the Profile
 
-When a profile is loaded (user switch or startup), `applyFlowCalibration()` is called. If auto-cal is on and a per-profile multiplier exists for the loaded profile, that value is sent to the machine. Otherwise the global multiplier is used.
+`uploadCurrentProfile()` calls `applyFlowCalibration()`, so the multiplier follows every change of profile (load, new, Save As, draft) and waits with the upload while a shot runs. If auto-cal is on and a per-profile multiplier exists for the loaded profile, that value is sent to the machine. Otherwise the global multiplier is used.
 
 ### Global from Espresso Median
 

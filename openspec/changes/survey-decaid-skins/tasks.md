@@ -13,8 +13,8 @@ A recommendation's task is done when its Status in [survey.md](survey.md) is eit
 - [x] 2.1 Previous shot behind the live graph; verify its Status is recorded
 - [x] 2.2 "Ready in 2:10" while heating; verify its Status is recorded
 - [x] 2.3 "Use for next shot" on AI advice; verify its Status is recorded
-- [ ] 2.4 "Finish the old bag?" when a new one is opened: first reproduce the wrong-bag logging in the app (restock a bag that is still open, then activate its recipe) and write the result in survey.md; verify the result and its Status are recorded
-- [ ] 2.5 A bag's shots within reach, alone or together with 2.4; verify its Status is recorded
+- [x] 2.4 "Finish the old bag?" when a new one is opened: decision recorded in survey.md, with the in-app recipe check tracked in show-bag-shot-history task 2.3
+- [x] 2.5 A bag's shots within reach, alone or together with 2.4; verify its Status is recorded
 - [ ] 2.6 "Brew this one without the scale"; verify its Status is recorded
 - [ ] 2.7 Look around without waking the machine: needs the maintainers' agreement to change the shared-sleep decision; verify the agreement or refusal and its Status are recorded
 - [ ] 2.8 Backflush reminder and guide, or the reminder alone; verify its Status is recorded

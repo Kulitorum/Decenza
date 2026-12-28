@@ -1,5 +1,7 @@
 #pragma once
 
+#include "temperatureranges.h"
+
 #include <QObject>
 #include <QString>
 #include <QVariantList>
@@ -61,8 +63,22 @@ class TemperatureDisplayBridge : public QObject {
     QML_NAMED_ELEMENT(TemperatureDisplay)
     QML_SINGLETON
 
+    Q_PROPERTY(double minBrewC READ minBrewC CONSTANT FINAL)
+    Q_PROPERTY(double maxBrewC READ maxBrewC CONSTANT FINAL)
+    Q_PROPERTY(double minSteamC READ minSteamC CONSTANT FINAL)
+    Q_PROPERTY(double maxSteamC READ maxSteamC CONSTANT FINAL)
+    Q_PROPERTY(double minHotWaterC READ minHotWaterC CONSTANT FINAL)
+    Q_PROPERTY(double maxHotWaterC READ maxHotWaterC CONSTANT FINAL)
+
 public:
     explicit TemperatureDisplayBridge(QObject* parent = nullptr) : QObject(parent) {}
+
+    double minBrewC() const { return BrewTemperature::kMinC; }
+    double maxBrewC() const { return BrewTemperature::kMaxC; }
+    double minSteamC() const { return SteamTemperature::kMinC; }
+    double maxSteamC() const { return SteamTemperature::kMaxC; }
+    double minHotWaterC() const { return HotWaterTemperature::kMinC; }
+    double maxHotWaterC() const { return HotWaterTemperature::kMaxC; }
 
     Q_INVOKABLE double cToDisplay(double celsius, bool fahrenheit) const;
     Q_INVOKABLE double displayToC(double display, bool fahrenheit) const;

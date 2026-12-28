@@ -503,6 +503,11 @@ void ShotHistoryStorage::requestShotsFilteredForRequest(const QString& requestId
 
     // The count query deliberately does NOT join recipes — it selects no recipe column,
     // and buildFilterQuery's output is qualified, so it stays valid either way.
+    // Automatic review needs only the ordering, without a page of shot summaries.
+    const bool idsOnly = bagIdIsSet(filter.bagId) && filterMap.value("idsOnly").toBool();
+    const QString columns = idsOnly ? QStringLiteral("shots.id") : kShotListColumns;
+    if (idsOnly)
+        orderByClause += QStringLiteral(", shots.id DESC");
     QString sql;
     QString countSql;
     if (!ftsQuery.isEmpty()) {
@@ -515,7 +520,7 @@ void ShotHistoryStorage::requestShotsFilteredForRequest(const QString& requestId
             QStringLiteral("(") + textMatchClause + grinderMatchClause + recipeMatchClause
             + QStringLiteral(") ");
 
-        sql = QStringLiteral("SELECT ") + kShotListColumns + kShotListFrom
+        sql = QStringLiteral("SELECT ") + columns + kShotListFrom
               + QStringLiteral("WHERE ") + freeTextMatch
               + extraConditions + " " + orderByClause + " LIMIT ? OFFSET ?";
 
@@ -523,7 +528,7 @@ void ShotHistoryStorage::requestShotsFilteredForRequest(const QString& requestId
                    + QStringLiteral(" WHERE ") + freeTextMatch
                    + extraConditions;
     } else {
-        sql = QStringLiteral("SELECT ") + kShotListColumns + kShotListFrom
+        sql = QStringLiteral("SELECT ") + columns + kShotListFrom
               + whereClause + " " + orderByClause + " LIMIT ? OFFSET ?";
 
         countSql = QStringLiteral("SELECT COUNT(*) FROM shots ") + BagJoin::joins(QStringLiteral("shots"))
@@ -536,7 +541,7 @@ void ShotHistoryStorage::requestShotsFilteredForRequest(const QString& requestId
     auto destroyed = m_destroyed;
     runDetachedDbThread(
         [this, dbPath, sql, countSql, bindValues, countBindValues, requestId, offset,
-         destroyed]() {
+         idsOnly, destroyed]() {
             QVariantList results;
             int totalCount = 0;
             QString queryError;
@@ -563,6 +568,10 @@ void ShotHistoryStorage::requestShotsFilteredForRequest(const QString& requestId
                         while (query.next()) {
                             QVariantMap shot;
                             const qint64 rowShotId = query.value(0).toLongLong();
+                            if (idsOnly) {
+                                results.append(rowShotId);
+                                continue;
+                            }
                             const double rowFinalWeight = query.value(5).toDouble();
                             const double rowDoseWeight = query.value(6).toDouble();
                             const QString rowBeanBrand = query.value(7).toString();

@@ -33,43 +33,14 @@ A profile Decenza serializes SHALL NOT contain a `recipe` key, because its edito
 - **THEN** the block is gone and every scalar, along with the frames generated from those
   scalars, is unchanged
 
-### Requirement: A stored block is removed on sight
-
-A profile that still carries a `recipe` block SHALL have it removed and the removal persisted, so no profile retains a block once this change has shipped. Removing it in memory alone SHALL NOT be sufficient. Where the profile cannot be written, the block SHALL still be absent from everything the profile produces, and the failed write SHALL NOT prevent the profile from loading.
-
-#### Scenario: A profile imported after the upgrade is stripped
-
-- **WHEN** a profile carrying a block is imported, received as a share code, or synced from
-  another device, and then loaded
-- **THEN** the block is removed and the stripped profile is written back once
-- **AND** loading it again performs no further write
-
-#### Scenario: The write-back is not blocked by the parity gate
-
-- **WHEN** the stripped profile is checked for lossless conversion before being persisted
-- **THEN** the removal of `recipe` is not reported as a lost key
-- **AND** the write proceeds
-
-#### Scenario: An unwritable profile still loads
-
-- **WHEN** a profile carrying a block cannot be written back
-- **THEN** it loads with no block in memory and the failure is reported rather than raised
-
 ### Requirement: Removing the block is not a parity loss
 
-The lossless-conversion check that guards stored-encoding upgrade, the `espresso_temperature`
-repair, legacy format migration and the profile-sync audit SHALL treat the removal of `recipe` as
-deliberate rather than as a lost key.
-
-A structured value is otherwise never inert, so without this the check reports `recipe: KEY LOST`
-for any profile still carrying one — permanently disabling those repairs for exactly the profiles
-that most need them.
+The lossless-conversion check behind the profile-sync audit SHALL treat the removal of `recipe` as deliberate rather than as a lost key.
 
 #### Scenario: A profile with a block is still eligible for repair
 
 - **WHEN** a profile carrying a block is checked for lossless conversion against its stripped form
 - **THEN** no error is reported
-- **AND** stored-encoding upgrade, temperature repair and legacy format migration all proceed
 
 #### Scenario: Other lost keys are still reported
 
@@ -224,3 +195,18 @@ A dose value that cannot be read as a number SHALL be rejected, never coerced to
 #### Scenario: Malformed dose leaves the profile untouched
 - **WHEN** a dose argument cannot be read as a number
 - **THEN** the call is rejected and the stored dose and its enabled flag are unchanged
+
+### Requirement: A stored block leaves the file when the user saves
+
+A profile that still carries a `recipe` block SHALL load without it, with its dose promoted, and the block SHALL be absent from everything the profile produces. Loading a profile SHALL NOT write its file, for this or any other correction.
+
+#### Scenario: Loading leaves the file alone
+
+- **WHEN** a profile file with a block, an old number encoding or no brew temperature is loaded
+- **THEN** the profile in memory has no block and has a brew temperature
+- **AND** the file is unchanged byte for byte
+
+#### Scenario: Saving writes the current format
+
+- **WHEN** the user saves that profile
+- **THEN** the file holds no block, the promoted dose and the current encoding

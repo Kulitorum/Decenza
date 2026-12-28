@@ -242,7 +242,7 @@ T.StackView {
 
     function goToProfileEditor(filename, requestedType) {
         if (!startNavigation()) return
-        var editorType = requestedType || ProfileService.currentProfileSummary.editorType
+        var editorType = requestedType || ProfileService.currentProfileSummary.editorType || "advanced"
         root.pushPage(editorPageFor(editorType),
                       { editorEntryFilename: filename || "", editorEntryType: editorType })
     }
@@ -256,11 +256,6 @@ T.StackView {
             editorEntryTitle: title || TranslationManager.translate("profileEditor.title", "Profile Editor"),
             editorEntryIsNew: true
         })
-    }
-
-    function goToDFlowEditor() {
-        if (!startNavigation()) return
-        root.pushPage(dflowEditorPage)
     }
 
     function goToProfileSelector() {
@@ -460,9 +455,7 @@ T.StackView {
             route = "profileEditor"
             args = {
                 editorEntryFilename: props.editorEntryFilename || "",
-                editorEntryType: props.editorEntryType || (component === pressureEditorPage ? "pressure"
-                    : component === flowEditorPage ? "flow"
-                    : component === dflowEditorPage ? "dflow" : "advanced"),
+                editorEntryType: props.editorEntryType,
                 editorEntryTitle: props.editorEntryTitle || "",
                 editorEntryIsNew: props.editorEntryIsNew === true
             }
@@ -541,7 +534,6 @@ T.StackView {
         function onHotWaterRequested() { root.goToHotWater() }
         function onFlushRequested() { root.goToFlush() }
         function onSettingsRequested(tabId) { root.goToSettings(tabId) }
-        function onDflowEditorRequested() { root.goToDFlowEditor() }
         function onRecipesRequested() { root.goToRecipes() }
         function onRecipeWizardRequested(mode, options) { root.goToRecipeWizard(mode, options) }
         function onShotHistoryRequested(filter) { root.goToShotHistory(filter) }

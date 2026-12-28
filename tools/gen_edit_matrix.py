@@ -15,8 +15,8 @@ Only parameters the plugins actually expose are edited. Decenza's four extra one
 (fillTimeout / fillPressure / fillFlow / infuseEnabled) had no counterpart to
 compare against; they have since been removed.
 
-It also emits one COMPOUND case per profile: two parameters changed in
-succession, each with its own prep -> update cycle. The single-edit matrix always
+It also emits COMPOUND cases: parameters changed in succession, each with its own
+prep -> update cycle. The single-edit matrix always
 starts from a pristine profile, so it cannot see an error that only appears when
 a second edit re-derives its parameters from the frames the first one wrote —
 which is exactly how AF-1 compounded.
@@ -35,8 +35,7 @@ OUT = os.path.join(REPO, "tests", "data", "edit_matrix")
 ORACLE = os.path.join(HERE, "de1app_edit_oracle.tcl")
 
 # Decenza ProfileParams key -> de1app global (per-editor), and the value to set.
-# Values are chosen to differ from every stock profile's current value, so the
-# edit is always observable rather than accidentally a no-op.
+# The values differ from every profile's current one, so these edits always show.
 SHARED = [
     ("fillTemperature", "{p}flow_filling_temperature", "87.5"),
     ("infusePressure",  "{p}flow_soaking_pressure",    "5.5"),
@@ -54,18 +53,23 @@ COMPOUND = {
     "dflow": ("compound", [("Dflow_soaking_pressure", "5.5"),
                            ("Dflow_pouring_temperature", "91.5")]),
 }
+# Turning a switch off needs it on first, and only very-dark ships with either on.
+SWITCHES_OFF = ("switchesOff", [("ramp_down_enabled", "1"), ("2nd_fill_step", "1"),
+                                ("2nd_fill_step", "0"), ("ramp_down_enabled", "0")])
 
 AFLOW_ONLY = [
     ("rampTime",          "Aflow_ramp_updown_seconds", "7"),
+    ("rampTimeZero",      "Aflow_ramp_updown_seconds", "0"),
     ("rampDownEnabled",   "ramp_down_enabled",         "1"),
-    ("rampDownDisabled",  "ramp_down_enabled",         "0"),
-    ("flowExtractionUp",  "flow_extraction_up",        "1"),
     ("flowExtractionOff", "flow_extraction_up",        "0"),
     ("secondFillEnabled", "2nd_fill_step",             "1"),
-    ("secondFillOff",     "2nd_fill_step",             "0"),
+]
+# The customised profile already holds this, and the plugin's switches only flip.
+AFLOW_STOCK_ONLY = [
+    ("flowExtractionUp",  "flow_extraction_up",        "1"),
 ]
 
-FIELDS = ["name", "temperature", "pressure", "flow", "seconds", "volume", "weight",
+FIELDS = ["name", "popup", "temperature", "pressure", "flow", "seconds", "volume", "weight",
           "max_flow_or_pressure", "max_flow_or_pressure_range", "exit_if", "exit_type",
           "exit_pressure_over", "exit_pressure_under", "exit_flow_over", "exit_flow_under",
           "pump", "transition", "sensor"]
@@ -128,6 +132,12 @@ def main():
                         os.path.join(REPO, "tests/data/de1app_profiles",
                                      "A-Flow____default-%s.tcl" % n),
                         aflow_src, "A-Flow____default-%s" % n))
+    # Customised: the stock profiles mostly carry the values Decenza generates, and so
+    # cannot show a field no update_* names being overwritten.
+    targets.append(("aflow", "A-Flow", os.path.join(OUT, "A-Flow____custom.tcl"),
+                    aflow_src, "A-Flow____custom"))
+    targets.append(("dflow", "D-Flow", os.path.join(OUT, "D-Flow____custom.tcl"),
+                    dflow_src, "D-Flow____custom"))
     for n in ["default", "Q", "La_Pavoni"]:
         targets.append(("dflow", "D-Flow",
                         os.path.join(REPO, "tests/data/dflow_plugin_profiles",
@@ -140,10 +150,14 @@ def main():
         edits = [(k, g.format(p=prefix), v) for k, g, v in SHARED]
         if kind == "aflow":
             edits += AFLOW_ONLY
+            if not base.endswith("____custom"):
+                edits += AFLOW_STOCK_ONLY
 
         runs = [(key, [glob, val]) for key, glob, val in edits]
-        ckey, cpairs = COMPOUND[kind]
-        runs.append((ckey, [x for pair in cpairs for x in pair]))
+        compounds = [COMPOUND[kind]]
+        if base == "A-Flow____custom":
+            compounds.append(SWITCHES_OFF)
+        runs += [(key, [x for pair in pairs for x in pair]) for key, pairs in compounds]
 
         for key, argv in runs:
             res = subprocess.run(["tclsh", ORACLE, de1plus, src, profile, suffix] + argv,
@@ -154,13 +168,13 @@ def main():
                 failed += 1
                 continue
 
-            lines = []
-            for ln in res.stdout.strip().splitlines():
-                idx, f = parse_frame(ln)
-                lines.append("%s\t%s" % (idx, "\t".join(f.get(k, "") for k in FIELDS)))
+            brew, *rows = res.stdout.strip().splitlines()
+            frames = [parse_frame(ln) for ln in rows]
+            lines = ["%s\t%s" % (idx, "\t".join(f.get(k, "") for k in FIELDS)) for idx, f in frames]
             with open(os.path.join(OUT, "%s__%s.txt" % (base, key)), "w") as fh:
                 fh.write("# fields: idx\t" + "\t".join(FIELDS) + "\n")
                 fh.write("# edit: %s -> %s\n" % (key, " ".join(argv)))
+                fh.write("# %s\n" % brew)
                 fh.write("\n".join(lines) + "\n")
             written += 1
 

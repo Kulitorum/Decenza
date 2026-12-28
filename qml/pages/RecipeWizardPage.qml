@@ -278,11 +278,11 @@ T.Page {
         for (let i = 0; i < _bags.length; ++i)
             if (_bags[i].id === fBagId) bag = _bags[i]
         return RecipeContext.recipeYieldPreview({yieldMode: fYieldMode,
-            yieldValue: fYieldMode === "ratio" ? (parseFloat(ratioField.text) || 0) : (parseFloat(yieldField.text) || 0),
-            doseG: parseFloat(doseField.text) || 0}, bag, fProfileYieldG, resolveProfileObj() || {})
+            yieldValue: fYieldMode === "ratio" ? ValueText.typedNumber(ratioField.text) : ValueText.typedNumber(yieldField.text),
+            doseG: ValueText.typedNumber(doseField.text)}, bag, fProfileYieldG, resolveProfileObj() || {})
     }
     property string fVesselMode: "weight"
-    property int fVesselFlowRate: 40
+    property int fVesselFlowRate: 0
     property real fVesselTemperatureC: 0
     property string fWaterOrder: "after"
     property string _loadedWaterJson: ""
@@ -353,12 +353,12 @@ T.Page {
     property string fYieldMode: "none"
 
     function syncDerivedYieldFields() {
-        var d = parseFloat(doseField.text) || 0
+        var d = ValueText.typedNumber(doseField.text)
         if (fYieldMode === "ratio") {
-            let r = parseFloat(ratioField.text) || 0
+            let r = ValueText.typedNumber(ratioField.text)
             yieldField.text = (d > 0 && r > 0) ? (d * r).toFixed(1) : ""
         } else if (fYieldMode === "absolute") {
-            let y = parseFloat(yieldField.text) || 0
+            let y = ValueText.typedNumber(yieldField.text)
             ratioField.text = (d > 0 && y > 0) ? (y / d).toFixed(1) : ""
         } else {
             // Unanchored: both empty unless one gets typed into.
@@ -400,13 +400,13 @@ T.Page {
         bagId: fBagId,
         bag: fBagId > 0 ? { id: fBagId, beanBaseId: fBeanBaseId, roasterName: fRoaster, coffeeName: fCoffee }
                         : undefined,
-        doseG: parseFloat(doseField.text) || 0,
+        doseG: ValueText.typedNumber(doseField.text),
         yieldValue: fYieldMode === "ratio"
-            ? ((parseFloat(ratioField.text) || 0) > 0
-               ? Math.max(minimumRatio, Math.min(maximumRatio, parseFloat(ratioField.text))) : 0)
-            : (parseFloat(yieldField.text) || 0),
-        yieldMode: (fYieldMode === "ratio" && (parseFloat(ratioField.text) || 0) > 0) ? "ratio"
-                 : (fYieldMode === "absolute" && (parseFloat(yieldField.text) || 0) > 0) ? "absolute"
+            ? (ValueText.typedNumber(ratioField.text) > 0
+               ? Math.max(minimumRatio, Math.min(maximumRatio, ValueText.typedNumber(ratioField.text))) : 0)
+            : ValueText.typedNumber(yieldField.text),
+        yieldMode: (fYieldMode === "ratio" && ValueText.typedNumber(ratioField.text) > 0) ? "ratio"
+                 : (fYieldMode === "absolute" && ValueText.typedNumber(yieldField.text) > 0) ? "absolute"
                  : "none",
         tempOffsetC: isTeaDrink
             ? (fProfileTempC > 0
@@ -498,17 +498,17 @@ T.Page {
     // Collision qualifiers: ratio → "1:2.5", yield / dose → "40g" (".0" trimmed).
     function yieldQualifierText() {
         if (fYieldMode === "ratio") {
-            let r = parseFloat(ratioField.text) || 0
+            let r = ValueText.typedNumber(ratioField.text)
             return r > 0 ? "1:" + ValueText.oneDecimal(r) : ""
         }
         if (fYieldMode === "absolute") {
-            let y = parseFloat(yieldField.text) || 0
+            let y = ValueText.typedNumber(yieldField.text)
             return y > 0 ? ValueText.oneDecimal(y) + "g" : ""
         }
         return ""
     }
     function doseQualifierText() {
-        var d = parseFloat(doseField.text) || 0
+        var d = ValueText.typedNumber(doseField.text)
         return d > 0 ? ValueText.oneDecimal(d) + "g" : ""
     }
 
@@ -677,7 +677,7 @@ T.Page {
         _loadedWaterJson = json || ""
         _waterChoiceEdited = false; _loadedWaterHasDetails = false; _waterRemoved = false
         fHasWater = false; fVesselName = ""; fVesselVolume = 0
-        fVesselMode = "weight"; fVesselFlowRate = 40; fVesselTemperatureC = 0
+        fVesselMode = "weight"; fVesselFlowRate = 0; fVesselTemperatureC = 0
         fWaterOrder = "after"
         fWaterAmountMode = "fixed"; fWaterRatio = 2.5
         if (!json || json === "")
@@ -691,7 +691,7 @@ T.Page {
             fWaterAmountMode = w.amountMode ?? ""
             fWaterRatio = Number(w.waterToEspressoRatio ?? 2.5)
             fVesselMode = w.mode || "weight"
-            fVesselFlowRate = w.flowRate || 40
+            fVesselFlowRate = w.flowRate || 0
             fVesselTemperatureC = w.temperatureC || 0
             fWaterOrder = w.order === "before" ? "before" : "after"
         } catch (e) {
@@ -865,15 +865,15 @@ T.Page {
             profileJson: fProfileJson,
             bagId: fBagId,
             equipmentId: fEquipmentId,
-            doseG: parseFloat(doseField.text) || 0,
+            doseG: ValueText.typedNumber(doseField.text),
             // Ratio clamps to the host's min/max so the stored spec never
             // disagrees with what activation arms.
             yieldValue: fYieldMode === "ratio"
-                ? ((parseFloat(ratioField.text) || 0) > 0
-                   ? Math.max(minimumRatio, Math.min(maximumRatio, parseFloat(ratioField.text))) : 0)
-                : (parseFloat(yieldField.text) || 0),
-            yieldMode: (fYieldMode === "ratio" && (parseFloat(ratioField.text) || 0) > 0) ? "ratio"
-                     : (fYieldMode === "absolute" && (parseFloat(yieldField.text) || 0) > 0) ? "absolute"
+                ? (ValueText.typedNumber(ratioField.text) > 0
+                   ? Math.max(minimumRatio, Math.min(maximumRatio, ValueText.typedNumber(ratioField.text))) : 0)
+                : ValueText.typedNumber(yieldField.text),
+            yieldMode: (fYieldMode === "ratio" && ValueText.typedNumber(ratioField.text) > 0) ? "ratio"
+                     : (fYieldMode === "absolute" && ValueText.typedNumber(yieldField.text) > 0) ? "absolute"
                      : "none",
             // The offset IS the stored value (recipe-relative-temp-offset); 0 = the
             // profile's own temperature. Tea edits the absolute (fTeaTempC) and converts
@@ -1221,8 +1221,9 @@ T.Page {
     // BY VALUE, never a preset index: presets can be renamed, reordered or
     // deleted after save, and an index would silently point at another vessel.
     function recipeVesselSnapshot() {
-        const vessel = {name: fVesselName, vesselName: fVesselName, mode: fVesselMode,
-            flowRate: fVesselFlowRate, temperatureC: fVesselTemperatureC}
+        const vessel = {name: fVesselName, vesselName: fVesselName, mode: fVesselMode}
+        if (fVesselFlowRate > 0) vessel.flowRate = fVesselFlowRate
+        if (fVesselTemperatureC > 0) vessel.temperatureC = fVesselTemperatureC
         if (fWaterAmountMode !== "") vessel.amountMode = fWaterAmountMode
         if (fWaterAmountMode === "ratio") vessel.waterToEspressoRatio = fWaterRatio
         else vessel.volume = fVesselVolume
@@ -1249,9 +1250,7 @@ T.Page {
         fWaterAmountMode = preset.amountMode || "fixed"
         fWaterRatio = Number(preset.waterToEspressoRatio ?? 2.5)
         fVesselMode = preset.mode || "weight"
-        // `!== undefined`, not `|| 40`: a preset really set to 0 must survive
-        // (the same idiom as HotWaterPage).
-        fVesselFlowRate = preset.flowRate !== undefined ? preset.flowRate : 40
+        fVesselFlowRate = preset.flowRate || 0
         fVesselTemperatureC = preset.temperatureC ?? preset.temperature ?? 0
     }
 
@@ -1388,8 +1387,10 @@ T.Page {
     // offset. One value, not the per-frame "84 · 94°C" form, which would collide
     // with the details card's " · " joins. "" when unset or unresolvable.
     function summaryEffectiveTempStr() {
-        if (isHotWaterTea)
-            return fVesselTemperatureC > 0 ? Theme.formatTemperature(fVesselTemperatureC, 0) : ""
+        if (isHotWaterTea) {
+            const waterC = recipeVesselSnapshot().temperatureC || 0
+            return waterC > 0 ? Theme.formatTemperature(waterC, 0) : ""
+        }
         if (isTeaDrink)
             return fTeaTempC > 0 ? Theme.formatTemperature(fTeaTempC, 0) : ""
         if (fProfileTempC > 0)
@@ -1399,9 +1400,9 @@ T.Page {
 
     function summaryDetailsValue() {
         var parts = []
-        var dose = parseFloat(doseField.text) || 0
-        var yieldG = parseFloat(yieldField.text) || 0
-        var ratioV = parseFloat(ratioField.text) || 0
+        var dose = ValueText.typedNumber(doseField.text)
+        var yieldG = ValueText.typedNumber(yieldField.text)
+        var ratioV = ValueText.typedNumber(ratioField.text)
         if (isHotWaterTea) {
             if (fWaterAmountMode === "ratio") parts.push(vesselTileMeta(recipeVesselSnapshot()))
             else if (fVesselVolume > 0)
@@ -1714,10 +1715,10 @@ T.Page {
             if (fBagBlob !== "") {
                 try { _teaBrewing = JSON.parse(fBagBlob) } catch (e) { _teaBrewing = ({}); WebDebugLogger.warn("Recipes", "RecipeWizardPage", ["RecipeWizard: bad bag blob JSON:", e].map(String).join(" ")) }
             }
-            let stated = parseFloat(_teaBrewing.brewTempC) || 0
+            let stated = ValueText.typedNumber(_teaBrewing.brewTempC)
             let typeMatched = fProfileTitle !== ""
                 && ProfileService.teaProfileMatchesType(fProfileTitle, String(_teaBrewing.teaType || ""))
-            if (fTeaTempC <= 0 && (stated > 0 || parseFloat(_teaBrewing.leafGramsPer100Ml) > 0))
+            if (fTeaTempC <= 0 && (stated > 0 || ValueText.typedNumber(_teaBrewing.leafGramsPer100Ml) > 0))
                 _numbersSource = "teabag"
             if (fTeaTempC <= 0) {
                 // Vendor temp applies verbatim for hot-water tea, and for portafilter
@@ -1733,9 +1734,9 @@ T.Page {
                     fTeaTempC = ProfileService.defaultTeaTempC(String(_teaBrewing.teaType || ""))
             }
             // Leaf dose from the bag's ratio × the target volume.
-            let ratio = parseFloat(_teaBrewing.leafGramsPer100Ml) || 0
+            let ratio = ValueText.typedNumber(_teaBrewing.leafGramsPer100Ml)
             if (doseField.text === "" && ratio > 0) {
-                let volumeMl = isHotWaterTea ? fVesselVolume : (parseFloat(yieldField.text) || 0)
+                let volumeMl = isHotWaterTea ? fVesselVolume : ValueText.typedNumber(yieldField.text)
                 if (volumeMl > 0)
                     doseField.text = (ratio * volumeMl / 100).toFixed(1)
             }
@@ -2863,7 +2864,7 @@ T.Page {
                                     dim: wizardPage.fYieldMode === "ratio"
                                     onEdited: function(newText) {
                                         wizardPage._detailsUserEdited = true
-                                        wizardPage.fYieldMode = (parseFloat(newText) || 0) > 0 ? "absolute" : "none"
+                                        wizardPage.fYieldMode = ValueText.typedNumber(newText) > 0 ? "absolute" : "none"
                                         if (wizardPage.fYieldMode === "none")
                                             ratioField.text = ""
                                         wizardPage.syncDerivedYieldFields()
@@ -2879,7 +2880,7 @@ T.Page {
                                     // The typed-value API the rest of the page uses
                                     // (syncDerivedYieldFields, save map, applyRecipeMap).
                                     property string text: ""
-                                    readonly property double _r: parseFloat(text) || 0
+                                    readonly property double _r: ValueText.typedNumber(text)
                                     Layout.preferredWidth: Theme.scaled(120)
                                     // Load-bearing: the tap control is a bare Rectangle
                                     // (implicitWidth 0), so a crowded row would shrink it to
@@ -2993,9 +2994,9 @@ T.Page {
                                         readonly property real displayDelta: Theme.cDeltaToDisplay(wizardPage.fTempDeltaC)
                                         value: displayDelta
                                         from: wizardPage.fProfileTempC > 0
-                                            ? Theme.cDeltaToDisplay(70 - wizardPage.fProfileTempC) : -10
+                                            ? Theme.cDeltaToDisplay(TemperatureDisplay.minBrewC - wizardPage.fProfileTempC) : -10
                                         to: wizardPage.fProfileTempC > 0
-                                            ? Theme.cDeltaToDisplay(100 - wizardPage.fProfileTempC) : 10
+                                            ? Theme.cDeltaToDisplay(TemperatureDisplay.maxBrewC - wizardPage.fProfileTempC) : 10
                                         stepSize: 1
                                         decimals: 0
                                         suffix: "°"
@@ -3022,7 +3023,7 @@ T.Page {
                                     label: TranslationManager.translate("recipes.wizard.teaTemp", "Temp (°C)")
                                     text: wizardPage.fTeaTempC > 0 ? String(Math.round(wizardPage.fTeaTempC)) : ""
                                     onEdited: function(newText) {
-                                        wizardPage.fTeaTempC = parseFloat(newText) || 0
+                                        wizardPage.fTeaTempC = Math.min(ValueText.typedNumber(newText), TemperatureDisplay.maxBrewC)
                                         wizardPage._detailsUserEdited = true
                                     }
                                 }
@@ -3804,7 +3805,7 @@ T.Page {
     RatioPresetDialog {
         id: wizardRatioPicker
         pickOnly: true
-        compareRatio: parseFloat(ratioField.text) || 0
+        compareRatio: ValueText.typedNumber(ratioField.text)
         onRatioPicked: function(r) {
             ratioField.text = Number(r).toFixed(1)
             wizardPage.fYieldMode = "ratio"

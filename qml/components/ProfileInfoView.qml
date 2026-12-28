@@ -27,7 +27,7 @@ ScrollView {
         if (!loadedProfile) return null
         const shown = Object.assign({}, loadedProfile)
         if (brewTemperatureC > 0) {
-            // Every step moves by the same amount, as ProfileManager::framesShiftedToTemperature
+            // Every step moves by the same amount, as Profile::shiftTemperatureTo
             // does for the machine.
             const delta = brewTemperatureC - (loadedProfile.espresso_temperature || 0)
             shown.espresso_temperature = brewTemperatureC

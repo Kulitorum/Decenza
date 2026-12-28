@@ -1672,8 +1672,8 @@ T.Page {
                             SettingsSearch.title: TranslationManager.translate("steam.label.temperature.accessible", "Steam Temperature")
                             SettingsSearch.keywords: ["steam", "temperature", "pitcher"]
                             Layout.preferredWidth: Theme.scaled(180)
-                            from: Theme.cToDisplay(120)
-                            to: Theme.cToDisplay(170)
+                            from: Theme.cToDisplay(TemperatureDisplay.minSteamC)
+                            to: Theme.cToDisplay(TemperatureDisplay.maxSteamC)
                             stepSize: 1
                             decimals: 0
                             suffix: Theme.tempUnitSuffix()

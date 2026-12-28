@@ -122,7 +122,11 @@ private slots:
     void recipeEquipmentChangeRefreshesGrindDefault();
     void recipeDraftKeepsOptionalBlocksAndClonesSavedSettings();
     void recipeWaterPreviewPassesSelectedProfileRecommendation();
-    void brewDialogOwnSaveRebasesOnlyAcknowledgedFields();
+    void brewDialogAdoptsItsOwnSaveAndKeepsTheDraft();
+    void stepEditorExitStartsFromAUsableValue();
+    void frameListEditsKeepTypedTextOnItsFrame();
+    void profileTemperatureMovesEveryStepTogether();
+    void typedNumbersAcceptADecimalComma();
     void hotWaterAndFlushInputsStayBoundToSharedDrafts();
     void grindDialInUsesOneCombinedPreferenceRequest();
     void profileEditorsRetainDraftsAcrossActivation();
@@ -168,7 +172,9 @@ const auto kWaterVesselDialog = QStringLiteral("/qml/components/WaterVesselDialo
 const auto kRecipeWizard = QStringLiteral("/qml/pages/RecipeWizardPage.qml");
 const auto kSharedPresetDraft = QStringLiteral("/qml/components/SharedPresetDraft.qml");
 const auto kBrewDialog = QStringLiteral("/qml/components/BrewDialog.qml");
+const auto kProfileEditorPage = QStringLiteral("/qml/pages/ProfileEditorPage.qml");
 const auto kStorageQueries  = QStringLiteral("/src/history/shothistorystorage_queries.cpp");
+const auto kMachineControlSource = QStringLiteral("/src/remote/machinecontrolservicesource.cpp");
 const auto kSleepEditor     = QStringLiteral("/qml/components/layout/SleepEditorPopup.qml");
 const auto kLibraryItemCard = QStringLiteral("/qml/components/library/LibraryItemCard.qml");
 const auto kAppShell        = QStringLiteral("/qml/AppShell.qml");
@@ -445,6 +451,19 @@ void TestCustomWidgetHtml::everyCatalogActionHasADispatchArm()
              qPrintable(QStringLiteral("catalog actions that reach no handler — they would be "
                                        "offered in an editor and do nothing when tapped: ")
                         + dead.join(QStringLiteral("; "))));
+
+    // Retired from the picker, but saved layouts still carry it.
+    QCOMPARE(setup.call({ QStringLiteral("navigate:dflowEditor") }).toString(),
+             setup.call({ QStringLiteral("navigate:profileEditor") }).toString());
+
+    eng.globalObject().setProperty(QStringLiteral("table"), eng.toScriptValue(SettingsNetwork::layoutActionLabels()));
+    const QJSValue labels = eng.evaluate(QStringLiteral(R"JS(
+        LayoutService = {layoutActionLabels: () => table};
+        TranslationManager = {translate: (key, fallback) => fallback.trim()};
+        %1
+        [shortLabel("navigate:profileEditor"), shortLabel("command:loadProfile:a.json"), shortLabel("")].join()
+    )JS").arg(liftFunction(src, QStringLiteral("function shortLabel("))));
+    QCOMPARE(labels.toString(), QStringLiteral("Profile Editor,Load Profile,"));
 }
 
 // The hop after the dispatch arm: the shared and platform shells' Connections on AppShell. A handler whose
@@ -1333,7 +1352,7 @@ void TestCustomWidgetHtml::vesselEditorKeepsSubmittedValuesAndFixedOnlyContexts(
             capturedPreset: {volume: 200, mode: "weight"}, capturedName: "Cup", capturedRevision: 4,
             preview: {valid: true, amountG: 108}, emitted: null,
             saved: function(value) {this.emitted = value;}, close: function() {}, open: function() {}};
-        var writer = {pending: false, selectedIndex: 0, presets: [{}], savedPresetResult: {index: 0, preset: {}},
+        var writer = {pending: false, selectedIndex: 0, selectedPreset: {flowRate: 31}, savedPresetResult: {index: 0, preset: {}},
             presetAt: function(index) {return index < 0 ? {} : {name: "Cup", volume: 200, mode: "weight"};},
             submit: function(op, fields) {this.operation = op; this.fields = fields; this.pending = true;}};
         %1
@@ -1363,7 +1382,7 @@ void TestCustomWidgetHtml::vesselEditorKeepsSubmittedValuesAndFixedOnlyContexts(
             && fixed.waterToEspressoRatio === undefined;
         openFor({}, -1);
         frozen && selectedCommit && unselectedUpdate && fixedOnly
-            && root.amountMode === "fixed" && root.fixedAmount === 100;
+            && root.amountMode === "fixed" && root.fixedAmount === 100 && root.flowRate === 31;
     )JS").arg(methods, completed));
     QVERIFY2(!result.isError(), qPrintable(result.toString()));
     QVERIFY(result.toBool());
@@ -1411,6 +1430,9 @@ void TestCustomWidgetHtml::recipeWaterEditorPreservesLegacyValuesAndConvertsTea(
         var tile = vesselTileModel()[0];
         var legacy = water.volume === 200 && water.temperatureC === 85 && water.mode === "volume"
             && tile.volume === 200 && tile.temperature === 85;
+        applyHotWaterJson('{"hasWater":true,"vesselName":"Cup","amountMode":"fixed","volume":100}');
+        water = JSON.parse(buildHotWaterJson());
+        legacy = legacy && water.temperatureC === undefined && water.flowRate === undefined;
         fWaterAmountMode = "ratio";
         fVesselTemperatureC = 85;
         selectDrinkType("tea_hotwater");
@@ -1616,6 +1638,9 @@ void TestCustomWidgetHtml::recipeWaterPreviewPassesSelectedProfileRecommendation
     const auto resolve = liftFunction(source, QStringLiteral("function resolveProfileObj("));
     QVERIFY(!resolve.isEmpty());
     QJSEngine engine;
+    engine.evaluate(liftFunction(readSource(QStringLiteral("/qml/components/ValueText.js")),
+                                 QStringLiteral("function typedNumber("))
+                    + QStringLiteral("\nvar ValueText = {typedNumber: typedNumber};"));
     const auto result = engine.evaluate(QStringLiteral(R"JS(
         var fProfileTitle = "Selected profile", fProfileYieldG = 0;
         var fProfileJson = '{"has_recommended_dose":true,"recommended_dose":19}';
@@ -2056,171 +2081,293 @@ void TestCustomWidgetHtml::sharedMediaImportRunsShippingAdmissionCancelAndComple
     QCOMPARE(result.property(QStringLiteral("released")).property(0).toString(), QStringLiteral("opaque-complete-lease"));
 }
 
-void TestCustomWidgetHtml::brewDialogOwnSaveRebasesOnlyAcknowledgedFields()
+void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
 {
     const QString src = readSource(SrcPath::kBrewDialog);
     QVERIFY2(!src.isEmpty(), "could not read BrewDialog.qml");
+    // Missing from the host's reply, it would read as the same bean every time.
+    QVERIFY(readSource(SrcPath::kMachineControlSource).contains(QStringLiteral("\"beanReplacements\"")));
     QString methods;
-    for (const QString& name : {QStringLiteral("function canRebaseSnapshot("),
-                                QStringLiteral("function updateFromBrewSnapshot(")}) {
+    for (const QString& name : {QStringLiteral("function seedFromSnapshot("),
+                                QStringLiteral("function showValues("),
+                                QStringLiteral("function showYield("),
+                                QStringLiteral("function loadProfileByTitle("),
+                                QStringLiteral("function draftSnapshot("),
+                                QStringLiteral("function reseedKeepingTyped("),
+                                QStringLiteral("function adoptBag("),
+                                QStringLiteral("function adoptProfile("),
+                                QStringLiteral("function adoptPackage("),
+                                QStringLiteral("function persistTemperature("),
+                                QStringLiteral("function persistYieldAnchor("),
+                                QStringLiteral("function trackSave("),
+                                QStringLiteral("function showSaveError("),
+                                QStringLiteral("function showStaleError("),
+                                QStringLiteral("function onPreferencesChanged("),
+                                QStringLiteral("function onCompleted(requestId, operation, success, message, result)")}) {
         const QString function = liftFunction(src, name);
         QVERIFY2(!function.isEmpty(), qPrintable(name + " missing from BrewDialog.qml"));
         methods += function + QLatin1Char('\n');
     }
+    const QString profileEdited = liftHandler(src, QStringLiteral("id: profileInput"),
+                                              QStringLiteral("onTextEdited:"), QStringLiteral("profileEdited"));
+    QVERIFY(!profileEdited.isEmpty());
+    methods += profileEdited;
 
     QJSEngine engine;
-    const QString harness = QString::fromUtf8(R"JS(
-        var TranslationManager = { translate: function(key, fallback) { return fallback; } };
-        var previous = {
-            revision: "old",
-            activeBagId: 4,
-            activeBagYieldValue: 100,
-            activeBagYieldMode: "absolute",
-            activeRecipeId: 7,
-            doseG: 18,
-            grindSetting: "3.2",
-            profileTargetWeightG: 36,
-            profileTemperatureC: 92,
-            yieldMode: "none",
-            yieldValue: 0,
-            hasTemperatureOverride: true,
-            temperatureC: 90,
-            brewDialog: {
-                activeBaselineYieldValue: 36,
-                activeBaselineYieldMode: "absolute",
-                activeBaselineTemperatureC: 90,
-                activeBaselineYieldSource: "recipe",
-                yieldPersistTarget: "recipe",
-                activeRecipe: {name: "Cappuccino", yieldValue: 36,
-                               yieldMode: "absolute"}
+    const QJSValue result = engine.evaluate(QString::fromUtf8(R"JS(
+        var TranslationManager = { translate: function(key, fallback) { return key; } };
+        var SteamService = {state: {controlContextId: "context"}};
+        var RecipeContext = {ready: true, preferences: {dyeBeanWeight: 18.0}};
+        var sent = [];
+        var loads = [];
+        var ProfileService = {
+            findProfileByTitle: function(title) { return title.toLowerCase(); },
+            loadProfile: function(filename) { loads.push(filename); return "load-" + loads.length; }
+        };
+        var MachineControlService = {
+            saveBrewYield: function(revision, mode, value, context) {
+                sent.push([revision, mode, value, context]);
+                return "save-" + sent.length;
+            },
+            saveBrewTemperature: function(revision, temperatureC, context) {
+                sent.push([revision, temperatureC, context]);
+                return "save-" + sent.length;
             }
         };
+        function setup(revision, recipeId) {
+            return {revision: revision, activeRecipeId: recipeId, activeBagId: 4,
+                    brewDialog: {yieldPersistTarget: "recipe"}};
+        }
         var root = {
-            brewSnapshot: previous,
-            brewDialogSnapshot: previous.brewDialog,
-            brewRevision: previous.revision,
-            staleBrewSettings: true,
-            _openedBagId: 4,
-            doseValue: 19.5,
-            targetValue: 155,
-            ratio: 2.4,
-            anchorMode: "absolute",
-            yieldPersistTarget: "bag",
-            recipeErrorText: "old error",
-            showRecipeError: function(message) { this.recipeErrorText = message; }
+            visible: true, canWriteBrew: true, staleBrewSettings: false, recipeActive: true,
+            brewSnapshot: setup("opened", 7), brewDialogSnapshot: {}, brewRevision: "opened",
+            yieldPersistTarget: "recipe", anchorMode: "ratio", ratio: 2.5, targetValue: 45,
+            get anchorValue() { return this.anchorMode === "ratio" ? this.ratio : this.targetValue; },
+            profileTargetWeight: 36,
+            doseValue: 18.0, temperatureValue: 91, _observedBeanWeight: 18.0,
+            _saveRequestId: "", _saveTarget: "", _snapshotRequestId: "", _applyRequestId: "",
+            _adoptSnapshot: null, error: "", grindSetting: "", grindRpm: 0, profileTemperature: 84,
+            currentProfile: {}, activeRecipe: {}, selectedProfileTitle: "", selectedRecipeName: "",
+            preferences: {dyeBeanWeight: 18.0}, _openedDraft: {},
+            hostWritePending: false, _profileLoadRequests: {}, _lastDialogLoadedProfileFilename: "",
+            showRecipeError: function(message) { this.error = message; },
+            clearRecipeError: function() { this.error = ""; }
         };
-        // Match QML's unqualified property lookup on the enclosing object.
+        var log = [];
         with (root) {
             %1
-            root.canRebaseSnapshot = canRebaseSnapshot;
-            root.updateFromBrewSnapshot = updateFromBrewSnapshot;
-        }
-        (function() {
-            var ownWrite = JSON.parse(JSON.stringify(previous));
-            ownWrite.revision = "own-write";
-            ownWrite.yieldMode = "absolute";
-            ownWrite.yieldValue = 155;
-            ownWrite.brewDialog.activeRecipe.yieldValue = 155;
-            ownWrite.brewDialog.activeBaselineYieldValue = 155;
-            root.updateFromBrewSnapshot(ownWrite, false, "recipe-yield",
-                                        {yieldValue: 155, yieldMode: "absolute"});
-            var rebased = !root.staleBrewSettings && root.brewRevision === "own-write"
-                          && root.doseValue === 19.5 && root.targetValue === 155;
+            root.reseedKeepingTyped = reseedKeepingTyped;
+            root.showSaveError = showSaveError;
+            root.showStaleError = showStaleError;
+            root.trackSave = trackSave;
 
-            var concurrentWrite = JSON.parse(JSON.stringify(ownWrite));
-            concurrentWrite.revision = "other-write";
-            concurrentWrite.grindSetting = "4.1";
-            root.updateFromBrewSnapshot(concurrentWrite, false, "recipe-yield",
-                                        {yieldValue: 155, yieldMode: "absolute"});
-            var unrelatedYieldWriteRejected = root.staleBrewSettings
-                                               && root.brewRevision === "own-write";
+            // Two saves in one opening: the second goes out on the first one's revision,
+            // and neither touches what the user has dialed.
+            persistYieldAnchor();
+            onCompleted("save-1", "", true, "", {snapshot: setup("first", 7)});
+            root.ratio = 3;
+            persistYieldAnchor();
+            onCompleted("save-2", "", true, "", {snapshot: setup("second", 7)});
+            log.push([root.brewRevision, root.staleBrewSettings, root.error, root.ratio, root.temperatureValue]);
 
-            var temperaturePrevious = JSON.parse(JSON.stringify(ownWrite));
-            temperaturePrevious.revision = "before-temp";
-            root.brewSnapshot = temperaturePrevious;
-            root.brewRevision = "before-temp";
-            root.staleBrewSettings = true;
-            var ownTemperatureWrite = JSON.parse(JSON.stringify(temperaturePrevious));
-            ownTemperatureWrite.revision = "own-temp-write";
-            ownTemperatureWrite.hasTemperatureOverride = true;
-            ownTemperatureWrite.temperatureC = 94;
-            ownTemperatureWrite.brewDialog.activeBaselineTemperatureC = 94;
-            root.updateFromBrewSnapshot(ownTemperatureWrite, false,
-                                        "recipe-temperature", {tempOffsetC: 2});
-            var rebasedTemperature = !root.staleBrewSettings
-                && root.brewRevision === "own-temp-write"
-                && root.doseValue === 19.5 && root.targetValue === 155;
+            // #2463: a capture moves the dose and nothing else.
+            RecipeContext.preferences.dyeBeanWeight = 18.4;
+            onPreferencesChanged();
+            log.push([root.doseValue, root.brewRevision, root.staleBrewSettings]);
 
-            var concurrentTemperatureWrite = JSON.parse(JSON.stringify(ownTemperatureWrite));
-            concurrentTemperatureWrite.revision = "other-temp-write";
-            concurrentTemperatureWrite.doseG = 19;
-            root.updateFromBrewSnapshot(concurrentTemperatureWrite, false,
-                                        "recipe-temperature", {tempOffsetC: 2});
-            var rejectedTemperature = root.staleBrewSettings
-                                      && root.brewRevision === "own-temp-write"
-                                      && root.doseValue === 19.5;
+            // A web client's preferences read empty while it reconnects.
+            RecipeContext.ready = false;
+            RecipeContext.preferences = {};
+            onPreferencesChanged();
+            RecipeContext.ready = true;
+            RecipeContext.preferences = {dyeBeanWeight: 18.4};
+            root.doseValue = 19.5;
+            onPreferencesChanged();
+            log.push([root.doseValue]);
+            root.doseValue = 18.4;
 
-            // #2463: a dose captured while the dialog is open.
-            root.brewSnapshot = ownTemperatureWrite;
-            root.brewRevision = "own-temp-write";
+            // The field re-emits its text on blur: not a pick, even when another device has
+            // since loaded a different profile. Nor is the loaded profile loaded again.
+            root.loadProfileByTitle = loadProfileByTitle;
+            root.getProfileSuggestions = function() { return ["Londinium", "Gagne"]; };
+            root.selectedProfileTitle = "Londinium";
+            root.currentProfile = {title: "Rao"};
+            profileEdited("Londinium");
+            root.currentProfile = {title: "Londinium"};
+            loadProfileByTitle("Londinium");
+            profileEdited("Gagne");
+            root.hostWritePending = true;
+            loadProfileByTitle("Gagne");
+            log.push([loads]);
+            root.hostWritePending = false;
+            root.currentProfile = {};
+
+            // Failing to save is not a conflict, and the dialog stays usable.
+            persistYieldAnchor();
+            onCompleted("save-3", "", false, "", {status: "busy"});
+            log.push([root.staleBrewSettings, root.error]);
+
+            // The host saw a change from elsewhere: the draft stays for review.
+            persistYieldAnchor();
+            onCompleted("save-4", "", false, "", {status: "conflict"});
+            log.push([root.staleBrewSettings, root.error, root.ratio, root.brewRevision]);
             root.staleBrewSettings = false;
-            var captured = JSON.parse(JSON.stringify(ownTemperatureWrite));
-            captured.revision = "captured-dose";
-            captured.doseG = 18.4;
-            captured.activeRecipeDoseG = 18.4;
-            captured.doseLadderResolved = true;
-            root.updateFromBrewSnapshot(captured, false, "dose", {doseG: 18.4});
-            var rebasedDose = !root.staleBrewSettings && root.brewRevision === "captured-dose";
 
-            var doseAndGrind = JSON.parse(JSON.stringify(captured));
-            doseAndGrind.revision = "dose-and-grind";
-            doseAndGrind.doseG = 18.6;
-            doseAndGrind.grindSetting = "5.0";
-            root.updateFromBrewSnapshot(doseAndGrind, false, "dose", {doseG: 18.6});
-            return {
-                rebasedDose: rebasedDose,
-                doseWithOtherChangeRejected: root.staleBrewSettings
-                                             && root.brewRevision === "captured-dose",
-                rebasedOwnWrite: rebased,
-                unrelatedWriteRejected: unrelatedYieldWriteRejected
-                                         && root.doseValue === 19.5,
-                unrelatedWriteError: root.recipeErrorText.length > 0,
-                rebasedTemperatureWrite: rebasedTemperature,
-                unrelatedTemperatureWriteRejected: rejectedTemperature
-            };
-        })()
-    )JS").arg(methods);
-    const QJSValue result = engine.evaluate(harness);
+            // Another profile brings its temperature; a ratio survives its beverage group.
+            root._snapshotRequestId = "snapshot-1";
+            root._adoptSnapshot = function(snapshot) { adoptProfile(snapshot, true); };
+            onCompleted("snapshot-1", "", true, "", {snapshot: setup("third", 7)});
+            log.push([root.brewRevision, root.ratio, root.temperatureValue, root._adoptSnapshot]);
+            adoptProfile(setup("third", 7), false);
+            log.push([root.anchorMode, root.targetValue]);
+            root.temperatureValue = 88;
+
+            // The save landed, but the recipe it was for is no longer the active one.
+            persistTemperature();
+            onCompleted("save-5", "", true, "", {snapshot: setup("fourth", 9)});
+            log.push([root.brewRevision, root.staleBrewSettings, root.error]);
+
+            // Each pick brings its own values. Of the rest, a typed one stays and an untyped one
+            // follows the live setup, which another device may have changed meanwhile.
+            function live(id, values) {
+                return Object.assign(setup("live-" + id, -1), {activeBagId: 4, beanReplacements: "1", doseG: 18,
+                    temperatureC: 0, hasTemperatureOverride: false, grindSetting: "12", grindRpm: 1200}, values);
+            }
+            function pick(adopt, snapshot) {
+                adopt(snapshot);
+                log.push([snapshot.revision, root.doseValue, root.temperatureValue, root.grindSetting,
+                          root.grindRpm, root.anchorMode, root.anchorValue, root.staleBrewSettings]);
+            }
+            root.yieldPersistTarget = "bag";
+            seedFromSnapshot(live(0, {}));
+            root.grindSetting = "9";
+            root.temperatureValue = 88;
+            pick(adoptBag, live(1, {activeBagId: 5, doseG: 19, grindRpm: 900}));
+            pick(adoptBag, live(2, {activeBagId: 6, doseG: 20, beanReplacements: "2"}));
+
+            seedFromSnapshot(live(3, {}));
+            pick(adoptBag, live(4, {activeBagId: 5, grindSetting: "10", hasTemperatureOverride: true, temperatureC: 90}));
+
+            // Typed is judged against the last pick, not against what the dialog opened with.
+            root.profileTemperature = 80;
+            pick(snapshot => adoptProfile(snapshot, false), live(5, {activeBagId: 5, grindSetting: "15"}));
+            root.temperatureValue = 90;
+            root.anchorMode = "absolute";
+            root.targetValue = 40;
+            pick(adoptPackage, live(6, {activeBagId: 5, grindSetting: "16", doseG: 19}));
+
+            // The bag on screen is no longer the active one.
+            pick(adoptPackage, live(7, {activeBagId: 8}));
+        }
+        JSON.stringify({sent: sent, log: log});
+    )JS").arg(methods));
     QVERIFY2(!result.isError(), qPrintable(result.toString()));
-    QVERIFY(result.property(QStringLiteral("rebasedOwnWrite")).toBool());
-    QVERIFY(result.property(QStringLiteral("unrelatedWriteRejected")).toBool());
-    QVERIFY(result.property(QStringLiteral("unrelatedWriteError")).toBool());
-    QVERIFY(result.property(QStringLiteral("rebasedTemperatureWrite")).toBool());
-    QVERIFY(result.property(QStringLiteral("unrelatedTemperatureWriteRejected")).toBool());
-    QVERIFY(result.property(QStringLiteral("rebasedDose")).toBool());
-    QVERIFY(result.property(QStringLiteral("doseWithOtherChangeRejected")).toBool());
+    QCOMPARE(result.toString(), QStringLiteral(
+        R"({"sent":[["opened","ratio",2.5,"context"],["first","ratio",3,"context"],)"
+        R"(["second","ratio",3,"context"],["second","ratio",3,"context"],["third",88,"context"]],)"
+        R"("log":[["second",false,"",3,91],[18.4,"second",false],[19.5],[["gagne"]],)"
+        R"([false,"brewDialog.recipeUpdateBusy"],[true,"brewDialog.staleBrewSettings",3,"second"],)"
+        R"(["third",3,84,null],["none",36],["fourth",true,"brewDialog.staleBrewSettings"],)"
+        R"(["live-1",19,88,"9",900,"none",36,false],["live-2",20,84,"9",1200,"none",36,false],)"
+        R"(["live-4",18,90,"10",1200,"none",36,false],["live-5",18,80,"15",1200,"none",36,false],)"
+        R"(["live-6",19,90,"16",1200,"absolute",40,false],["live-7",18,90,"12",1200,"absolute",40,true]]})"));
+}
 
-    // The handler that starts a dose rebase, and leaves an open-time seed alone.
-    const QString onPreferences = liftFunction(src, QStringLiteral("function onPreferencesChanged("));
-    QVERIFY2(!onPreferences.isEmpty(), "onPreferencesChanged missing from BrewDialog.qml");
-    QJSEngine triggerEngine;
-    const QJSValue trigger = triggerEngine.evaluate(QString::fromUtf8(R"JS(
-        var requests = [];
-        var RecipeContext = {preferences: {dyeBeanWeight: 18.4}};
-        var root = {visible: true, _observedBeanWeight: 18.0, doseValue: 18.0,
-                    _snapshotRequestId: "", staleBrewSettings: false,
-                    requestBrewSnapshot: function(seed, kind, expected) {
-                        requests.push([seed, kind, expected.doseG]);
-                    }};
-        %1
-        onPreferencesChanged();
-        root._snapshotRequestId = "seed";
-        RecipeContext.preferences.dyeBeanWeight = 18.6;
-        onPreferencesChanged();
-        JSON.stringify({requests: requests, dose: root.doseValue});
-    )JS").arg(onPreferences));
-    QVERIFY2(!trigger.isError(), qPrintable(trigger.toString()));
-    QCOMPARE(trigger.toString(), QStringLiteral(R"({"requests":[[false,"dose",18.4]],"dose":18.6})"));
+// A step loaded without an exit condition has no type and zero values.
+void TestCustomWidgetHtml::stepEditorExitStartsFromAUsableValue()
+{
+    const QString page = readSource(SrcPath::kProfileEditorPage);
+    const QString setExit = liftFunction(page, QStringLiteral("function setExit("));
+    QVERIFY(!setExit.isEmpty());
+    // Qt drops a write made through the page's `step`: the typed frame name was lost this way.
+    QVERIFY(!page.contains(QRegularExpression(QStringLiteral(R"(stepEditorScroll\.step\.\w+ =[^=])"))));
+    QJSEngine engine;
+    const QJSValue result = engine.evaluate(setExit + QStringLiteral(R"JS(
+        ;JSON.stringify([["pressure_over", 0], ["pressure_over", 2.5], ["flow_over", 0], ["flow_under", 0]]
+            .map(function(row) {
+                var step = {exit_if: false, exit_type: ""};
+                step["exit_" + row[0]] = row[1];
+                setExit(step, row[0]);
+                return [step.exit_if, step.exit_type, step["exit_" + row[0]]];
+            }));
+    )JS"));
+    QVERIFY2(!result.isError(), qPrintable(result.toString()));
+    QCOMPARE(result.toString(), QStringLiteral(
+        R"([[true,"pressure_over",4],[true,"pressure_over",2.5],[true,"flow_over",6],[true,"flow_under",0]])"));
+}
+
+// A phone's keyboard holds the last typed word until Keyboard.commit().
+void TestCustomWidgetHtml::frameListEditsKeepTypedTextOnItsFrame()
+{
+    const QString page = readSource(SrcPath::kProfileEditorPage);
+    QString functions;
+    for (const char* name : {"changeSteps", "duplicateStep", "deleteStep", "moveStep"}) {
+        const QString function = liftFunction(page, QStringLiteral("function %1(").arg(QLatin1String(name)));
+        QVERIFY2(!function.isEmpty(), name);
+        functions += function + QLatin1Char('\n');
+    }
+    QJSEngine engine;
+    const auto result = engine.evaluate(functions + QStringLiteral(R"JS(
+        var typed, selectedStepIndex, profile;
+        var Keyboard = {commit: () => { if (typed) profile.steps[selectedStepIndex].name = typed; typed = ""; }};
+        var editorSession = {uploadProfile: () => Keyboard.commit()};
+        var AccessibilityManager = {enabled: false};
+        var TranslationManager = {translate: (key, fallback) => fallback};
+        function run(index, edit) {
+            typed = "typed";
+            selectedStepIndex = index;
+            profile = {steps: [{name: "A"}, {name: "B"}, {name: "C"}]};
+            edit();
+            return profile.steps.map(step => step.name).join() + " " + selectedStepIndex;
+        }
+        [run(1, () => moveStep(1)), run(1, () => moveStep(-1)), run(1, duplicateStep),
+         run(1, deleteStep), run(2, deleteStep)].join("; ");
+    )JS"));
+    QVERIFY2(!result.isError(), qPrintable(result.toString()));
+    QCOMPARE(result.toString(), QStringLiteral(
+        "A,C,typed 2; typed,A,C 0; A,typed,typed (copy),C 2; A,C 1; A,B 1"));
+}
+
+void TestCustomWidgetHtml::profileTemperatureMovesEveryStepTogether()
+{
+    const QString page = readSource(QStringLiteral("/qml/pages/SimpleProfileEditorPage.qml"));
+    QString functions;
+    for (const char* name : {"stepTemp", "updateProfileTemp", "setTempSteps"}) {
+        const QString function = liftFunction(page, QStringLiteral("function %1(").arg(QLatin1String(name)));
+        QVERIFY2(!function.isEmpty(), name);
+        functions += function + QLatin1Char('\n');
+    }
+    QJSEngine engine;
+    const auto result = engine.evaluate(functions + QStringLiteral(R"JS(
+        // Start was just changed from 90; the loaded pourTemperature is not kept in step with it.
+        var params = {pourTemperature: 90, tempStart: 95, tempPreinfuse: 90, tempHold: 90, tempDecline: 88,
+                      tempStepsEnabled: true};
+        function val(v, fallback) { return v ?? fallback; }
+        function setParams(p) { params = p; }
+        function shown() {
+            return [params.tempStart, params.tempPreinfuse, params.tempHold, params.tempDecline,
+                    params.tempStepsEnabled].join();
+        }
+        updateProfileTemp(96);
+        var moved = shown();
+        setTempSteps(false);
+        [moved, shown()].join("; ");
+    )JS"));
+    QVERIFY2(!result.isError(), qPrintable(result.toString()));
+    QCOMPARE(result.toString(), QStringLiteral("96,91,91,89,true; 96,96,96,96,false"));
+}
+
+void TestCustomWidgetHtml::typedNumbersAcceptADecimalComma()
+{
+    QJSEngine engine;
+    const auto result = engine.evaluate(
+        liftFunction(readSource(QStringLiteral("/qml/components/ValueText.js")), QStringLiteral("function typedNumber("))
+        + QStringLiteral("; ['18,5', '18.5', '', '-2', undefined].map(typedNumber).join()"));
+    QCOMPARE(result.toString(), QStringLiteral("18.5,18.5,0,0,0"));
+    // The recipe and bag forms read every number field through it.
+    static const QRegularExpression bare(QStringLiteral(R"(parseFloat\((\w+Field\.text|newText|text|f[A-Z]\w+|_teaBrewing\.\w+)\))"));
+    for (const char* form : {"/qml/pages/RecipeWizardPage.qml", "/qml/components/ChangeBeansDialog.qml"})
+        QVERIFY2(!readSource(QLatin1String(form)).contains(bare), form);
 }
 
 void TestCustomWidgetHtml::hotWaterAndFlushInputsStayBoundToSharedDrafts()
@@ -2355,13 +2502,32 @@ void TestCustomWidgetHtml::profileEditorsRetainDraftsAcrossActivation()
         editorEntryIsNew = false;
         loadCurrentProfile();
         loadCurrentProfile();
-        ({kept: kept, creates: creates, requests: requests, loads: loads})
-    )JS").arg(load));
+        // The word still being typed reaches the draft with the notes.
+        var notesInput = {text: "typed notes"};
+        var Keyboard = {commit: function() { profile.steps[0].name = "typed name"; }};
+        draft.setProfile = function(value) { this.profile = JSON.parse(JSON.stringify(value)); };
+        profile = {profile_notes: "", steps: [{name: ""}]};
+        %2
+        uploadProfile();
+        var published = draft.profile.steps[0].name + ", " + draft.profile.profile_notes;
+        // Another type's profile is refused, never replaced with this editor's defaults.
+        var refused = "", drafts = creates;
+        function showSaveError(reason) { refused = reason; }
+        draft.load = function() { return true; };
+        %3
+        editorType = "dflow"; detailRequestId = "load-9";
+        handleProfileDetail("load-9", "best", {editorType: "aflow", steps: []}, "");
+        if (creates !== drafts) refused = "converted";
+        ({refused: refused, kept: kept, creates: creates, requests: requests, loads: loads, published: published})
+    )JS").arg(load, liftFunction(source, QStringLiteral("function uploadProfile(")),
+              liftFunction(source, QStringLiteral("function handleProfileDetail("))));
     QVERIFY2(!result.isError(), qPrintable(result.toString()));
     QVERIFY(result.property(QStringLiteral("kept")).toBool());
     QCOMPARE(result.property(QStringLiteral("creates")).toInt(), 1);
     QCOMPARE(result.property(QStringLiteral("requests")).toInt(), 1);
     QCOMPARE(result.property(QStringLiteral("loads")).toInt(), 1);
+    QCOMPARE(result.property(QStringLiteral("published")).toString(), QStringLiteral("typed name, typed notes"));
+    QCOMPARE(result.property(QStringLiteral("refused")).toString(), QStringLiteral("invalidProfile"));
 }
 
 void TestCustomWidgetHtml::qtSequenceSnapshotsRemainUsable()
@@ -3223,6 +3389,7 @@ void TestCustomWidgetHtml::layoutChipsMoveOnlyWhereTheyAreDropped()
     })QML"));
     QVERIFY(write(QStringLiteral("TranslationManager.qml"), singleton + "function translate(k, f) { return f } }"));
     QVERIFY(write(QStringLiteral("AccessibilityManager.qml"), singleton + "property bool enabled: false }"));
+    QVERIFY(write(QStringLiteral("LayoutActions.qml"), singleton + "function shortLabel(a) { return a } }"));
     QVERIFY(write(QStringLiteral("LayoutService.qml"), singleton
         + "function typeHasOptions(t) { return false } function widgetChipNames() { return ({}) }"
           " function widgetCategoryNames() { return [] } function widgetCatalog() { return [] } }"));
@@ -3243,7 +3410,7 @@ void TestCustomWidgetHtml::layoutChipsMoveOnlyWhereTheyAreDropped()
     QVERIFY(QFile::copy(QStringLiteral(DECENZA_SOURCE_DIR) + QStringLiteral("/qml/components/RepeaterDelegateItem.qml"),
                         module + QStringLiteral("RepeaterDelegateItem.qml")));
     QByteArray qmldir = "module Decenza\n";
-    for (const char* name : {"Theme", "TranslationManager", "AccessibilityManager", "LayoutService"})
+    for (const char* name : {"Theme", "TranslationManager", "AccessibilityManager", "LayoutActions", "LayoutService"})
         qmldir += QByteArray("singleton ") + name + " 1.0 " + name + ".qml\n";
     for (const char* name : {"StyledIconButton", "ThemedIcon", "OnDemandLoader", "DecenzaDialog",
                              "StyledTextField", "RepeaterDelegateItem"})
@@ -3298,7 +3465,14 @@ void TestCustomWidgetHtml::layoutChipsMoveOnlyWhereTheyAreDropped()
         QQuickItem* chip = chips(zone).value(index);
         return chip->mapToScene({chip->width() * across, chip->height() / 2}).toPoint();
     };
+    // A chip is aimed by its centre, so hold it there; its remove button is at the right.
+    const QPoint a0 = at("a", 0, 0.5);
+    const QPoint a1 = at("a", 1, 0.5);
+    // Held still at each stop until its bar has closed up: let go sooner, and a chip that has
+    // not begun to slide reads as settled, then moves under the next press.
     const auto drag = [&](QPoint from, const QList<QPoint>& stops) {
+        const auto settled = [&] { return at("a", 0, 0.5) == a0 && at("a", 1, 0.5) == a1; };
+        if (!QTest::qWaitFor(settled)) return QStringLiteral("not settled before the press");
         page->setProperty("result", QString());
         QTest::mousePress(&view, Qt::LeftButton, {}, from);
         for (const QPoint& to : stops) {
@@ -3307,24 +3481,18 @@ void TestCustomWidgetHtml::layoutChipsMoveOnlyWhereTheyAreDropped()
                 QCoreApplication::processEvents();
             }
             from = to;
+            if (!QTest::qWaitFor(settled)) return QStringLiteral("not settled during the drag");
         }
         QTest::mouseRelease(&view, Qt::LeftButton, {}, from);
         return page->property("result").toString();
     };
-    // A chip is aimed by its centre, so hold it there; its remove button is at the right.
-    const QPoint a0 = at("a", 0, 0.5);
-    const QPoint a1 = at("a", 1, 0.5);
-
     QCOMPARE(drag(a0, {at("b", 1, 0.3)}), QStringLiteral("a0 to statusBar 1"));
     QCOMPARE(drag(a0, {at("b", 2, 1.5)}), QStringLiteral("a0 to statusBar 3"));
     // Past its neighbour, across the other bar and dropped below it: both keep their order.
     QCOMPARE(drag(a0, {a1, at("b", 1, 0.5), QPoint(a1.x(), 380)}), QString());
     QCOMPARE(order("a"), QStringLiteral("a0,a1"));
     QCOMPARE(order("b"), QStringLiteral("b0,b1,b2"));
-    // Dropped in its own bar's empty space, past its neighbour. That neighbour is still sliding
-    // back from the last drag, and a press before it settles picks it up instead.
-    QTRY_COMPARE(at("a", 0, 0.5), a0);
-    QTRY_COMPARE(at("a", 1, 0.5), a1);
+    // Dropped in its own bar's empty space, past its neighbour.
     QCOMPARE(drag(a0, {a1, QPoint(500, a1.y())}), QStringLiteral("topLeft 0>1"));
 }
 
@@ -3769,6 +3937,7 @@ void TestCustomWidgetHtml::reviewBeanPickerFollowsTheShotAndAcknowledgedSelectio
                 property string editBeanBaseJson: ""
                 property string editNotes: "Local recovery draft"
                 property var _committedState: ({})
+                property string _bagRefreshRequestId: "earlier-lookup"
                 property bool pendingVisualizerUpdate: false
                 property bool pendingDecentUpdate: false
                 %4
@@ -3805,6 +3974,7 @@ void TestCustomWidgetHtml::reviewBeanPickerFollowsTheShotAndAcknowledgedSelectio
     QVERIFY(QMetaObject::invokeMethod(object.get(), "selected",
         Q_ARG(QVariant, QVariant(44)), Q_ARG(QVariant, QVariant(bag))));
     QCOMPARE(object->property("selectedBagId").toInt(), 44);
+    QCOMPARE(page->property("_bagRefreshRequestId").toString(), QStringLiteral(""));
     QVERIFY(engine.newQObject(page).property(QStringLiteral("_draftDetails")).isNull());
     QCOMPARE(service->property("activeBagId").toInt(), 99);
     QVERIFY(object->setProperty("rowBagId", 44));

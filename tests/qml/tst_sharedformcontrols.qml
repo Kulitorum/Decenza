@@ -699,7 +699,7 @@ TestCase {
         var completeInput = {
             itemOrder: ["doseYield"], sentence: true, stacked: false, isCleaning: false,
             profileName: "", recipeName: "", temperatureText: "", tempOverridden: false,
-            overrideTemp: 0, tempHlBaseline: 0, profileYield: 0, baselineYieldG: 0,
+            profileYield: 0, baselineYieldG: 0,
             targetWeight: 0, yieldOverridden: false, yieldAnchorMode: "weight",
             yieldAnchorRatio: 0, yieldTargetOnly: false, actualYield: 0, dose: 0,
             roasterBrand: "", coffeeName: "", roastDate: "", grindSize: "",
@@ -1142,9 +1142,10 @@ TestCase {
         var rendered = formatShotPlan({
             itemOrder: ["profile", "temperature"], sentence: false,
             profileName: "Profile", temperatureText: "81 · 91°C",
-            tempOverridden: false, overrideTemp: 91, tempHlBaseline: 91
+            tempOverridden: true
         })
         compare(rendered.text, "Profile  ·  81 · 91°C")
+        verify(rendered.rich.indexOf("<font color=\"#d09000\"><b>81") >= 0)
     }
 
     function test_sharedShotPlanEscapesMarkupAndKeepsPercentAndDollarTextLiteral() {

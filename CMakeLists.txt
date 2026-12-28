@@ -824,6 +824,8 @@ set(SOURCES
     src/core/stableweightcapture.cpp
     src/core/stableweightcapture.h
     src/controllers/maincontroller.cpp
+    src/controllers/brewbaselinearmer.cpp
+    src/controllers/brewbaselinearmer.h
     src/controllers/recipewiringcontroller.cpp
     src/controllers/recipewiringcontroller.h
     src/controllers/recipewiringports.h
@@ -1241,6 +1243,7 @@ set(HEADERS
     src/profile/beveragetype.h
     src/profile/profiledialintext.h
     src/profile/profileframe.h
+    src/profile/temperatureranges.h
     src/profile/profileconverter.h
     src/profile/profileimporter.h
     src/profile/profilesavehelper.h

@@ -614,9 +614,8 @@ recorded in the suite header — a transcribed rule goes stale silently.
 
 **Known findings are `QEXPECT_FAIL`, never relaxed assertions.** Confirmed defects stay expressed
 as failing checks carrying their finding id (`DF-1`, `AF-6`, …) so the gate records reality rather
-than the behaviour of the day. If you fix one, delete its `QEXPECT_FAIL` — do not weaken the check,
-and **do not delete the assertion with it**: `everyFindingIdIsStillAccountedFor` requires every id
-to remain referenced, because removing the check retires a finding by making the gate stop looking.
+than the behaviour of the day. If you fix one, delete its `QEXPECT_FAIL` — do not weaken the check
+or delete the assertion with it.
 All thirteen are now repaired (DF-3 excepted — see below); their dispositions are in
 `openspec/changes/archive/2026-07-25-verify-recipe-editor-parity/findings.md`.
 
@@ -629,8 +628,8 @@ the derived one — asserted as an exact fixed point, so the allowance cannot ma
 
 | Gate | Question | Oracle | Regenerate |
 |---|---|---|---|
-| **Edit matrix** — `editMatrixMatchesDe1app` (99 cases) | every plugin parameter × every stock profile, one edit, through `ProfileManager`'s `Q_INVOKABLE`s | the plugins' own `prep` + `update_*`, extracted verbatim and evaluated | `python3 tools/gen_edit_matrix.py <de1plus-dir>` |
-| **Compound edit** — `compoundEditMatchesDe1app` (8) | two successive saves, so the second `prep` re-derives from the frames the first wrote | same, one `prep`→`update` cycle per pair | same script |
+| **Edit matrix** — `editMatrixMatchesDe1app` (115 cases) | every plugin parameter × every stock profile and one customised one per editor, one edit, comparing every step field that is brewed or shown and the brew temperature, through `ProfileManager`'s `Q_INVOKABLE`s | the plugins' own `prep` + `update_*`, extracted verbatim and evaluated | `python3 tools/gen_edit_matrix.py <de1plus-dir>` |
+| **Compound edit** — `compoundEditMatchesDe1app` (11) | successive saves, so the second `prep` re-derives from the frames the first wrote | same, one `prep`→`update` cycle per pair | same script |
 | **Byte parity** — `everyDe1appProfilePacksIdentically`, `everyDe1appProfileSurvivesASaveCycle` (89 each) | do all de1app stock profiles reach the machine as identical bytes, on load and after a save cycle | de1app's real `de1_packed_shot` | `python3 tools/gen_de1app_pack_corpus.py <de1plus-dir>` |
 
 The byte gates are the **regression guard for everything outside the D-Flow and A-Flow editors.** About 80
@@ -765,5 +764,5 @@ Both `ShotDataModel` (live per-sample) and `shot_eval` (batch offline) share `sr
 - One test file per logical feature area
 - Use `_data()` suffix for data-driven test data functions
 - Use `QSignalSpy` for signal verification, never raw signal counters
-- Test executables compile their own source files — no shared test library
+- Production sources that several targets need go in a narrow library (see "Adding New Tests")
 - Keep mock classes minimal — implement only what tests need

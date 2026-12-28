@@ -10,7 +10,7 @@ QtObject {
     // on each Beans card), and nothing changes the default locale.
     readonly property string _shortDateFormat: Qt.locale().dateFormat(Locale.ShortFormat)
 
-    // A stored date in the locale's short format; the raw text when it isn't ISO.
+    // A stored date in the locale's short format; the raw text when it doesn't start with an ISO date.
     function formatDate(raw) {
         if (!raw || raw.length < 8) return raw || ""
         var d = new Date(raw.substring(0, 10) + "T00:00:00")

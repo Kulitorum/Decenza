@@ -453,18 +453,9 @@ void EquipmentStorage::requestUpdatePackageImpl(
                     *failReason = QStringLiteral("updateFailed");
                     return;
                 }
-                QSqlQuery inventoryState(db);
-                inventoryState.prepare(QStringLiteral(
-                    "SELECT in_inventory FROM equipment_packages WHERE id = ?"));
-                inventoryState.addBindValue(packageId);
-                if (!inventoryState.exec() || !inventoryState.next()
-                    || inventoryState.value(0).toInt() == 0) {
-                    *failReason = QStringLiteral("expectedEditableConflict");
-                    return;
-                }
-                inventoryState.finish();
-                if (!EditablePrecondition::mapMatches(*expectedEditable,
-                                                      editableSnapshotStatic(db, packageId))) {
+                if (currentPackageIdStatic(db, packageId) != packageId
+                    || !EditablePrecondition::mapMatches(*expectedEditable,
+                                                         editableSnapshotStatic(db, packageId))) {
                     *failReason = QStringLiteral("expectedEditableConflict");
                     return;
                 }
@@ -538,6 +529,11 @@ void EquipmentStorage::requestUpdatePackageImpl(
                 || fields.contains(QStringLiteral("basketModel"));
             const bool touchesPuckPrep = PuckPrep::mapTouches(fields);
             if (touchesGrinder || touchesBasket || touchesPuckPrep) {
+                // Editing a retired or deleted package would add a second copy of its gear.
+                if (currentPackageIdStatic(db, packageId) != packageId) {
+                    *failReason = QStringLiteral("updateFailed");
+                    return;
+                }
                 const EquipmentItem cur = loadGrinderItemStatic(db, packageId);
                 const EquipmentItem curBasket = loadBasketItemStatic(db, packageId);
                 const EquipmentItem curPuck = loadPuckPrepItemStatic(db, packageId);

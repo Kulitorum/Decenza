@@ -44,8 +44,7 @@ public:
     Q_INVOKABLE void requestBag(qint64 bagId);
     Q_INVOKABLE void requestCreateBag(const QVariantMap& bag);
     Q_INVOKABLE QString requestUpdateBag(qint64 bagId, const QVariantMap& fields,
-                                         const QVariantMap& expectedEditable = {},
-                                         qint64 expectedActiveBagId = -1);
+                                         const QVariantMap& expectedEditable = {});
     Q_INVOKABLE void requestMarkEmpty(qint64 bagId);
     Q_INVOKABLE void requestMarkAiPageSearched(qint64 bagId);
     Q_INVOKABLE void requestTouchLastUsed(qint64 bagId);
@@ -92,8 +91,7 @@ private:
     void changed();
     void failPending();
     QString send(const QString& operation, qint64 bagId, const QVariantMap& fields,
-                 const QVariantMap& expectedEditable = {},
-                 qint64 expectedActiveBagId = -1);
+                 const QVariantMap& expectedEditable = {});
     void report(const QString& requestId, const QString& operation, qint64 bagId,
                 bool success, const QVariantMap& result, const QString& reason);
 

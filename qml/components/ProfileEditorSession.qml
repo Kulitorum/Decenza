@@ -11,18 +11,14 @@ Item {
 
     required property ProfileEditorDraft draft
     required property ExpandableTextArea notesInput
-    property string defaultEditorType: ""
-    // A profile of another type opens converted to this editor's type.
-    property bool convertsType: true
     property string titlePrefix: ""
     property string saveAsDefaultTitle: ""
 
     property var profile: null
-    property string editorEntryType: ""
     property string editorEntryTitle: ""
     property string editorEntryFilename: ""
     property bool editorEntryIsNew: false
-    readonly property string editorType: editorEntryType || defaultEditorType
+    property string editorType: ""
     readonly property bool sourceReadOnly: !!profile && Number(profile.read_only || 0) === 1
 
     property string sourceRouteFilename: ""
@@ -68,11 +64,9 @@ Item {
         sourceRouteFilename = filename
         const sourceName = detail._sourceFilename || ""
         const revision = detail._sourceRevision || ""
-        if (convertsType && detail.editorType !== editorType) {
-            draft.createNewProfile(editorType, detail.title
-                || TranslationManager.translate("profileEditor.title", "Profile Editor"))
-            draft.load(draft.profile, sourceName, revision)
-        } else if (!draft.load(detail, sourceName, revision)) {
+        // The advanced editor shows any profile's steps; the others know one type's settings.
+        if ((editorType !== "advanced" && detail.editorType !== editorType)
+                || !draft.load(detail, sourceName, revision)) {
             showSaveError("invalidProfile", false)
             return
         }
@@ -81,23 +75,18 @@ Item {
     }
 
     // Publishes an in-place edit of profile to the draft (BLE upload waits for exit, see #557).
+    // Takes the text being typed with it: a tap on a control reaches the control before
+    // the field loses focus, and assigning profile re-reads every field.
     function uploadProfile() {
         if (!profile) return
+        Keyboard.commit()
+        profile.profile_notes = notesInput.text
         draft.setProfile(profile)
         profile = draft.profile
     }
 
-    // The notes field commits on editingFinished, which navigation does not fire.
-    function flushPendingEdits() {
-        Keyboard.commit()
-        if (profile && notesInput.text !== (profile.profile_notes || "")) {
-            profile.profile_notes = notesInput.text
-            uploadProfile()
-        }
-    }
-
     function handleBack() {
-        flushPendingEdits()
+        uploadProfile()
         if (draft.modified) exitDialog.open()
         else AppShell.backRequested()
     }
@@ -110,7 +99,6 @@ Item {
 
     function beginWrite(kind, title, overwriteRevision) {
         if (!profile || pendingWriteRequestId) return
-        flushPendingEdits()
         uploadProfile()
         pendingWriteKind = kind
         pendingSaveAsTitle = title

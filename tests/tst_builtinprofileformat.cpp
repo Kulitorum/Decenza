@@ -344,10 +344,8 @@ private slots:
     }
 
     // The one key whose removal is deliberate. Without this excusal a dropped
-    // recipe block reads as a loss, and the four consumers of jsonParityErrors —
-    // stored-encoding upgrade, the espresso_temperature repair, legacy format
-    // migration and profile_sync --rewrite-format — all refuse to touch any
-    // profile that still carries one, including the strip that removes it.
+    // recipe block reads as a loss, and profile_sync --rewrite-format refuses any
+    // profile that still carries one.
     // Nothing writes a recipe block any more, and profile_sync --rewrite-format has
     // regenerated the ones that had one. `--sync` cannot police this: compare mode
     // asks "does this built-in still match its de1app source?", and `recipe` was

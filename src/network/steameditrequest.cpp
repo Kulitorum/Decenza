@@ -1,6 +1,7 @@
 #include "steameditrequest.h"
 
 #include "core/steamcalculations.h"
+#include "profile/temperatureranges.h"
 
 #include <QCryptographicHash>
 #include <QJsonDocument>
@@ -181,7 +182,7 @@ Result validateFields(const QString& name, const QJsonObject& fields)
     case Operation::SetPresetTemperature:
         if (!readInt(fields, QStringLiteral("index"), 0, 10000, &index)
             || !readNonemptyString(fields, QStringLiteral("expectedName"))
-            || !readFinite(fields, QStringLiteral("temperatureC"), 120.0, 170.0, &number))
+            || !readFinite(fields, QStringLiteral("temperatureC"), SteamTemperature::kMinC, SteamTemperature::kMaxC, &number))
             break;
         result.valid = true;
         break;
@@ -250,7 +251,7 @@ Result validateFields(const QString& name, const QJsonObject& fields)
         case Operation::SetPresetTemperature:
             readInt(fields, QStringLiteral("index"), 0, 10000, &result.command.index);
             result.command.expectedName = fields.value(QStringLiteral("expectedName")).toString();
-            readFinite(fields, QStringLiteral("temperatureC"), 120.0, 170.0,
+            readFinite(fields, QStringLiteral("temperatureC"), SteamTemperature::kMinC, SteamTemperature::kMaxC,
                        &result.command.temperatureC);
             break;
         case Operation::RenamePreset:

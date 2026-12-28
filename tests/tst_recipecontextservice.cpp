@@ -206,10 +206,13 @@ private slots:
         QCOMPARE(resolved.value("temperatureC").toDouble(), 85.0);
         QCOMPARE(resolved.value("flowRate").toInt(), 31);
         QCOMPARE(resolved.value("mode").toString(), QStringLiteral("volume"));
-        const QVariantMap fixed{{"volume", 150}, {"temperatureC", 90.0}};
-        QCOMPARE(f.service->waterVesselSnapshot(fixed, preset), fixed);
-        const QVariantMap ratio{{"amountMode", "ratio"}, {"waterToEspressoRatio", 2.7}};
-        QCOMPARE(f.service->waterVesselSnapshot(ratio, preset), ratio);
+        const QVariantMap full{{"volume", 150}, {"temperatureC", 90.0}, {"flowRate", 60}};
+        QCOMPARE(f.service->waterVesselSnapshot(full, preset), full);
+        // Only what is missing comes from the vessel, never the amount or its unit.
+        const QVariantMap ratio{{"amountMode", "ratio"}, {"waterToEspressoRatio", 2.7}, {"flowRate", 0}};
+        const QVariantMap filled{{"amountMode", "ratio"}, {"waterToEspressoRatio", 2.7}, {"flowRate", 31},
+            {"temperatureC", 85.0}};
+        QCOMPARE(f.service->waterVesselSnapshot(ratio, preset), filled);
     }
     void presetLookupMatchesTheHostDuplicateRule() {
         Fixture f;

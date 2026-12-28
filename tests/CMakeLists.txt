@@ -1246,6 +1246,7 @@ target_include_directories(decenza_crashhandlerlib PRIVATE ${CMAKE_BINARY_DIR})
 target_link_libraries(decenza_crashhandlerlib PUBLIC decenza_testlib)
 
 add_library(decenza_profilelib STATIC
+    ${CMAKE_SOURCE_DIR}/src/controllers/brewbaselinearmer.cpp
     ${CMAKE_SOURCE_DIR}/src/controllers/profilemanager.cpp
     ${CMAKE_SOURCE_DIR}/src/controllers/profilemanager_editors.cpp
     ${CMAKE_SOURCE_DIR}/src/core/profilestorage.cpp

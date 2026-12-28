@@ -17,6 +17,7 @@ struct DialPort {
     virtual qint64 activeBagId() const = 0;
     virtual qint64 activeEquipmentId() const = 0;
 
+    virtual void setDose(double doseG) = 0;
     virtual void setGrinderSetting(const QString& value) = 0;
     virtual void setGrinderRpm(int rpm) = 0;
 
@@ -41,9 +42,6 @@ struct LiveStatePort {
     virtual QString currentProfileTitle() const = 0;
     virtual bool steamPitcherDiverged(const QString& steamJson) const = 0;
     virtual bool waterVesselDiverged(const QString& hotWaterJson) const = 0;
-    // A runtime profile load skipped its yield restore because the recipe row
-    // had not arrived yet.
-    virtual bool yieldRestorePending() const = 0;
 };
 
 // Actions the controller decides on but does not carry out itself.
@@ -64,8 +62,7 @@ struct SideEffectPort {
     // pitcherGone picks the word in the log ("pitcher" vs "water vessel").
     virtual void deactivateForIngredientDivergence(qint64 recipeId, bool pitcherGone) = 0;
 
-    // Re-seed the brew overrides from the recipe; upload the profile if one
-    // was armed.
-    virtual void applyRecipeBrewOverridesAndUpload(const QVariantMap& recipe) = 0;
-    virtual void restoreYieldAnchorAfterProfileLoad() = 0;
+    // BrewBaselineArmer::reset(). It reads the recipe back from the controller, so call
+    // it once the new row is cached, with neither set when the row changed neither.
+    virtual void resetBrewToBaseline(bool temperature, bool yield) = 0;
 };

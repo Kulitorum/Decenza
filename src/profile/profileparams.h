@@ -2,7 +2,6 @@
 
 #include <QString>
 #include <QStringList>
-#include <QJsonObject>
 #include <QVariantMap>
 
 enum class EditorType {
@@ -87,7 +86,8 @@ struct ProfileParams {
     double limiterRange = 1.0;            // Limiter P/I range
 
     // === Per-Step Temperatures (pressure/flow editors) ===
-    // Celsius. Always used; the profile temp at the top only sets all four at once.
+    // Celsius. tempStart is also the profile's own temperature.
+    bool tempStepsEnabled = false;
     double tempStart = 90.0;
     double tempPreinfuse = 90.0;
     double tempHold = 90.0;
@@ -107,7 +107,7 @@ struct ProfileParams {
     // doesn't recompute frames.
     //
     // WHAT IT IS COMPARED AGAINST differs by editor type — see
-    // ProfileManager::uploadProfileFromParams. For D-Flow/A-Flow the baseline is
+    // ProfileEditModel::applyParams. For D-Flow/A-Flow the baseline is
     // ProfileAnalyzer::extractProfileParams(profile), i.e. the frames, because no
     // recipe block is stored and profile.profileParams() is default-constructed.
     // ADVANCED profiles share that path but must keep profile.profileParams():
@@ -119,10 +119,6 @@ struct ProfileParams {
     QStringList validate() const;
 
     void clamp();
-
-    // === Serialization ===
-    QJsonObject toJson() const;
-    static ProfileParams fromJson(const QJsonObject& json);
 
     // === QML Integration ===
     QVariantMap toVariantMap() const;

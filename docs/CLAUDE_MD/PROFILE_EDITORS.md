@@ -95,8 +95,7 @@ class of bug, so they are named here together.
    "established". That rule was not enough: the five A-Flow built-ins complied with it and still
    shipped byte-identical 88 °C / 20 s / 9 bar blocks against frames saying 93–95 / 6–60 / 9–10,
    because their parameters had been established at some point in the past and then drifted. A
-   cache no reader trusts still goes stale, so **nothing writes one now**, and a stored block is
-   removed on sight by a write-back in `loadProfile` (2.0.1 also stripped every saved profile once).
+   cache no reader trusts still goes stale, so **nothing writes one now**.
 
    Three consequences worth knowing:
    - `recipe` **stays listed in `kKnownProfileKeys`** even though nothing reads or writes it. That
@@ -104,24 +103,20 @@ class of bug, so they are named here together.
      block get dropped — delist it and every one is captured and re-emitted forever.
    - `Profile::jsonParityErrors` **excuses** `recipe` via `deliberatelyDroppedKeys()`. A structured
      value is otherwise never inert, so without this a dropped block reads as `KEY LOST` and the
-     four consumers of that check — stored-encoding upgrade, the `espresso_temperature` repair,
-     legacy format migration, and `profile_sync --rewrite-format` — all refuse the profile,
-     including the write-back that removes the block.
+     consumer of that check, `profile_sync --rewrite-format`, refuses the profile.
    - `dose` was the block's only field not re-derived from frames or duplicated by a top-level key.
      It is promoted to `recommended_dose` on read, but **only** when it differs from the 18 g
      default and the profile carries no explicit recommendation of its own.
 
-   This is transitional. Decenza was the only producer of the block — de1app has no such key in any
+   Decenza was the only producer of the block — de1app has no such key in any
    of its 88 profiles, Decaid models ten fields and drops the rest, Visualizer normalises it away
-   in both renderings — so the population carrying one is closed and draining. The strip pass, the
-   load write-back, the dose promotion and the parity excusal can all go once it has drained. The
-   `kKnownProfileKeys` entry cannot: it is what keeps a straggler harmless.
+   in both renderings. A stored one stays in its file until the user saves that profile, so the
+   dose promotion, the parity excusal and the `kKnownProfileKeys` entry stay too.
 
 2. **`Profile::restoreFieldsThePluginNeverWrites()` reinstates in-place mutation.** After
-   generating, it restores by frame ROLE every field the corresponding `update_*` proc does not
-   assign. **If you add a field to a generator, check the plugin actually writes it** — if not, add
-   it to the restore's write-set instead, or the first save silently overwrites what the profile's
-   author chose.
+   generating, each old frame is kept by ROLE and takes only the fields the corresponding
+   `update_*` proc assigns. A generator field the plugin does write must be added there, or an
+   edit to it does nothing.
 
 3. **Roles resolve positionally**, through the same rule as `set_profile_index`, for both the
    9-frame and legacy 6-frame layouts. No name matching, no sequence pattern matching.
@@ -132,6 +127,11 @@ its pressure and pressure-over exit from the soak pressure. Decenza carried all 
 into the frames, and overwrote fields the plugins preserve. "No soak" is `infuseTime` 0 — which is
 how the plugins express a disabled step everywhere else.
 
+**The brew temperature differs too.** Every `update_D-Flow` sets `espresso_temperature` to the fill
+temperature (`plugin.tcl:334`); `update_A-Flow` never writes it. `regenerateFromParams()` does the same.
+de1app's step editor sets it to the first step's on any step edit (`vars.tcl:2696`), as does
+`ProfileEditModel::applyFields()`, which the step editor and MCP share.
+
 ### The gates
 
 Three, and they answer different questions. All are in `tests/tst_profileeditorparity.cpp` and
@@ -140,8 +140,8 @@ fixtures.
 
 | Gate | Question | Standing |
 |---|---|---|
-| **Edit matrix** (`editMatrixMatchesDe1app`) | every plugin parameter × every stock profile, one edit, through `ProfileManager` | 0 divergences / 99 |
-| **Compound edit** (`compoundEditMatchesDe1app`) | two successive saves, so the second `prep` re-derives from what the first wrote | 8 / 8 |
+| **Edit matrix** (`editMatrixMatchesDe1app`) | every plugin parameter × every stock profile and one customised one per editor, one edit, through `ProfileManager` | 0 divergences / 115 |
+| **Compound edit** (`compoundEditMatchesDe1app`) | successive saves, so the second `prep` re-derives from what the first wrote | 11 / 11 |
 | **Byte parity** (`everyDe1appProfilePacksIdentically`, `everyDe1appProfileSurvivesASaveCycle`) | do all 89 de1app stock profiles reach the machine as identical bytes, on load and after a save | 89 / 89, nothing excluded |
 
 The last one is the regression guard for everything **outside** the D-Flow and A-Flow editors: ~80 of
@@ -264,7 +264,7 @@ The de1app uses `settings_profile_type` to distinguish profile complexity:
 
 | Parameter | Key | Default | Range | Unit |
 |-----------|-----|---------|-------|------|
-| Fill Temperature | `fillTemperature` | 88 | 80–100 | °C |
+| Fill Temperature | `fillTemperature` | 88 | 1–105 | °C |
 | Fill Pressure | `fillPressure` | 3.0 | 0–12 | bar |
 | Fill Flow | `fillFlow` | 8.0 | 0–10 | mL/s |
 | Fill Timeout | `fillTimeout` | 25 | 0+ | s |
@@ -285,7 +285,7 @@ Pour is always flow-driven with a pressure limit (matching de1app D-Flow/A-Flow 
 
 | Parameter | Key | Default | Range | Unit |
 |-----------|-----|---------|-------|------|
-| Pour Temperature | `pourTemperature` | 93 | 80–100 | °C |
+| Pour Temperature | `pourTemperature` | 93 | 1–105 | °C |
 | Pour Pressure | `pourPressure` | 9.0 | 1–12 | bar |
 | Pour Flow | `pourFlow` | 2.0 | 0.1–8 | mL/s |
 | Ramp Time | `rampTime` | 5.0 | 0–30 | s |
@@ -331,9 +331,9 @@ Pour is always flow-driven with a pressure limit (matching de1app D-Flow/A-Flow 
 
 **de1app uses a patch model**: `update_D-Flow` and `update_A-Flow` read existing frames, modify only the fields exposed in the UI, and write them back. Fields not exposed in the UI (like Fill `volume`, Pouring `seconds`, dead exit values on `exit_if=0` frames) are preserved from the saved profile.
 
-**Decenza uses a regenerative model**: `ProfileGenerator` builds all frames from scratch using profile parameters. A passthrough mechanism in `Profile::regenerateFromParams()` preserves `volume` and `exitWeight` from old frames by matching on frame name, preventing lossy round-trips for fields that ProfileParams doesn't control.
+**Decenza uses a regenerative model**: `ProfileGenerator` builds all frames from scratch using profile parameters. For D-Flow and A-Flow, `Profile::restoreFieldsThePluginNeverWrites()` then keeps every field the plugin doesn't write from the old frame of the same role.
 
-**Metadata-only optimization**: When only non-frame-affecting params change (`targetWeight`, `targetVolume`, `dose`), frame regeneration is skipped entirely. This matches de1app where changing `final_desired_shot_weight` doesn't call `update_D-Flow` / `update_A-Flow`. Implemented in `MainController::uploadProfileFromParams()` via `ProfileParams::frameAffectingFieldsEqual()`.
+**Metadata-only optimization**: When only non-frame-affecting params change (`targetWeight`, `targetVolume`, `dose`), frame regeneration is skipped entirely. This matches de1app where changing `final_desired_shot_weight` doesn't call `update_D-Flow` / `update_A-Flow`. Implemented in `ProfileEditModel::applyParams()` via `ProfileParams::frameAffectingFieldsEqual()`.
 
 **Preinfuse frame count**: The BLE header's `NumberOfPreinfuseFrames` byte tells the DE1 firmware where preinfusion ends and extraction begins, affecting PID tuning. De1app stores this as `final_desired_shot_volume_advanced_count_start` in the profile TCL.
 
@@ -577,7 +577,7 @@ Matches de1app's `pressure_to_advanced_list()`:
 
 | Frame | Pump | Key Values | Notes |
 |-------|------|-----------|-------|
-| Preinfusion Boost | flow | tempStart, 2s | Only when tempStart != tempPreinfuse |
+| Preinfusion Boost | flow | tempStart, 2s | Only with temperature steps on |
 | Preinfusion | flow | tempPreinfuse, exit pressure_over | |
 | Forced Rise | pressure | espressoPressure, 3s, limiter when `maximum_flow > 0` | When holdTime > 3 |
 | Hold | pressure | espressoPressure, with limiter | |
@@ -603,15 +603,8 @@ being compared for de-duplication) must read back exactly what it says. Not call
 save either — de1app caps at load only, so its plugins write uncapped frames on save;
 `tst_profileeditorapppath` compares against those plugins and enforces it.
 
-In `loadProfile()` the hand-over sits ABOVE the two repair write-backs (recipe-block strip,
-`espresso_temperature`), so both of them deliberately serialize the local `candidate` rather than
-`m_currentProfile`: the cap must reach the editor and the machine and must never be persisted by
-loading. Writing the capped copy is silent corruption rather than untidiness — `collectParityErrors()`
-only walks keys present in the BEFORE object, so a limiter ADDED to a step that had none is invisible
-to the gate and the file is rewritten with a limit the author never chose. Two tests hold this:
-`loadDoesNotPersistTheDefaultFlowLimitIntoTheUsersFile` covers the encoding upgrade, which runs
-before the hand-over, and `loadDoesNotPersistTheCapThroughTheRepairWriteBacks` covers the two that
-run after it.
+Loading a profile never writes its file: the cap, a promoted dose, a derived brew temperature and
+backfilled notes stay in memory until the user saves. `loadingAProfileNeverChangesItsFile` holds this.
 
 de1app dropped "without limit" from the forced-rise frame name once it started limiting it. Both
 spellings are live — see `ProfileFrame::isForcedRiseName()`.
@@ -626,7 +619,7 @@ Matches de1app's `flow_to_advanced_list()`:
 
 | Frame | Pump | Key Values | Notes |
 |-------|------|-----------|-------|
-| Preinfusion Boost | flow | tempStart, 2s | Only when tempStart != tempPreinfuse |
+| Preinfusion Boost | flow | tempStart, 2s | Only with temperature steps on |
 | Preinfusion | flow | tempPreinfuse, exit pressure_over | |
 | Hold | flow | holdFlow, with limiter | When holdTime > 0 |
 | Decline | flow | flowEnd, smooth, with limiter | When holdTime > 0 |

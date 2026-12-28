@@ -1,5 +1,4 @@
 #include <QtTest>
-#include <QJsonObject>
 #include <QVariantMap>
 
 #include "profile/profileparams.h"
@@ -16,10 +15,10 @@ private slots:
     void init() { QTest::failOnWarning(); }
 
     // ==========================================
-    // JSON round-trip
+    // Map round-trip
     // ==========================================
 
-    void jsonRoundTrip() {
+    void variantMapRoundTrip() {
         ProfileParams original;
         original.targetWeight = 42.0;
         original.targetVolume = 100.0;
@@ -35,11 +34,11 @@ private slots:
         original.rampDownEnabled = true;
         original.flowExtractionUp = false;
         original.secondFillEnabled = true;
+        original.tempStepsEnabled = true;
         original.editorType = EditorType::AFlow;
         original.preinfuseFrameCount = 3;
 
-        QJsonObject json = original.toJson();
-        ProfileParams parsed = ProfileParams::fromJson(json);
+        const ProfileParams parsed = ProfileParams::fromVariantMap(original.toVariantMap());
 
         QCOMPARE(parsed.targetWeight, 42.0);
         QCOMPARE(parsed.targetVolume, 100.0);
@@ -52,27 +51,13 @@ private slots:
         QVERIFY(parsed.rampDownEnabled);
         QVERIFY(!parsed.flowExtractionUp);
         QVERIFY(parsed.secondFillEnabled);
-        // editorType is intentionally not serialized to JSON (derived from profile title at load time)
-        QCOMPARE(parsed.editorType, EditorType::DFlow);  // default when absent from JSON
+        QVERIFY(parsed.tempStepsEnabled);
+        QCOMPARE(parsed.editorType, EditorType::AFlow);
         QCOMPARE(parsed.preinfuseFrameCount, 3);
     }
 
-    void variantMapRoundTrip() {
-        ProfileParams original;
-        original.targetWeight = 38.0;
-        original.pourFlow = 3.0;
-        original.editorType = EditorType::Pressure;
-
-        QVariantMap map = original.toVariantMap();
-        ProfileParams parsed = ProfileParams::fromVariantMap(map);
-
-        QCOMPARE(parsed.targetWeight, 38.0);
-        QCOMPARE(parsed.pourFlow, 3.0);
-        QCOMPARE(parsed.editorType, EditorType::Pressure);
-    }
-
-    void jsonMissingFieldsUseDefaults() {
-        ProfileParams parsed = ProfileParams::fromJson(QJsonObject());
+    void missingFieldsUseDefaults() {
+        ProfileParams parsed = ProfileParams::fromVariantMap({});
 
         // Verify key defaults
         QCOMPARE(parsed.targetWeight, 36.0);
@@ -186,10 +171,10 @@ private slots:
 
     void clampTemperatureRange() {
         ProfileParams params;
-        params.fillTemperature = 200.0;  // Over 110C max
+        params.fillTemperature = 200.0;  // Over 105C max
         params.pourTemperature = -10.0;
         params.clamp();
-        QCOMPARE(params.fillTemperature, 110.0);
+        QCOMPARE(params.fillTemperature, 105.0);
         QCOMPARE(params.pourTemperature, 0.0);
     }
 
@@ -311,35 +296,6 @@ private slots:
         ProfileParams a, b;
         b.rampDownEnabled = !a.rampDownEnabled;
         QVERIFY(!a.frameAffectingFieldsEqual(b));
-    }
-
-    // ==========================================
-    // Legacy migration: pourStyle field
-    // ==========================================
-
-    void legacyPourStylePressure() {
-        // Old format had pourStyle="pressure" + flowLimit
-        QJsonObject json;
-        json["pourStyle"] = "pressure";
-        json["pourPressure"] = 9.0;
-        json["pourFlow"] = 2.0;
-        json["flowLimit"] = 3.5;
-
-        ProfileParams params = ProfileParams::fromJson(json);
-        QCOMPARE(params.pourPressure, 9.0);
-        QCOMPARE(params.pourFlow, 3.5);  // flowLimit replaces pourFlow
-    }
-
-    void legacyPourStyleFlow() {
-        QJsonObject json;
-        json["pourStyle"] = "flow";
-        json["pourPressure"] = 9.0;
-        json["pourFlow"] = 2.0;
-        json["pressureLimit"] = 6.0;
-
-        ProfileParams params = ProfileParams::fromJson(json);
-        QCOMPARE(params.pourFlow, 2.0);
-        QCOMPARE(params.pourPressure, 6.0);  // pressureLimit replaces pourPressure
     }
 };
 

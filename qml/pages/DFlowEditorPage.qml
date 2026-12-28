@@ -10,7 +10,6 @@ ParamsProfileEditorPage {
     editorTitle: (params.editorType === "aflow")
         ? TranslationManager.translate("dflowEditor.aFlowEditorTitle", "A-Flow Editor")
         : TranslationManager.translate("dflowEditor.dFlowEditorTitle", "D-Flow Editor")
-    defaultEditorType: "dflow"
     titlePrefix: dflowEditorPage.editorPrefix()
     saveAsDefaultTitle: dflowEditorPage.stripPrefix(dflowEditorPage.profile ? dflowEditorPage.profile.title
         : TranslationManager.translate("profileselector.newProfile.title", "New Profile"))
@@ -33,7 +32,7 @@ ParamsProfileEditorPage {
 
         if (name === "pre fill") return "infuse"  // Pre Fill workaround frame
         if (name.indexOf("fill") !== -1 && name.indexOf("2nd") === -1) return "infuse"
-        if (name.indexOf("infuse") !== -1 || name.indexOf("preinfuse") !== -1) return "infuse"
+        if (name.indexOf("infuse") !== -1) return "infuse"
         if (name.indexOf("2nd fill") !== -1) return "aflowToggles"
         if (name.indexOf("pause") !== -1) return "aflowToggles"
         if (name.indexOf("ramp") !== -1 || name.indexOf("transition") !== -1) return "pour"
@@ -107,7 +106,8 @@ ParamsProfileEditorPage {
                         newParams.rampTime = Math.round(dflowEditorPage.params.rampTime * 2)
                         newParams.rampDownEnabled = true
                     } else {
-                        newParams.rampTime = Math.round(dflowEditorPage.params.rampTime / 2)
+                        // de1app halves an integer (A_Flow/code.tcl:1177), so 7 s becomes 3 s.
+                        newParams.rampTime = Math.floor(dflowEditorPage.params.rampTime / 2)
                         newParams.rampDownEnabled = false
                     }
                     dflowEditorPage.setParams(newParams)
@@ -157,7 +157,7 @@ ParamsProfileEditorPage {
         Layout.fillWidth: true
 
         Text { text: TranslationManager.translate("dflowEditor.infuseTemp", "Temp"); font: Theme.captionFont; color: Theme.temperatureColor }
-        ValueInput { Layout.fillWidth: true; valueColor: Theme.temperatureColor; accessibleName: TranslationManager.translate("dflowEditor.infuseTemperature", "Infuse temperature"); from: Theme.cToDisplay(80); to: Theme.cToDisplay(100); stepSize: 0.1; suffix: Theme.tempUnitSuffix(); value: Theme.cToDisplay(dflowEditorPage.val(dflowEditorPage.params.fillTemperature, 88)); onValueModified: function(newValue) { dflowEditorPage.updateParam("fillTemperature", Math.round(Theme.displayToC(newValue) * 10) / 10) } }
+        ValueInput { Layout.fillWidth: true; valueColor: Theme.temperatureColor; accessibleName: TranslationManager.translate("dflowEditor.infuseTemperature", "Infuse temperature"); from: Theme.cToDisplay(TemperatureDisplay.minBrewC); to: Theme.cToDisplay(TemperatureDisplay.maxBrewC); stepSize: 0.1; suffix: Theme.tempUnitSuffix(); value: Theme.cToDisplay(dflowEditorPage.val(dflowEditorPage.params.fillTemperature, 88)); onValueModified: function(newValue) { dflowEditorPage.updateParam("fillTemperature", Math.round(Theme.displayToC(newValue) * 10) / 10) } }
 
         Text { text: TranslationManager.translate("dflowEditor.infusePressureLabel", "Pressure"); font: Theme.captionFont; color: Theme.pressureColor }
         ValueInput { Layout.fillWidth: true; valueColor: Theme.pressureColor; accessibleName: TranslationManager.translate("dflowEditor.infusePressure", "Infuse pressure"); from: 0; to: 6; stepSize: 0.01; suffix: " bar"; value: dflowEditorPage.params.infusePressure !== undefined ? dflowEditorPage.params.infusePressure : 3.0; onValueModified: function(newValue) { dflowEditorPage.updateParam("infusePressure", Math.round(newValue * 100) / 100) } }
@@ -211,7 +211,7 @@ ParamsProfileEditorPage {
         Layout.fillWidth: true
 
         Text { text: TranslationManager.translate("dflowEditor.pourTemp", "Temp"); font: Theme.captionFont; color: Theme.temperatureColor }
-        ValueInput { Layout.fillWidth: true; valueColor: Theme.temperatureColor; accessibleName: TranslationManager.translate("dflowEditor.pourTemperature", "Pour temperature"); from: Theme.cToDisplay(80); to: Theme.cToDisplay(100); stepSize: 0.1; suffix: Theme.tempUnitSuffix(); value: Theme.cToDisplay(dflowEditorPage.val(dflowEditorPage.params.pourTemperature, 93)); onValueModified: function(newValue) { dflowEditorPage.updateParam("pourTemperature", Math.round(Theme.displayToC(newValue) * 10) / 10) } }
+        ValueInput { Layout.fillWidth: true; valueColor: Theme.temperatureColor; accessibleName: TranslationManager.translate("dflowEditor.pourTemperature", "Pour temperature"); from: Theme.cToDisplay(TemperatureDisplay.minBrewC); to: Theme.cToDisplay(TemperatureDisplay.maxBrewC); stepSize: 0.1; suffix: Theme.tempUnitSuffix(); value: Theme.cToDisplay(dflowEditorPage.val(dflowEditorPage.params.pourTemperature, 93)); onValueModified: function(newValue) { dflowEditorPage.updateParam("pourTemperature", Math.round(Theme.displayToC(newValue) * 10) / 10) } }
 
         // Grouped: flow, pressure, and time (ramp time for A-Flow)
         Item {

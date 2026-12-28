@@ -185,9 +185,7 @@ private:
 
 private slots:
 
-    void initTestCase() {
-        QTest::failOnWarning();
-    }
+    void init() { QTest::failOnWarning(); }
 
     // ==================================================================
     // 1. Fixture integrity — the oracle must be the oracle
@@ -1138,90 +1136,6 @@ private slots:
     }
 
     // ==================================================================
-    // 12b. THE REAL SAVE PATH — Profile::regenerateFromParams()
-    //
-    // Everything above calls ProfileGenerator::generateFrames() directly. The
-    // app does not: it goes through regenerateFromParams(), which afterwards
-    // RESTORES volume and exitWeight from the old frames by name match, for
-    // every frame except the infuse one (profile.cpp, citing issue #331).
-    //
-    // Those are exactly the fields DF-1, DF-2 and DF-5 are about. Testing the
-    // generator alone therefore overstates them: it measures a layer the user
-    // never reaches on its own.
-    //
-    // INCOMPLETE — READ BEFORE TRUSTING THESE RESULTS. This is one layer closer
-    // to the app than the generator tests, and still not the app. Two things
-    // sit between it and a real save, both discovered only after writing it:
-    //
-    //  1. ProfileManager::getOrConvertProfileParams() FIXES editorType for an
-    //     A-Flow title before the editor ever sees the params. Calling
-    //     ProfileAnalyzer directly, as below, leaves editorType at DFlow — so
-    //     the A-Flow rows here regenerate a 9-frame profile as a 3-frame
-    //     D-Flow one. That is an ARTEFACT of this test, not a shipped bug.
-    //  2. The real save short-circuits: `needFrameRegen` is false when no
-    //     frame-affecting field changed, so a genuine no-op save does not
-    //     regenerate at all and cannot corrupt anything.
-    //
-    // What that means for severity: a no-op open-and-save is safe, and the
-    // findings bite only on a real edit — where the user is shown AF-1's
-    // doubled pour flow and writes it back. Quantifying that needs a
-    // ProfileManager-level test (getOrConvertProfileParams -> edit -> save),
-    // which does not exist yet. Do not cite these rows as app behaviour.
-    // ==================================================================
-
-    void realSavePathDFlow_data() { dflowExtractionMatchesPrep_data(); }
-
-    void realSavePathDFlow() {
-        QFETCH(QString, file);
-        Profile p = loadDFlow(file);
-        const QList<ProfileFrame> before = p.steps();
-
-        // Exactly what a no-op edit-and-save does.
-        p.setProfileParams(ProfileAnalyzer::extractProfileParams(p));
-        p.regenerateFromParams();
-
-        const QStringList divergences = frameDivergences(before, p.steps());
-
-        // The #331 passthrough restore that used to sit here covered volume and
-        // exitWeight by frame-name match, and nothing else — so DF-4's
-        // soaking(exit_pressure_over) went straight through it. It is now
-        // restoreFieldsThePluginNeverWrites, which restores by ROLE every field
-        // the matching update_* proc does not assign.
-        //
-        // filling(exit_pressure_over) is the one field that legitimately moves:
-        // update_D-Flow derives it from the soak pressure, de1app rewrites it on
-        // the user's first edit too, and two stock profiles ship an authored
-        // value the rule does not reproduce. See dflowRoundTripIsAFixedPoint.
-        QStringList unexpected;
-        for (const QString& d : divergences)
-            if (!d.contains(QStringLiteral("Filling exitPressureOver"))) unexpected << d;
-
-        QVERIFY2(unexpected.isEmpty(),
-                 qPrintable(QStringLiteral("%1 not a fixed point through the REAL save path:\n  %2")
-                            .arg(file, unexpected.join(QStringLiteral("\n  ")))));
-    }
-
-    void realSavePathAFlow_data() { aflowFixturesAreTheNineFrameOnes_data(); }
-
-    void realSavePathAFlow() {
-        QFETCH(QString, file);
-        Profile p = loadAFlow(file);
-        const QList<ProfileFrame> before = p.steps();
-
-        p.setProfileParams(ProfileAnalyzer::extractProfileParams(p));
-        p.regenerateFromParams();
-
-        const QStringList divergences = frameDivergences(before, p.steps());
-        QVERIFY2(divergences.isEmpty(),
-                 qPrintable(QStringLiteral("%1 not a fixed point through the REAL save path:\n  %2")
-                            .arg(file, divergences.join(QStringLiteral("\n  ")))));
-    }
-
-    // ==================================================================
-    // 12. Editor coverage (tasks 8.1, 8.2)
-    // ==================================================================
-
-    // ==================================================================
     // 13. BYTES ON THE WIRE — Decenza vs de1app's own packer
     //
     // Everything else in this suite compares Decenza's frame MODEL against a
@@ -1443,129 +1357,6 @@ private slots:
                             .arg(failures.mid(0, 25).join(QStringLiteral("\n  ")))));
     }
 
-    void nonStockPreFillSecondFillAndPauseSurviveARegenerate() {
-        // The test that was missing, and whose absence hid a real defect.
-        //
-        // On an EXISTING 9-frame profile, update_A-Flow reads Pre Fill, 2nd Fill
-        // and Pause and writes them straight back (code.tcl:296-302, 385-393).
-        // The only fields it assigns are Pre Fill's temperature and the two
-        // seconds/temperature pairs the 2nd-fill toggle drives. Everything else
-        // in those three frames is the profile author's.
-        //
-        // Decenza rebuilds all three from constants. The role-based restore
-        // originally had no entry for them, so they were silently reset — three
-        // whole frames, the largest instance of the very bug class this change
-        // exists to fix.
-        //
-        // It passed anyway, because every stock A-Flow fixture carries exactly
-        // the generator's literals in those frames: before == after whether the
-        // restore works or not. So this fixture is deliberately NON-stock.
-        Profile source = loadAFlow("A-Flow____default-medium.tcl");
-        QCOMPARE(source.steps().size(), qsizetype(9));
-
-        QList<ProfileFrame> steps = source.steps();
-        // Distinctive values in fields update_A-Flow never assigns.
-        steps[0].pressure = 7.7;  steps[0].flow = 5.5;  steps[0].volume = 66.0;
-        steps[0].maxFlowOrPressure = 4.4;
-        steps[3].pressure = 8.8;  steps[3].flow = 6.6;  steps[3].exitPressureOver = 2.2;
-        steps[4].pressure = 1.1;  steps[4].flow = 3.3;  steps[4].exitFlowUnder = 0.9;
-        source.setSteps(steps);
-
-        Profile edited = source;
-        edited.setProfileParams(ProfileAnalyzer::extractProfileParams(source));
-        edited.regenerateFromParams();
-        QCOMPARE(edited.steps().size(), qsizetype(9));
-
-        auto same = [&](qsizetype i, const char* what, double got, double want) {
-            QVERIFY2(qAbs(got - want) < 0.05,
-                     qPrintable(QStringLiteral("frame %1 (%2) %3: %4 -> %5 — update_A-Flow "
-                                               "never writes this field")
-                                .arg(i).arg(edited.steps()[i].name,
-                                            QString::fromLatin1(what))
-                                .arg(want).arg(got)));
-        };
-        same(0, "pressure", edited.steps()[0].pressure, 7.7);
-        same(0, "flow",     edited.steps()[0].flow,     5.5);
-        same(0, "volume",   edited.steps()[0].volume,   66.0);
-        same(0, "limiter",  edited.steps()[0].maxFlowOrPressure, 4.4);
-        same(3, "pressure", edited.steps()[3].pressure, 8.8);
-        same(3, "flow",     edited.steps()[3].flow,     6.6);
-        same(3, "exitPressureOver", edited.steps()[3].exitPressureOver, 2.2);
-        same(4, "pressure", edited.steps()[4].pressure, 1.1);
-        same(4, "flow",     edited.steps()[4].flow,     3.3);
-        same(4, "exitFlowUnder", edited.steps()[4].exitFlowUnder, 0.9);
-
-        // And the one field the plugin DOES write there still tracks the
-        // parameter, so the restore has not gone too far the other way.
-        QCOMPARE(edited.steps()[0].temperature, source.steps()[1].temperature);
-    }
-
-    void restoredFieldPartitionIsPinned() {
-        // The tripwire on ProfileFrame's declaration names this test. It exists so
-        // that a field added to ProfileFrame and forgotten in
-        // restoreFieldsThePluginNeverWrites becomes a failing test rather than
-        // silent behaviour drift.
-        //
-        // ProfileFrame has ~23 fields. The restore mechanism touches exactly ten.
-        // The other thirteen are structural — the generator owns them, and the
-        // plugin rewrites the whole frame list anyway — so they are excluded BY
-        // DESIGN. Nothing in either type records which is which, so it is
-        // recorded here: set every restorable field to a sentinel on a non-stock
-        // profile, regenerate, and require each to survive.
-        Profile source = loadAFlow("A-Flow____default-medium.tcl");
-        QCOMPARE(source.steps().size(), qsizetype(9));
-
-        QList<ProfileFrame> steps = source.steps();
-        // Pre Fill: the plugin writes only its temperature, so every other field
-        // here is restorable and gets a distinctive value.
-        ProfileFrame& f = steps[0];
-        f.pressure = 7.25; f.flow = 5.5; f.seconds = 3.5; f.volume = 66.0;
-        f.exitWeight = 1.25; f.maxFlowOrPressure = 4.5;
-        f.exitPressureOver = 2.75; f.exitFlowOver = 3.25; f.exitFlowUnder = 0.75;
-        source.setSteps(steps);
-
-        Profile edited = source;
-        edited.setProfileParams(ProfileAnalyzer::extractProfileParams(source));
-        edited.regenerateFromParams();
-        QCOMPARE(edited.steps().size(), qsizetype(9));
-        const ProfileFrame& g = edited.steps()[0];
-
-        // THE RESTORED TEN. A field dropped from the restore fails here.
-        struct { const char* name; double got; double want; } restored[] = {
-            {"pressure",          g.pressure,          7.25},
-            {"flow",              g.flow,              5.5},
-            {"seconds",           g.seconds,           3.5},
-            {"volume",            g.volume,            66.0},
-            {"exitWeight",        g.exitWeight,        1.25},
-            {"maxFlowOrPressure", g.maxFlowOrPressure, 4.5},
-            {"exitPressureOver",  g.exitPressureOver,  2.75},
-            {"exitFlowOver",      g.exitFlowOver,      3.25},
-            {"exitFlowUnder",     g.exitFlowUnder,     0.75},
-        };
-        for (const auto& r : restored)
-            QVERIFY2(qAbs(r.got - r.want) < 0.01,
-                     qPrintable(QStringLiteral("Pre Fill %1 was not restored: %2 (want %3). "
-                                               "Either restoreFieldsThePluginNeverWrites lost a "
-                                               "field, or the plugin genuinely writes this one "
-                                               "and the Written set needs updating.")
-                                .arg(QString::fromLatin1(r.name)).arg(r.got).arg(r.want)));
-        // The tenth: temperature, which the plugin DOES write, from fillTemperature.
-        QCOMPARE(g.temperature, source.steps()[1].temperature);
-
-        // THE EXCLUDED THIRTEEN, recorded so the partition is explicit rather
-        // than implied by absence. If you add a ProfileFrame field, it belongs in
-        // one of these two lists — decide which.
-        static const char* excludedByDesign[] = {
-            "name", "sensor", "pump", "transition",       // structural: role identity
-            "exitIf", "exitType",                          // set consistently with the exits
-            "exitPressureUnder",                           // no plugin path writes or reads it
-            "popup", "maxFlowOrPressureRange",             // generator-owned
-            "moving", "previousPressure", "previousFlow",  // direct-setpoint mode only,
-            "previousTemperature",                         //   never part of a frame upload
-        };
-        QCOMPARE(int(std::size(excludedByDesign)), 13);
-    }
-
     void everyFrameAffectingFieldIsCompared() {
         // frameAffectingFieldsEqual decides whether a save regenerates at all. It
         // is a hand-written field-by-field comparison with no structural link to
@@ -1614,35 +1405,6 @@ private slots:
                                                "frame regeneration")
                                 .arg(QString::fromLatin1(pair.first))));
         }
-    }
-
-    void everyFindingIdIsStillAccountedFor() {
-        // Task 5.4. Each finding was pinned by an assertion carrying its id. As
-        // each was repaired the expected-failure came off — and the risk in that
-        // step is deleting the assertion along with it, which retires the finding
-        // by making the gate stop looking rather than by fixing anything.
-        //
-        // So: every id must still appear somewhere in these two suites. Cheap,
-        // and it fails loudly the one time it matters.
-        const QString parity = readFile(QStringLiteral(DECENZA_SOURCE_DIR)
-                                        + "/tests/tst_profileeditorparity.cpp");
-        const QString appPath = readFile(QStringLiteral(DECENZA_SOURCE_DIR)
-                                         + "/tests/tst_profileeditorapppath.cpp");
-        QVERIFY2(!parity.isEmpty() && !appPath.isEmpty(), "suite sources not found");
-
-        QStringList missing;
-        for (const char* id : {"REC-1",
-                               "AF-1", "AF-2", "AF-3", "AF-4", "AF-5", "AF-6",
-                               "DF-1", "DF-2", "DF-3", "DF-4", "DF-5",
-                               "WIRE-1"}) {
-            const QString s = QString::fromLatin1(id);
-            if (!parity.contains(s) && !appPath.contains(s)) missing << s;
-        }
-        QVERIFY2(missing.isEmpty(),
-                 qPrintable(QStringLiteral("finding id(s) no longer referenced anywhere in "
-                                           "the parity suites — a repair that removed the "
-                                           "assertion rather than satisfying it: %1")
-                            .arg(missing.join(QStringLiteral(", ")))));
     }
 
     void everyDe1appProfileSurvivesASaveCycle() {

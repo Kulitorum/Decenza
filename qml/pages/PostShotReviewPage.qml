@@ -24,6 +24,7 @@ T.Page {
         if (Settings.graph.advancedMode)
             _refreshBaristaHistory()
         if (editShotId > 0) {
+            if (autoClose && shotIds.length === 0) followReviewBag = true
             loadShotForEditing()
             // Edits here autosave field by field; they reach the upload
             // destinations once, when the page closes.
@@ -469,10 +470,27 @@ T.Page {
     property var shotOutcome: ({})
     property string _outcomeRequestId: ""
 
-    // The list the page was opened from, newest first (ShotHistoryPage.getNavigableShotIds);
-    // empty when opened for one shot.
+    // A History list stays fixed. Automatic review keeps following the saved
+    // bag even after the first step turns off auto-close.
     property var shotIds: []
-    readonly property var navigationContext: ({editShotId: editShotId, shotIds: shotIds, autoClose: autoClose})
+    property bool followReviewBag: false
+    property string _bagShotsRequest: ""
+    property int _reviewBagId: -1
+    readonly property var navigationContext: ({editShotId: editShotId, autoClose: autoClose,
+                                               followReviewBag: followReviewBag,
+                                               shotIds: followReviewBag ? [] : shotIds})
+
+    onEditShotDataChanged: {
+        if (!followReviewBag) return
+        const bagId = editShotData?.bagId > 0 ? editShotData.bagId : -1
+        if (bagId === _reviewBagId) return
+        _reviewBagId = bagId
+        // A queued index belongs to the old list. A pending Back still applies.
+        if (_carryLeaveIntent >= 0) _abandonCarryForward()
+        shotIds = []
+        _bagShotsRequest = bagId > 0 ? HistoryService.requestPage({bagId: bagId, idsOnly: true}, 0, 5000) : ""
+    }
+
     readonly property int currentIndex: shotIds.indexOf(editShotId)
     readonly property bool canGoNewer: currentIndex > 0
     readonly property bool canGoOlder: currentIndex >= 0 && currentIndex < shotIds.length - 1
@@ -911,6 +929,14 @@ T.Page {
         }
         function onDecentUploadStateUpdated(shotId, success) {
             if (shotId === postShotReviewPage.editShotId) HistoryService.requestDecentUploadState(shotId)
+        }
+        function onPageReady(requestId, offset, results, totalCount, reason) {
+            if (!postShotReviewPage._bagShotsRequest || requestId !== postShotReviewPage._bagShotsRequest) return
+            postShotReviewPage._bagShotsRequest = ""
+            if (!reason && postShotReviewPage.shotIds.length === 0
+                    && postShotReviewPage.editShotData.bagId === postShotReviewPage._reviewBagId
+                    && results.length > 1 && results.indexOf(postShotReviewPage.editShotId) >= 0)
+                postShotReviewPage.shotIds = results
         }
         function onShotWaterResultUpdated(shotId, result) {
             if (shotId !== postShotReviewPage.editShotId) return
@@ -3579,8 +3605,12 @@ T.Page {
                     postShotReviewPage.editBeanBaseJson = bag.beanBaseData || ""
                     var nb = postShotReviewPage.clonePersistedShot(postShotReviewPage.editShotData)
                     // A picked bag, or values the host placed in one it chose.
-                    if (bagId > 0) nb.bagId = bagId
-                    else postShotReviewPage._refreshShotBag()
+                    if (bagId > 0) {
+                        postShotReviewPage._bagRefreshRequestId = ""
+                        nb.bagId = bagId
+                    } else {
+                        postShotReviewPage._refreshShotBag()
+                    }
                     nb.beanBrand = postShotReviewPage.editBeanBrand
                     nb.beanType = postShotReviewPage.editBeanType
                     nb.roastDate = postShotReviewPage.editRoastDate
