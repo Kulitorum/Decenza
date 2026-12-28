@@ -452,14 +452,15 @@ public:
 
 private:
     // The arguments as the types the schema declares. Clients send 18 as "18" and a grind of
-    // 8.25 unquoted. A value of another type is refused: toDouble() and toString() read it as
-    // 0 or "", which most fields take as "clear".
+    // 8.25 unquoted. A value of another type is refused: toDouble(), toString() and toObject()
+    // read it as 0, "" or {}, which most fields take as "clear".
     static QJsonObject typedArguments(const QJsonObject& args, const QJsonObject& schema, QString& error)
     {
         const QJsonObject properties = schema["properties"].toObject();
         QJsonObject typed = args;
         for (auto it = args.begin(); it != args.end(); ++it) {
-            const QString type = properties[it.key()].toObject()["type"].toString();
+            const QJsonObject property = properties[it.key()].toObject();
+            const QString type = property["type"].toString();
             QJsonValue value = it.value();
             bool ok = true;
             if (type == "integer") {
@@ -475,6 +476,11 @@ private:
             } else if (type == "string") {
                 if (value.isDouble()) value = value.toVariant().toString();
                 ok = value.isString();
+            } else if (type == "array") {
+                ok = value.isArray();
+            } else if (type == "object") {
+                ok = value.isObject();
+                value = typedArguments(value.toObject(), property, error);
             }
             if (!ok)
                 error = QStringLiteral("'%1' must be of type %2; nothing was changed.").arg(it.key(), type);

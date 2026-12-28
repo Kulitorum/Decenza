@@ -45,7 +45,7 @@ Loading SHALL keep a profile's stored brew temperature even when it lies outside
 - **THEN** its brew temperature is its first step's
 
 ### Requirement: The Pressure and Flow editors keep temperature steps as de1app does
-An edit SHALL NOT turn temperature steps off, including when all four temperatures are equal. Changing the profile temperature SHALL move every step by the same amount.
+The Steps window SHALL have a switch that turns temperature steps on or off and sets all four temperatures to the Start temperature. No other edit SHALL turn them off, including one that leaves all four temperatures equal. The profile temperature SHALL be the Start temperature, and changing it SHALL move every step by the same amount.
 
 #### Scenario: Stop weight of E61 espresso machine
 - **WHEN** the user changes only the stop weight
@@ -54,3 +54,7 @@ An edit SHALL NOT turn temperature steps off, including when all four temperatur
 #### Scenario: Profile temperature with cooler later steps
 - **WHEN** the steps are 90, 88, 88 and 88 °C and the profile temperature is set to 92 °C
 - **THEN** the steps are 92, 90, 90 and 90 °C
+
+#### Scenario: Turning temperature steps off
+- **WHEN** the steps are 92, 90, 90 and 90 °C and the user turns the switch off
+- **THEN** every step is 92 °C and the profile has no 2 second first step

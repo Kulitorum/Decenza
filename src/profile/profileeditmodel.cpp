@@ -219,7 +219,8 @@ bool ProfileEditModel::applyParams(Profile& profile, const QVariantMap& values,
             || !qFuzzyCompare(params.tempStart, params.tempHold)
             || !qFuzzyCompare(params.tempStart, params.tempDecline);
         // Equal temperatures leave it on, as in de1app: it also adds the 2 s first step.
-        profile.setTempStepsEnabled(profile.tempStepsEnabled() || tempsDiffer);
+        const bool stepsOn = values.value(QStringLiteral("tempStepsEnabled"), profile.tempStepsEnabled()).toBool();
+        profile.setTempStepsEnabled(stepsOn || tempsDiffer);
         profile.setEspressoHoldTime(params.holdTime);
         profile.setEspressoDeclineTime(params.simpleDeclineTime);
         if (type == QLatin1String("settings_2a")) {
@@ -308,7 +309,9 @@ QVariantMap ProfileEditModel::paramsForProfile(const Profile& profile)
             params.limiterValue = profile.maximumPressure();
             params.limiterRange = profile.maximumPressureRangeDefault();
         }
-        return params.toVariantMap();
+        QVariantMap out = params.toVariantMap();
+        out.insert(QStringLiteral("tempStepsEnabled"), profile.tempStepsEnabled());
+        return out;
     }
     return ProfileParams().toVariantMap();
 }

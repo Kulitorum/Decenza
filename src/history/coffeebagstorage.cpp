@@ -452,12 +452,10 @@ TeaBrewingData CoffeeBag::teaBrewingFromBlob(const QString& beanBaseData)
     if (!doc.isObject())
         return data;
     const QJsonObject obj = doc.object();
-    // The numbers may arrive string-typed: the extraction pipeline normalizes
-    // every value to a string on its way through the form fields, so a blob
-    // merged from "Get info from page" holds "100", not 100.
+    // The bag form stores what was typed: "100", or "1,5" on a comma-decimal keyboard.
     const auto num = [&obj](const QString& key) {
         const QJsonValue v = obj.value(key);
-        return v.isString() ? v.toString().toDouble() : v.toDouble();
+        return v.isString() ? v.toString().replace(QLatin1Char(','), QLatin1Char('.')).toDouble() : v.toDouble();
     };
     data.teaType = obj.value(QStringLiteral("teaType")).toString().trimmed().toLower();
     data.brewTempC = num(QStringLiteral("brewTempC"));

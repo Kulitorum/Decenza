@@ -1714,10 +1714,10 @@ T.Page {
             if (fBagBlob !== "") {
                 try { _teaBrewing = JSON.parse(fBagBlob) } catch (e) { _teaBrewing = ({}); WebDebugLogger.warn("Recipes", "RecipeWizardPage", ["RecipeWizard: bad bag blob JSON:", e].map(String).join(" ")) }
             }
-            let stated = parseFloat(_teaBrewing.brewTempC) || 0
+            let stated = ValueText.typedNumber(_teaBrewing.brewTempC)
             let typeMatched = fProfileTitle !== ""
                 && ProfileService.teaProfileMatchesType(fProfileTitle, String(_teaBrewing.teaType || ""))
-            if (fTeaTempC <= 0 && (stated > 0 || parseFloat(_teaBrewing.leafGramsPer100Ml) > 0))
+            if (fTeaTempC <= 0 && (stated > 0 || ValueText.typedNumber(_teaBrewing.leafGramsPer100Ml) > 0))
                 _numbersSource = "teabag"
             if (fTeaTempC <= 0) {
                 // Vendor temp applies verbatim for hot-water tea, and for portafilter
@@ -1733,7 +1733,7 @@ T.Page {
                     fTeaTempC = ProfileService.defaultTeaTempC(String(_teaBrewing.teaType || ""))
             }
             // Leaf dose from the bag's ratio × the target volume.
-            let ratio = parseFloat(_teaBrewing.leafGramsPer100Ml) || 0
+            let ratio = ValueText.typedNumber(_teaBrewing.leafGramsPer100Ml)
             if (doseField.text === "" && ratio > 0) {
                 let volumeMl = isHotWaterTea ? fVesselVolume : ValueText.typedNumber(yieldField.text)
                 if (volumeMl > 0)

@@ -2656,7 +2656,7 @@ private slots:
         // String-typed numbers (the extraction->form->blob path stores every
         // value as a string) parse the same as native numbers.
         const TeaBrewingData stringly = CoffeeBag::teaBrewingFromBlob(
-            "{\"teaType\":\"green\",\"brewTempC\":\"80\",\"leafGramsPer100Ml\":\"0.85\"}");
+            "{\"teaType\":\"green\",\"brewTempC\":\"80\",\"leafGramsPer100Ml\":\"0,85\"}");
         QCOMPARE(stringly.brewTempC, 80.0);
         QCOMPARE(stringly.leafGramsPer100Ml, 0.85);
 

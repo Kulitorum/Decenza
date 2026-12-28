@@ -2562,6 +2562,7 @@ private slots:
         const QString asked = switchOn({});
         QVERIFY2(asked.contains("needs_confirmation") && asked.contains("Change the cup warmer"),
                  qPrintable(asked));
+        QVERIFY(switchOn({{"confirmed", false}}).contains("needs_confirmation"));
         QCOMPARE(switched, 1);
         switchOn({{"confirmed", true}});
         QCOMPARE(switched, 2);

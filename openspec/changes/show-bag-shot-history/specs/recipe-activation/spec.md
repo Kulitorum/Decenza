@@ -109,7 +109,7 @@ Loading a cleaning, descaling or calibration profile and then the profile from b
 - **THEN** the brew temperature is 84
 
 ### Requirement: A profile that cannot be loaded stops what asked for it
-When a recipe activation or a shot replay names a profile that is missing or unreadable, or MQTT names one that does not exist, the current profile and brew setup SHALL stay as they are, and the activation or replay SHALL report failure. A profile restored from a recipe's or shot's stored copy SHALL be installed and SHALL be the loaded profile after a restart.
+When a recipe activation or a shot replay names a profile that is missing or unreadable, or MQTT names one that does not exist, the current profile and brew setup SHALL stay as they are, and the activation or replay SHALL report failure where the user can see it. A profile restored from a recipe's or shot's stored copy SHALL be installed and SHALL be the loaded profile after a restart.
 
 #### Scenario: An unreadable stored profile
 - **WHEN** the user activates a recipe whose profile is not installed and whose stored copy cannot be read

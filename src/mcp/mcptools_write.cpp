@@ -55,11 +55,6 @@ QString retiredShotBeanKeyError(const QJsonObject& args)
 
 bool beanBaseEntryArg(const QJsonObject& args, QJsonObject* entry, QString* error)
 {
-    // A string here would coerce to {}, turning "link this bean" into "unlink".
-    if (!args.value(QStringLiteral("beanBase")).isObject()) {
-        *error = QStringLiteral("beanBase must be a JSON object (a bean_search result, or {} to unlink)");
-        return false;
-    }
     *entry = args.value(QStringLiteral("beanBase")).toObject();
     if (!entry->isEmpty() && entry->value(QStringLiteral("id")).toVariant().toString().isEmpty()) {
         *error = QStringLiteral("beanBase must carry a non-empty id (pass a bean_search result)");
@@ -2606,7 +2601,8 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                     respond(QJsonObject{{"error", reason == QLatin1String("nameInUse")
                         ? QStringLiteral("That name is already in use by another equipment "
                                          "package — choose a different name")
-                        : QStringLiteral("Package not found or update failed: %1").arg(packageId)}});
+                        : QStringLiteral("Package %1 is not in the inventory, or the update failed. "
+                                         "equipment list gives the current packages").arg(packageId)}});
                     return;
                 }
                 // An identity edit can move the package to a new id.

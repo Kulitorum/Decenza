@@ -58,3 +58,5 @@
 - [x] 3.44 Build, run the full suite, and check 3.43 in the running app (simulator).
 - [x] 3.45 Fix the audit findings on `959b3ccbc`: one function for frame list edits, a shot replay without its profile refused, temperature steps kept as in de1app, tool argument types checked in the registry, a decimal comma read in the recipe and bag forms, the equipment tool on the app's own update, and the recipe baseline limited to the temperature range.
 - [x] 3.46 Build, run the full suite, and check 3.45 in the running app (simulator).
+- [x] 3.47 Fix the audit findings on `90d997ef0`: one profile temperature in the Pressure and Flow editors, a switch for temperature steps, visible errors when a shot cannot be loaded, AI confirmations and nested values checked, retired equipment not edited, a deleted bag deselected, and tea amounts with a decimal comma.
+- [x] 3.48 Build, run the full suite, and check 3.47 in the running app (simulator). By automated test only: AI confirmations and tea amounts. Untested: the message for a shot that cannot be loaded.

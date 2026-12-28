@@ -53,11 +53,16 @@ T.Page {
                 if (success) {
                     AppShell.pendingBrewDialog = !!autoFavoritesPage.preferences.autoFavoritesOpenBrewSettings
                     AppShell.backRequested()
-                } else actionError.show(reason)
+                } else actionError.show(TranslationManager.translate(
+                    "shothistory.loadShotRefused", "Could not load this shot. Its profile may not be installed."))
             } else if (requestId === autoFavoritesPage._favoritesRequest) {
                 autoFavoritesPage._favoritesRequest = ""
                 favoritesModel.clear()
-                if (!success) { actionError.show(reason); return }
+                if (!success) {
+                    actionError.show(TranslationManager.translate(
+                        "shothistory.loadFailed", "Could not load shot history"))
+                    return
+                }
                 const rows = result.favorites || []
                 for (let i = 0; i < rows.length; ++i) {
                     if (autoFavoritesPage.preferences.autoFavoritesHideUnrated && rows[i].avgEnjoyment <= 0) continue

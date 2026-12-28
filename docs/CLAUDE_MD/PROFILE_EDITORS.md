@@ -577,7 +577,7 @@ Matches de1app's `pressure_to_advanced_list()`:
 
 | Frame | Pump | Key Values | Notes |
 |-------|------|-----------|-------|
-| Preinfusion Boost | flow | tempStart, 2s | Only when tempStart != tempPreinfuse |
+| Preinfusion Boost | flow | tempStart, 2s | Only with temperature steps on |
 | Preinfusion | flow | tempPreinfuse, exit pressure_over | |
 | Forced Rise | pressure | espressoPressure, 3s, limiter when `maximum_flow > 0` | When holdTime > 3 |
 | Hold | pressure | espressoPressure, with limiter | |
@@ -619,7 +619,7 @@ Matches de1app's `flow_to_advanced_list()`:
 
 | Frame | Pump | Key Values | Notes |
 |-------|------|-----------|-------|
-| Preinfusion Boost | flow | tempStart, 2s | Only when tempStart != tempPreinfuse |
+| Preinfusion Boost | flow | tempStart, 2s | Only with temperature steps on |
 | Preinfusion | flow | tempPreinfuse, exit pressure_over | |
 | Hold | flow | holdFlow, with limiter | When holdTime > 0 |
 | Decline | flow | flowEnd, smooth, with limiter | When holdTime > 0 |

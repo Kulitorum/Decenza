@@ -125,6 +125,7 @@ private slots:
     void brewDialogAdoptsItsOwnSaveAndKeepsTheDraft();
     void stepEditorExitStartsFromAUsableValue();
     void frameListEditsKeepTypedTextOnItsFrame();
+    void profileTemperatureMovesEveryStepTogether();
     void typedNumbersAcceptADecimalComma();
     void hotWaterAndFlushInputsStayBoundToSharedDrafts();
     void grindDialInUsesOneCombinedPreferenceRequest();
@@ -2311,6 +2312,35 @@ void TestCustomWidgetHtml::frameListEditsKeepTypedTextOnItsFrame()
         "A,C,typed 2; typed,A,C 0; A,typed,typed (copy),C 2; A,C 1; A,B 1"));
 }
 
+void TestCustomWidgetHtml::profileTemperatureMovesEveryStepTogether()
+{
+    const QString page = readSource(QStringLiteral("/qml/pages/SimpleProfileEditorPage.qml"));
+    QString functions;
+    for (const char* name : {"stepTemp", "updateProfileTemp", "setTempSteps"}) {
+        const QString function = liftFunction(page, QStringLiteral("function %1(").arg(QLatin1String(name)));
+        QVERIFY2(!function.isEmpty(), name);
+        functions += function + QLatin1Char('\n');
+    }
+    QJSEngine engine;
+    const auto result = engine.evaluate(functions + QStringLiteral(R"JS(
+        // Start was just changed from 90; the loaded pourTemperature is not kept in step with it.
+        var params = {pourTemperature: 90, tempStart: 95, tempPreinfuse: 90, tempHold: 90, tempDecline: 88,
+                      tempStepsEnabled: true};
+        function val(v, fallback) { return v ?? fallback; }
+        function setParams(p) { params = p; }
+        function shown() {
+            return [params.tempStart, params.tempPreinfuse, params.tempHold, params.tempDecline,
+                    params.tempStepsEnabled].join();
+        }
+        updateProfileTemp(96);
+        var moved = shown();
+        setTempSteps(false);
+        [moved, shown()].join("; ");
+    )JS"));
+    QVERIFY2(!result.isError(), qPrintable(result.toString()));
+    QCOMPARE(result.toString(), QStringLiteral("96,91,91,89,true; 96,96,96,96,false"));
+}
+
 void TestCustomWidgetHtml::typedNumbersAcceptADecimalComma()
 {
     QJSEngine engine;
@@ -2319,7 +2349,7 @@ void TestCustomWidgetHtml::typedNumbersAcceptADecimalComma()
         + QStringLiteral("; ['18,5', '18.5', '', '-2', undefined].map(typedNumber).join()"));
     QCOMPARE(result.toString(), QStringLiteral("18.5,18.5,0,0,0"));
     // The recipe and bag forms read every number field through it.
-    static const QRegularExpression bare(QStringLiteral(R"(parseFloat\((\w+Field\.text|newText|text|f[A-Z]\w+)\))"));
+    static const QRegularExpression bare(QStringLiteral(R"(parseFloat\((\w+Field\.text|newText|text|f[A-Z]\w+|_teaBrewing\.\w+)\))"));
     for (const char* form : {"/qml/pages/RecipeWizardPage.qml", "/qml/components/ChangeBeansDialog.qml"})
         QVERIFY2(!readSource(QLatin1String(form)).contains(bare), form);
 }

@@ -1504,6 +1504,9 @@ void MainController::setupRecipeConnections() {
     connect(m_bagStorage, &CoffeeBagStorage::bagRemoved, this, [this](qint64 bagId) {
         if (m_recipeWiring.clearActiveRecipeBagLink(bagId))
             emit activeRecipeChanged();
+        // Left selected, the next shot would create the bean again.
+        if (m_settings->dye()->activeBagId() == bagId)
+            m_settings->dye()->setActiveBagId(-1);
         emit m_recipeStorage->recipesChanged();
     });
     // A bag RETURNING to inventory (un-finished via MCP/web update) wakes

@@ -1573,7 +1573,8 @@ QJsonObject McpServer::handleToolsCall(const QJsonObject& params, McpSession* se
     }
 
     // Chat-based confirmation: tool returns needs_confirmation, AI re-calls with confirmed:true
-    if (needsChatConfirmation(toolName, arguments) && !arguments.contains("confirmed")) {
+    const QString confirmed = arguments.take("confirmed").toVariant().toString();
+    if (needsChatConfirmation(toolName, arguments) && confirmed.toLower() != QLatin1String("true")) {
         QJsonObject confirmPayload;
         confirmPayload["needs_confirmation"] = true;
         confirmPayload["action"] = confirmationActionId(toolName, arguments);
@@ -1581,9 +1582,6 @@ QJsonObject McpServer::handleToolsCall(const QJsonObject& params, McpSession* se
         confirmPayload["parameters"] = arguments;
         return buildToolCallResponse(confirmPayload, protocolVersion);
     }
-
-    if (arguments.contains("confirmed"))
-        arguments.remove("confirmed");
 
     // In-app confirmation: hold HTTP response, show QML dialog on machine screen
     if (needsInAppConfirmation(toolName, arguments)) {

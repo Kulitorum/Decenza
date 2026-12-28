@@ -758,6 +758,14 @@ private slots:
         f.profileManager.uploadProfileFromParams(params);
         QCOMPARE(frameTemperatures(), QList<double>({92.0, lastFrameC}));
         QCOMPARE(f.profileManager.currentProfile().steps().size(), saved.steps().size());
+
+        // Only the editor's switch turns the steps off.
+        QCOMPARE(params["tempStepsEnabled"].toBool(), stepping);
+        params["tempStepsEnabled"] = false;
+        for (const char* key : {"tempPreinfuse", "tempHold", "tempDecline"})
+            params[QLatin1String(key)] = params["tempStart"];
+        f.profileManager.uploadProfileFromParams(params);
+        QVERIFY(!f.profileManager.currentProfile().tempStepsEnabled());
     }
 
     // === Signal emission ===

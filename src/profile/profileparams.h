@@ -87,7 +87,7 @@ struct ProfileParams {
     double limiterRange = 1.0;            // Limiter P/I range
 
     // === Per-Step Temperatures (pressure/flow editors) ===
-    // Celsius. Always used; the profile temp at the top only sets all four at once.
+    // Celsius. tempStart is also the profile's own temperature.
     double tempStart = 90.0;
     double tempPreinfuse = 90.0;
     double tempHold = 90.0;

@@ -38,6 +38,8 @@ T.Page {
     property bool _initialized: false
     property real _pendingRestoreContentY: -1
 
+    StatusToast { id: actionError; error: true }
+
     // Wait for the correlated history-service request before popping.
     Connections {
         target: HistoryService
@@ -49,8 +51,8 @@ T.Page {
                 if (success)
                     AppShell.backRequested()
                 else
-                    shotHistoryPage.historyError = TranslationManager.translate(
-                        "shothistory.loadShotFailed", "Could not load this shot")
+                    actionError.show(TranslationManager.translate(
+                        "shothistory.loadShotRefused", "Could not load this shot. Its profile may not be installed."))
                 return
             }
             if (requestId === shotHistoryPage._deleteRequestId && operation === "deleteShots") {
@@ -59,8 +61,8 @@ T.Page {
                     shotHistoryPage.clearSelection()
                     shotHistoryPage.loadShots()
                 } else {
-                    shotHistoryPage.historyError = TranslationManager.translate(
-                        "shothistory.deleteFailed", "Could not delete selected shots")
+                    actionError.show(TranslationManager.translate(
+                        "shothistory.deleteFailed", "Could not delete selected shots"))
                 }
                 return
             }
@@ -70,14 +72,13 @@ T.Page {
             shotHistoryPage._preferenceRequestId = ""
             shotHistoryPage._preferenceName = ""
             if (success) {
-                shotHistoryPage.historyError = ""
                 if (preferenceName === "savedSearches"
                         && shotHistoryPage._closeSavedSearchesOnEmpty
                         && shotHistoryPage.savedSearches.length === 0)
                     savedSearchesDialog.close()
             } else {
-                shotHistoryPage.historyError = TranslationManager.translate(
-                    "shothistory.preferenceFailed", "Could not save history preferences")
+                actionError.show(TranslationManager.translate(
+                    "shothistory.preferenceFailed", "Could not save history preferences"))
             }
             shotHistoryPage._closeSavedSearchesOnEmpty = false
         }

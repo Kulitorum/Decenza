@@ -560,15 +560,7 @@ private slots:
         drainDbWorkAndClose(storage);
     }
 
-    // equipment_update: a name-only rename must be REPORTED as a success, not
-    // merely performed as one.
-    //
-    // The regression this pins: the success flag used to be set by
-    // `ok = updatePackageFieldsStatic(...) || ok`. Removing that expression to
-    // stop a successful identity edit masking a failed rename also removed the
-    // only place `ok` was set for a rename — so a call carrying just a name
-    // committed the rename and then answered "Package not found or update
-    // failed". Nothing else in the suite inspects this tool's response shape.
+    // Nothing else in the suite inspects this tool's response shape.
     void equipmentUpdateReportsWhatChangedAndTellsTheApp()
     {
         McpTestFixture f;
@@ -624,6 +616,12 @@ private slots:
         QVERIFY2(newId > 0 && newId != packageId, qPrintable(QJsonDocument(result).toJson()));
         QVERIFY(result["package"].toObject()["isActive"].toBool());
         QCOMPARE(f.settings.dye()->activeEquipmentId(), newId);
+        QCOMPARE(changed.count(), 1);
+
+        // The package it replaced is history: editing it would add a second copy of the grinder.
+        result = f.callAsyncTool("equipment", withAction("update",
+            QJsonObject{{"packageId", packageId}, {"basketBrand", "VST"}, {"basketModel", "18g"}}));
+        QVERIFY2(result.contains("error"), qPrintable(QJsonDocument(result).toJson()));
         QCOMPARE(changed.count(), 1);
         QTRY_VERIFY(equipment.isDbWorkIdle());
 
@@ -874,16 +872,22 @@ private slots:
         QJsonObject properties;
         for (const char* type : {"number", "integer", "boolean", "string"})
             properties[QLatin1String(type)] = QJsonObject{{"type", type}};
+        properties["array"] = QJsonObject{{"type", "array"}};
+        properties["object"] = QJsonObject{{"type", "object"}, {"properties", properties}};
         f.registry.registerTool("echo", "", QJsonObject{{"type", "object"}, {"properties", properties}},
                                 [](const QJsonObject& args) { return args; }, "read");
 
         QCOMPARE(f.callTool("echo", {{"number", "18.5"}, {"integer", "3"}, {"boolean", "TRUE"}, {"string", 8.25}}),
                  QJsonObject({{"number", 18.5}, {"integer", 3}, {"boolean", true}, {"string", "8.25"}}));
+        QCOMPARE(f.callTool("echo", {{"object", QJsonObject{{"boolean", "true"}, {"other", 1}}}}),
+                 QJsonObject({{"object", QJsonObject{{"boolean", true}, {"other", 1}}}}));
         const QList<std::pair<QString, QJsonValue>> wrong{
             {"number", "heavy"}, {"number", QJsonValue()}, {"integer", 2.5}, {"integer", QJsonValue()},
-            {"boolean", 1}, {"string", QJsonValue()}, {"string", QJsonObject()}};
+            {"boolean", 1}, {"string", QJsonValue()}, {"string", QJsonObject()},
+            {"array", "a,b"}, {"object", QJsonValue()}, {"object", "{}"}};
         for (const auto& [key, value] : wrong)
             QVERIFY2(f.callTool("echo", {{key, value}})["error"].toString().contains(key), qPrintable(key));
+        QVERIFY(f.callTool("echo", {{"object", QJsonObject{{"boolean", 1}}}})["error"].toString().contains("boolean"));
     }
 
     // recipe_create, recipe_create_from_shot and recipe_clone all answer through

@@ -59,7 +59,7 @@
 ## ADDED Requirements
 
 ### Requirement: Tool arguments have the type their schema declares
-Every tool SHALL accept a number sent as text and text sent as a number, and SHALL refuse any other value that is not of the declared number, integer, boolean or string type, with nothing written.
+Every tool SHALL accept a number sent as text and text sent as a number, and SHALL refuse any other value that is not of the declared type, including inside an object, with nothing written. A call that needs the user's confirmation SHALL run only when `confirmed` is true.
 
 #### Scenario: An empty dose
 - **WHEN** a client calls `recipe_update` with `doseG: null`
