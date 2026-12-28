@@ -58,3 +58,10 @@ The Steps window SHALL have a switch that turns temperature steps on or off and 
 #### Scenario: Turning temperature steps off
 - **WHEN** the steps are 92, 90, 90 and 90 °C and the user turns the switch off
 - **THEN** every step is 92 °C and the profile has no 2 second first step
+
+### Requirement: One layout action opens the profile's own editor
+The layout editors SHALL offer one profile editor action, which opens the editor for the loaded profile's type. A saved D-Flow editor action SHALL do the same. An editor SHALL NOT replace a profile of another type with its own defaults.
+
+#### Scenario: The old D-Flow action with an A-Flow profile loaded
+- **WHEN** a widget saved with the D-Flow editor action is tapped
+- **THEN** the A-Flow editor opens on that profile's own steps

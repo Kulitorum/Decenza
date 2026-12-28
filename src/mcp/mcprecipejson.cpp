@@ -41,7 +41,7 @@ QJsonObject hotWaterBlockToMcp(const QJsonObject& native)
     if (native.contains("volume"))      o["volumeMl"]    = native["volume"];
     if (native.contains("mode"))        o["mode"]        = native["mode"];
     if (native.contains("flowRate"))    o["flowMlPerSec"] = native["flowRate"].toDouble() / kWaterFlowScale;
-    if (native.contains("temperatureC")) o["temperatureC"] = native["temperatureC"];
+    if (native["temperatureC"].toDouble() > 0) o["temperatureC"] = native["temperatureC"];
     if (native.contains("order"))       o["order"]       = native["order"];
     if (native.contains("amountMode")) o["amountMode"] = native["amountMode"];
     if (native.contains("waterToEspressoRatio")) o["waterToEspressoRatio"] = native["waterToEspressoRatio"];
@@ -126,7 +126,8 @@ QJsonObject recipeToJson(const Recipe& r, Settings* settings, qint64 shotCount,
         o["grind"] = grind;
 
     if (!r.steamJson.isEmpty()) {
-        const QJsonObject steam = QJsonDocument::fromJson(r.steamJson.toUtf8()).object();
+        QJsonObject steam = QJsonDocument::fromJson(r.steamJson.toUtf8()).object();
+        if (steam["temperatureC"].toDouble() <= 0) steam.remove("temperatureC");  // 0 is unset
         if (!steam.isEmpty())
             o["steam"] = steam;
     }

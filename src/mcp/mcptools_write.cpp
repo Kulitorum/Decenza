@@ -2236,7 +2236,7 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                     // A beanBase in this call replaces the blob the details merge into.
                     const QString merged = BeanBaseBlob::mergeBeanDetails(
                         fields.value("beanBaseData", currentBlob).toString(), edits);
-                    if (merged != currentBlob)
+                    if (merged != currentBlob || fields.contains("beanBaseData"))
                         finalFields.insert("beanBaseData", merged);
 
                     // A `link` change makes the cached photo describe the OLD

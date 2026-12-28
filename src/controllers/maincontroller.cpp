@@ -35,6 +35,7 @@
 #include "../core/settings_decent.h"
 #include "../core/settings_visualizer.h"
 #include "../core/profilestorage.h"
+#include "../profile/temperatureranges.h"
 #include "../ble/de1device.h"
 #include "../ble/de1logging.h"
 #include "../machine/machinestate.h"
@@ -1981,10 +1982,14 @@ void MainController::applyActivatedRecipe(qint64 recipeId, const QVariantMap& re
                     std::optional<double> rate;
                     if (steam.contains("secondsPerGram"))
                         rate = steam.value("secondsPerGram").toDouble();
+                    // A recipe can name a pitcher without its values (MCP): use the live ones.
+                    const int durationSec = steam.value("durationSec").toInt();
+                    const int flow = steam.value("flow").toInt();
+                    const double steamC = steam.value("temperatureC").toDouble();
                     const auto added = brew->tryAddSteamPitcherPreset(
-                        pitcherName, steam.value("durationSec").toInt(),
-                        steam.value("flow").toInt(),
-                        steam.value("temperatureC").toDouble(), rate);
+                        pitcherName, durationSec > 0 ? durationSec : brew->steamTimeout(),
+                        flow > 0 ? flow : brew->steamFlow(),
+                        SteamTemperature::isInRange(steamC) ? steamC : brew->steamTemperature(), rate);
                     if (added == SettingsBrew::PresetMutationResult::Applied) {
                         index = brew->steamPitcherCount() - 1;
                         // Without its empty weight, milk capture skips the pitcher and

@@ -1222,7 +1222,8 @@ T.Page {
     // deleted after save, and an index would silently point at another vessel.
     function recipeVesselSnapshot() {
         const vessel = {name: fVesselName, vesselName: fVesselName, mode: fVesselMode,
-            flowRate: fVesselFlowRate, temperatureC: fVesselTemperatureC}
+            flowRate: fVesselFlowRate}
+        if (fVesselTemperatureC > 0) vessel.temperatureC = fVesselTemperatureC
         if (fWaterAmountMode !== "") vessel.amountMode = fWaterAmountMode
         if (fWaterAmountMode === "ratio") vessel.waterToEspressoRatio = fWaterRatio
         else vessel.volume = fVesselVolume

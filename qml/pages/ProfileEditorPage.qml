@@ -31,7 +31,6 @@ T.Page {
         draft: editorDraft
         notesInput: profileNotesFieldInline
         defaultEditorType: "advanced"
-        convertsType: false
         saveAsDefaultTitle: profileEditorPage.profile ? profileEditorPage.profile.title : ""
         onLoaded: {
             profileEditorPage.selectedStepIndex = -1

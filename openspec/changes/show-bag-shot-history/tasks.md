@@ -62,3 +62,5 @@
 - [x] 3.48 Build, run the full suite, and check 3.47 in the running app (simulator). By automated test only: AI confirmations and tea amounts. Untested: the message for a shot that cannot be loaded.
 - [x] 3.49 Fix the audit findings on `676b148d9`: one set of temperature ranges checked for every AI tool, Save As over MCP never replaces another profile, a rename asks for confirmation, tea numbers and temperature steps can be cleared over MCP.
 - [x] 3.50 Build, run the full suite, and check 3.49 in the running app (simulator); the rename confirmation is covered by its automated test only.
+- [x] 3.51 Fix the audit findings on `e6db87f63`: one layout action that opens the profile's own editor, the temperature steps switch decides over MCP, a repeated bag update keeps its details, missing pitcher and water temperatures come from the live settings, a recipe with old invalid water takes other changes, and the confirmation name check reads the table.
+- [x] 3.52 Build, run the full suite, and check 3.51 in the running app (simulator).

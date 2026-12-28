@@ -1343,7 +1343,7 @@ private slots:
                 QCOMPARE(imported.yieldValue, recipe.yieldValue);
                 QCOMPARE(imported.hotWaterJson, recipe.hotWaterJson);
                 QVERIFY(!RecipeStorage::updateRecipeFieldsStatic(destination, imported.id,
-                    {{"name", "Invalid known target"}}, {true, 300.0}));
+                    {{"name", "Invalid known target"}, {"hotWaterJson", recipe.hotWaterJson}}, {true, 300.0}));
                 QCOMPARE(RecipeStorage::loadRecipeStatic(destination, imported.id).name, recipe.name);
             });
         });
@@ -1449,10 +1449,10 @@ private slots:
         });
     }
 
-    // Archive is never refused for what the stored row contains. Each row is
-    // forced past the write-time checks with raw SQL, then archived through the
-    // path the app uses.
-    void malformedRecipeStillArchives_data() {
+    // A change is never refused for what the stored row already contained. Each row is
+    // forced past the write-time checks with raw SQL, then changed through the path the
+    // app uses. Water sent with the change is still checked.
+    void malformedRecipeStillTakesOtherChanges_data() {
         QTest::addColumn<QString>("name");
         QTest::addColumn<QString>("profileTitle");
         QTest::addColumn<QString>("hotWaterJson");
@@ -1465,7 +1465,7 @@ private slots:
         QTest::newRow("no-name") << "" << "Espresso" << "";
         QTest::newRow("no-profile-no-water") << "Legacy" << "" << "";
     }
-    void malformedRecipeStillArchives() {
+    void malformedRecipeStillTakesOtherChanges() {
         QFETCH(QString, name);
         QFETCH(QString, profileTitle);
         QFETCH(QString, hotWaterJson);
@@ -1479,9 +1479,13 @@ private slots:
         storage.initialize(path);
         storage.setProfileBrewSnapshotProvider([] { return QHash<QString, WaterAmount::ProfileDefaults>{}; });
         QSignalSpy spy(&storage, &RecipeStorage::recipeUpdated);
+        storage.requestUpdateRecipe(id, {{"grindPinned", "9"}});
         storage.requestArchiveRecipe(id);
-        QTRY_COMPARE(spy.count(), 1);
+        storage.requestUpdateRecipe(id, {{"grindPinned", "8"}, {"hotWaterJson", kVesselLessWater}});
+        QTRY_COMPARE(spy.count(), 3);
         QCOMPARE(spy.at(0).at(1).toBool(), true);
+        QCOMPARE(spy.at(1).at(1).toBool(), true);
+        QCOMPARE(spy.at(2).at(1).toBool(), false);
     }
 
     // Import copies stored rows; a malformed one must not fail the import
@@ -1551,7 +1555,7 @@ private slots:
         QVERIFY(created.last().at(0).toLongLong() <= 0);
         const auto cloneError = WaterAmount::validationResponse(created.last().at(1).toMap().value("error").toString());
         QCOMPARE(cloneError.value("code").toString(), QStringLiteral("invalidWaterAmount"));
-        storage.requestUpdateRecipe(id, {{"yieldValue", 2.2}});
+        storage.requestUpdateRecipe(id, {{"yieldValue", 2.2}, {"hotWaterJson", water}});
         QTRY_COMPARE(updated.count(), 2);
         QVERIFY(!updated.last().at(1).toBool());
         QTRY_VERIFY(storage.isDbWorkIdle());

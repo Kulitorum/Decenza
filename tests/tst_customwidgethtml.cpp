@@ -451,6 +451,10 @@ void TestCustomWidgetHtml::everyCatalogActionHasADispatchArm()
              qPrintable(QStringLiteral("catalog actions that reach no handler — they would be "
                                        "offered in an editor and do nothing when tapped: ")
                         + dead.join(QStringLiteral("; "))));
+
+    // Retired from the picker, but saved layouts still carry it.
+    QCOMPARE(setup.call({ QStringLiteral("navigate:dflowEditor") }).toString(),
+             setup.call({ QStringLiteral("navigate:profileEditor") }).toString());
 }
 
 // The hop after the dispatch arm: the shared and platform shells' Connections on AppShell. A handler whose
@@ -1417,6 +1421,8 @@ void TestCustomWidgetHtml::recipeWaterEditorPreservesLegacyValuesAndConvertsTea(
         var tile = vesselTileModel()[0];
         var legacy = water.volume === 200 && water.temperatureC === 85 && water.mode === "volume"
             && tile.volume === 200 && tile.temperature === 85;
+        applyHotWaterJson('{"hasWater":true,"vesselName":"Cup","amountMode":"fixed","volume":100}');
+        legacy = legacy && JSON.parse(buildHotWaterJson()).temperatureC === undefined;
         fWaterAmountMode = "ratio";
         fVesselTemperatureC = 85;
         selectDrinkType("tea_hotwater");
@@ -2494,14 +2500,24 @@ void TestCustomWidgetHtml::profileEditorsRetainDraftsAcrossActivation()
         %2
         uploadProfile();
         var published = draft.profile.steps[0].name + ", " + draft.profile.profile_notes;
-        ({kept: kept, creates: creates, requests: requests, loads: loads, published: published})
-    )JS").arg(load, liftFunction(source, QStringLiteral("function uploadProfile("))));
+        // Another type's profile is refused, never replaced with this editor's defaults.
+        var refused = "", drafts = creates;
+        function showSaveError(reason) { refused = reason; }
+        draft.load = function() { return true; };
+        %3
+        editorType = "dflow"; detailRequestId = "load-9";
+        handleProfileDetail("load-9", "best", {editorType: "aflow", steps: []}, "");
+        if (creates !== drafts) refused = "converted";
+        ({refused: refused, kept: kept, creates: creates, requests: requests, loads: loads, published: published})
+    )JS").arg(load, liftFunction(source, QStringLiteral("function uploadProfile(")),
+              liftFunction(source, QStringLiteral("function handleProfileDetail("))));
     QVERIFY2(!result.isError(), qPrintable(result.toString()));
     QVERIFY(result.property(QStringLiteral("kept")).toBool());
     QCOMPARE(result.property(QStringLiteral("creates")).toInt(), 1);
     QCOMPARE(result.property(QStringLiteral("requests")).toInt(), 1);
     QCOMPARE(result.property(QStringLiteral("loads")).toInt(), 1);
     QCOMPARE(result.property(QStringLiteral("published")).toString(), QStringLiteral("typed name, typed notes"));
+    QCOMPARE(result.property(QStringLiteral("refused")).toString(), QStringLiteral("invalidProfile"));
 }
 
 void TestCustomWidgetHtml::qtSequenceSnapshotsRemainUsable()

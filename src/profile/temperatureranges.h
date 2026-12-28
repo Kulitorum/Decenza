@@ -17,6 +17,7 @@ namespace SteamTemperature {
 
 inline constexpr double kMinC = 120.0;
 inline constexpr double kMaxC = 170.0;
+inline bool isInRange(double c) { return c >= kMinC && c <= kMaxC; }
 
 } // namespace SteamTemperature
 

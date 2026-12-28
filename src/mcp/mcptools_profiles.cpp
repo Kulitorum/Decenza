@@ -557,6 +557,9 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
             } else {
                 // Same path as DFlowEditorPage/SimpleProfileEditorPage.
                 QVariantMap params = profileManager->getOrConvertProfileParams();
+                // A later step's temperature turns the steps on, as it does in the editor.
+                for (const char* key : {"tempPreinfuse", "tempHold", "tempDecline"})
+                    if (remaining.contains(QLatin1String(key))) params["tempStepsEnabled"] = true;
                 params.insert(remaining.toVariantMap());
                 profileManager->uploadProfileFromParams(params);
             }

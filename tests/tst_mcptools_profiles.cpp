@@ -604,9 +604,20 @@ private slots:
         QCOMPARE(f.callTool("profiles_get_params", {})["tempStepsEnabled"], QJsonValue(true));
 
         QVERIFY(f.callTool("profiles_edit_params", {{"tempStepsEnabled", false}})["success"].toBool());
-        const QJsonObject params = f.callTool("profiles_get_params", {});
+        QJsonObject params = f.callTool("profiles_get_params", {});
         QCOMPARE(params["tempStepsEnabled"], QJsonValue(false));
         QCOMPARE(params["tempDecline"].toDouble(), 90.0);
+
+        // Off stays off with a new start temperature; a later step's own turns them on.
+        QVERIFY(f.callTool("profiles_edit_params", {{"tempStepsEnabled", false}, {"tempStart", 92.0}})["success"].toBool());
+        params = f.callTool("profiles_get_params", {});
+        QCOMPARE(params["tempStepsEnabled"], QJsonValue(false));
+        QCOMPARE(params["tempDecline"].toDouble(), 92.0);
+        QVERIFY(f.callTool("profiles_edit_params", {{"tempHold", 89.0}})["success"].toBool());
+        params = f.callTool("profiles_get_params", {});
+        QCOMPARE(params["tempStepsEnabled"], QJsonValue(true));
+        QCOMPARE(params["tempHold"].toDouble(), 89.0);
+        QCOMPARE(params["tempDecline"].toDouble(), 92.0);
     }
 
     // Nothing is uploaded mid-shot, so the reply must not say it was.

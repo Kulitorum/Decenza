@@ -258,11 +258,6 @@ T.StackView {
         })
     }
 
-    function goToDFlowEditor() {
-        if (!startNavigation()) return
-        root.pushPage(dflowEditorPage)
-    }
-
     function goToProfileSelector() {
         if (!startNavigation()) return
         root.pushPage(profileSelectorPage)
@@ -541,7 +536,6 @@ T.StackView {
         function onHotWaterRequested() { root.goToHotWater() }
         function onFlushRequested() { root.goToFlush() }
         function onSettingsRequested(tabId) { root.goToSettings(tabId) }
-        function onDflowEditorRequested() { root.goToDFlowEditor() }
         function onRecipesRequested() { root.goToRecipes() }
         function onRecipeWizardRequested(mode, options) { root.goToRecipeWizard(mode, options) }
         function onShotHistoryRequested(filter) { root.goToShotHistory(filter) }

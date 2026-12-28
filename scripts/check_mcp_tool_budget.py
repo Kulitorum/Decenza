@@ -94,7 +94,7 @@ ACTION_TOOL_BINDING = re.compile(
 # McpServer's name-keyed confirmation list, for the tools that are not merged. A name
 # left here after its tool became a verb of a merged tool is dead text that reads like
 # a live rule — and the next reader trusts it.
-CONFIRM_NAME = re.compile(r'toolName == "([a-z_0-9]+)"')
+CONFIRM_NAME = re.compile(r'\{"([a-z_0-9]+)",\s*\{\d')
 # `get_agent_file topic "x"` in a description promises resources/ai/tools/x.md exists
 # AND is listed in resources/ai.qrc. Miss the qrc line and the topic silently does not
 # exist: the tool still points at it and the server reports it as the caller's typo.
@@ -257,7 +257,10 @@ def main() -> int:
 
     tool_names = {name for name, _desc, _path, _line, _composed in tools}
     server = (repo_root / "src/mcp/mcpserver.cpp").read_text(encoding="utf-8")
-    for match in CONFIRM_NAME.finditer(server):
+    confirmed = list(CONFIRM_NAME.finditer(server))
+    if not confirmed:
+        violations.append("src/mcp/mcpserver.cpp: no confirmation rows found; update CONFIRM_NAME")
+    for match in confirmed:
         if match.group(1) in tool_names:
             continue
         line = server.count("\n", 0, match.start()) + 1

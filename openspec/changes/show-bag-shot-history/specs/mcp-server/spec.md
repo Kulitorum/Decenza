@@ -85,11 +85,15 @@ Every tool SHALL accept a number sent as text and text sent as a number, and SHA
 - **THEN** the call returns an error and the loaded profile's file is unchanged
 
 ### Requirement: Tea numbers and temperature steps can be cleared over MCP
-`bag` SHALL take `0` for `brewTempC` or `leafGramsPer100Ml` as a clear. `profiles_get_params` and `profiles_edit_params` SHALL carry `tempStepsEnabled` for Pressure and Flow profiles, and turning it off SHALL set every step to the Start temperature.
+`bag` SHALL take `0` for `brewTempC` or `leafGramsPer100Ml` as a clear. `profiles_get_params` and `profiles_edit_params` SHALL carry `tempStepsEnabled` for Pressure and Flow profiles, and turning it off SHALL set every step to the Start temperature. Sending a later step's temperature without it SHALL turn the steps on.
 
 #### Scenario: Turning temperature steps off
 - **WHEN** a client sends `tempStepsEnabled: false` on a profile with steps at 90, 88, 88 and 88 °C
 - **THEN** every step is 90 °C and the profile has no 2 second first step
+
+#### Scenario: A new start temperature with the steps off
+- **WHEN** a client sends `tempStepsEnabled: false` and `tempStart: 92` on a profile whose steps are already off
+- **THEN** every step is 92 °C and the steps stay off
 
 ### Requirement: An equipment edit over MCP reaches the app
 `equipment` action `update` SHALL use the app's own package update. When the edit moves the active package to a new id, that package SHALL become the active one.

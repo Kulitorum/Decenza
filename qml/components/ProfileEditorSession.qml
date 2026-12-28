@@ -12,8 +12,6 @@ Item {
     required property ProfileEditorDraft draft
     required property ExpandableTextArea notesInput
     property string defaultEditorType: ""
-    // A profile of another type opens converted to this editor's type.
-    property bool convertsType: true
     property string titlePrefix: ""
     property string saveAsDefaultTitle: ""
 
@@ -68,11 +66,9 @@ Item {
         sourceRouteFilename = filename
         const sourceName = detail._sourceFilename || ""
         const revision = detail._sourceRevision || ""
-        if (convertsType && detail.editorType !== editorType) {
-            draft.createNewProfile(editorType, detail.title
-                || TranslationManager.translate("profileEditor.title", "Profile Editor"))
-            draft.load(draft.profile, sourceName, revision)
-        } else if (!draft.load(detail, sourceName, revision)) {
+        // The advanced editor shows any profile's steps; the others know one type's settings.
+        if ((editorType !== "advanced" && detail.editorType !== editorType)
+                || !draft.load(detail, sourceName, revision)) {
             showSaveError("invalidProfile", false)
             return
         }

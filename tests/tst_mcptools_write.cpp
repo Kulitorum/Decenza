@@ -543,6 +543,14 @@ private slots:
         QCOMPARE(beanBase2["roastName"].toString(), QString("First Batch 2026"));
         QCOMPARE(beanBase2["tastingNotes"].toString(), QString("floral, bergamot"));
 
+        // Sent twice, the second changes nothing: the typed detail stays in the entry.
+        const QJsonObject linked{{"bagId", bagId}, {"origin", "Kenya"}, {"beanBase", QJsonObject{
+            {"id", "canon-first"}, {"roasterName", "Prodigal"}, {"roastName", "First Batch 2026"}}}};
+        for (int i = 0; i < 2; ++i) {
+            const QJsonObject again = f.callAsyncTool("bag", withAction("update", linked));
+            QCOMPARE(again["bag"].toObject()["beanBase"].toObject()["origin"].toString(), QString("Kenya"));
+        }
+
         // A column-only edit on a detail-less bag must NOT conjure a blob.
         qint64 plainBagId = -1;
         withTempDb(storage.databasePath(), "bagupd_seed2", [&](QSqlDatabase& db) {
@@ -940,10 +948,14 @@ private slots:
             QCOMPARE(bag["inInventory"].toBool(), true);
         };
 
-        recipes.requestCreateRecipe({{"name", "Geometry shot"}, {"profileTitle", "P"},
-                                     {"bagId", bagId}});
+        recipes.requestCreateRecipe({{"name", "Geometry shot"}, {"profileTitle", "P"}, {"bagId", bagId},
+                                     {"steamJson", R"({"hasMilk":true,"pitcherName":"Small","temperatureC":0})"}});
         QTRY_COMPARE(created.count(), 1);
         checkBag("create: ");
+        // A stored 0 is unset, and recipe_update would refuse it back.
+        const QJsonObject steam = McpRecipeJson::recipeToJson(
+            Recipe::fromVariantMap(created.last().at(1).toMap()), &f.settings)["steam"].toObject();
+        QVERIFY(steam.contains("pitcherName") && !steam.contains("temperatureC"));
         const qint64 sourceId = created.last().at(0).toLongLong();
 
         recipes.requestCloneRecipe(sourceId, "Geometry for two");

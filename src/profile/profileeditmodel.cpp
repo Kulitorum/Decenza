@@ -209,16 +209,14 @@ bool ProfileEditModel::applyParams(Profile& profile, const QVariantMap& values,
     const QString& type = profile.profileType();
     const bool simple = type == QLatin1String("settings_2a") || type == QLatin1String("settings_2b");
     if (simple) {
-        const QList<double> levelTemps(4, params.tempStart);
-        const bool stepsTurnedOff = profile.tempStepsEnabled() && !params.tempStepsEnabled;
-        const QList<double> presets = stepsTurnedOff ? levelTemps
-            : QList<double>{params.tempStart, params.tempPreinfuse, params.tempHold, params.tempDecline};
         profile.setPreinfusionTime(params.preinfusionTime);
         profile.setPreinfusionFlowRate(params.preinfusionFlowRate);
         profile.setPreinfusionStopPressure(params.preinfusionStopPressure);
-        profile.setTemperaturePresets(presets);
+        profile.setTemperaturePresets(params.tempStepsEnabled
+            ? QList<double>{params.tempStart, params.tempPreinfuse, params.tempHold, params.tempDecline}
+            : QList<double>(4, params.tempStart));
         // Equal temperatures leave it on, as in de1app: it also adds the 2 s first step.
-        profile.setTempStepsEnabled(params.tempStepsEnabled || presets != levelTemps);
+        profile.setTempStepsEnabled(params.tempStepsEnabled);
         profile.setEspressoHoldTime(params.holdTime);
         profile.setEspressoDeclineTime(params.simpleDeclineTime);
         if (type == QLatin1String("settings_2a")) {

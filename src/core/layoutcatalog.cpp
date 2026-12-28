@@ -226,7 +226,6 @@ const QVector<LayoutActionEntry>& layoutActionTable() {
         { "navigate:historyProfile",  "customaction.navigate.historyProfile",  "Go to History (this profile)", "idle all", true, false },
         { "navigate:profiles",        "customaction.navigate.profiles",        "Go to Profiles",            "idle all", true,  false },
         { "navigate:profileEditor",   "customaction.navigate.profileEditor",   "Go to Profile Editor",      "idle all", true,  false },
-        { "navigate:dflowEditor",     "customaction.navigate.dflowEditor",     "Go to D-Flow Editor",       "idle all", true,  false },
         { "navigate:recipeList",      "customaction.navigate.recipeList",      "Go to Recipes",             "idle all", true,  false },
         { "navigate:equipment",       "customaction.navigate.equipment",       "Go to Equipment",           "idle all", true,  false },
         { "navigate:descaling",       "customaction.navigate.descaling",       "Go to Descaling",           "idle all", true,  false },
@@ -258,7 +257,8 @@ const QVector<LayoutActionEntry>& layoutActionTable() {
         { "command:loadProfile",      "customaction.command.loadProfile",      "Load Profile",              "idle",     true,  true },
         { "command:previousProfile",  "customaction.command.previousProfile",  "Previous Profile",          "idle",     true,  false },
         { "command:quit",             "customaction.command.quit",             "Quit App",                  "idle",     true,  false },
-        // Legacy alias, see inPicker note above.
+        // Legacy aliases, see inPicker note above.
+        { "navigate:dflowEditor",     "customaction.navigate.profileEditor",   "Go to Profile Editor",      "idle all", false, false },
         { "command:scanDE1",          "customaction.command.scanDE1",          "Scan for DE1",              "idle all", false, false },
     };
     return kActions;
