@@ -799,7 +799,7 @@ reaches them, because resolution to grams happens upstream of
 `yield_anchor_value` (grams when absolute, a dose multiplier when ratio).
 They are intent alongside outcome — stored at save time, never derived at
 read time (the dose is post-shot editable, and deriving would mint a ratio
-nobody chose). Promotion (`RecipePromotion::fieldsFromShotRecord`) copies
+nobody chose). Promotion (`RecipePromotion::fieldsFromShot`) copies
 them verbatim; legacy rows were backfilled `absolute` from a >0
 `yield_override`, else `none`. The detectors, the badge pipeline, and this
 document's gate semantics are unaffected.

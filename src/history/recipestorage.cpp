@@ -168,39 +168,6 @@ bool Recipe::waterVesselDiverged(const QString& hotWaterJson, const QString& liv
     return RecipeEditFields::waterVesselDiverged(parseBlock(hotWaterJson), liveVesselName);
 }
 
-// static
-QString Recipe::deriveDrinkType(const Recipe& recipe, const QString& profileBeverageType)
-{
-    const bool water = hotWaterActive(recipe.hotWaterJson);
-    if (recipe.profileTitle.trimmed().isEmpty() && water)
-        return QStringLiteral("tea_hotwater");
-
-    const QString bev = profileBeverageType.trimmed().toLower();
-    if (bev == QLatin1String("tea_portafilter"))
-        return QStringLiteral("tea");
-
-    const bool milk = RecipeEditFields::milkActive(recipe.steamJson);
-    // Milk + added water is its own drink (a latte with an added hot-water
-    // pour) — checked before milk-alone so the combination is named distinctly.
-    // Order is irrelevant here; the wizard fixes this type's water to "before".
-    if (milk && water)
-        return QStringLiteral("latte_hotwater");
-    if (milk)
-        return QStringLiteral("latte");
-
-    if (water) {
-        return RecipeEditFields::drinkSequence(recipe.profileTitle, recipe.steamJson,
-                                               recipe.hotWaterJson)
-                == RecipeEditFields::DrinkSequence::WaterBefore
-            ? QStringLiteral("long_black")
-            : QStringLiteral("americano");
-    }
-
-    if (bev == QLatin1String("filter") || bev == QLatin1String("pourover"))
-        return QStringLiteral("filter");
-    return QStringLiteral("espresso");
-}
-
 RecipeStorage::RecipeStorage(QObject* parent)
     : QObject(parent)
 {
@@ -617,25 +584,10 @@ void RecipeStorage::requestUpdateRecipeImpl(
     // Set when the failure has a caller-actionable cause (see recipeUpdateFailed).
     auto failReason = std::make_shared<QString>();
     auto conflictCurrentName = std::make_shared<QString>();
-    // Transient hint, not a column: the surface's resolved beverage_type for
-    // an installed profileTitle in this patch (installed profiles embed no
-    // JSON, and the profile catalog isn't reachable on the DB thread).
-    QVariantMap patch = fields;
-    const QString hintedBev = patch.take(QStringLiteral("profileBeverageType")).toString();
-    if (patch.isEmpty()) {
-        // A hint-only patch would reach updateRecipeFieldsStatic with zero
-        // assignments and fail with a mystery success=false — name the cause.
-        DIAG_WARN(RECIPES, "RecipeStorage") << "update for recipe" << recipeId
-                   << "carried no persistable fields";
-        if (emitLegacyCompletionSignals)
-            emit recipeUpdated(recipeId, false);
-        complete(false, QStringLiteral("updateFailed"), QString());
-        return;
-    }
     const auto profileDefaults = m_profileBrewSnapshot ? m_profileBrewSnapshot() : QHash<QString, WaterAmount::ProfileDefaults>();
     const bool hasProfileSnapshot = static_cast<bool>(m_profileBrewSnapshot);
     runAsync("recipes_update",
-        [recipeId, patchFields = std::move(patch), hintedBev, success, committedRow, failReason,
+        [recipeId, patchFields = fields, success, committedRow, failReason,
          expectedName, expectedEditable, conflictCurrentName, profileDefaults, hasProfileSnapshot](QSqlDatabase& db) {
             // The whole update is transactional so the validity check below
             // can reject the patch without leaving a half-applied row. It reads
@@ -717,6 +669,7 @@ void RecipeStorage::requestUpdateRecipeImpl(
                 DIAG_WARN(RECIPES, "RecipeStorage") << "rejecting update that would strand recipe"
                            << recipeId << "(name/profile/hot-water invariant)";
                 *success = false;
+                *failReason = QStringLiteral("invalidRequest");
                 return;
             }
             // Active-name uniqueness (block-duplicate-active-names): a rename, or
@@ -742,28 +695,25 @@ void RecipeStorage::requestUpdateRecipeImpl(
             // drink_type follows the blocks when the caller changed them
             // without setting it explicitly (MCP/web edits must not strand a
             // stale type — e.g. adding a hot-water block to an espresso).
-            // Derivation from the UPDATED row; profile beverage_type comes
-            // from the hint, else the embedded JSON (installed-profile lookup
-            // isn't available on this thread).
+            // Derivation from the UPDATED row and its embedded JSON; a caller
+            // changing the profile sends drinkType, as the catalog isn't
+            // reachable on this thread.
             const bool touchesBlocks = mergedFields.contains(QStringLiteral("steamJson"))
                 || mergedFields.contains(QStringLiteral("hotWaterJson"))
                 || mergedFields.contains(QStringLiteral("profileTitle"));
             if (touchesBlocks && !mergedFields.contains(QStringLiteral("drinkType"))) {
-                QString bev = hintedBev;
-                if (bev.isEmpty() && !updated.profileJson.isEmpty())
-                    bev = QJsonDocument::fromJson(updated.profileJson.toUtf8())
-                              .object().value(QStringLiteral("beverage_type")).toString();
+                QString bev;
                 // When the profile didn't change, the stored type already
                 // encodes its profile-derived category — without this, a
                 // block edit on a tea or filter recipe would lose it.
-                if (bev.isEmpty() && !mergedFields.contains(QStringLiteral("profileTitle"))) {
+                if (!mergedFields.contains(QStringLiteral("profileTitle"))) {
                     if (updated.drinkType == QLatin1String("tea"))
                         bev = QStringLiteral("tea_portafilter");
                     else if (updated.drinkType == QLatin1String("filter"))
                         bev = QStringLiteral("filter");
                 }
                 if (!updateRecipeFieldsStatic(db, recipeId,
-                        {{QStringLiteral("drinkType"), Recipe::deriveDrinkType(updated, bev)}}))
+                        {{QStringLiteral("drinkType"), RecipeEditFields::drinkType(updated.toVariantMap(), bev)}}))
                     DIAG_WARN(RECIPES, "RecipeStorage") << "drink-type re-derivation stamp failed for recipe"
                                << recipeId << "- stored type may be stale";
             }
@@ -805,47 +755,21 @@ void RecipeStorage::requestUpdateRecipeImpl(
         });
 }
 
-void RecipeStorage::requestCloneRecipe(qint64 sourceId, const QString& newName,
-                                       const QString& requestToken)
-{
-    requestCloneRecipeImpl(sourceId, newName, requestToken, nullptr, {}, true);
-}
-
 void RecipeStorage::requestCloneRecipeWithCompletion(qint64 sourceId, const QString& newName,
-                                                      const QString& requestToken,
                                                       QObject* context,
                                                       RecipeCreateCompletion completion)
 {
-    requestCloneRecipeImpl(sourceId, newName, requestToken, context,
-                           std::move(completion), false);
-}
-
-void RecipeStorage::requestCloneRecipeImpl(qint64 sourceId, const QString& newName,
-                                           const QString& requestToken,
-                                           QObject* completionContext,
-                                           RecipeCreateCompletion completion,
-                                           bool emitLegacyCompletionSignals)
-{
-    QPointer<QObject> contextGuard(completionContext);
+    QPointer<QObject> contextGuard(context);
     if (m_dbPath.isEmpty()) {
-        if (emitLegacyCompletionSignals)
-            DIAG_WARN(RECIPES, "RecipeStorage") << "requestCloneRecipe on uninitialized storage";
-        QVariantMap failure;
-        if (!requestToken.isEmpty())
-            failure.insert(QStringLiteral("requestToken"), requestToken);
-        if (emitLegacyCompletionSignals)
-            emit recipeCreated(-1, failure);
-        if (completion && contextGuard)
-            completion(-1, false, failure, QStringLiteral("createFailed"));
+        if (contextGuard)
+            completion(-1, false, {}, QStringLiteral("createFailed"));
         return;
     }
     auto newId = std::make_shared<qint64>(-1);
     auto created = std::make_shared<QVariantMap>();
-    if (!requestToken.isEmpty())
-        created->insert(QStringLiteral("requestToken"), requestToken);
     const auto profileDefaults = m_profileBrewSnapshot ? m_profileBrewSnapshot() : QHash<QString, WaterAmount::ProfileDefaults>();
     runAsync("recipes_clone",
-        [sourceId, newName, newId, created, requestToken, profileDefaults,
+        [sourceId, newName, newId, created, profileDefaults,
          hasProfileSnapshot = static_cast<bool>(m_profileBrewSnapshot)](QSqlDatabase& db) {
             Recipe source = loadRecipeStatic(db, sourceId);
             if (!source.isValid()) {
@@ -868,19 +792,13 @@ void RecipeStorage::requestCloneRecipeImpl(qint64 sourceId, const QString& newNa
             *newId = insertRecipeStatic(db, copy,
                 waterContext(profileDefaults, copy.profileTitle, hasProfileSnapshot), &waterError);
             if (!waterError.isEmpty()) created->insert(QStringLiteral("error"), WaterAmount::validationFailure(waterError));
-            if (*newId > 0) {
+            if (*newId > 0)
                 *created = loadRecipeStatic(db, *newId).toVariantMap();
-                if (!requestToken.isEmpty())
-                    created->insert(QStringLiteral("requestToken"), requestToken);
-            }
         },
-        [this, newId, created, contextGuard, completion,
-         emitLegacyCompletionSignals](bool dbOpened) {
-            if (emitLegacyCompletionSignals)
-                emit recipeCreated(*newId, *created);
+        [this, newId, created, contextGuard, completion](bool dbOpened) {
             if (*newId > 0)
                 emit recipesChanged();
-            if (completion && contextGuard) {
+            if (contextGuard) {
                 QString failure = !dbOpened ? QStringLiteral("createFailed")
                     : created->value(QStringLiteral("error")).toString();
                 if (*newId <= 0 && failure.isEmpty())
@@ -888,16 +806,6 @@ void RecipeStorage::requestCloneRecipeImpl(qint64 sourceId, const QString& newNa
                 completion(*newId, dbOpened && *newId > 0, *created, failure);
             }
         });
-}
-
-void RecipeStorage::requestArchiveRecipe(qint64 recipeId)
-{
-    requestUpdateRecipe(recipeId, {{"archived", true}});
-}
-
-void RecipeStorage::requestUnarchiveRecipe(qint64 recipeId)
-{
-    requestUpdateRecipe(recipeId, {{"archived", false}});
 }
 
 void RecipeStorage::requestTouchLastUsed(qint64 recipeId)
@@ -915,28 +823,12 @@ void RecipeStorage::requestTouchLastUsed(qint64 recipeId)
         [](bool) {});
 }
 
-void RecipeStorage::requestDeleteRecipe(qint64 recipeId)
-{
-    requestDeleteRecipeImpl(recipeId, nullptr, {}, true);
-}
-
 void RecipeStorage::requestDeleteRecipeWithCompletion(qint64 recipeId, QObject* context,
                                                        RecipeDeleteCompletion completion)
 {
-    requestDeleteRecipeImpl(recipeId, context, std::move(completion), false);
-}
-
-void RecipeStorage::requestDeleteRecipeImpl(qint64 recipeId, QObject* completionContext,
-                                            RecipeDeleteCompletion completion,
-                                            bool emitLegacyCompletionSignals)
-{
-    QPointer<QObject> contextGuard(completionContext);
+    QPointer<QObject> contextGuard(context);
     if (m_dbPath.isEmpty()) {
-        if (emitLegacyCompletionSignals) {
-            DIAG_WARN(RECIPES, "RecipeStorage") << "requestDeleteRecipe on uninitialized storage, recipe" << recipeId;
-            emit recipeDeleted(recipeId, false);
-        }
-        if (completion && contextGuard)
+        if (contextGuard)
             completion(recipeId, false, QStringLiteral("deleteFailed"));
         return;
     }
@@ -973,15 +865,12 @@ void RecipeStorage::requestDeleteRecipeImpl(qint64 recipeId, QObject* completion
             }
         },
         // Write: emit regardless — *success is false on open failure, terminal.
-        [this, recipeId, success, reason, contextGuard, completion,
-         emitLegacyCompletionSignals](bool) {
-            if (emitLegacyCompletionSignals)
-                emit recipeDeleted(recipeId, *success);
+        [this, recipeId, success, reason, contextGuard, completion](bool) {
             if (*success) {
                 emit recipeRemoved(recipeId);
                 emit recipesChanged();
             }
-            if (completion && contextGuard) {
+            if (contextGuard) {
                 const QString completionReason = !*success && reason->isEmpty()
                     ? QStringLiteral("deleteFailed")
                     : *reason;

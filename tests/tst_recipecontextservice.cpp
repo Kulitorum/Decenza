@@ -7,6 +7,7 @@
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QRemoteObjectHost>
@@ -17,6 +18,7 @@
 #include "../src/core/settings.h"
 #include "../src/core/settings_graph.h"
 #include "../src/history/coffeebagstorage.h"
+#include "../src/history/recipepromotion.h"
 #include "../src/history/shothistorystorage.h"
 #include "../src/remote/recipecontextservice.h"
 #include "../src/remote/recipecontextservice_qml.h"
@@ -1471,12 +1473,57 @@ private slots:
         QCOMPARE(historySpy.last().at(3).toMap().value(QStringLiteral("grinderSetting")).toString(),
                  QStringLiteral("12"));
 
+        // A shot arrives with the recipe it would make.
+        const QString shotRequestId = service->newRequestId();
+        service->requestHistory(shotRequestId, QStringLiteral("shot"), {{QStringLiteral("shotId"), firstShotId}});
+        QTRY_COMPARE(historySpy.count(), 5);
+        const QVariantMap recipe = historySpy.last().at(3).toMap().value(QStringLiteral("recipeFields")).toMap();
+        QCOMPARE(recipe.value(QStringLiteral("profileTitle")).toString(), QStringLiteral("Test profile"));
+        QCOMPARE(recipe.value(QStringLiteral("grindPinned")).toString(), QStringLiteral("12"));
+        QCOMPARE(recipe.value(QStringLiteral("createdFromShotId")).toLongLong(), firstShotId);
+
         // Restore the one preference changed by this integration test.
         settings.brew()->setRatioPreset1(originalRatio);
         RemoteService::setPublishedNode(nullptr);
         QTRY_VERIFY(history.isDbWorkIdle());
         history.close();
         QTRY_VERIFY(history.isDbWorkIdle());
+    }
+
+    void recipeFromAShotCopiesWhatWasBrewed()
+    {
+        const QVariantMap shot{{"id", 42}, {"profileName", "D-Flow / default"},
+            {"profileJson", R"({"title":"D-Flow / default","espresso_temperature":"90"})"},
+            {"bagId", -1}, {"equipmentId", 7}, {"doseWeightG", 19.0}, {"targetWeightG", 36.0},
+            {"yieldMode", "ratio"}, {"yieldAnchorValue", 2.0}, {"temperatureOverrideC", 92.5},
+            {"grinderSetting", "22"}, {"rpm", 90},
+            {"steamJson", R"({"hasMilk":true,"pitcherName":"Small"})"},
+            {"hotWaterJson", R"({"hasWater":true,"vesselName":"Cup"})"}};
+        const QJsonObject selectedSteam{{"pitcherName", "Large"}};
+        const auto fieldsWith = [&](const QVariantMap& changes) {
+            QVariantMap changed = shot;
+            changed.insert(changes);
+            return RecipePromotion::fieldsFromShot(changed, selectedSteam);
+        };
+
+        // The dose was corrected after the shot; the ratio stays the one that was dialed.
+        QCOMPARE(fieldsWith({}), QVariantMap({{"profileTitle", "D-Flow / default"},
+            {"profileJson", shot["profileJson"]}, {"bagId", qint64(0)}, {"equipmentId", qint64(7)},
+            {"doseG", 19.0}, {"yieldMode", "ratio"}, {"yieldValue", 2.0}, {"tempOffsetC", 2.5},
+            {"grindPinned", "22"}, {"rpmPinned", qint64(90)}, {"steamJson", shot["steamJson"]},
+            {"hotWaterJson", shot["hotWaterJson"]}, {"createdFromShotId", qint64(42)}}));
+
+        const QVariantMap imported = fieldsWith({{"yieldMode", ""}, {"steamJson", ""}, {"hotWaterJson", ""}});
+        QCOMPARE(imported["yieldMode"].toString(), QStringLiteral("absolute"));
+        QCOMPARE(imported["yieldValue"].toDouble(), 36.0);
+        QCOMPARE(imported["steamJson"].toString(), QStringLiteral(R"({"pitcherName":"Large"})"));
+        QVERIFY(imported["hotWaterJson"].toString().isEmpty());
+        QCOMPARE(fieldsWith({{"yieldMode", ""}, {"targetWeightG", 0.0}})["yieldMode"].toString(), QStringLiteral("none"));
+
+        for (const double shotC : {0.0, 90.0})
+            QCOMPARE(fieldsWith({{"temperatureOverrideC", shotC}})["tempOffsetC"].toDouble(), 0.0);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("has a temperature but its profile has none"));
+        QCOMPARE(fieldsWith({{"profileJson", "{}"}})["tempOffsetC"].toDouble(), 0.0);
     }
 };
 

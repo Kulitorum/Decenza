@@ -32,6 +32,7 @@ class TranslationManager;
 class BatteryManager;
 class CupWarmer;
 class VisualizerUploader;
+struct McpServices;
 
 struct PendingConfirmation {
     QPointer<QTcpSocket> socket;
@@ -120,7 +121,7 @@ public:
     void notifyResourceChanged(const QString& resourceUri);
 
     // Call after dependencies are set.
-    void registerAllTools();
+    void registerAllTools(const McpServices& services);
     void registerAllResources();
     void connectSseNotifications();
 

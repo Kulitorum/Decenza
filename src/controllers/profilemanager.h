@@ -438,14 +438,8 @@ public:
     // The KB id the catalog resolved for this title (title, editor type, then shape),
     // else the title alone. Empty when neither resolves or the shape is ambiguous.
     QString kbIdForTitle(const QString& profileTitle) const;
-    // Installed-catalog lookup: profile title → normalized beverage_type
-    // ("" when the title isn't installed). MCP/web recipe surfaces derive drink
-    // type through this: a recipe referencing an INSTALLED profile carries no
-    // profile JSON, so a tea profile would otherwise derive as espresso. The
-    // snapshot is for background-thread closures: capture on the main thread,
-    // pass by value (ProfileManager is main-thread-only).
+    // The installed profile's beverage_type ("" when the title isn't installed).
     QString beverageTypeForTitle(const QString& profileTitle) const;
-    QHash<QString, QString> beverageTypeByTitleSnapshot() const;
     // Exact-title snapshot used by ShotServer's recipe shot-plan projection.
     // Profile frames were already read during refreshProfiles(); request
     // handlers must not reopen profile files on the UI thread.

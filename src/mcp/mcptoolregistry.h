@@ -454,7 +454,7 @@ private:
     // The arguments as the types the schema declares. Clients send 18 as "18" and a grind of
     // 8.25 unquoted. A value of another type is refused: toDouble(), toString() and toObject()
     // read it as 0, "" or {}, which most fields take as "clear". So is a number outside the
-    // range the schema declares.
+    // range the schema declares, or a word outside its list.
     static QJsonObject typedArguments(const QJsonObject& args, const QJsonObject& schema, QString& error)
     {
         const QJsonObject properties = schema["properties"].toObject();
@@ -488,6 +488,14 @@ private:
                      && value.toDouble() <= property["maximum"].toDouble()))
                 error = QStringLiteral("'%1' must be from %2 to %3; nothing was changed.")
                             .arg(it.key()).arg(property["minimum"].toDouble()).arg(property["maximum"].toDouble());
+            if (const QStringList words = property["enum"].toVariant().toStringList(); ok && !words.isEmpty()) {
+                const qsizetype word = words.indexOf(value.toString(), 0, Qt::CaseInsensitive);
+                if (word < 0)
+                    error = QStringLiteral("'%1' must be one of: %2; nothing was changed.")
+                                .arg(it.key(), words.join(QStringLiteral(", ")));
+                else
+                    value = words.at(word);
+            }
             if (!ok)
                 error = QStringLiteral("'%1' must be of type %2; nothing was changed.").arg(it.key(), type);
             typed[it.key()] = value;

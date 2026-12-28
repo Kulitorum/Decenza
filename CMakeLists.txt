@@ -1333,6 +1333,7 @@ set(HEADERS
     src/network/relayclient.h
     src/network/screencaptureservice.h
     src/mcp/mcpserver.h
+    src/mcp/mcpservices.h
     src/mcp/mcpsession.h
     src/mcp/mcptoolregistry.h
     src/mcp/mcpresourceregistry.h

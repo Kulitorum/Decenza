@@ -358,7 +358,7 @@ void NativeRecipeServiceSource::execute(QString requestId, QString operation,
             return;
         }
         m_storage.requestCloneRecipeWithCompletion(recipeId,
-            fields.value(QStringLiteral("name")).toString(), requestId, this,
+            fields.value(QStringLiteral("name")).toString(), this,
             [this, requestId, operation](qint64 resultId, bool success,
                                          const QVariantMap& result, const QString& reason) {
                 finishOperation(requestId, operation, success, resultId,

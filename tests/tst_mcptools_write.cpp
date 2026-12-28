@@ -16,7 +16,10 @@
 #include "history/coffeebagstorage.h"
 #include "history/equipmentstorage.h"
 #include "history/recipestorage.h"
-#include "mcp/mcprecipejson.h"
+#include "mcp/mcpservices.h"
+#include "remote/bagservicesource.h"
+#include "remote/recipecontextservicesource.h"
+#include "remote/recipeservicesource.h"
 #include "core/settings_app.h"
 #include "core/settings_dye.h"
 #include "core/settings_mqtt.h"
@@ -56,6 +59,8 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                         AIManager* aiManager,
                         BeanBaseClient* beanbase,
                         MainController* mainController);
+
+void registerRecipeTools(McpToolRegistry* registry, const McpServices& services, ProfileManager* profiles);
 
 // Test MCP write tools (settings_set, profiles_set_active) against ProfileManager + MockTransport.
 // settings_set brew keys arm overrides (never a profile edit); temperature must re-upload.
@@ -873,14 +878,6 @@ private slots:
         drainDbWorkAndClose(storage);
     }
 
-    // An AI client that sends the brew temperature as the offset would add 90 °C to the profile's.
-    void recipeOffsetRefusesAnAbsoluteTemperature()
-    {
-        for (const QJsonValue& offset : {QJsonValue(-3.5), QJsonValue(0)})
-            QCOMPARE(McpRecipeJson::recipeArgsError({{"tempOffsetC", offset}}), QString());
-        QVERIFY(McpRecipeJson::recipeArgsError({{"tempOffsetC", 90}}).contains("signed change"));
-    }
-
     // toDouble() reads null or "heavy" as 0, and toString() reads 8.25 as "": both mean "clear".
     void toolArgumentsHaveTheirSchemaTypeOrAreRefused()
     {
@@ -890,6 +887,7 @@ private slots:
             properties[QLatin1String(type)] = QJsonObject{{"type", type}};
         properties["array"] = QJsonObject{{"type", "array"}};
         properties["ranged"] = QJsonObject{{"type", "number"}, {"minimum", 1}, {"maximum", 5}};
+        properties["listed"] = QJsonObject{{"type", "string"}, {"enum", QJsonArray{"before", "after"}}};
         properties["object"] = QJsonObject{{"type", "object"}, {"properties", properties}};
         f.registry.registerTool("echo", "", QJsonObject{{"type", "object"}, {"properties", properties}},
                                 [](const QJsonObject& args) { return args; }, "read");
@@ -902,76 +900,83 @@ private slots:
             {"number", "heavy"}, {"number", QJsonValue()}, {"integer", 2.5}, {"integer", QJsonValue()},
             {"boolean", 1}, {"string", QJsonValue()}, {"string", QJsonObject()},
             {"array", "a,b"}, {"object", QJsonValue()}, {"object", "{}"},
-            {"ranged", 0}, {"ranged", "5.1"}, {"ranged", "nan"}};
+            {"ranged", 0}, {"ranged", "5.1"}, {"ranged", "nan"},
+            {"listed", "first"}, {"listed", ""}};
         for (const auto& [key, value] : wrong)
             QVERIFY2(f.callTool("echo", {{key, value}})["error"].toString().contains(key), qPrintable(key));
         QVERIFY(f.callTool("echo", {{"object", QJsonObject{{"boolean", 1}}}})["error"].toString().contains("boolean"));
         for (const double edge : {1.0, 5.0})
             QCOMPARE(f.callTool("echo", {{"ranged", edge}}), QJsonObject({{"ranged", edge}}));
+        QCOMPARE(f.callTool("echo", {{"listed", "After"}}), QJsonObject({{"listed", "after"}}));
     }
 
-    // recipe_create, recipe_create_from_shot and recipe_clone all answer through
-    // createdResponse() with the map recipeCreated carries. create_from_shot reaches
-    // storage through requestCreateRecipe, as create does; its bagId-only field map is
-    // tst_recipepromotion's. A response must name the bean by the linked bag, live.
-    void recipeCreateAndCloneResponsesCarryTheLinkedBag()
+    // The recipe tools against the real services: what one call stores, the next one reads.
+    void recipeToolsUseTheSharedServices()
     {
         McpTestFixture f;
         ShotHistoryStorage storage;
-        QVERIFY(storage.initialize(f.tempDir.filePath("recipecreate.db")));
+        QVERIFY(storage.initialize(f.tempDir.filePath("recipetools.db")));
         qint64 bagId = -1;
-        withTempDb(storage.databasePath(), "recipecreate_seed", [&](QSqlDatabase& db) {
+        withTempDb(storage.databasePath(), "recipetools_seed", [&](QSqlDatabase& db) {
             CoffeeBag bag;
             bag.roasterName = "Onyx";
             bag.coffeeName = "Geometry";
-            bag.beanBaseId = "bb-geometry";
             bagId = CoffeeBagStorage::insertBagStatic(db, bag);
         });
-        QVERIFY(bagId > 0);
+        const qint64 shotId = insertMinimalShot(storage);
+        QVERIFY(bagId > 0 && shotId > 0);
+        CoffeeBagStorage bags;
+        bags.initialize(storage.databasePath());
         RecipeStorage recipes;
         recipes.initialize(storage.databasePath());
-        QSignalSpy created(&recipes, &RecipeStorage::recipeCreated);
-
-        const auto checkBag = [&](const QString& what) {
-            const QJsonObject r = McpRecipeJson::createdResponse(
-                created.last().at(0).toLongLong(), created.last().at(1).toMap(), &f.settings,
-                QStringLiteral("failed"));
-            const QString json = QString::fromUtf8(QJsonDocument(r).toJson());
-            QVERIFY2(!r.contains("error") && !r.contains("bean") && !r.contains("bagStale"),
-                     qPrintable(what + json));
-            QCOMPARE(r["bagId"].toInteger(), bagId);
-            const QJsonObject bag = r["bag"].toObject();
-            QCOMPARE(bag["roasterName"].toString(), QString("Onyx"));
-            QCOMPARE(bag["coffeeName"].toString(), QString("Geometry"));
-            QCOMPARE(bag["beanBaseId"].toString(), QString("bb-geometry"));
-            QCOMPARE(bag["bagId"].toInteger(), bagId);
-            QCOMPARE(bag["inInventory"].toBool(), true);
+        NativeBagServiceSource bagService(bags, *f.settings.dye());
+        NativeRecipeServiceSource recipeService(recipes, *f.settings.dye(), [](qint64) {}, [] {});
+        NativeRecipeContextSource contextService(f.settings, &storage);
+        registerRecipeTools(&f.registry, {&bagService, &recipeService, &contextService}, &f.profileManager);
+        const auto error = [&](const QString& tool, const QJsonObject& args) {
+            return f.callAsyncTool(tool, args)["error"].toString();
         };
 
-        recipes.requestCreateRecipe({{"name", "Geometry shot"}, {"profileTitle", "P"}, {"bagId", bagId},
-                                     {"steamJson", R"({"hasMilk":true,"pitcherName":"Small","temperatureC":0})"}});
-        QTRY_COMPARE(created.count(), 1);
-        checkBag("create: ");
-        // A stored 0 is unset, and recipe_update would refuse it back.
-        const QJsonObject steam = McpRecipeJson::recipeToJson(
-            Recipe::fromVariantMap(created.last().at(1).toMap()), &f.settings)["steam"].toObject();
-        QVERIFY(steam.contains("pitcherName") && !steam.contains("temperatureC"));
-        const qint64 sourceId = created.last().at(0).toLongLong();
+        const QJsonObject created = f.callAsyncTool("recipe_create", {{"name", " Geometry latte "},
+            {"profileTitle", "P"}, {"bagId", bagId}, {"doseG", 18}, {"yieldRatio", 2},
+            {"steam", QJsonObject{{"hasMilk", true}, {"pitcherName", "Small"}}}});
+        QVERIFY2(!created.contains("error"), qPrintable(created["error"].toString()));
+        QCOMPARE(created["name"].toString(), QString("Geometry latte"));
+        QCOMPARE(created["drinkType"].toString(), QString("latte"));
+        QCOMPARE(created["bag"].toObject()["coffeeName"].toString(), QString("Geometry"));
+        const qint64 id = created["id"].toInteger();
 
-        recipes.requestCloneRecipe(sourceId, "Geometry for two");
-        QTRY_COMPARE(created.count(), 2);
-        checkBag("clone: ");
+        QVERIFY(error("recipe_create", {{"name", "geometry LATTE"}, {"profileTitle", "P"}}).contains("already in use"));
+        QVERIFY(error("recipe_create", {{"name", "No profile"}}).contains("profileTitle"));
+        QVERIFY(error("recipe_create", {{"name", "X"}, {"profileTitle", "P"}, {"bagId", 999}}).contains("999"));
+        QVERIFY(error("recipe_create", {{"name", "X"}, {"profileTitle", "P"}, {"yieldG", 36}, {"yieldRatio", 2}})
+                    .contains("not both"));
+        QVERIFY(error("recipe_update", {{"recipeId", id}, {"tempOffsetC", 90}}).contains("tempOffsetC"));
+        QVERIFY(error("recipe_get", {{"recipeId", 999}}).contains("not found"));
 
-        // The shared failure branch keeps the name-in-use wording.
-        recipes.requestCloneRecipe(sourceId, "Geometry shot");
-        QTRY_COMPARE(created.count(), 3);
-        const QJsonObject refused = McpRecipeJson::createdResponse(
-            created.last().at(0).toLongLong(), created.last().at(1).toMap(), &f.settings,
-            QStringLiteral("failed"));
-        QVERIFY2(refused["error"].toString().contains("already in use"),
-                 qPrintable(QJsonDocument(refused).toJson()));
+        // One yield replaces the other; the drink type follows the milk, and nothing else moves.
+        QVERIFY(f.callAsyncTool("recipe_update", {{"recipeId", id}, {"yieldG", 40}, {"steam", QJsonObject()}})
+                    ["updated"].toBool());
+        const QJsonObject updated = f.callAsyncTool("recipe_get", {{"recipeId", id}});
+        QCOMPARE(updated["yieldG"].toDouble(), 40.0);
+        QVERIFY(!updated.contains("yieldRatio"));
+        QCOMPARE(updated["drinkType"].toString(), QString("espresso"));
+        QCOMPARE(updated["doseG"].toDouble(), 18.0);
+
+        const QJsonObject fromShot = f.callAsyncTool("recipe_create_from_shot", {{"shotId", shotId}, {"name", "That one"}});
+        QCOMPARE(fromShot["profileTitle"].toString(), QString("P"));
+        QCOMPARE(fromShot["createdFromShotId"].toInteger(), shotId);
+        QVERIFY(!fromShot.contains("steam"));
+        QCOMPARE(f.callAsyncTool("recipe_clone", {{"recipeId", id}, {"name", "Geometry for two"}})
+                     ["clonedFromRecipeId"].toInteger(), id);
+
+        QVERIFY(f.callAsyncTool("recipe_archive", {{"recipeId", id}})["archived"].toBool());
+        QCOMPARE(f.callAsyncTool("recipe_list", {})["count"].toInt(), 2);
+        QCOMPARE(f.callAsyncTool("recipe_list", {{"includeArchived", true}})["count"].toInt(), 3);
+        QVERIFY(f.callAsyncTool("recipe_archive", {{"recipeId", id}, {"delete", true}})["deleted"].toBool());
 
         QTRY_VERIFY(recipes.isDbWorkIdle());
+        drainBagDbWork(bags);
         drainDbWorkAndClose(storage);
     }
 

@@ -278,6 +278,7 @@ extern "C" const char* __ubsan_default_options()
 #include "history/shothistorystorage.h"
 #include "history/shotprojection.h"
 #include "mcp/mcpserver.h"
+#include "mcp/mcpservices.h"
 #include "network/remoteaccess.h"
 #include "network/relayclient.h"
 #include "weather/weathermanager.h"
@@ -1605,7 +1606,7 @@ int main(int argc, char *argv[])
     QObject::connect(mainController.shotServer(), &ShotServer::runningChanged,
                      &remoteAccess, &RemoteAccess::webUrlChanged);
     mainController.shotServer()->setRemoteMcpAccess(&remoteAccess);
-    // registerAllTools() is deferred until after AccessibilityManager is created (below)
+    // registerAllTools() waits for the services it takes (below)
 
     // Relay client for Pocket app remote control via AWS WebSocket
     RelayClient relayClient(&de1Device, &machineState, &settings);
@@ -1773,12 +1774,6 @@ int main(int argc, char *argv[])
                      &accessibilityManager, &AccessibilityManager::announceCoaching);
 
     mcpServer.setAccessibilityManager(&accessibilityManager);
-    mcpServer.registerAllTools();
-    mcpServer.registerAllResources();
-    mcpServer.connectSseNotifications();
-
-    // Start the remote listener now if either route was left enabled.
-    remoteAccess.refresh();
 
     // Sends crash reports to api.decenza.coffee
     CrashReporter crashReporter;
@@ -2027,6 +2022,13 @@ int main(int argc, char *argv[])
 #ifdef DECENZA_SIMULATOR
     NativeGHCSimulatorServiceSource ghcServiceSource(de1Device, nullptr);
 #endif
+    mcpServer.registerAllTools({&bagServiceSource, &recipeServiceSource, &recipeContextSource});
+    mcpServer.registerAllResources();
+    mcpServer.connectSseNotifications();
+
+    // Start the remote listener now if either route was left enabled.
+    remoteAccess.refresh();
+
     QRemoteObjectHost sharedServiceHost;
     sharedServiceHost.setProperty("decenzaClientId", nativeConversationId);
     if (!sharedServiceHost.setHostUrl(QUrl(QStringLiteral("decenza-service:///session")),

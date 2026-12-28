@@ -1,95 +1,59 @@
-#include "core/diagnosticlogging.h"
 #include "recipepromotion.h"
 
-#include "shothistory_types.h"
+#include "core/diagnosticlogging.h"
 
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QJsonParseError>
-#include <QDebug>
 
 namespace RecipePromotion {
 
-QVariantMap fieldsFromShotRecord(const ShotRecord& record, const QString& name,
-                                  std::optional<bool> hasMilkOverride,
-                                  const QString& fallbackSteamJson) {
-    QString steamJson = !record.steamJson.isEmpty() ? record.steamJson : fallbackSteamJson;
-    if (hasMilkOverride.has_value() && !*hasMilkOverride) {
-        // A shot's ambient steam snapshot is not an espresso ingredient.
-        steamJson.clear();
-    } else if (hasMilkOverride.has_value() && !steamJson.isEmpty()) {
-        QJsonParseError parseError;
-        const QJsonDocument doc = QJsonDocument::fromJson(steamJson.toUtf8(), &parseError);
-        if (parseError.error != QJsonParseError::NoError) {
-            DIAG_WARN(RECIPES, "RecipePromotion") << "fieldsFromShotRecord: malformed steamJson for shot"
-                       << record.summary.id << "-" << parseError.errorString()
-                       << "- other steam fields (e.g. milkWeightG) will be dropped";
-        }
-        QJsonObject steam = doc.object();
-        steam["hasMilk"] = *hasMilkOverride;
-        steamJson = QString::fromUtf8(QJsonDocument(steam).toJson(QJsonDocument::Compact));
-    } else if (hasMilkOverride.has_value() && steamJson.isEmpty()) {
-        steamJson = QString::fromUtf8(QJsonDocument(
-            QJsonObject{{"hasMilk", *hasMilkOverride}}).toJson(QJsonDocument::Compact));
-    } else if (!hasMilkOverride.has_value() && !steamJson.isEmpty()) {
-        const auto steam = QJsonDocument::fromJson(steamJson.toUtf8()).object();
-        if (!steam.value(QStringLiteral("hasMilk")).toBool())
-            steamJson.clear();
+QVariantMap fieldsFromShot(const QVariantMap& shot, const QJsonObject& selectedSteam)
+{
+    QVariantMap fields{
+        {"profileTitle", shot.value("profileName").toString()},
+        {"profileJson", shot.value("profileJson").toString()},
+        {"bagId", qMax<qint64>(shot.value("bagId").toLongLong(), 0)},
+        {"equipmentId", qMax<qint64>(shot.value("equipmentId").toLongLong(), 0)},
+        {"doseG", shot.value("doseWeightG").toDouble()},
+        {"grindPinned", shot.value("grinderSetting").toString()},
+        {"rpmPinned", shot.value("rpm").toLongLong()},
+        // No current-settings stand-in: that would turn a shot pulled while an
+        // Americano recipe is active into an Americano.
+        {"hotWaterJson", shot.value("hotWaterJson").toString()},
+        {"createdFromShotId", shot.value("id").toLongLong()},
+    };
+
+    QString steam = shot.value("steamJson").toString();
+    if (steam.isEmpty() && !selectedSteam.isEmpty())
+        steam = QString::fromUtf8(QJsonDocument(selectedSteam).toJson(QJsonDocument::Compact));
+    fields.insert("steamJson", steam);
+
+    // The shot's own anchor, never a ratio worked out from target / dose: the dose is
+    // editable after the shot. An imported shot has only its target.
+    const QString yieldMode = shot.value("yieldMode").toString();
+    const double targetG = shot.value("targetWeightG").toDouble();
+    if (yieldMode == QLatin1String("ratio") || yieldMode == QLatin1String("absolute")) {
+        fields.insert("yieldMode", yieldMode);
+        fields.insert("yieldValue", shot.value("yieldAnchorValue").toDouble());
+    } else {
+        fields.insert("yieldMode", targetG > 0 ? QStringLiteral("absolute") : QStringLiteral("none"));
+        fields.insert("yieldValue", targetG);
     }
 
-    QVariantMap fields;
-    fields.insert("name", name);
-    fields.insert("profileTitle", record.summary.profileName);
-    fields.insert("profileJson", record.profileJson);
-    fields.insert("bagId", record.bagId > 0 ? record.bagId : 0);
-    fields.insert("equipmentId", record.equipmentId);
-    fields.insert("doseG", record.summary.doseWeight);
-    // Promotion COPIES the shot's yield anchor — mode and value — never
-    // reconstructing a ratio from target ÷ dose (add-yield-ratio-anchor).
-    // dose_weight is post-shot editable; a corrected dose would mint a ratio
-    // nobody chose.
-    if (record.yieldMode == QLatin1String("ratio")
-        || record.yieldMode == QLatin1String("absolute")) {
-        fields.insert("yieldValue", record.yieldAnchorValue);
-        fields.insert("yieldMode", record.yieldMode);
-    } else if (record.targetWeight > 0) {
-        // No recorded anchor (external import).
-        fields.insert("yieldValue", record.targetWeight);
-        fields.insert("yieldMode", QStringLiteral("absolute"));
-    } else {
-        fields.insert("yieldMode", QStringLiteral("none"));
+    // The shot records an absolute temperature, set against its own copy of the profile;
+    // a recipe stores the difference.
+    double offsetC = 0;
+    if (const double shotC = shot.value("temperatureOverrideC").toDouble(); shotC > 0) {
+        // Stored as text in some profiles and as a number in others.
+        const double profileC = QJsonDocument::fromJson(shot.value("profileJson").toString().toUtf8())
+                                    .object().value("espresso_temperature").toVariant().toDouble();
+        if (profileC <= 0)
+            DIAG_WARN(RECIPES, "RecipePromotion") << "shot" << shot.value("id").toLongLong()
+                << "has a temperature but its profile has none - dropping it from the recipe";
+        else if (qAbs(shotC - profileC) >= 0.05)
+            offsetC = shotC - profileC;
     }
-    // The shot's temperature override is a frozen ABSOLUTE; the recipe stores
-    // a SIGNED OFFSET against its profile (recipe-relative-temp-offset).
-    // Convert against the shot's own profile snapshot, which is what the
-    // override was relative to.
-    double tempOffsetC = 0;
-    if (record.temperatureOverride > 0 && !record.profileJson.isEmpty()) {
-        const QJsonObject profile =
-            QJsonDocument::fromJson(record.profileJson.toUtf8()).object();
-        double profileTemp = profile.value(QStringLiteral("espresso_temperature"))
-                                 .toString().toDouble();
-        if (profileTemp <= 0)
-            profileTemp = profile.value(QStringLiteral("espresso_temperature")).toDouble();
-        if (profileTemp > 0) {
-            tempOffsetC = record.temperatureOverride - profileTemp;
-            if (qAbs(tempOffsetC) < 0.05)
-                tempOffsetC = 0;
-        } else {
-            DIAG_WARN(RECIPES, "RecipePromotion") << "shot" << record.summary.id
-                       << "has a temperature override but its profile snapshot has no"
-                          " espresso_temperature - dropping the temperature pin";
-        }
-    }
-    fields.insert("tempOffsetC", tempOffsetC);
-    fields.insert("grindPinned", record.grinderSetting);
-    fields.insert("rpmPinned", record.rpm);
-    fields.insert("steamJson", steamJson);
-    // Hot water carries verbatim from the shot snapshot only — NO
-    // current-settings fallback, which would turn a shot pulled while an
-    // Americano recipe is active into an Americano.
-    fields.insert("hotWaterJson", record.hotWaterJson);
-    fields.insert("createdFromShotId", record.summary.id);
+    fields.insert("tempOffsetC", offsetC);
     return fields;
 }
 

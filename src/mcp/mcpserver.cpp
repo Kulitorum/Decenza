@@ -1,5 +1,6 @@
 #include "mcpserver.h"
 #include "version.h"
+#include "mcpservices.h"
 #include "mcpsession.h"
 #include "mcptoolregistry.h"
 #include "mcpresourceregistry.h"
@@ -33,10 +34,7 @@ void registerShotTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistor
 class ProfileManager;
 void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileManager);
 void registerPresetsTools(McpToolRegistry* registry, Settings* settings, MainController* mainController);
-class RecipeStorage;
-void registerRecipeTools(McpToolRegistry* registry, ShotHistoryStorage* shotHistory,
-                         RecipeStorage* recipeStorage, MainController* mainController,
-                         Settings* settings);
+void registerRecipeTools(McpToolRegistry* registry, const McpServices& services, ProfileManager* profiles);
 class AccessibilityManager;
 class ScreensaverVideoManager;
 class TranslationManager;
@@ -189,16 +187,14 @@ bool McpServer::isOriginAllowed(const QString& origin) const
     return m_allowedOrigins.contains(anyPort);
 }
 
-void McpServer::registerAllTools()
+void McpServer::registerAllTools(const McpServices& services)
 {
     registerMachineTools(m_toolRegistry, m_device, m_machineState, m_mainController, m_profileManager,
                          m_cupWarmer);
     registerShotTools(m_toolRegistry, m_shotHistory);
     registerProfileTools(m_toolRegistry, m_profileManager);
     registerPresetsTools(m_toolRegistry, m_settings, m_mainController);
-    registerRecipeTools(m_toolRegistry, m_shotHistory,
-                        m_mainController ? m_mainController->recipeStorage() : nullptr,
-                        m_mainController, m_settings);
+    registerRecipeTools(m_toolRegistry, services, m_profileManager);
     registerSettingsReadTools(m_toolRegistry, m_settings, m_accessibilityManager,
                               m_screensaverManager, m_translationManager, m_batteryManager,
                               m_mainController ? m_mainController->aiManager() : nullptr,

@@ -108,6 +108,19 @@ private:
     int m_seq = 0;
     QString freshDbPath() { return m_dir.filePath(QString("rec_%1.db").arg(++m_seq)); }
 
+    struct Cloned { qint64 id = 0; QVariantMap recipe; QString reason; };
+    static Cloned cloneRecipe(RecipeStorage& storage, qint64 sourceId, const QString& name) {
+        Cloned clone;
+        bool done = false;
+        storage.requestCloneRecipeWithCompletion(sourceId, name, &storage,
+            [&](qint64 id, bool, const QVariantMap& recipe, const QString& reason) {
+                clone = {id, recipe, reason};
+                done = true;
+            });
+        [&] { QTRY_VERIFY(done); }();
+        return clone;
+    }
+
 private slots:
     void init() { QTest::failOnWarning(); }
 
@@ -365,7 +378,7 @@ private slots:
         QCOMPARE(int(RecipeEditFields::drinkSequence(profileTitle, steamJson, hotWaterJson)), expected);
     }
 
-    void deriveDrinkTypeMatrix() {
+    void drinkTypeMatrix() {
         const QString waterAfter  = "{\"hasWater\":true,\"vesselName\":\"Cup\",\"order\":\"after\"}";
         const QString waterBefore = "{\"hasWater\":true,\"vesselName\":\"Cup\",\"order\":\"before\"}";
         const QString milk        = "{\"hasMilk\":true,\"milkWeightG\":150}";
@@ -374,48 +387,52 @@ private slots:
         r.profileTitle = "Some profile";
 
         // Bare espresso profile; empty beverage_type is espresso.
-        QCOMPARE(Recipe::deriveDrinkType(r, ""), QString("espresso"));
-        QCOMPARE(Recipe::deriveDrinkType(r, "espresso"), QString("espresso"));
+        QCOMPARE(RecipeEditFields::drinkType(r.toVariantMap(), ""), QString("espresso"));
+        QCOMPARE(RecipeEditFields::drinkType(r.toVariantMap(), "espresso"), QString("espresso"));
 
         // Profile beverage_type routes filter and tea.
-        QCOMPARE(Recipe::deriveDrinkType(r, "filter"), QString("filter"));
-        QCOMPARE(Recipe::deriveDrinkType(r, "pourover"), QString("filter"));
-        QCOMPARE(Recipe::deriveDrinkType(r, "Tea_Portafilter "), QString("tea"));
+        QCOMPARE(RecipeEditFields::drinkType(r.toVariantMap(), "filter"), QString("filter"));
+        QCOMPARE(RecipeEditFields::drinkType(r.toVariantMap(), "pourover"), QString("filter"));
+        QCOMPARE(RecipeEditFields::drinkType(r.toVariantMap(), "Tea_Portafilter "), QString("tea"));
+        // The recipe's own copy of the profile wins over the installed one.
+        r.profileJson = R"({"beverage_type":"filter"})";
+        QCOMPARE(RecipeEditFields::drinkType(r.toVariantMap(), "tea_portafilter"), QString("filter"));
+        r.profileJson.clear();
 
         // Hot-water order splits americano / long black; missing order = after.
         r.hotWaterJson = waterAfter;
-        QCOMPARE(Recipe::deriveDrinkType(r, "espresso"), QString("americano"));
+        QCOMPARE(RecipeEditFields::drinkType(r.toVariantMap(), "espresso"), QString("americano"));
         r.hotWaterJson = waterBefore;
-        QCOMPARE(Recipe::deriveDrinkType(r, "espresso"), QString("long_black"));
+        QCOMPARE(RecipeEditFields::drinkType(r.toVariantMap(), "espresso"), QString("long_black"));
         r.hotWaterJson = "{\"hasWater\":true,\"vesselName\":\"Cup\"}";
-        QCOMPARE(Recipe::deriveDrinkType(r, "espresso"), QString("americano"));
+        QCOMPARE(RecipeEditFields::drinkType(r.toVariantMap(), "espresso"), QString("americano"));
 
         // Milk + added water is its own drink: a latte with an Americano-style
         // water pour derives latte_hotwater (checked before milk-alone).
         r.steamJson = milk;
         r.hotWaterJson = waterAfter;
-        QCOMPARE(Recipe::deriveDrinkType(r, "espresso"), QString("latte_hotwater"));
+        QCOMPARE(RecipeEditFields::drinkType(r.toVariantMap(), "espresso"), QString("latte_hotwater"));
         r.hotWaterJson = waterBefore;  // order does not matter once milk is present
-        QCOMPARE(Recipe::deriveDrinkType(r, "espresso"), QString("latte_hotwater"));
+        QCOMPARE(RecipeEditFields::drinkType(r.toVariantMap(), "espresso"), QString("latte_hotwater"));
         // Milk alone (no water) is a plain latte.
         r.hotWaterJson.clear();
-        QCOMPARE(Recipe::deriveDrinkType(r, "espresso"), QString("latte"));
+        QCOMPARE(RecipeEditFields::drinkType(r.toVariantMap(), "espresso"), QString("latte"));
 
         // Tea profile beats milk (the profile type is the strongest signal).
         r.hotWaterJson = waterAfter;  // even with both blocks, tea profile wins
-        QCOMPARE(Recipe::deriveDrinkType(r, "tea_portafilter"), QString("tea"));
+        QCOMPARE(RecipeEditFields::drinkType(r.toVariantMap(), "tea_portafilter"), QString("tea"));
 
         // Profile-less + hot water = hot-water tea; with a profile it is not.
         Recipe hw;
         hw.hotWaterJson = waterAfter;
-        QCOMPARE(Recipe::deriveDrinkType(hw, ""), QString("tea_hotwater"));
+        QCOMPARE(RecipeEditFields::drinkType(hw.toVariantMap(), ""), QString("tea_hotwater"));
         // The profile-less short-circuit runs BEFORE the milk+water check, so a
         // profile-less recipe with both blocks is still hot-water tea, never
         // latte_hotwater (which requires a profile).
         hw.steamJson = milk;
-        QCOMPARE(Recipe::deriveDrinkType(hw, ""), QString("tea_hotwater"));
+        QCOMPARE(RecipeEditFields::drinkType(hw.toVariantMap(), ""), QString("tea_hotwater"));
         hw.profileTitle = "Some profile";  // now milk+water with a profile
-        QCOMPARE(Recipe::deriveDrinkType(hw, "espresso"), QString("latte_hotwater"));
+        QCOMPARE(RecipeEditFields::drinkType(hw.toVariantMap(), "espresso"), QString("latte_hotwater"));
     }
 
     void lastEquipmentForDrinkType() {
@@ -595,14 +612,8 @@ private slots:
             QCOMPARE(created.value("error").toString(), QString("nameInUse"));
             QCOMPARE(created.value("requestToken").toString(), QString("tok-create"));
         }
-        {   // Clone under the same name -> refused the same way.
-            QSignalSpy spy(&storage, &RecipeStorage::recipeCreated);
-            storage.requestCloneRecipe(sourceId, "Morning capp", "tok-clone");
-            QTRY_COMPARE(spy.count(), 1);
-            QCOMPARE(spy.at(0).at(0).toLongLong(), (qint64)-1);
-            QCOMPARE(spy.at(0).at(1).toMap().value("error").toString(), QString("nameInUse"));
-            QCOMPARE(spy.at(0).at(1).toMap().value("requestToken").toString(), QString("tok-clone"));
-        }
+        // Clone under the same name -> refused the same way.
+        QCOMPARE(cloneRecipe(storage, sourceId, "Morning capp").reason, QString("nameInUse"));
         {   // A free name still creates.
             QSignalSpy spy(&storage, &RecipeStorage::recipeCreated);
             storage.requestCreateRecipe({{"name", "Evening capp"}, {"profileTitle", "P"}});
@@ -930,7 +941,6 @@ private slots:
         QSignalSpy activeLegacy(&storage, &RecipeStorage::inventoryReady);
         QSignalSpy detailLegacy(&storage, &RecipeStorage::recipeReady);
         QSignalSpy createLegacy(&storage, &RecipeStorage::recipeCreated);
-        QSignalSpy deleteLegacy(&storage, &RecipeStorage::recipeDeleted);
         QSignalSpy removed(&storage, &RecipeStorage::recipeRemoved);
 
         qsizetype activeCount = -1;
@@ -990,20 +1000,7 @@ private slots:
         QTRY_VERIFY(createDone);
         QVERIFY(createdId > 0);
 
-        bool cloneDone = false;
-        qint64 cloneId = 0;
-        storage.requestCloneRecipeWithCompletion(originalId, QStringLiteral("Scoped clone"),
-            QStringLiteral("token"), &storage,
-            [&cloneDone, &cloneId](qint64 resultId, bool ok, const QVariantMap& row,
-                                   const QString& reason) {
-                QVERIFY(ok);
-                QVERIFY(reason.isEmpty());
-                QCOMPARE(row.value(QStringLiteral("requestToken")).toString(),
-                         QStringLiteral("token"));
-                cloneId = resultId;
-                cloneDone = true;
-            });
-        QTRY_VERIFY(cloneDone);
+        const qint64 cloneId = cloneRecipe(storage, originalId, QStringLiteral("Scoped clone")).id;
         QVERIFY(cloneId > 0);
 
         bool deleteDone = false;
@@ -1016,7 +1013,6 @@ private slots:
             });
         QTRY_VERIFY(deleteDone);
         QCOMPARE(createLegacy.count(), 0);
-        QCOMPARE(deleteLegacy.count(), 0);
         QCOMPARE(removed.count(), 1);
 
         bool referencedDeleteDone = false;
@@ -1031,7 +1027,6 @@ private slots:
                 referencedDeleteDone = true;
             });
         QTRY_VERIFY(referencedDeleteDone);
-        QCOMPARE(deleteLegacy.count(), 0);
         QCOMPARE(removed.count(), 1);
 
         QSignalSpy defaultEquipmentLegacy(&storage,
@@ -1135,19 +1130,19 @@ private slots:
             QTest::ignoreMessage(QtWarningMsg, QRegularExpression("already used by another active recipe"));
             QTest::ignoreMessage(QtWarningMsg, QRegularExpression("restore of recipe \\d+ refused: \"?nameInUse"));
             QSignalSpy spy(&storage, &RecipeStorage::recipeUpdated);
-            storage.requestUnarchiveRecipe(idArchived);
+            storage.requestUpdateRecipe(idArchived, {{"archived", false}});
             QTRY_COMPARE(spy.count(), 1);
             QCOMPARE(spy.at(0).at(1).toBool(), false);
         }
         {   // Archiving the active twin is always allowed...
             QSignalSpy spy(&storage, &RecipeStorage::recipeUpdated);
-            storage.requestArchiveRecipe(idActive);
+            storage.requestUpdateRecipe(idActive, {{"archived", true}});
             QTRY_COMPARE(spy.count(), 1);
             QCOMPARE(spy.at(0).at(1).toBool(), true);
         }
         {   // ...and now the name is free, so the restore succeeds.
             QSignalSpy spy(&storage, &RecipeStorage::recipeUpdated);
-            storage.requestUnarchiveRecipe(idArchived);
+            storage.requestUpdateRecipe(idArchived, {{"archived", false}});
             QTRY_COMPARE(spy.count(), 1);
             QCOMPARE(spy.at(0).at(1).toBool(), true);
         }
@@ -1305,9 +1300,7 @@ private slots:
         QTRY_COMPARE(created.count(), 1);
         const auto id = created.first().at(0).toLongLong();
         QVERIFY(id > 0);
-        storage.requestCloneRecipe(id, "Profile dose clone");
-        QTRY_COMPARE(created.count(), 2);
-        QVERIFY(created.last().at(0).toLongLong() > 0);
+        QVERIFY(cloneRecipe(storage, id, "Profile dose clone").id > 0);
         QSignalSpy updated(&storage, &RecipeStorage::recipeUpdated);
         storage.requestUpdateRecipe(id, {{"yieldValue", 20.0}});
         QTRY_COMPARE(updated.count(), 1);
@@ -1318,7 +1311,7 @@ private slots:
         auto disabled = fields;
         disabled["name"] = "Disabled profile dose";
         storage.requestCreateRecipe(disabled);
-        QTRY_COMPARE(created.count(), 3);
+        QTRY_COMPARE(created.count(), 2);
         QVERIFY(created.last().at(0).toLongLong() < 0);
     }
 
@@ -1480,7 +1473,7 @@ private slots:
         storage.setProfileBrewSnapshotProvider([] { return QHash<QString, WaterAmount::ProfileDefaults>{}; });
         QSignalSpy spy(&storage, &RecipeStorage::recipeUpdated);
         storage.requestUpdateRecipe(id, {{"grindPinned", "9"}});
-        storage.requestArchiveRecipe(id);
+        storage.requestUpdateRecipe(id, {{"archived", true}});
         storage.requestUpdateRecipe(id, {{"grindPinned", "8"}, {"hotWaterJson", kVesselLessWater}});
         QTRY_COMPARE(spy.count(), 3);
         QCOMPARE(spy.at(0).at(1).toBool(), true);
@@ -1545,15 +1538,12 @@ private slots:
         storage.requestUpdateRecipe(id, {{"yieldValue", 2.1}});
         QTRY_COMPARE(updated.count(), 1);
         QVERIFY(updated.first().at(1).toBool());
-        storage.requestCloneRecipe(id, "Cloned profile fallback water");
-        QTRY_COMPARE(created.count(), 2);
-        QVERIFY(created.last().at(0).toLongLong() > 0);
-        QCOMPARE(created.last().at(1).toMap().value("hotWaterJson").toString(), water);
+        const Cloned clone = cloneRecipe(storage, id, "Cloned profile fallback water");
+        QVERIFY(clone.id > 0);
+        QCOMPARE(clone.recipe.value("hotWaterJson").toString(), water);
         storage.setProfileBrewSnapshotProvider([] { return QHash<QString, WaterAmount::ProfileDefaults>{{"Installed profile", {300.0, 0.0}}}; });
-        storage.requestCloneRecipe(id, "Invalid profile fallback clone");
-        QTRY_COMPARE(created.count(), 3);
-        QVERIFY(created.last().at(0).toLongLong() <= 0);
-        const auto cloneError = WaterAmount::validationResponse(created.last().at(1).toMap().value("error").toString());
+        const auto cloneError = WaterAmount::validationResponse(
+            cloneRecipe(storage, id, "Invalid profile fallback clone").reason);
         QCOMPARE(cloneError.value("code").toString(), QStringLiteral("invalidWaterAmount"));
         storage.requestUpdateRecipe(id, {{"yieldValue", 2.2}, {"hotWaterJson", water}});
         QTRY_COMPARE(updated.count(), 2);
@@ -2452,23 +2442,6 @@ private slots:
         }
     }
 
-    // Clone echoes the requestToken too (same correlation contract).
-    void cloneEchoesRequestToken() {
-        const QString path = freshDbPath();
-        qint64 sourceId = 0;
-        withRawDb(path, "clone_tok_setup", [&](QSqlDatabase& db) {
-            QVERIFY(RecipeStorage::ensureTableStatic(db));
-            sourceId = RecipeStorage::insertRecipeStatic(db, sampleRecipe());
-        });
-        RecipeStorage storage;
-        storage.initialize(path);
-        QSignalSpy spy(&storage, &RecipeStorage::recipeCreated);
-        storage.requestCloneRecipe(sourceId, "Copy", "tok-clone");
-        QTRY_COMPARE(spy.count(), 1);
-        QCOMPARE(spy.at(0).at(1).toMap().value("requestToken").toString(),
-                 QString("tok-clone"));
-    }
-
     // A bagId patch re-points the recipe and its bean follows the bag; a
     // DANGLING bagId drops the link field and applies the rest (the web
     // editor re-sends the stored bagId on every save — a bag deleted on
@@ -2940,45 +2913,6 @@ private slots:
         });
     }
 
-    void updateRederivesDrinkTypeWithBeverageHint() {
-        // The MCP/web update path attaches a transient profileBeverageType
-        // hint (installed profiles embed no JSON; the catalog is main-thread
-        // only). requestUpdateRecipe strips the hint before the column write
-        // and uses it for the drink-type re-derivation — live-caught bug:
-        // without it, switching a recipe to an installed tea profile derived
-        // "espresso".
-        const QString path = freshDbPath();
-        qint64 id = 0;
-        withRawDb(path, "hint_setup", [&](QSqlDatabase& db) {
-            QVERIFY(RecipeStorage::ensureTableStatic(db));
-            Recipe r;
-            r.name = "Becomes tea";
-            r.profileTitle = "Default";
-            r.drinkType = "espresso";
-            id = RecipeStorage::insertRecipeStatic(db, r);
-        });
-        QVERIFY(id > 0);
-
-        RecipeStorage storage;
-        storage.initialize(path);
-
-        QSignalSpy spy(&storage, &RecipeStorage::recipeUpdated);
-        storage.requestUpdateRecipe(id, {
-            {"profileTitle", "Tea portafilter/black tea"},
-            {"profileBeverageType", "tea_portafilter"}});
-        QTRY_COMPARE(spy.count(), 1);
-        QVERIFY(spy.at(0).at(1).toBool());
-
-        withRawDb(path, "hint_verify", [&](QSqlDatabase& db) {
-            const Recipe updated = RecipeStorage::loadRecipeStatic(db, id);
-            QCOMPARE(updated.profileTitle, QString("Tea portafilter/black tea"));
-            QCOMPARE(updated.drinkType, QString("tea"));
-            // The hint is transient — updateRecipeFieldsStatic never saw it
-            // as a column (an unknown key would have been warned + skipped;
-            // storage round-trip proves no such column landed).
-        });
-    }
-
     // The storage layer enforces the save invariant against the RESULTING row,
     // so every surface (wizard, MCP, web) inherits it — the web update route
     // shipped without the MCP tool's early guard, and neither surface caught
@@ -3022,15 +2956,6 @@ private slots:
             QTRY_COMPARE(spy.count(), 1);
             QVERIFY(!spy.at(0).at(1).toBool());
         }
-        // A hint-only patch (nothing persistable) fails cleanly, not silently.
-        {
-            QSignalSpy spy(&storage, &RecipeStorage::recipeUpdated);
-            QTest::ignoreMessage(QtWarningMsg, QRegularExpression(
-                QString("RecipeStorage.* update for recipe %1 carried no persistable fields").arg(espId)));
-            storage.requestUpdateRecipe(espId, {{"profileBeverageType", "espresso"}});
-            QTRY_COMPARE(spy.count(), 1);
-            QVERIFY(!spy.at(0).at(1).toBool());
-        }
         // Both rows survived the rejected updates intact.
         withRawDb(path, "strand_verify", [&](QSqlDatabase& db) {
             const Recipe esp = RecipeStorage::loadRecipeStatic(db, espId);
@@ -3039,17 +2964,6 @@ private slots:
             const Recipe hw = RecipeStorage::loadRecipeStatic(db, hwId);
             QVERIFY(Recipe::hotWaterActive(hw.hotWaterJson));
         });
-    }
-
-    void isKnownDrinkTypeVocabulary() {
-        for (const QString& t : {QStringLiteral("espresso"), QStringLiteral("filter"),
-                                 QStringLiteral("americano"), QStringLiteral("long_black"),
-                                 QStringLiteral("latte"), QStringLiteral("latte_hotwater"),
-                                 QStringLiteral("tea"), QStringLiteral("tea_hotwater")})
-            QVERIFY2(Recipe::isKnownDrinkType(t), qPrintable(t));
-        QVERIFY(!Recipe::isKnownDrinkType("Tea"));          // case
-        QVERIFY(!Recipe::isKnownDrinkType("cappuccino"));   // typo
-        QVERIFY(!Recipe::isKnownDrinkType(""));
     }
 
     // The stored-filter arm of the update re-derivation: a block stamp that
@@ -3222,56 +3136,26 @@ private slots:
         }
     }
 
-    // --- async lifecycle: delete guard + clone provenance ---
+    // --- async lifecycle: clone provenance + archive ---
 
-    void deleteGuardAndClone() {
+    void cloneAndArchive() {
         const QString path = freshDbPath();
-        qint64 usedId = 0, unusedId = 0;
+        qint64 usedId = 0;
         withRawDb(path, "life_setup", [&](QSqlDatabase& db) {
             QVERIFY(RecipeStorage::ensureTableStatic(db));
             QVERIFY(ShotRowFixtures::createBagTables(db));
-            createMinimalShots(db);
             Recipe used = sampleRecipe(); used.name = "Used";
-            Recipe unused = sampleRecipe(); unused.name = "Unused";
             usedId = RecipeStorage::insertRecipeStatic(db, used);
-            unusedId = RecipeStorage::insertRecipeStatic(db, unused);
-            insertShotForRecipe(db, usedId);
         });
-        QVERIFY(usedId > 0 && unusedId > 0);
+        QVERIFY(usedId > 0);
 
         RecipeStorage storage;
         storage.initialize(path);
 
-        // Used recipe refuses deletion (archive is the only exit). The
-        // refusal qWarning fires on the worker thread before recipeDeleted is
-        // queued back, so it lands (and is matched) before the QTRY returns.
-        {
-            QTest::ignoreMessage(QtWarningMsg,
-                QRegularExpression("refusing to delete recipe"));
-            QSignalSpy spy(&storage, &RecipeStorage::recipeDeleted);
-            storage.requestDeleteRecipe(usedId);
-            QTRY_COMPARE(spy.count(), 1);
-            QCOMPARE(spy.at(0).at(0).toLongLong(), usedId);
-            QCOMPARE(spy.at(0).at(1).toBool(), false);
-        }
-
-        // Unused recipe deletes fine.
-        {
-            QSignalSpy spy(&storage, &RecipeStorage::recipeDeleted);
-            storage.requestDeleteRecipe(unusedId);
-            QTRY_COMPARE(spy.count(), 1);
-            QCOMPARE(spy.at(0).at(1).toBool(), true);
-        }
-
         // Clone: all fields copied, provenance points at the source recipe,
         // the source's golden-shot link is NOT copied.
         {
-            QSignalSpy spy(&storage, &RecipeStorage::recipeCreated);
-            storage.requestCloneRecipe(usedId, "Anna's latte");
-            QTRY_COMPARE(spy.count(), 1);
-            const qint64 cloneId = spy.at(0).at(0).toLongLong();
-            QVERIFY(cloneId > 0);
-            const QVariantMap clone = spy.at(0).at(1).toMap();
+            const QVariantMap clone = cloneRecipe(storage, usedId, "Anna's latte").recipe;
             QCOMPARE(clone.value("name").toString(), QString("Anna's latte"));
             QCOMPARE(clone.value("doseG").toDouble(), 18.0);
             QCOMPARE(clone.value("steamJson").toString(), sampleRecipe().steamJson);
@@ -3282,7 +3166,7 @@ private slots:
         // Archive: recipe leaves the active inventory but stays loadable.
         {
             QSignalSpy spy(&storage, &RecipeStorage::recipeUpdated);
-            storage.requestArchiveRecipe(usedId);
+            storage.requestUpdateRecipe(usedId, {{"archived", true}});
             QTRY_COMPARE(spy.count(), 1);
             QCOMPARE(spy.at(0).at(1).toBool(), true);
         }

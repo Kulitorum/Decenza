@@ -44,7 +44,7 @@ inline bool milkActive(const QString& steamJson)
 // Whether a recipe brews as one two-step drink, and which step leads
 // (recipe-drink-sequence): a profile, active hot water and no milk; the block
 // order picks the steps. Read from the blocks, never drinkType, so the label
-// (Recipe::deriveDrinkType) and the machine cannot disagree.
+// (drinkType) and the machine cannot disagree.
 enum class DrinkSequence { None, WaterAfter, WaterBefore };
 
 inline DrinkSequence drinkSequence(const QString& profileTitle, const QString& steamJson,
@@ -64,6 +64,32 @@ inline DrinkSequence drinkSequence(const QVariantMap& recipe)
     return drinkSequence(recipe.value(QStringLiteral("profileTitle")).toString(),
                          recipe.value(QStringLiteral("steamJson")).toString(),
                          recipe.value(QStringLiteral("hotWaterJson")).toString());
+}
+
+// The drink a recipe's profile and blocks make. The embedded profile's beverage type wins over
+// `installedBeverageType`, its installed profile's.
+inline QString drinkType(const QVariantMap& recipe, const QString& installedBeverageType)
+{
+    const QString title = recipe.value(QStringLiteral("profileTitle")).toString();
+    const QString steam = recipe.value(QStringLiteral("steamJson")).toString();
+    const QString hotWater = recipe.value(QStringLiteral("hotWaterJson")).toString();
+    const QString embedded = QJsonDocument::fromJson(recipe.value(QStringLiteral("profileJson")).toString().toUtf8())
+                                 .object().value(QStringLiteral("beverage_type")).toString();
+    const QString beverage = (embedded.isEmpty() ? installedBeverageType : embedded).trimmed().toLower();
+    const bool water = hotWaterActive(hotWater);
+
+    if (title.trimmed().isEmpty() && water)
+        return QStringLiteral("tea_hotwater");
+    if (beverage == QLatin1String("tea_portafilter"))
+        return QStringLiteral("tea");
+    if (milkActive(steam))
+        return water ? QStringLiteral("latte_hotwater") : QStringLiteral("latte");
+    if (water)
+        return drinkSequence(title, steam, hotWater) == DrinkSequence::WaterBefore
+            ? QStringLiteral("long_black") : QStringLiteral("americano");
+    if (beverage == QLatin1String("filter") || beverage == QLatin1String("pourover"))
+        return QStringLiteral("filter");
+    return QStringLiteral("espresso");
 }
 
 inline QString waterError(const QString& profileTitle, const QString& hotWaterJson)

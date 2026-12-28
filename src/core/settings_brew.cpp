@@ -263,6 +263,28 @@ SettingsBrew::PresetMutationResult SettingsBrew::tryCalibrateSteamPitcher(
     return result;
 }
 
+QJsonObject SettingsBrew::selectedSteamBlock() const {
+    QJsonObject o;
+    const QVariantMap pitcher = getSteamPitcherPreset(selectedSteamPitcher());
+    if (isHeaterOffPitcher(pitcher)) {
+        // "Heater off" is a CHOICE and has to be recorded as one, or it reads
+        // back as a recipe that names no pitcher.
+        o.insert("heaterOff", true);
+    } else if (!pitcher.isEmpty()) {
+        o.insert("pitcherName", pitcher.value("name").toString());
+        o.insert("durationSec", pitcher.value("duration").toInt());
+        o.insert("flow", pitcher.value("flow").toInt());
+        o.insert("temperatureC", pitcher.value("temperature").toDouble());
+        for (const char* key : {"pitcherWeightG", "secondsPerGram"}) {
+            if (const double value = pitcher.value(key).toDouble(); value > 0)
+                o.insert(QLatin1String(key), value);
+        }
+    }
+    if (lastSteamMilkG() > 0)
+        o.insert("milkWeightG", lastSteamMilkG());
+    return o;
+}
+
 double SettingsBrew::steamRateForNewPitcher() const {
     return SteamCalculations::presetSecondsPerGram(getSteamPitcherPreset(selectedSteamPitcher()));
 }

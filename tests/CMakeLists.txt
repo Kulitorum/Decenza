@@ -410,6 +410,21 @@ target_link_libraries(decenza_shotlib PUBLIC
 # includes. PUBLIC so linking targets inherit it and don't each repeat it.
 target_include_directories(decenza_shotlib PUBLIC ${CMAKE_BINARY_DIR})
 
+# The host services that the MCP tool tests and the service tests share.
+find_package(Qt6 REQUIRED COMPONENTS RemoteObjects)
+set(DECENZA_SERVICELIB_NAMES recipe bag recipecontext)
+add_library(decenza_servicelib STATIC ${CMAKE_SOURCE_DIR}/src/history/recipepromotion.cpp)
+foreach(_service IN LISTS DECENZA_SERVICELIB_NAMES)
+    target_sources(decenza_servicelib PRIVATE
+        ${CMAKE_SOURCE_DIR}/src/remote/${_service}servicesource.h
+        ${CMAKE_SOURCE_DIR}/src/remote/${_service}servicesource.cpp)
+    qt6_add_repc_sources(decenza_servicelib ${CMAKE_SOURCE_DIR}/src/remote/${_service}service.rep)
+endforeach()
+unset(_service)
+set_target_properties(decenza_servicelib PROPERTIES AUTOMOC ON AUTOMOC_PATH_PREFIX OFF)
+target_include_directories(decenza_servicelib PUBLIC ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_SOURCE_DIR}/src/remote)
+target_link_libraries(decenza_servicelib PUBLIC decenza_shotlib decenza_serviceoperationtestlib Qt6::RemoteObjects)
+
 # The production resources.qrc, compiled ONCE for the three targets that need
 # :/icons/* and :/backgrounds/* to resolve (tst_backgroundpresets,
 # tst_mcpserver_protocol, tst_remoteaccess). Each used to AUTORCC it into
@@ -1463,15 +1478,6 @@ add_decenza_test(tst_recipestorage
 target_link_libraries(tst_recipestorage PRIVATE decenza_shotlib)
 target_include_directories(tst_recipestorage PRIVATE ${CMAKE_BINARY_DIR})
 
-# --- tst_recipepromotion: RecipePromotion::fieldsFromShotRecord — the shared
-# promotion field-builder behind recipe_create_from_shot (MCP) and the web
-# promote endpoint. Header-only dependency
-# (beanbase_blob.h's canonicalId is inline), no DB needed. ---
-add_decenza_test(tst_recipepromotion
-    tst_recipepromotion.cpp
-    ${CMAKE_SOURCE_DIR}/src/history/recipepromotion.cpp
-)
-
 # --- tst_dialing_blocks: DB-backed coverage for the four shared
 # block builders that drive both `dialing_get_context` (MCP) and the
 # in-app advisor's user-prompt enrichment (issue #1044). Stands up a
@@ -1804,6 +1810,7 @@ target_link_libraries(decenza_mcpserverlib PUBLIC decenza_profilelib decenza_sho
 # which is exactly the kind of regression nothing reports.
 set(DECENZA_TESTLIB_PCH_REUSERS
     decenza_shotlib
+    decenza_servicelib
     decenza_profilelib
     decenza_weightlib
     decenza_a11ylib
@@ -1919,12 +1926,12 @@ add_decenza_test(tst_mcptools_write
     tst_mcptools_write.cpp
     ${MCP_MOC_HEADERS}
     ${CMAKE_SOURCE_DIR}/src/mcp/mcptools_write.cpp
-    # The recipe tools' JSON, without mcptools_recipes.cpp and its MainController closure.
     ${CMAKE_SOURCE_DIR}/src/mcp/mcprecipejson.cpp
+    ${CMAKE_SOURCE_DIR}/src/mcp/mcptools_recipes.cpp
     ${CMAKE_SOURCE_DIR}/src/mcp/mcpbagjson.cpp
     ${CMAKE_BINARY_DIR}/version_code.cpp
 )
-target_link_libraries(tst_mcptools_write PRIVATE decenza_beanbaselib decenza_a11ylib decenza_appserviceslib decenza_profilelib decenza_shotlib Qt6::TextToSpeech Qt6::Multimedia)
+target_link_libraries(tst_mcptools_write PRIVATE decenza_beanbaselib decenza_a11ylib decenza_appserviceslib decenza_profilelib decenza_servicelib Qt6::TextToSpeech Qt6::Multimedia)
 target_include_directories(tst_mcptools_write PRIVATE ${CMAKE_BINARY_DIR})
 # Same missing built-in profiles QRC as tst_mcptools_profiles above.
 target_sources(tst_mcptools_write PRIVATE ${PROFILES_QRC})
@@ -2527,17 +2534,14 @@ add_decenza_test(tst_equipmentservice
     ${CMAKE_BINARY_DIR}/version_code.cpp
     ${CMAKE_SOURCE_DIR}/src/remote/equipmentservicesource.h
     ${CMAKE_SOURCE_DIR}/src/remote/equipmentservicesource.cpp
-    ${CMAKE_SOURCE_DIR}/src/remote/recipeservicesource.h
-    ${CMAKE_SOURCE_DIR}/src/remote/recipeservicesource.cpp
     ${CMAKE_SOURCE_DIR}/src/core/equipmentuisnapshot.h
     ${CMAKE_SOURCE_DIR}/src/core/equipmentuisnapshot.cpp
     ${CMAKE_SOURCE_DIR}/src/core/equipmentuioperations.h
     ${CMAKE_SOURCE_DIR}/src/core/equipmentuioperations.cpp
 )
 qt6_add_repc_sources(tst_equipmentservice ${CMAKE_SOURCE_DIR}/src/remote/equipmentservice.rep)
-qt6_add_repc_sources(tst_equipmentservice ${CMAKE_SOURCE_DIR}/src/remote/recipeservice.rep)
 target_include_directories(tst_equipmentservice PRIVATE ${CMAKE_SOURCE_DIR}/src/remote ${CMAKE_SOURCE_DIR}/src/core)
-target_link_libraries(tst_equipmentservice PRIVATE decenza_dialingblockslib decenza_shotlib decenza_webclienttestlib Qt6::Qml Qt6::RemoteObjects)
+target_link_libraries(tst_equipmentservice PRIVATE decenza_dialingblockslib decenza_servicelib decenza_webclienttestlib Qt6::Qml Qt6::RemoteObjects)
 
 add_decenza_test(tst_steameditrequest tst_steameditrequest.cpp)
 target_link_libraries(tst_steameditrequest PRIVATE decenza_webclienttestlib)
@@ -2816,20 +2820,14 @@ add_decenza_test(tst_beansearchservice tst_beansearchservice.cpp
 qt6_add_repc_sources(tst_beansearchservice ${CMAKE_SOURCE_DIR}/src/remote/beansearchservice.rep)
 target_link_libraries(tst_beansearchservice PRIVATE decenza_webclienttestlib decenza_beanbaselib decenza_shotlib)
 
-add_decenza_test(tst_bagservice tst_bagservice.cpp
-    ${CMAKE_SOURCE_DIR}/src/remote/bagservicesource.h
-    ${CMAKE_SOURCE_DIR}/src/remote/bagservicesource.cpp)
-qt6_add_repc_sources(tst_bagservice ${CMAKE_SOURCE_DIR}/src/remote/bagservice.rep)
-target_link_libraries(tst_bagservice PRIVATE decenza_webclienttestlib decenza_shotlib)
+add_decenza_test(tst_bagservice tst_bagservice.cpp)
+target_link_libraries(tst_bagservice PRIVATE decenza_webclienttestlib decenza_servicelib)
 
 add_decenza_test(tst_baglinkcontroller tst_baglinkcontroller.cpp)
 target_link_libraries(tst_baglinkcontroller PRIVATE decenza_baglinktestlib)
 
-add_decenza_test(tst_recipecontextservice tst_recipecontextservice.cpp
-    ${CMAKE_SOURCE_DIR}/src/remote/recipecontextservicesource.h
-    ${CMAKE_SOURCE_DIR}/src/remote/recipecontextservicesource.cpp)
-qt6_add_repc_sources(tst_recipecontextservice ${CMAKE_SOURCE_DIR}/src/remote/recipecontextservice.rep)
-target_link_libraries(tst_recipecontextservice PRIVATE decenza_webclienttestlib decenza_shotlib)
+add_decenza_test(tst_recipecontextservice tst_recipecontextservice.cpp)
+target_link_libraries(tst_recipecontextservice PRIVATE decenza_webclienttestlib decenza_servicelib)
 
 add_decenza_test(tst_profileservice tst_profileservice.cpp
     ${MCP_MOC_HEADERS}

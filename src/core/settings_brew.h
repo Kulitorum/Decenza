@@ -265,6 +265,8 @@ public:
     Q_INVOKABLE void updateSteamPitcherPreset(int index, const QString& name, int duration, int flow, double temperature = 160.0);
     Q_INVOKABLE void removeSteamPitcherPreset(int index);
     Q_INVOKABLE QVariantMap getSteamPitcherPreset(int index) const;
+    // The selected pitcher and last milk weight as a recipe or shot stores them.
+    QJsonObject selectedSteamBlock() const;
     // As waterVesselNameTaken: for a dialog to check before it calls a setter.
     Q_INVOKABLE bool steamPitcherNameTaken(const QString& name, int ignoreIndex = -1) const;
     Q_INVOKABLE void setSteamPitcherWeight(int index, double weightG);

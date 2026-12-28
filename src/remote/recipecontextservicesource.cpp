@@ -13,6 +13,7 @@
 #include "core/graphpreferences.h"
 #include "core/machinecontrolpresets.h"
 #include "profile/temperatureranges.h"
+#include "history/recipepromotion.h"
 #include "history/shotprojection.h"
 #include "history/shothistorystorage.h"
 
@@ -207,7 +208,10 @@ NativeRecipeContextSource::NativeRecipeContextSource(Settings& settings,
             setHistoryReady(m_history && m_history->isReady());
         });
         connect(m_history, &ShotHistoryStorage::shotRequestReady, this,
-                [this](const QString& id, qint64, const QVariantMap& result, const QString& reason) {
+                [this](const QString& id, qint64, QVariantMap result, const QString& reason) {
+            if (reason.isEmpty())
+                result.insert(QStringLiteral("recipeFields"),
+                    RecipePromotion::fieldsFromShot(result, m_settings.brew()->selectedSteamBlock()));
             finishHistory(id, QStringLiteral("shot"), reason.isEmpty(), result, reason);
         });
         connect(m_history, &ShotHistoryStorage::rankedProfilesRequestReady, this,

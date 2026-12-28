@@ -2,9 +2,8 @@
 
 #include "mcpbagjson.h"
 
+#include "../controllers/profilemanager.h"
 #include "../core/recipeeditfields.h"
-#include "../core/settings.h"
-#include "../core/settings_dye.h"
 #include "../core/wateramount.h"
 #include "../history/coffeebagstorage.h"
 #include "../history/recipestorage.h"
@@ -28,8 +27,6 @@ QString isoFromEpoch(qint64 epochSecs)
     return dt.toOffsetFromUtc(dt.offsetFromUtc()).toString(Qt::ISODate);
 }
 
-} // namespace
-
 // Stored with the water vessel's NATIVE field names so it round-trips through
 // the vessel preset API; the MCP surface uses water_vessel's names, so an LLM
 // can carry values between the two without a 10x flow error.
@@ -49,6 +46,8 @@ QJsonObject hotWaterBlockToMcp(const QJsonObject& native)
     return o;
 }
 
+} // namespace
+
 QJsonObject hotWaterBlockFromMcp(const QJsonObject& mcp)
 {
     QJsonObject o;
@@ -64,27 +63,16 @@ QJsonObject hotWaterBlockFromMcp(const QJsonObject& mcp)
     return o;
 }
 
-QJsonObject recipeToJson(const Recipe& r, Settings* settings, qint64 shotCount,
-                         const QHash<QString, QString>& bevByTitle)
+QJsonObject recipeToJson(const QVariantMap& row, qint64 activeRecipeId, const ProfileManager* profiles)
 {
+    const Recipe r = Recipe::fromVariantMap(row);
     QJsonObject o;
     o["id"] = r.id;
     o["name"] = r.name;
     o["profileTitle"] = r.profileTitle;
     // Legacy rows (pre-migration-28) have no stored drink type.
-    if (!r.drinkType.isEmpty()) {
-        o["drinkType"] = r.drinkType;
-    } else {
-        QString bev;
-        if (!r.profileJson.isEmpty())
-            bev = QJsonDocument::fromJson(r.profileJson.toUtf8())
-                      .object().value(QStringLiteral("beverage_type")).toString();
-        // Installed profiles embed no JSON — the main-thread-captured catalog
-        // snapshot supplies their beverage_type (else tea derives as espresso).
-        if (bev.isEmpty())
-            bev = bevByTitle.value(r.profileTitle.trimmed().toLower());
-        o["drinkType"] = Recipe::deriveDrinkType(r, bev);
-    }
+    o["drinkType"] = !r.drinkType.isEmpty() ? r.drinkType
+        : RecipeEditFields::drinkType(row, profiles->beverageTypeForTitle(r.profileTitle));
     if (r.bagId > 0)
         o["bagId"] = r.bagId;
     if (r.equipmentId > 0)
@@ -142,52 +130,32 @@ QJsonObject recipeToJson(const Recipe& r, Settings* settings, qint64 shotCount,
         o["createdFromShotId"] = r.createdFromShotId;
     if (r.clonedFromRecipeId > 0)
         o["clonedFromRecipeId"] = r.clonedFromRecipeId;
-    if (shotCount >= 0)
-        o["shotCount"] = shotCount;
+    if (row.contains("shotCount"))
+        o["shotCount"] = row.value("shotCount").toLongLong();
     const QString lastUsed = isoFromEpoch(r.lastUsedEpoch);
     if (!lastUsed.isEmpty())
         o["lastUsed"] = lastUsed;
     const QString created = isoFromEpoch(r.createdEpoch);
     if (!created.isEmpty())
         o["created"] = created;
-    o["isActive"] = settings
-        && settings->dye()->activeRecipeId() == static_cast<int>(r.id);
+    o["isActive"] = r.id == activeRecipeId;
     return o;
 }
 
-QJsonObject failureResponse(const QString& reason, const QString& fallback)
+QJsonObject failureResponse(const QString& operation, const QString& reason, const QVariantMap& result)
 {
-    if (reason == QLatin1String("nameInUse"))
-        return QJsonObject{{"error", "That name is already in use by another active recipe — choose a different name"}};
     if (const QJsonObject waterFailure = WaterAmount::validationResponse(reason); !waterFailure.isEmpty())
         return waterFailure;
-    return QJsonObject{{"error", fallback}};
-}
-
-QJsonObject createdResponse(qint64 recipeId, const QVariantMap& recipe, Settings* settings,
-                            const QString& failureMessage)
-{
-    if (recipeId > 0)
-        return recipeToJson(Recipe::fromVariantMap(recipe), settings);
-    return failureResponse(recipe.value(QStringLiteral("error")).toString(), failureMessage);
-}
-
-QString recipeArgsError(const QJsonObject& args)
-{
-    if (args.contains("temperatureOverrideC"))
-        return "temperatureOverrideC was replaced by tempOffsetC — a SIGNED DELTA in Celsius against the recipe's profile (recipe-relative-temp-offset). Rejected rather than silently dropped: an absolute written into the delta field would corrupt the recipe's temperature.";
-    // No real offset is this large, and every likely brew temperature is larger.
-    constexpr double kMaxOffsetC = 50.0;
-    if (qAbs(args.value("tempOffsetC").toDouble()) > kMaxOffsetC)
-        return "tempOffsetC is a signed change in Celsius against the recipe's profile, such as -3, not an absolute temperature.";
-    if (const QString retired = RecipeEditFields::retiredBeanKeyError(args.toVariantMap()); !retired.isEmpty())
-        return retired;
-    if (args.contains("yieldG") && args.contains("yieldRatio"))
-        return "yieldG and yieldRatio are mutually exclusive — a recipe holds ONE yield anchor (an absolute gram target OR a ratio of the dose). Send exactly one; writing it replaces the other automatically.";
-    if (const QString type = args.value("drinkType").toString(); !type.isEmpty() && !Recipe::isKnownDrinkType(type))
-        return QString("Unknown drinkType '%1' — one of espresso, "
-                       "filter, americano, long_black, latte, latte_hotwater, tea, tea_hotwater").arg(type);
-    return {};
+    if (reason == QLatin1String("nameInUse"))
+        return {{"error", "That name is already in use by another active recipe — choose a different name"}};
+    if (reason == QLatin1String("hasShots"))
+        return {{"error", "This recipe has shots, so it can be archived but not deleted"}};
+    if (reason == QLatin1String("invalidRequest"))
+        return {{"error", "A recipe needs a name, and a profileTitle unless it is hot water only "
+                          "(hotWater.hasWater true); an update needs at least one field"}};
+    if (const QString title = result.value("missingProfileTitle").toString(); !title.isEmpty())
+        return {{"error", QString("The recipe's profile \"%1\" is not installed").arg(title)}};
+    return {{"error", QString("Recipe %1 failed: %2").arg(operation, reason)}};
 }
 
 } // namespace McpRecipeJson

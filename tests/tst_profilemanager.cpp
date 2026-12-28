@@ -2921,9 +2921,6 @@ private slots:
         QTRY_COMPARE(created.count(), 1);
         const auto id = created.first().at(0).toLongLong();
         QVERIFY(id > 0);
-        storage.requestCloneRecipe(id, QStringLiteral("Real catalog clone"));
-        QTRY_COMPARE(created.count(), 2);
-        QVERIFY(created.last().at(0).toLongLong() > 0);
         QSignalSpy updated(&storage, &RecipeStorage::recipeUpdated);
         storage.requestUpdateRecipe(id, {{"yieldValue", 20.0}});
         QTRY_COMPARE(updated.count(), 1);
@@ -2934,7 +2931,7 @@ private slots:
         inherited["yieldMode"] = "none";
         inherited["yieldValue"] = 0;
         storage.requestCreateRecipe(inherited);
-        QTRY_COMPARE(created.count(), 3);
+        QTRY_COMPARE(created.count(), 2);
         QVERIFY(created.last().at(0).toLongLong() > 0);
     }
 

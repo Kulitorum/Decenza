@@ -28,32 +28,11 @@ QtObject {
         return [icon(t)]
     }
 
-    // Fallback for legacy rows with no stored drinkType, from the milk/water blocks only;
-    // the storage layer derives the full precedence on writes.
+    // The stored type, or for a legacy row without one, what its profile and blocks make.
     function fromRecipeMap(r) {
-        var t = (r && r.drinkType) || ""
-        if (t !== "")
-            return t
-        var milk = false, water = false, order = ""
-        // Warned, not ignored: the stale card's re-point picker chooses tea vs coffee bags on it.
-        try {
-            if (r && r.steamJson) milk = !!JSON.parse(r.steamJson).hasMilk
-        } catch (e) { WebDebugLogger.warn("Recipes", "DrinkType", ["bad steam JSON on recipe", (r && r.name) || "?", e].map(String).join(" ")) }
-        try {
-            if (r && r.hotWaterJson) {
-                let w = JSON.parse(r.hotWaterJson)
-                water = !!w.hasWater
-                order = w.order || ""
-            }
-        } catch (e) { WebDebugLogger.warn("Recipes", "DrinkType", ["bad hot-water JSON on recipe", (r && r.name) || "?", e].map(String).join(" ")) }
-        if ((!r || !r.profileTitle || String(r.profileTitle).trim() === "") && water)
-            return "tea_hotwater"
-        if (milk && water)
-            return "latte_hotwater"
-        if (milk)
-            return "latte"
-        if (water)
-            return order === "before" ? "long_black" : "americano"
-        return "espresso"
+        if (!r)
+            return "espresso"
+        return r.drinkType || RecipeContext.recipeDrinkType(r,
+            ProfileService.profileCatalogInfoForTitle(r.profileTitle || "").beverageType || "")
     }
 }

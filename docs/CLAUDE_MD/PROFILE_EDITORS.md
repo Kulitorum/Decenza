@@ -127,10 +127,9 @@ its pressure and pressure-over exit from the soak pressure. Decenza carried all 
 into the frames, and overwrote fields the plugins preserve. "No soak" is `infuseTime` 0 — which is
 how the plugins express a disabled step everywhere else.
 
-**The brew temperature differs too.** Every `update_D-Flow` sets `espresso_temperature` to the fill
-temperature (`plugin.tcl:334`); `update_A-Flow` never writes it. `regenerateFromParams()` does the same.
-de1app's step editor sets it to the first step's on any step edit (`vars.tcl:2696`), as does
-`ProfileEditModel::applyFields()`, which the step editor and MCP share.
+**A profile's brew temperature is its first step's** (`Profile::espressoTemperature()`). The stored
+`espresso_temperature` is written for de1app and ignored on read, except that a Pressure or Flow
+profile's steps are generated from it.
 
 ### The gates
 
@@ -603,8 +602,8 @@ being compared for de-duplication) must read back exactly what it says. Not call
 save either — de1app caps at load only, so its plugins write uncapped frames on save;
 `tst_profileeditorapppath` compares against those plugins and enforces it.
 
-Loading a profile never writes its file: the cap, a promoted dose, a derived brew temperature and
-backfilled notes stay in memory until the user saves. `loadingAProfileNeverChangesItsFile` holds this.
+Loading a profile never writes its file: the cap, a promoted dose and backfilled
+notes stay in memory until the user saves. `loadingAProfileNeverChangesItsFile` holds this.
 
 de1app dropped "without limit" from the forced-rise frame name once it started limiting it. Both
 spellings are live — see `ProfileFrame::isForcedRiseName()`.
