@@ -354,8 +354,7 @@ DecenzaDialog {
     }
 
     function loadProfileByTitle(title) {
-        // The field re-emits its text on blur, and when a load disables it. Loading the
-        // profile again would drop its unsaved edits and what is dialed.
+        // Loading the loaded profile again would drop its unsaved edits and what is dialed.
         if (hostWritePending || title === (currentProfile.title || ""))
             return
         var filename = ProfileService.findProfileByTitle(title)
@@ -708,6 +707,7 @@ DecenzaDialog {
 
                 AccessibleButton {
                     id: clearButton
+                    enabled: root.canWriteBrew
                     Layout.preferredHeight: Theme.scaled(36)
                     text: TranslationManager.translate("brewDialog.clear", "Clear")
                     accessibleName: TranslationManager.translate("brewDialog.clearAllOverrides", "Clear all overrides")
@@ -826,6 +826,10 @@ DecenzaDialog {
                 text: root.selectedProfileTitle
                 suggestions: root.getProfileSuggestions()
                 onTextEdited: function(t) {
+                    // The field re-emits its text on blur, and when a load disables it: not a
+                    // choice, even where another device has since loaded something else.
+                    if (t === root.selectedProfileTitle)
+                        return
                     root.selectedProfileTitle = t
                     // Exact match only, so partial typing can't load a short title
                     if (root.getProfileSuggestions().indexOf(t) >= 0)
@@ -873,10 +877,11 @@ DecenzaDialog {
                 text: root.selectedRecipeName
                 suggestions: root.getRecipeSuggestions()
                 onTextEdited: function(t) {
+                    if (t === root.selectedRecipeName)  // as in the Profile field
+                        return
                     root.selectedRecipeName = t
-                    // The field re-emits its unchanged text on blur, so the active
-                    // recipe's own name is never a switch; otherwise a stray tap would
-                    // activate a same-named twin (the resolver prefers a non-active id).
+                    // The active recipe's own name is never a switch: the resolver prefers a
+                    // non-active id, so it would activate a same-named twin.
                     if (t === (root.activeRecipe.name || ""))
                         return
                     // Exact name match only
@@ -1068,8 +1073,8 @@ DecenzaDialog {
                         // Overridden ⟺ Clear would change it.
                         readonly property bool overridden: Math.abs(delta) > 0.1
                         value: displayDelta
-                        from: Theme.cDeltaToDisplay(Math.min(70, root.profileTemperature) - root.recipeTempBaseline)
-                        to: Theme.cDeltaToDisplay(100 - root.recipeTempBaseline)
+                        from: Theme.cDeltaToDisplay(TemperatureDisplay.minBrewC - root.recipeTempBaseline)
+                        to: Theme.cDeltaToDisplay(TemperatureDisplay.maxBrewC - root.recipeTempBaseline)
                         stepSize: 1
                         decimals: 0
                         suffix: "°"

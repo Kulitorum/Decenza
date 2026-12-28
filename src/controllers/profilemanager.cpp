@@ -4,6 +4,7 @@
 #include <optional>
 #include "core/settings_app.h"
 #include "profilemanager.h"
+#include "../profile/brewtemperature.h"
 #include "shotsettings.h"
 #include "steamheaterpolicy.h"
 #include "../core/drinktypes.h"
@@ -21,7 +22,6 @@
 #include "../profile/profileanalyzer.h"
 #include "../profile/profileeditmodel.h"
 #include "../profile/profilesavehelper.h"
-#include "../profile/temperaturedisplay.h"
 #include "../ai/shotsummarizer.h"
 #include "../ai/profileshapeindex.h"
 #include "../core/crashhandler.h"
@@ -548,9 +548,11 @@ QString ProfileManager::brewSettingsError(const BrewSettingsValues& values) cons
     } else if (values.yieldMode != YieldSpec::modeNone()) {
         return QStringLiteral("Yield mode is invalid");
     }
-    if (!finite(values.temperatureC) || !isBrewTemperatureInRange(values.temperatureC)) {
+    // The profile's own temperature is always accepted: a steam-only one has 0.
+    if (values.temperatureC != m_currentProfile.espressoTemperature()
+        && !BrewTemperature::isInRange(values.temperatureC)) {
         return QStringLiteral("Brew temperature must be between %1 and %2 °C")
-            .arg(minBrewTemperatureC()).arg(kMaxBrewTemperatureC);
+            .arg(BrewTemperature::kMinC).arg(BrewTemperature::kMaxC);
     }
     return {};
 }
@@ -2422,16 +2424,15 @@ QVariantMap ProfileManager::getOrConvertProfileParams() {
 }
 
 void ProfileManager::createNewProfile(const QString& editorType, const QString& title) {
+    const QString outgoingName = m_baseProfileName;
     setCurrentProfile(ProfileEditModel::newEditorProfile(editorType, title),
                       QStringLiteral("createNewProfile"));
     m_baseProfileName = "";
     m_profileModified = true;
 
-    if (m_settings) {
+    if (m_settings)
         m_settings->app()->setSelectedFavoriteProfile(-1);
-        m_settings->brew()->clearAllBrewOverrides();
-        ++m_brewLoadGeneration;
-    }
+    resetBrewOverridesForLoadedProfile(outgoingName);
     syncMachineStateToCurrentProfile();
 
     emit currentProfileChanged();
@@ -2442,77 +2443,6 @@ void ProfileManager::createNewProfile(const QString& editorType, const QString& 
     uploadCurrentProfile();
     DIAG_DEBUG(PROFILES, "ProfileManager") << "Created new" << editorType << "profile:" << title;
 }
-
-
-// === Frame operations (advanced editor) ===
-
-void ProfileManager::addFrame(int afterIndex) {
-    if (!ProfileEditModel::addFrame(m_currentProfile, afterIndex)) {
-        DIAG_WARN(PROFILES, "ProfileManager") << "Cannot add frame: maximum or insertion limit reached";
-        return;
-    }
-    if (!m_profileModified) { m_profileModified = true; emit profileModifiedChanged(); }
-    emit currentProfileChanged();
-    uploadCurrentProfile();
-}
-
-void ProfileManager::deleteFrame(int index) {
-    if (!ProfileEditModel::deleteFrame(m_currentProfile, index)) {
-        if (index >= 0 && static_cast<qsizetype>(index) < m_currentProfile.steps().size()
-            && m_currentProfile.steps().size() <= 1) {
-            DIAG_WARN(PROFILES, "ProfileManager") << "Cannot delete the last frame";
-        } else {
-            DIAG_WARN(PROFILES, "ProfileManager") << "Cannot delete frame: invalid index" << index;
-        }
-        return;
-    }
-    if (!m_profileModified) { m_profileModified = true; emit profileModifiedChanged(); }
-    emit currentProfileChanged();
-    uploadCurrentProfile();
-}
-
-void ProfileManager::moveFrameUp(int index) {
-    if (!ProfileEditModel::moveFrame(m_currentProfile, index, -1)) return;
-    if (!m_profileModified) { m_profileModified = true; emit profileModifiedChanged(); }
-    emit currentProfileChanged();
-    uploadCurrentProfile();
-}
-
-void ProfileManager::moveFrameDown(int index) {
-    if (!ProfileEditModel::moveFrame(m_currentProfile, index, 1)) return;
-    if (!m_profileModified) { m_profileModified = true; emit profileModifiedChanged(); }
-    emit currentProfileChanged();
-    uploadCurrentProfile();
-}
-
-void ProfileManager::duplicateFrame(int index) {
-    if (!ProfileEditModel::duplicateFrame(m_currentProfile, index)) {
-        DIAG_WARN(PROFILES, "ProfileManager") << "Cannot duplicate frame: invalid index or frame limit" << index;
-        return;
-    }
-    if (!m_profileModified) { m_profileModified = true; emit profileModifiedChanged(); }
-    emit currentProfileChanged();
-    uploadCurrentProfile();
-}
-
-void ProfileManager::setFrameProperty(int index, const QString& property, const QVariant& value) {
-    if (!ProfileEditModel::setFrameProperty(m_currentProfile, index, property, value)) {
-        DIAG_WARN(PROFILES, "ProfileManager") << "setFrameProperty: invalid index or unknown property" << index << property;
-        return;
-    }
-    if (!m_profileModified) { m_profileModified = true; emit profileModifiedChanged(); }
-    emit currentProfileChanged();
-    uploadCurrentProfile();
-}
-
-QVariantMap ProfileManager::getFrameAt(int index) const {
-    return ProfileEditModel::frameAt(m_currentProfile, index);
-}
-
-int ProfileManager::frameCount() const {
-    return static_cast<int>(m_currentProfile.steps().size());
-}
-
 
 
 // === Flow calibration ===
@@ -2608,28 +2538,6 @@ bool ProfileManager::applyTemperatureToProfile(double newTemperature) {
         emit profileModifiedChanged();
     }
     return saved;
-}
-
-QString ProfileManager::temperatureDisplay(double anchorTemp, bool hasOverride,
-                                           double overrideTemp,
-                                           double baselineShiftC) const {
-    QVector<double> temps;
-    temps.reserve(static_cast<qsizetype>(m_currentProfile.steps().size()));
-    for (const ProfileFrame& f : m_currentProfile.steps())
-        temps.append(f.temperature);
-    const bool fahrenheit = m_settings && m_settings->app()
-        && m_settings->app()->temperatureUnit() == QLatin1String("fahrenheit");
-    return TemperatureDisplay::format(temps, anchorTemp, hasOverride, overrideTemp, fahrenheit, baselineShiftC);
-}
-
-QString ProfileManager::temperatureDisplayForSteps(const QVariantList& stepTempsC,
-                                                   double anchorTemp, bool hasOverride,
-                                                   double overrideTemp,
-                                                   double baselineShiftC) const {
-    const bool fahrenheit = m_settings && m_settings->app()
-        && m_settings->app()->temperatureUnit() == QLatin1String("fahrenheit");
-    return TemperatureDisplay::formatForSteps(stepTempsC, anchorTemp, hasOverride,
-                                              overrideTemp, fahrenheit, baselineShiftC);
 }
 
 void ProfileManager::ensureProfileFolders() {

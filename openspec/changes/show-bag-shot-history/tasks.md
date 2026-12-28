@@ -51,3 +51,6 @@
 - [x] 3.37 Vary step times, limiter ranges and exits on the customised comparison profiles, and replace the switch-off rows that changed nothing with one that turns the switches on first.
 - [x] 3.38 Build and run the full suite with 3.35 to 3.37.
 - [x] 3.39 Check in the running app (simulator): a step temperature edit in the step editor, the Profile field tapped and left with a temperature dialed, OK on a 60 °C profile, and a Pressure profile made by an AI client.
+- [x] 3.40 Fix the audit findings on `778eae8f8`: one temperature range (1 to 105 °C, as in de1app), one session reset for loaded and created profiles, "Move on if" on a step without an exit, and Brew Settings fields left unchanged.
+- [x] 3.41 Delete the C++ step functions that only tests called, with their tests.
+- [x] 3.42 Build, run the full suite, and check 3.40 in the running app (simulator).

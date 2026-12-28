@@ -1,5 +1,6 @@
 #include "core/diagnosticlogging.h"
 #include "profile.h"
+#include "brewtemperature.h"
 #include "de1apptclfields.h"
 #include "profilejson.h"
 #include "profilegenerator.h"
@@ -1274,14 +1275,6 @@ Profile Profile::loadFromTclString(const QString& content) {
     return profile;
 }
 
-void Profile::moveStep(int from, int to) {
-    if (from < 0 || from >= m_steps.size() || to < 0 || to >= m_steps.size()) {
-        DIAG_WARN(PROFILES, "Profile") << "Cannot move step: invalid indices from" << from << "to" << to << "(size:" << m_steps.size() << ")";
-        return;
-    }
-    m_steps.move(from, to);
-}
-
 bool Profile::isValid() const {
     // Invalid on purpose, so every import path refuses it without its own check: we
     // would brew such a frame without whatever the key asked for.
@@ -1770,8 +1763,9 @@ QStringList Profile::validationErrors() const {
         if (step.seconds < 0) {
             errors << QString("Step %1 has negative duration").arg(i + 1);
         }
-        if (step.temperature < 70 || step.temperature > 100) {
-            errors << QString("Step %1 temperature out of range (70-100°C)").arg(i + 1);
+        if (!BrewTemperature::isInRange(step.temperature)) {
+            errors << QStringLiteral("Step %1 temperature out of range (%2-%3°C)")
+                          .arg(i + 1).arg(BrewTemperature::kMinC).arg(BrewTemperature::kMaxC);
         }
     }
 

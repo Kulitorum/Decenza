@@ -19,6 +19,7 @@
 #include "machinecontrolespressopolicy.h"
 #include "machine/machinestate.h"
 #include "models/shotdatamodel.h"
+#include "profile/brewtemperature.h"
 #include "screensaver/screensavervideomanager.h"
 
 #include <QMetaType>
@@ -555,7 +556,7 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
             && expectedValue.metaType().id() != QMetaType::QString
             && expectedValueOk && std::isfinite(expectedValueC)
             && (expectedHasOverride.toBool()
-                    ? expectedValueC >= 70.0 && expectedValueC <= 100.0
+                    ? BrewTemperature::isInRange(expectedValueC)
                     : qAbs(expectedValueC) <= 1e-6);
         const bool expectedProfileValid = expectedProfile.size() == 2
             && expectedProfile.contains(QStringLiteral("filename"))
@@ -573,7 +574,7 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
             && temperatureValue.metaType().id() != QMetaType::Bool
             && temperatureValue.metaType().id() != QMetaType::QString
             && temperatureOk && std::isfinite(valueC)
-            && valueC >= 70.0 && valueC <= 100.0;
+            && BrewTemperature::isInRange(valueC);
         if (!payloadValid || !currentContext()) {
             finish(requestId, operation, false,
                    QStringLiteral("Temperature override is unavailable or the machine state changed."));
@@ -703,7 +704,7 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
             || !strictFiniteNumber(fields.value(savesYield ? QStringLiteral("yieldValue")
                                                            : QStringLiteral("valueC")), &value)
             || (savesYield ? !YieldSpec::isSet(yieldMode) || value <= 0
-                           : !profiles->isBrewTemperatureInRange(value))) {
+                           : !BrewTemperature::isInRange(value))) {
             finish(requestId, operation, false,
                    QStringLiteral("Brew settings are invalid or the machine state changed."));
             return;

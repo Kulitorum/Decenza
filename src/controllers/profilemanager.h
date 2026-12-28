@@ -243,11 +243,6 @@ public:
     QString brewSettingsError(const BrewSettingsValues& values) const;
     BrewSettingsApplyResult applyBrewSettings(const QString& expectedRevision,
                                               const BrewSettingsValues& values);
-    // The Brew Settings temperature range; MCP writes are held to it too. It reaches down
-    // to the loaded profile's own temperature: a tea profile can brew at 60 °C.
-    static constexpr double kMaxBrewTemperatureC = 100.0;
-    double minBrewTemperatureC() const { return qMin(70.0, m_currentProfile.espressoTemperature()); }
-    bool isBrewTemperatureInRange(double c) const { return c >= minBrewTemperatureC() && c <= kMaxBrewTemperatureC; }
     // What the next shot brews at: the temperature override, except on a
     // cleaning/descale/calibrate profile, which never uses brew overrides.
     double getGroupTemperature() const;
@@ -467,16 +462,6 @@ public:
     // `editorType` as currentEditorType() spells it.
     Q_INVOKABLE void createNewProfile(const QString& editorType, const QString& title);
 
-    // === Frame operations (advanced editor) ===
-    Q_INVOKABLE void addFrame(int afterIndex = -1);
-    Q_INVOKABLE void deleteFrame(int index);
-    Q_INVOKABLE void moveFrameUp(int index);
-    Q_INVOKABLE void moveFrameDown(int index);
-    Q_INVOKABLE void duplicateFrame(int index);
-    Q_INVOKABLE void setFrameProperty(int index, const QString& property, const QVariant& value);
-    Q_INVOKABLE QVariantMap getFrameAt(int index) const;
-    Q_INVOKABLE int frameCount() const;
-
     // === Flow calibration ===
     void applyFlowCalibration();
 
@@ -523,26 +508,6 @@ public slots:
     // has a file; returns whether it reached disk.
     Q_INVOKABLE bool applyTemperatureToProfile(double newTemperature);
 
-    // Adaptive temperature string for the shot-plan widget / Brew Settings dialog.
-    // anchorTemp is the reference the delta tag is measured from (the profile's
-    // espressoTemperature normally; the active recipe's own temp in recipe mode).
-    // When hasOverride, a signed delta tag (overrideTemp - anchorTemp) is appended.
-    // baselineShiftC shifts the shown frame temps to a non-profile baseline: when a
-    // recipe is active its own temps are the baseline, so pass the recipe temp as
-    // anchorTemp AND (recipeTemp - espressoTemperature) as baselineShiftC to render
-    // the recipe's actual temps (e.g. "81 · 91°C") with no profile-relative delta.
-    Q_INVOKABLE QString temperatureDisplay(double anchorTemp, bool hasOverride,
-                                           double overrideTemp,
-                                           double baselineShiftC = 0.0) const;
-    // Same adaptive string, but for an EXPLICIT frame-temperature list instead
-    // of the currently loaded profile's frames (recipe-relative-temp-offset):
-    // recipe cards render THEIR OWN profile's temps, which are unrelated to
-    // whatever profile the machine holds. stepTempsC is a plain number list
-    // (QML array); an empty list falls back to anchorTemp alone.
-    Q_INVOKABLE QString temperatureDisplayForSteps(const QVariantList& stepTempsC,
-                                                   double anchorTemp, bool hasOverride,
-                                                   double overrideTemp,
-                                                   double baselineShiftC = 0.0) const;
     // Fed at startup and on every shot save (profile-usage-history). Re-sorts
     // favorites under `usage` mode; a no-op under `alpha`/`custom`.
     QVariantMap profileUsage() const { return m_profileUsage; }

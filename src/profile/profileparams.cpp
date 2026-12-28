@@ -1,4 +1,5 @@
 #include "profileparams.h"
+#include "brewtemperature.h"
 #include "profile.h"
 #include <QtMath>
 
@@ -104,8 +105,8 @@ QStringList ProfileParams::validate() const {
         issues << "targetVolume out of range [0, 500]";
 
     auto checkTemp = [&](double temp, const char* name) {
-        if (temp < 0 || temp > 110)
-            issues << QString("%1 out of range [0, 110]: %2").arg(name).arg(temp);
+        if (temp < 0 || temp > BrewTemperature::kMaxC)
+            issues << QString("%1 out of range [0, %2]: %3").arg(name).arg(BrewTemperature::kMaxC).arg(temp);
     };
     checkTemp(fillTemperature, "fillTemperature");
     checkTemp(pourTemperature, "pourTemperature");
@@ -161,7 +162,7 @@ void ProfileParams::clamp() {
     clampVal(targetVolume, 0.0, 500.0);
 
     for (double* t : {&fillTemperature, &pourTemperature, &tempStart, &tempPreinfuse, &tempHold, &tempDecline})
-        clampVal(*t, 0.0, 110.0);
+        clampVal(*t, 0.0, BrewTemperature::kMaxC);
 
     for (double* p : {&infusePressure, &pourPressure, &espressoPressure, &pressureEnd})
         clampVal(*p, 0.0, 12.0);

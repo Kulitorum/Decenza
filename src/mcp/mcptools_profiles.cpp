@@ -7,6 +7,7 @@
 #include "../core/settings.h"
 #include "../core/settings_app.h"
 #include "../profile/profile.h"
+#include "../profile/brewtemperature.h"
 #include "../profile/profileparams.h"
 
 #include <QJsonObject>
@@ -91,12 +92,12 @@ static QStringList editorParamKeys(const QString& editorType)
     return keys;
 }
 
-static QString brewTemperatureError(const ProfileManager& profiles, const QString& key, const QJsonValue& value)
+static QString brewTemperatureError(const QString& key, const QJsonValue& value)
 {
-    if (value.isDouble() && profiles.isBrewTemperatureInRange(value.toDouble()))
+    if (value.isDouble() && BrewTemperature::isInRange(value.toDouble()))
         return {};
     return QStringLiteral("'%1' must be a number between %2 and %3 °C.")
-        .arg(key).arg(profiles.minBrewTemperatureC()).arg(ProfileManager::kMaxBrewTemperatureC);
+        .arg(key).arg(BrewTemperature::kMinC).arg(BrewTemperature::kMaxC);
 }
 
 // Where an edit just uploaded has got to.
@@ -468,7 +469,7 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
                     result["error"] = QStringLiteral("Send 'espressoTemperature' on its own; nothing was changed.");
                     return result;
                 }
-                const QString error = brewTemperatureError(*profileManager, QStringLiteral("espressoTemperature"), raw);
+                const QString error = brewTemperatureError(QStringLiteral("espressoTemperature"), raw);
                 if (!error.isEmpty())
                     return QJsonObject{{"success", false}, {"error", error}};
                 const bool readOnly = profileManager->isCurrentProfileReadOnly();
@@ -498,7 +499,7 @@ void registerProfileTools(McpToolRegistry* registry, ProfileManager* profileMana
                 if (remaining.contains("steps"))
                     error = advancedStepsError(remaining.value("steps"));
                 if (error.isEmpty() && remaining.contains("espresso_temperature"))
-                    error = brewTemperatureError(*profileManager, QStringLiteral("espresso_temperature"),
+                    error = brewTemperatureError(QStringLiteral("espresso_temperature"),
                                                  remaining.value("espresso_temperature"));
                 if (!error.isEmpty())
                     return QJsonObject{{"success", false}, {"error", error}};

@@ -560,12 +560,6 @@ private slots:
         QVERIFY(!f.writesTo(DE1::Characteristic::FRAME_WRITE).isEmpty());
     }
 
-    void loadProfileFrameCount() {
-        McpTestFixture f;
-        loadDFlowProfile(f);
-        QCOMPARE(f.profileManager.frameCount(), 2);
-    }
-
     // === Temperature override anchor (bug fix) ===
 
     // applyTemperatureToProfile (the "Update Profile" save path) must shift every
@@ -1028,43 +1022,6 @@ private slots:
         QCOMPARE(f.profileManager.profileTargetTemperature(), 95.0);
     }
 
-    // === Frame operations ===
-
-    void addFrameIncreasesCount() {
-        McpTestFixture f;
-        loadDFlowProfile(f);
-        QCOMPARE(f.profileManager.frameCount(), 2);
-
-        f.profileManager.addFrame();
-        QCOMPARE(f.profileManager.frameCount(), 3);
-    }
-
-    void deleteFrameDecreasesCount() {
-        McpTestFixture f;
-        loadDFlowProfile(f);
-        QCOMPARE(f.profileManager.frameCount(), 2);
-
-        f.profileManager.deleteFrame(1);
-        QCOMPARE(f.profileManager.frameCount(), 1);
-    }
-
-    void getFrameReturnsValidData() {
-        McpTestFixture f;
-        loadDFlowProfile(f);
-
-        QVariantMap frame = f.profileManager.getFrameAt(0);
-        QVERIFY(!frame.isEmpty());
-        QCOMPARE(frame["name"].toString(), "fill");
-    }
-
-    void getFrameInvalidIndexReturnsEmpty() {
-        McpTestFixture f;
-        loadDFlowProfile(f);
-
-        QVariantMap frame = f.profileManager.getFrameAt(99);
-        QVERIFY(frame.isEmpty());
-    }
-
     // === getCurrentProfile round-trip ===
 
     void getCurrentProfileContainsExpectedFields() {
@@ -1133,8 +1090,6 @@ private slots:
             "getCurrentProfile", "markProfileClean", "titleToFilename",
             "getOrConvertProfileParams", "createNewProfile",
             "loadProfileFromJson", "refreshProfiles",
-            "addFrame", "deleteFrame", "moveFrameUp", "moveFrameDown",
-            "duplicateFrame", "setFrameProperty", "getFrameAt", "frameCount",
             "activateBrewWithOverrides", "previousProfileName",
             "currentProfileName", "baseProfileName", "profileModified",
             "targetWeight", "brewByRatioActive", "brewByRatioDose", "brewByRatio",
@@ -1948,10 +1903,6 @@ private slots:
         QVariant result = evaluate("ProfileManager.getCurrentProfile()");
         QVERIFY2(!result.isNull(), "ProfileManager.getCurrentProfile() must be callable from QML");
 
-        result = evaluate("ProfileManager.frameCount()");
-        QVERIFY2(!result.isNull(), "ProfileManager.frameCount() must be callable from QML");
-        QCOMPARE(result.toInt(), 3);
-
         result = evaluate("ProfileManager.previousProfileName()");
         // May return empty string but must not be undefined
         QVERIFY2(!result.isNull(), "ProfileManager.previousProfileName() must be callable from QML");
@@ -2007,108 +1958,6 @@ private slots:
         // Multiple special chars collapse to single underscore, edges trimmed
         QCOMPARE(f.profileManager.titleToFilename("  Hello  World  "), "hello_world");
         QCOMPARE(f.profileManager.titleToFilename("test!!!profile"), "test_profile");
-    }
-
-    // === Frame operations: move, duplicate, setFrameProperty ===
-
-    void moveFrameUpSwapsFrames() {
-        McpTestFixture f;
-        loadDFlowProfile(f);
-        QCOMPARE(f.profileManager.getFrameAt(0)["name"].toString(), "fill");
-        QCOMPARE(f.profileManager.getFrameAt(1)["name"].toString(), "pour");
-
-        f.profileManager.moveFrameUp(1);
-
-        QCOMPARE(f.profileManager.getFrameAt(0)["name"].toString(), "pour");
-        QCOMPARE(f.profileManager.getFrameAt(1)["name"].toString(), "fill");
-    }
-
-    void moveFrameUpAtZeroIsNoop() {
-        McpTestFixture f;
-        loadDFlowProfile(f);
-
-        QSignalSpy spy(&f.profileManager, &ProfileManager::currentProfileChanged);
-        f.profileManager.moveFrameUp(0);
-
-        // No signal emitted — nothing changed
-        QCOMPARE(spy.count(), 0);
-        QCOMPARE(f.profileManager.getFrameAt(0)["name"].toString(), "fill");
-    }
-
-    void moveFrameDownSwapsFrames() {
-        McpTestFixture f;
-        loadDFlowProfile(f);
-
-        f.profileManager.moveFrameDown(0);
-
-        QCOMPARE(f.profileManager.getFrameAt(0)["name"].toString(), "pour");
-        QCOMPARE(f.profileManager.getFrameAt(1)["name"].toString(), "fill");
-    }
-
-    void moveFrameDownAtLastIsNoop() {
-        McpTestFixture f;
-        loadDFlowProfile(f);
-
-        QSignalSpy spy(&f.profileManager, &ProfileManager::currentProfileChanged);
-        f.profileManager.moveFrameDown(1);  // Already at last index
-
-        QCOMPARE(spy.count(), 0);
-        QCOMPARE(f.profileManager.getFrameAt(1)["name"].toString(), "pour");
-    }
-
-    void duplicateFrameInsertsAfter() {
-        McpTestFixture f;
-        loadDFlowProfile(f);
-        QCOMPARE(f.profileManager.frameCount(), 2);
-
-        f.profileManager.duplicateFrame(0);
-
-        QCOMPARE(f.profileManager.frameCount(), 3);
-        QCOMPARE(f.profileManager.getFrameAt(1)["name"].toString(), "fill (copy)");
-    }
-
-    void duplicateFrameMarksModified() {
-        McpTestFixture f;
-        loadDFlowProfile(f);
-
-        QSignalSpy spy(&f.profileManager, &ProfileManager::profileModifiedChanged);
-        f.profileManager.duplicateFrame(0);
-
-        QCOMPARE(spy.count(), 1);
-        QVERIFY(f.profileManager.isProfileModified());
-    }
-
-    void setFramePropertyUpdatesValue() {
-        McpTestFixture f;
-        loadDFlowProfile(f);
-
-        f.profileManager.setFrameProperty(0, "temperature", 88.0);
-
-        QVariantMap frame = f.profileManager.getFrameAt(0);
-        QCOMPARE(frame["temperature"].toDouble(), 88.0);
-    }
-
-    void setFramePropertyUnknownIsNoop() {
-        McpTestFixture f;
-        loadDFlowProfile(f);
-
-        // Unknown property should not crash and should not emit currentProfileChanged
-        QSignalSpy spy(&f.profileManager, &ProfileManager::currentProfileChanged);
-        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("unknown property"));
-        f.profileManager.setFrameProperty(0, "nonexistent_property", 42);
-
-        QCOMPARE(spy.count(), 0);
-    }
-
-    void deleteLastFrameIsBlocked() {
-        McpTestFixture f;
-        loadDFlowProfile(f);
-        f.profileManager.deleteFrame(1);  // Remove one, leaving 1
-        QCOMPARE(f.profileManager.frameCount(), 1);
-
-        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Cannot delete the last frame"));
-        f.profileManager.deleteFrame(0);  // Should be blocked
-        QCOMPARE(f.profileManager.frameCount(), 1);
     }
 
     // === Brew-by-ratio ===
@@ -2579,6 +2428,13 @@ private slots:
         // A filter ratio is armed as dialed, not clamped to an espresso bound.
         f.settings.brew()->setBrewRatioAnchor(16.0);
         QCOMPARE(f.profileManager.targetWeight(), 288.0);  // 16 x 18
+
+        // Creating a profile is a switch like any other, and starts its own group.
+        f.profileManager.createNewProfile("dflow", "D-Flow / New");
+        QVERIFY(!f.settings.brew()->hasBrewYieldOverride());
+        f.settings.brew()->setBrewRatioAnchor(2.5);
+        loadDFlowProfile(f, "Espresso", 36.0, 93.0);
+        QCOMPARE(f.profileManager.targetWeight(), 45.0);  // 2.5 x 18
     }
 
     // Save As and rename move the title a drink profile was loaded under, not what is dialed.
@@ -3351,7 +3207,7 @@ private slots:
     }
 
     // A tea profile's own temperature is below the range the dial offers.
-    void brewSettingsAcceptALowTemperatureProfile() {
+    void brewSettingsAcceptEveryBrewableTemperature() {
         McpTestFixture f;
         loadDFlowProfile(f, "D-Flow / Sencha", 36.0, 60.0);
         BrewSettingsValues values;
@@ -3363,9 +3219,19 @@ private slots:
             return f.profileManager.applyBrewSettings(
                 f.profileManager.brewSettingsSnapshot().revision, values).status;
         };
+        // Black tea ships at 105 °C; the range does not depend on the loaded profile.
+        for (double temperatureC : {60.0, 105.0, 20.0}) {
+            values.temperatureC = temperatureC;
+            QCOMPARE(status(), BrewSettingsApplyStatus::Applied);
+        }
+        for (double temperatureC : {0.0, 105.5}) {
+            values.temperatureC = temperatureC;
+            QCOMPARE(status(), BrewSettingsApplyStatus::Invalid);
+        }
+        // A steam-only profile has no temperature: OK sends the 0 it opened with.
+        loadDFlowProfile(f, "Steam only", 36.0, 0.0);
+        values.temperatureC = 0.0;
         QCOMPARE(status(), BrewSettingsApplyStatus::Applied);
-        values.temperatureC = 59.0;
-        QCOMPARE(status(), BrewSettingsApplyStatus::Invalid);
     }
 
     void guardedBrewSettingsApplyRejectsStaleAndInvalidWithoutMutation() {
@@ -3631,17 +3497,19 @@ private slots:
     void createNewProfileOpensInItsOwnEditor_data() {
         QTest::addColumn<QString>("editorType");
         QTest::addColumn<QString>("title");
+        QTest::addColumn<qsizetype>("steps");
         // The title picks the D-Flow and A-Flow editors.
-        QTest::newRow("dflow") << "dflow" << "D-Flow / Custom";
-        QTest::newRow("aflow") << "aflow" << "A-Flow / Custom";
-        QTest::newRow("pressure") << "pressure" << "My Pressure";
-        QTest::newRow("flow") << "flow" << "My Flow";
-        QTest::newRow("advanced") << "advanced" << "Blank Profile";
+        QTest::newRow("dflow") << "dflow" << "D-Flow / Custom" << qsizetype(3);
+        QTest::newRow("aflow") << "aflow" << "A-Flow / Custom" << qsizetype(9);
+        QTest::newRow("pressure") << "pressure" << "My Pressure" << qsizetype(4);
+        QTest::newRow("flow") << "flow" << "My Flow" << qsizetype(3);
+        QTest::newRow("advanced") << "advanced" << "Blank Profile" << qsizetype(1);
     }
 
     void createNewProfileOpensInItsOwnEditor() {
         QFETCH(QString, editorType);
         QFETCH(QString, title);
+        QFETCH(qsizetype, steps);
         McpTestFixture f;
         const quint64 generation = f.profileManager.brewLoadGeneration();
         f.profileManager.createNewProfile(editorType, title);
@@ -3651,7 +3519,7 @@ private slots:
         QCOMPARE(f.profileManager.currentEditorType(), editorType);
         QCOMPARE(f.profileManager.currentProfileName(), "*" + title);
         QVERIFY(f.profileManager.isProfileModified());
-        QVERIFY(f.profileManager.frameCount() > 0);
+        QCOMPARE(f.profileManager.currentProfile().steps().size(), steps);
     }
 
     // === Signal precision ===
@@ -4979,59 +4847,6 @@ private slots:
     // editorType derivation — behavioral coverage for refactored paths
     // =========================================================================
 
-    // === Frame editing preserves editorType ===
-
-    void addFramePreservesEditorType() {
-        McpTestFixture f;
-        loadDFlowProfile(f, "D-Flow / Test");
-        QCOMPARE(f.profileManager.currentEditorType(), "dflow");
-
-        f.profileManager.addFrame();
-
-        // editorType is derived from title — adding frames doesn't change it
-        QCOMPARE(f.profileManager.currentEditorType(), "dflow");
-        QVERIFY(f.profileManager.isProfileModified());
-    }
-
-    void deleteFramePreservesEditorType() {
-        McpTestFixture f;
-        loadDFlowProfile(f, "D-Flow / Test");
-        QCOMPARE(f.profileManager.currentEditorType(), "dflow");
-        QCOMPARE(f.profileManager.frameCount(), 2);
-
-        f.profileManager.deleteFrame(1);
-
-        QCOMPARE(f.profileManager.currentEditorType(), "dflow");
-        QCOMPARE(f.profileManager.frameCount(), 1);
-    }
-
-    void moveFramePreservesEditorType() {
-        McpTestFixture f;
-        loadDFlowProfile(f, "D-Flow / Test");
-
-        f.profileManager.moveFrameDown(0);
-
-        QCOMPARE(f.profileManager.currentEditorType(), "dflow");
-    }
-
-    void setFramePropertyPreservesEditorType() {
-        McpTestFixture f;
-        loadDFlowProfile(f, "D-Flow / Test");
-
-        f.profileManager.setFrameProperty(0, "temperature", 90.0);
-
-        QCOMPARE(f.profileManager.currentEditorType(), "dflow");
-    }
-
-    void duplicateFramePreservesEditorType() {
-        McpTestFixture f;
-        loadDFlowProfile(f, "D-Flow / Test");
-
-        f.profileManager.duplicateFrame(0);
-
-        QCOMPARE(f.profileManager.currentEditorType(), "dflow");
-    }
-
     // === getOrConvertProfileParams for different editor types ===
 
     void getOrConvertProfileParamsDFlowDerivesFromFrames() {
@@ -5216,39 +5031,15 @@ private slots:
         params["pourFlow"] = 2.5;     // Changed from 2.0
         f.profileManager.uploadProfileFromParams(params);
 
-        // Assert the frames were REGENERATED, by checking that the changed
-        // params reached them — not merely that some frames exist.
-        //
-        // The earlier version of this test captured frameCount() before the
-        // upload and never compared against it. The comparison was clearly
-        // intended and never written, and -Werror on the unused variable is
-        // the only reason anyone looked. A count comparison would have been
-        // the weaker check anyway: D-Flow emits the same three frames for a
-        // scalar change, so a correct regeneration and a no-op are identical
-        // by count. The frame CONTENT is what distinguishes them.
-        QCOMPARE(f.profileManager.frameCount(), 3);
-
-        const QVariantMap filling = f.profileManager.getFrameAt(0);
-        const QVariantMap pouring = f.profileManager.getFrameAt(2);
+        const QList<ProfileFrame> steps = f.profileManager.currentProfile().steps();
+        QCOMPARE(steps.size(), 3);
         // update_D-Flow edits the steps in place, so the fixture's own names stay.
-        QCOMPARE(filling["name"].toString(), QStringLiteral("fill"));
-        QCOMPARE(pouring["name"].toString(), QStringLiteral("pour"));
-
-        // pourFlow 2.0 -> 2.5 is the change under test; it lands on the
-        // flow-controlled Pouring frame.
-        QCOMPARE(pouring["pump"].toString(), QStringLiteral("flow"));
-        QCOMPARE(pouring["flow"].toDouble(), 2.5);
-        // The fill frame's flow is a field update_D-Flow never writes, so it must
-        // survive the regeneration carrying the SOURCE profile's value.
-        //
-        // This asserted 8.0 until the review caught it. 8.0 is
-        // ProfileGenerator::createFillFrame's own hardcoded literal, and the
-        // fixture was two frames — for which roleIndex returns -1 for every role
-        // (n < 3), so the restore loop is skipped entirely. The assertion passed
-        // whether restoreFieldsThePluginNeverWrites worked, was broken, or was
-        // deleted. Three frames, and 4.0 from the fixture, makes it discriminate.
-        QCOMPARE(filling["flow"].toDouble(), 4.0);
-        QCOMPARE(pouring["temperature"].toDouble(), 95.0);
+        QCOMPARE(steps.first().name, QStringLiteral("fill"));
+        QCOMPARE(steps.last().name, QStringLiteral("pour"));
+        QCOMPARE(steps.last().flow, 2.5);
+        QCOMPARE(steps.last().temperature, 95.0);
+        // The fixture's own fill flow: update_D-Flow never writes it, and a rebuilt frame has 8.0.
+        QCOMPARE(steps.first().flow, 4.0);
 
         QCOMPARE(f.profileManager.profileTargetWeight(), 40.0);
     }

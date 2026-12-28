@@ -1270,7 +1270,7 @@ Each setting should use the same `Settings` property that the QML binding uses â
 
 18. **Profile favorites**: Read/write favorite profiles list. IdlePage shows favorites as quick-switch buttons.
 
-19. **Advanced frame manipulation**: Individual frame operations (`addFrame`, `deleteFrame`, `moveFrame`, `setFrameProperty`). Alternative: rely on `profiles_edit_params` with full steps array (already works).
+19. **Advanced frame manipulation**: `profiles_edit_params` with a full steps array.
 
 #### Low Priority (future phases)
 

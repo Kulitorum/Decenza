@@ -186,10 +186,10 @@ private slots:
 
     void clampTemperatureRange() {
         ProfileParams params;
-        params.fillTemperature = 200.0;  // Over 110C max
+        params.fillTemperature = 200.0;  // Over 105C max
         params.pourTemperature = -10.0;
         params.clamp();
-        QCOMPARE(params.fillTemperature, 110.0);
+        QCOMPARE(params.fillTemperature, 105.0);
         QCOMPARE(params.pourTemperature, 0.0);
     }
 

@@ -61,44 +61,26 @@ T.Page {
 
         var step = profile.steps[selectedStepIndex]
         var prev = lastAnnouncedFrame
-        var parts = []
+        var parts = [TranslationManager.translate("profileEditor.accessible.frame", "Frame %1, %2")
+            .arg(selectedStepIndex + 1).arg(step.name || TranslationManager.translate("profileEditor.unnamed", "unnamed"))]
 
-        parts.push("Frame " + (selectedStepIndex + 1) + ", " + (step.name || "unnamed"))
-
-        // Only announce differences from previous frame (or all if no previous)
-        if (!prev) {
-            parts.push(step.pump === "flow" ? "flow mode" : "pressure mode")
-            if (step.pump === "flow") {
-                parts.push(step.flow.toFixed(2) + " mL per second")
-            } else {
-                parts.push(step.pressure.toFixed(2) + " bar")
-            }
-            parts.push(Theme.cToDisplay(step.temperature).toFixed(0) + " degrees")
-            parts.push(step.seconds.toFixed(0) + " seconds")
-            parts.push(step.transition === "smooth" ? "smooth transition" : "fast transition")
-        } else {
-            if (step.pump !== prev.pump) {
-                parts.push(step.pump === "flow" ? "flow mode" : "pressure mode")
-            }
-            if (step.pump === "flow") {
-                if (step.flow !== prev.flow || step.pump !== prev.pump) {
-                    parts.push(step.flow.toFixed(2) + " mL per second")
-                }
-            } else {
-                if (step.pressure !== prev.pressure || step.pump !== prev.pump) {
-                    parts.push(step.pressure.toFixed(2) + " bar")
-                }
-            }
-            if (step.temperature !== prev.temperature) {
-                parts.push(Theme.cToDisplay(step.temperature).toFixed(0) + " degrees")
-            }
-            if (step.seconds !== prev.seconds) {
-                parts.push(step.seconds.toFixed(0) + " seconds")
-            }
-            if (step.transition !== prev.transition) {
-                parts.push(step.transition === "smooth" ? "smooth transition" : "fast transition")
-            }
-        }
+        var isFlow = step.pump === "flow"
+        var pumpChanged = !prev || step.pump !== prev.pump
+        if (pumpChanged)
+            parts.push(isFlow ? TranslationManager.translate("profileEditor.accessible.flowMode", "flow mode")
+                              : TranslationManager.translate("profileEditor.accessible.pressureMode", "pressure mode"))
+        if (isFlow && (pumpChanged || step.flow !== prev.flow))
+            parts.push(TranslationManager.translate("profileEditor.accessible.flowValue", "%1 mL per second").arg(step.flow.toFixed(2)))
+        if (!isFlow && (pumpChanged || step.pressure !== prev.pressure))
+            parts.push(TranslationManager.translate("profileEditor.accessible.pressureValue", "%1 bar").arg(step.pressure.toFixed(2)))
+        if (!prev || step.temperature !== prev.temperature)
+            parts.push(TranslationManager.translate("profileEditor.accessible.temperatureValue", "%1 degrees").arg(Theme.cToDisplay(step.temperature).toFixed(0)))
+        if (!prev || step.seconds !== prev.seconds)
+            parts.push(TranslationManager.translate("profileEditor.accessible.timeValue", "%1 seconds").arg(step.seconds.toFixed(0)))
+        if (!prev || step.transition !== prev.transition)
+            parts.push(step.transition === "smooth"
+                ? TranslationManager.translate("profileEditor.accessible.smoothTransition", "smooth transition")
+                : TranslationManager.translate("profileEditor.accessible.fastTransition", "fast transition"))
 
         lastAnnouncedFrame = {
             pump: step.pump,
@@ -503,7 +485,7 @@ T.Page {
                 }
                 ValueInput {
                     Layout.fillWidth: true; valueColor: Theme.temperatureColor
-                    accessibleName: TranslationManager.translate("profileEditor.globalTemperature", "Global temperature"); from: Theme.cToDisplay(70); to: Theme.cToDisplay(100); stepSize: 0.1; suffix: Theme.tempUnitSuffix()
+                    accessibleName: TranslationManager.translate("profileEditor.globalTemperature", "Global temperature"); from: Theme.cToDisplay(TemperatureDisplay.minBrewC); to: Theme.cToDisplay(TemperatureDisplay.maxBrewC); stepSize: 0.1; suffix: Theme.tempUnitSuffix()
                     // Stored in Celsius; shown and entered in the user's unit.
                     value: Theme.cToDisplay(profileEditorPage.profile && profileEditorPage.profile.steps.length > 0 ? profileEditorPage.profile.steps[0].temperature : 93)
                     // Mutate per tick for a live UI; upload over BLE once, on release.
@@ -826,7 +808,7 @@ T.Page {
                 }
 
                 // Temperature
-                ValueInput { Layout.fillWidth: true; valueColor: Theme.temperatureColor; accessibleName: TranslationManager.translate("profileEditor.stepTemperature", "Step temperature"); from: Theme.cToDisplay(70); to: Theme.cToDisplay(100); stepSize: 0.1; suffix: Theme.tempUnitSuffix(); value: Theme.cToDisplay(stepEditorScroll.step ? stepEditorScroll.step.temperature : 93); onValueModified: function(newValue) { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].temperature = Math.round(Theme.displayToC(newValue) * 10) / 10 } }; onValueCommitted: editorSession.uploadProfile() }
+                ValueInput { Layout.fillWidth: true; valueColor: Theme.temperatureColor; accessibleName: TranslationManager.translate("profileEditor.stepTemperature", "Step temperature"); from: Theme.cToDisplay(TemperatureDisplay.minBrewC); to: Theme.cToDisplay(TemperatureDisplay.maxBrewC); stepSize: 0.1; suffix: Theme.tempUnitSuffix(); value: Theme.cToDisplay(stepEditorScroll.step ? stepEditorScroll.step.temperature : 93); onValueModified: function(newValue) { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].temperature = Math.round(Theme.displayToC(newValue) * 10) / 10 } }; onValueCommitted: editorSession.uploadProfile() }
 
                 // Sensor toggle
                 Text { text: TranslationManager.translate("profileEditor.sensor", "Sensor"); font: Theme.captionFont; color: Theme.textSecondaryColor }
@@ -838,7 +820,7 @@ T.Page {
                         radius: Theme.scaled(6)
                         color: stepEditorScroll.step && stepEditorScroll.step.sensor !== "water" ? Theme.temperatureColor : Theme.insetBackgroundColor
                         border.width: stepEditorScroll.step && stepEditorScroll.step.sensor !== "water" ? 0 : 1; border.color: Theme.borderColor
-                        Accessible.role: Accessible.Button; Accessible.name: "Sensor: Coffee"; Accessible.focusable: true
+                        Accessible.role: Accessible.Button; Accessible.name: TranslationManager.translate("profileEditor.sensor", "Sensor") + ": " + TranslationManager.translate("profileEditor.coffee", "Coffee"); Accessible.focusable: true
                         Accessible.onPressAction: sensorCoffeeArea.clicked(null)
                         Text { anchors.centerIn: parent; text: TranslationManager.translate("profileEditor.coffee", "Coffee"); font: Theme.captionFont; color: stepEditorScroll.step && stepEditorScroll.step.sensor !== "water" ? Theme.textOnFill(Theme.temperatureColor) : Theme.textSecondaryColor; Accessible.ignored: true }
                         MouseArea { id: sensorCoffeeArea; anchors.fill: parent; onClicked: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].sensor = "coffee"; editorSession.uploadProfile() } } }
@@ -848,7 +830,7 @@ T.Page {
                         radius: Theme.scaled(6)
                         color: stepEditorScroll.step && stepEditorScroll.step.sensor === "water" ? Theme.flowColor : Theme.insetBackgroundColor
                         border.width: stepEditorScroll.step && stepEditorScroll.step.sensor === "water" ? 0 : 1; border.color: Theme.borderColor
-                        Accessible.role: Accessible.Button; Accessible.name: "Sensor: Water"; Accessible.focusable: true
+                        Accessible.role: Accessible.Button; Accessible.name: TranslationManager.translate("profileEditor.sensor", "Sensor") + ": " + TranslationManager.translate("profileEditor.water", "Water"); Accessible.focusable: true
                         Accessible.onPressAction: sensorWaterArea.clicked(null)
                         Text { anchors.centerIn: parent; text: TranslationManager.translate("profileEditor.water", "Water"); font: Theme.captionFont; color: stepEditorScroll.step && stepEditorScroll.step.sensor === "water" ? Theme.textOnFill(Theme.flowColor) : Theme.textSecondaryColor; Accessible.ignored: true }
                         MouseArea { id: sensorWaterArea; anchors.fill: parent; onClicked: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].sensor = "water"; editorSession.uploadProfile() } } }
@@ -874,7 +856,7 @@ T.Page {
                         radius: Theme.scaled(6)
                         color: stepEditorScroll.step && stepEditorScroll.step.pump === "pressure" ? Theme.pressureColor : Theme.insetBackgroundColor
                         border.width: stepEditorScroll.step && stepEditorScroll.step.pump === "pressure" ? 0 : 1; border.color: Theme.borderColor
-                        Accessible.role: Accessible.Button; Accessible.name: "Goal: Pressure"; Accessible.focusable: true
+                        Accessible.role: Accessible.Button; Accessible.name: TranslationManager.translate("profileEditor.goal", "Goal") + ": " + TranslationManager.translate("profileEditor.pressure", "Pressure"); Accessible.focusable: true
                         Accessible.onPressAction: goalPressureArea.clicked(null)
                         Text { anchors.centerIn: parent; text: TranslationManager.translate("profileEditor.pressure", "Pressure"); font: Theme.captionFont; color: stepEditorScroll.step && stepEditorScroll.step.pump === "pressure" ? Theme.textOnFill(Theme.pressureColor) : Theme.textSecondaryColor; Accessible.ignored: true }
                         // Switching pump reinterprets max_flow_or_pressure: a FLOW limit in mL/s on a
@@ -889,7 +871,7 @@ T.Page {
                         radius: Theme.scaled(6)
                         color: stepEditorScroll.step && stepEditorScroll.step.pump === "flow" ? Theme.flowColor : Theme.insetBackgroundColor
                         border.width: stepEditorScroll.step && stepEditorScroll.step.pump === "flow" ? 0 : 1; border.color: Theme.borderColor
-                        Accessible.role: Accessible.Button; Accessible.name: "Goal: Flow"; Accessible.focusable: true
+                        Accessible.role: Accessible.Button; Accessible.name: TranslationManager.translate("profileEditor.goal", "Goal") + ": " + TranslationManager.translate("profileEditor.flow", "Flow"); Accessible.focusable: true
                         Accessible.onPressAction: goalFlowArea.clicked(null)
                         Text { anchors.centerIn: parent; text: TranslationManager.translate("profileEditor.flow", "Flow"); font: Theme.captionFont; color: stepEditorScroll.step && stepEditorScroll.step.pump === "flow" ? Theme.textOnFill(Theme.flowColor) : Theme.textSecondaryColor; Accessible.ignored: true }
                         // Mirror of the pressure handler above: a flow step's limiter is a PRESSURE
@@ -903,7 +885,7 @@ T.Page {
                 ValueInput {
                     Layout.fillWidth: true
                     valueColor: stepEditorScroll.step && stepEditorScroll.step.pump === "flow" ? Theme.flowColor : Theme.pressureColor
-                    accessibleName: stepEditorScroll.step && stepEditorScroll.step.pump === "flow" ? "Flow goal" : "Pressure goal"
+                    accessibleName: stepEditorScroll.step && stepEditorScroll.step.pump === "flow" ? TranslationManager.translate("profileEditor.flowGoal", "Flow goal") : TranslationManager.translate("profileEditor.pressureGoal", "Pressure goal")
                     from: 0; to: stepEditorScroll.step && stepEditorScroll.step.pump === "flow" ? editorDraft.maxSettableFlow : 12; stepSize: 0.01
                     suffix: stepEditorScroll.step && stepEditorScroll.step.pump === "flow" ? " mL/s" : " bar"
                     value: stepEditorScroll.step ? (stepEditorScroll.step.pump === "flow" ? stepEditorScroll.step.flow : stepEditorScroll.step.pressure) : 0
@@ -930,7 +912,7 @@ T.Page {
                         radius: Theme.scaled(6)
                         color: stepEditorScroll.step && stepEditorScroll.step.transition !== "smooth" ? Theme.primaryColor : Theme.insetBackgroundColor
                         border.width: stepEditorScroll.step && stepEditorScroll.step.transition !== "smooth" ? 0 : 1; border.color: Theme.borderColor
-                        Accessible.role: Accessible.Button; Accessible.name: "Transition: Fast"; Accessible.focusable: true
+                        Accessible.role: Accessible.Button; Accessible.name: TranslationManager.translate("profileEditor.transition", "Transition") + ": " + TranslationManager.translate("profileEditor.fast", "Fast"); Accessible.focusable: true
                         Accessible.onPressAction: transitionFastArea.clicked(null)
                         Text { anchors.centerIn: parent; text: TranslationManager.translate("profileEditor.fast", "Fast"); font: Theme.captionFont; color: stepEditorScroll.step && stepEditorScroll.step.transition !== "smooth" ? Theme.primaryContentColor : Theme.textSecondaryColor; Accessible.ignored: true }
                         MouseArea { id: transitionFastArea; anchors.fill: parent; onClicked: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].transition = "fast"; editorSession.uploadProfile() } } }
@@ -940,7 +922,7 @@ T.Page {
                         radius: Theme.scaled(6)
                         color: stepEditorScroll.step && stepEditorScroll.step.transition === "smooth" ? Theme.primaryColor : Theme.insetBackgroundColor
                         border.width: stepEditorScroll.step && stepEditorScroll.step.transition === "smooth" ? 0 : 1; border.color: Theme.borderColor
-                        Accessible.role: Accessible.Button; Accessible.name: "Transition: Smooth"; Accessible.focusable: true
+                        Accessible.role: Accessible.Button; Accessible.name: TranslationManager.translate("profileEditor.transition", "Transition") + ": " + TranslationManager.translate("profileEditor.smooth", "Smooth"); Accessible.focusable: true
                         Accessible.onPressAction: transitionSmoothArea.clicked(null)
                         Text { anchors.centerIn: parent; text: TranslationManager.translate("profileEditor.smooth", "Smooth"); font: Theme.captionFont; color: stepEditorScroll.step && stepEditorScroll.step.transition === "smooth" ? Theme.primaryContentColor : Theme.textSecondaryColor; Accessible.ignored: true }
                         MouseArea { id: transitionSmoothArea; anchors.fill: parent; onClicked: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].transition = "smooth"; editorSession.uploadProfile() } } }
@@ -999,13 +981,24 @@ T.Page {
                     StyledSwitch {
                         id: exitIfSwitch
                         checked: stepEditorScroll.step ? stepEditorScroll.step.exit_if : false
-                        onToggled: { if (profileEditorPage.profile && profileEditorPage.selectedStepIndex >= 0) { profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].exit_if = checked; editorSession.uploadProfile() } }
+                        onToggled: {
+                            if (!profileEditorPage.profile || profileEditorPage.selectedStepIndex < 0) return
+                            let step = profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex]
+                            if (checked) profileEditorPage.setExit(step, step.exit_type || "pressure_over")
+                            else step.exit_if = false
+                            editorSession.uploadProfile()
+                        }
                         accessibleName: TranslationManager.translate("profileEditor.moveOnIfConditionMet", "Move on if condition met")
                     }
                 }
 
                 // Exit type selector + value slider
                 ColumnLayout {
+                    id: exitCondition
+                    readonly property var types: ["pressure_over", "pressure_under", "flow_over", "flow_under"]
+                    readonly property string type: stepEditorScroll.step ? (stepEditorScroll.step.exit_type || "") : ""
+                    readonly property bool isFlow: type.startsWith("flow")
+
                     Layout.fillWidth: true
                     visible: exitIfSwitch.checked
                     spacing: Theme.scaled(4)
@@ -1013,33 +1006,30 @@ T.Page {
                     StyledComboBox {
                         id: exitTypeCombo
                         Layout.fillWidth: true
-                        model: ["Pressure Over", "Pressure Under", "Flow Over", "Flow Under"]
+                        model: [TranslationManager.translate("profileEditor.exitType.pressureOver", "Pressure Over"),
+                                TranslationManager.translate("profileEditor.exitType.pressureUnder", "Pressure Under"),
+                                TranslationManager.translate("profileEditor.exitType.flowOver", "Flow Over"),
+                                TranslationManager.translate("profileEditor.exitType.flowUnder", "Flow Under")]
                         accessibleLabel: TranslationManager.translate("profileEditor.exitType", "Exit type")
                         contentItem: Text { text: exitTypeCombo.displayText; font: Theme.bodyFont; color: Theme.textColor; leftPadding: Theme.scaled(10); verticalAlignment: Text.AlignVCenter }
                         background: Rectangle { implicitHeight: Theme.scaled(36); color: Theme.backgroundColor; radius: Theme.scaled(6); border.width: 1; border.color: Theme.borderColor }
-                        currentIndex: { if (!stepEditorScroll.step) return 0; switch (stepEditorScroll.step.exit_type) { case "pressure_over": return 0; case "pressure_under": return 1; case "flow_over": return 2; case "flow_under": return 3; default: return 0 } }
-                        onActivated: function(index) { if (!profileEditorPage.profile || profileEditorPage.selectedStepIndex < 0) return; var types = ["pressure_over", "pressure_under", "flow_over", "flow_under"]; profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].exit_type = types[index]; editorSession.uploadProfile() }
+                        currentIndex: Math.max(0, exitCondition.types.indexOf(exitCondition.type))
+                        onActivated: function(index) { if (!profileEditorPage.profile || profileEditorPage.selectedStepIndex < 0) return; profileEditorPage.setExit(profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex], exitCondition.types[index]); editorSession.uploadProfile() }
                     }
 
                     // Exit value slider
-                    Text { text: TranslationManager.translate("profileEditor.exitValue", "Value"); font: Theme.captionFont; color: stepEditorScroll.step && (stepEditorScroll.step.exit_type === "flow_over" || stepEditorScroll.step.exit_type === "flow_under") ? Theme.flowColor : Theme.pressureColor }
+                    Text { text: TranslationManager.translate("profileEditor.exitValue", "Value"); font: Theme.captionFont; color: exitCondition.isFlow ? Theme.flowColor : Theme.pressureColor }
                     ValueInput {
                         Layout.fillWidth: true
-                        valueColor: stepEditorScroll.step && (stepEditorScroll.step.exit_type === "flow_over" || stepEditorScroll.step.exit_type === "flow_under") ? Theme.flowColor : Theme.pressureColor
+                        valueColor: exitCondition.isFlow ? Theme.flowColor : Theme.pressureColor
                         accessibleName: TranslationManager.translate("profileEditor.exitValue.accessible", "Exit value")
-                        from: 0; to: { if (!stepEditorScroll.step) return 12; switch (stepEditorScroll.step.exit_type) { case "flow_over": case "flow_under": return 8; default: return 12 } }
+                        from: 0; to: exitCondition.isFlow ? 8 : 12
                         stepSize: 0.01
-                        suffix: stepEditorScroll.step && (stepEditorScroll.step.exit_type === "flow_over" || stepEditorScroll.step.exit_type === "flow_under") ? " mL/s" : " bar"
-                        value: { if (!stepEditorScroll.step) return 0; switch (stepEditorScroll.step.exit_type) { case "pressure_over": return stepEditorScroll.step.exit_pressure_over || 0; case "pressure_under": return stepEditorScroll.step.exit_pressure_under || 0; case "flow_over": return stepEditorScroll.step.exit_flow_over || 0; case "flow_under": return stepEditorScroll.step.exit_flow_under || 0; default: return 0 } }
+                        suffix: exitCondition.isFlow ? " mL/s" : " bar"
+                        value: stepEditorScroll.step ? (stepEditorScroll.step["exit_" + exitCondition.type] || 0) : 0
                         onValueModified: function(newValue) {
-                            if (!profileEditorPage.profile || profileEditorPage.selectedStepIndex < 0) return
-                            var val = Math.round(newValue * 100) / 100
-                            switch (profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].exit_type) {
-                                case "pressure_over": profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].exit_pressure_over = val; break
-                                case "pressure_under": profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].exit_pressure_under = val; break
-                                case "flow_over": profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].exit_flow_over = val; break
-                                case "flow_under": profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex].exit_flow_under = val; break
-                            }
+                            if (!profileEditorPage.profile || profileEditorPage.selectedStepIndex < 0 || !exitCondition.type) return
+                            profileEditorPage.profile.steps[profileEditorPage.selectedStepIndex]["exit_" + exitCondition.type] = Math.round(newValue * 100) / 100
                         }
                         onValueCommitted: editorSession.uploadProfile()
                     }
@@ -1177,13 +1167,22 @@ T.Page {
         }
     }
 
+    // A step without an exit condition carries no type or values. "Over 0" would end the
+    // step at once, so those start from the Pressure editor's 4 bar and D-Flow's 6 mL/s.
+    function setExit(step, type) {
+        step.exit_if = true
+        step.exit_type = type
+        if (type === "pressure_over") step.exit_pressure_over = step.exit_pressure_over || 4
+        else if (type === "flow_over") step.exit_flow_over = step.exit_flow_over || 6
+    }
+
     // Helper functions
     function addStep() {
         if (!profile) return
         if (profile.steps.length >= 20) return  // DE1 max frames limit
 
         var newStep = {
-            name: "Frame " + (profile.steps.length + 1),
+            name: TranslationManager.translate("profileEditor.newFrameName", "Frame %1").arg(profile.steps.length + 1),
             temperature: 93.0,
             sensor: "coffee",
             pump: "pressure",
@@ -1217,7 +1216,7 @@ T.Page {
 
         var original = profile.steps[index]
         var copy = JSON.parse(JSON.stringify(original))
-        copy.name = original.name + " (copy)"
+        copy.name = original.name + " " + TranslationManager.translate("visualizerImport.copySuffix", "(copy)")
 
         profile.steps.splice(index + 1, 0, copy)
         editorSession.uploadProfile()

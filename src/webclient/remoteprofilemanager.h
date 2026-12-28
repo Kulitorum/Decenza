@@ -2,7 +2,6 @@
 
 #include "remotemachineuisource.h"
 #include "../profile/profiledialintext.h"
-#include <QVariantList>
 #include <QVariantMap>
 #include <type_traits>
 
@@ -34,10 +33,6 @@ public:
     double brewByRatio() const { return machineUi().profileBrewByRatio; }
     double brewByRatioDose() const { return machineUi().profileBrewByRatioDose; }
     QVariantMap dialInLabels() const { return ProfileDialInText::labelMap(); }
-    Q_INVOKABLE QString temperatureDisplayForSteps(const QVariantList& stepTempsC,
-                                                    double anchorTemp, bool hasOverride,
-                                                    double overrideTemp,
-                                                    double baselineShiftC = 0.0) const;
 
 signals:
     void profileTargetTemperatureChanged();

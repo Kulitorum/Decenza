@@ -35,15 +35,6 @@ public:
     Q_INVOKABLE bool createNewProfile(const QString& editorType, const QString& title);
     Q_INVOKABLE bool setProfile(const QVariantMap& profile);
     Q_INVOKABLE bool applyParams(const QVariantMap& params);
-    Q_INVOKABLE bool setRecommendedDose(double doseG);
-    Q_INVOKABLE bool addFrame(int afterIndex = -1);
-    Q_INVOKABLE bool deleteFrame(int index);
-    Q_INVOKABLE bool moveFrameUp(int index);
-    Q_INVOKABLE bool moveFrameDown(int index);
-    Q_INVOKABLE bool duplicateFrame(int index);
-    Q_INVOKABLE bool setFrameProperty(int index, const QString& property, const QVariant& value);
-    Q_INVOKABLE QVariantMap getFrameAt(int index) const;
-    Q_INVOKABLE int frameCount() const;
     Q_INVOKABLE QVariantMap getOrConvertProfileParams() const;
     Q_INVOKABLE void markClean();
 

@@ -212,10 +212,8 @@ public:
     void setTankDesiredWaterTemperature(double temp) { m_tankDesiredWaterTemperature = temp; }
 
     double maximumFlowRangeAdvanced() const { return m_maximumFlowRangeAdvanced; }
-    void setMaximumFlowRangeAdvanced(double range) { m_maximumFlowRangeAdvanced = range; }
 
     double maximumPressureRangeAdvanced() const { return m_maximumPressureRangeAdvanced; }
-    void setMaximumPressureRangeAdvanced(double range) { m_maximumPressureRangeAdvanced = range; }
 
     // === Steps/Frames ===
     const QList<ProfileFrame>& steps() const { return m_steps; }
@@ -236,34 +234,6 @@ public:
         }
         m_steps.append(step);
         return true;
-    }
-    bool insertStep(int index, const ProfileFrame& step) {
-        if (m_steps.size() >= MAX_FRAMES) {
-            DIAG_WARN(PROFILES, "Profile") << "insertStep: already at MAX_FRAMES" << MAX_FRAMES;
-            return false;
-        }
-        if (index < 0 || index > m_steps.size()) {
-            DIAG_WARN(PROFILES, "Profile") << "insertStep: index" << index << "out of range [0," << m_steps.size() << "]";
-            return false;
-        }
-        m_steps.insert(index, step);
-        return true;
-    }
-    bool removeStep(int index) {
-        if (index < 0 || index >= m_steps.size()) {
-            DIAG_WARN(PROFILES, "Profile") << "removeStep: index" << index << "out of range [0," << m_steps.size() << ")";
-            return false;
-        }
-        m_steps.removeAt(index);
-        return true;
-    }
-    void moveStep(int from, int to);
-    void setStepAt(int index, const ProfileFrame& step) {
-        if (index < 0 || index >= m_steps.size()) {
-            DIAG_WARN(PROFILES, "Profile") << "setStepAt: index" << index << "out of range [0," << m_steps.size() << ")";
-            return;
-        }
-        m_steps[index] = step;
     }
 
     int preinfuseFrameCount() const { return m_preinfuseFrameCount; }

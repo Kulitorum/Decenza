@@ -131,7 +131,7 @@ ParamsProfileEditorPage {
             id: profileTempSlider
             Layout.fillWidth: true; valueColor: Theme.temperatureColor
             accessibleName: TranslationManager.translate("simpleProfileEditor.profileTemperature", "Profile temperature")
-            from: Theme.cToDisplay(70); to: Theme.cToDisplay(100); stepSize: 0.1; suffix: Theme.tempUnitSuffix()
+            from: Theme.cToDisplay(TemperatureDisplay.minBrewC); to: Theme.cToDisplay(TemperatureDisplay.maxBrewC); stepSize: 0.1; suffix: Theme.tempUnitSuffix()
             // Stored in Celsius; shown and entered in the user's unit.
             value: Theme.cToDisplay(editorPage.val(editorPage.params.pourTemperature, 90))
             onValueModified: function(newValue) { editorPage.updateProfileTemp(Math.round(Theme.displayToC(newValue) * 10) / 10) }
@@ -420,7 +420,7 @@ ParamsProfileEditorPage {
                         Item { Layout.fillWidth: true }
                         Text { text: Theme.formatTemperature(editorPage.val(editorPage.params.tempStart, 90), 1); font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.temperatureColor }
                     }
-                    ValueInput { Layout.fillWidth: true; valueColor: Theme.temperatureColor; accessibleName: TranslationManager.translate("simpleProfileEditor.startTemperature", "Start temperature"); from: Theme.cToDisplay(70); to: Theme.cToDisplay(100); stepSize: 0.1; suffix: Theme.tempUnitSuffix(); value: Theme.cToDisplay(editorPage.val(editorPage.params.tempStart, 90)); onValueModified: function(newValue) { editorPage.updateParam("tempStart", Math.round(Theme.displayToC(newValue) * 10) / 10) } }
+                    ValueInput { Layout.fillWidth: true; valueColor: Theme.temperatureColor; accessibleName: TranslationManager.translate("simpleProfileEditor.startTemperature", "Start temperature"); from: Theme.cToDisplay(TemperatureDisplay.minBrewC); to: Theme.cToDisplay(TemperatureDisplay.maxBrewC); stepSize: 0.1; suffix: Theme.tempUnitSuffix(); value: Theme.cToDisplay(editorPage.val(editorPage.params.tempStart, 90)); onValueModified: function(newValue) { editorPage.updateParam("tempStart", Math.round(Theme.displayToC(newValue) * 10) / 10) } }
                 }
 
                 // 1: Preinfuse
@@ -433,7 +433,7 @@ ParamsProfileEditorPage {
                         Item { Layout.fillWidth: true }
                         Text { text: Theme.formatTemperature(editorPage.val(editorPage.params.tempPreinfuse, 90), 1); font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.temperatureColor }
                     }
-                    ValueInput { Layout.fillWidth: true; valueColor: Theme.temperatureColor; accessibleName: TranslationManager.translate("simpleProfileEditor.preinfuseTemperature", "Preinfuse temperature"); from: Theme.cToDisplay(70); to: Theme.cToDisplay(100); stepSize: 0.1; suffix: Theme.tempUnitSuffix(); value: Theme.cToDisplay(editorPage.val(editorPage.params.tempPreinfuse, 90)); onValueModified: function(newValue) { editorPage.updateParam("tempPreinfuse", Math.round(Theme.displayToC(newValue) * 10) / 10) } }
+                    ValueInput { Layout.fillWidth: true; valueColor: Theme.temperatureColor; accessibleName: TranslationManager.translate("simpleProfileEditor.preinfuseTemperature", "Preinfuse temperature"); from: Theme.cToDisplay(TemperatureDisplay.minBrewC); to: Theme.cToDisplay(TemperatureDisplay.maxBrewC); stepSize: 0.1; suffix: Theme.tempUnitSuffix(); value: Theme.cToDisplay(editorPage.val(editorPage.params.tempPreinfuse, 90)); onValueModified: function(newValue) { editorPage.updateParam("tempPreinfuse", Math.round(Theme.displayToC(newValue) * 10) / 10) } }
                 }
 
                 // 2: Hold / Rise and Hold
@@ -446,7 +446,7 @@ ParamsProfileEditorPage {
                         Item { Layout.fillWidth: true }
                         Text { text: Theme.formatTemperature(editorPage.val(editorPage.params.tempHold, 90), 1); font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.temperatureColor }
                     }
-                    ValueInput { Layout.fillWidth: true; valueColor: Theme.temperatureColor; accessibleName: editorPage.isFlow ? TranslationManager.translate("simpleProfileEditor.holdTemperature", "Hold temperature") : TranslationManager.translate("simpleProfileEditor.riseAndHoldTemperature", "Rise and hold temperature"); from: Theme.cToDisplay(70); to: Theme.cToDisplay(100); stepSize: 0.1; suffix: Theme.tempUnitSuffix(); value: Theme.cToDisplay(editorPage.val(editorPage.params.tempHold, 90)); onValueModified: function(newValue) { editorPage.updateParam("tempHold", Math.round(Theme.displayToC(newValue) * 10) / 10) } }
+                    ValueInput { Layout.fillWidth: true; valueColor: Theme.temperatureColor; accessibleName: editorPage.isFlow ? TranslationManager.translate("simpleProfileEditor.holdTemperature", "Hold temperature") : TranslationManager.translate("simpleProfileEditor.riseAndHoldTemperature", "Rise and hold temperature"); from: Theme.cToDisplay(TemperatureDisplay.minBrewC); to: Theme.cToDisplay(TemperatureDisplay.maxBrewC); stepSize: 0.1; suffix: Theme.tempUnitSuffix(); value: Theme.cToDisplay(editorPage.val(editorPage.params.tempHold, 90)); onValueModified: function(newValue) { editorPage.updateParam("tempHold", Math.round(Theme.displayToC(newValue) * 10) / 10) } }
                 }
 
                 // 3: Decline
@@ -459,7 +459,7 @@ ParamsProfileEditorPage {
                         Item { Layout.fillWidth: true }
                         Text { text: Theme.formatTemperature(editorPage.val(editorPage.params.tempDecline, 90), 1); font.family: Theme.bodyFont.family; font.pixelSize: Theme.bodyFont.pixelSize; font.bold: true; color: Theme.temperatureColor }
                     }
-                    ValueInput { Layout.fillWidth: true; valueColor: Theme.temperatureColor; accessibleName: TranslationManager.translate("simpleProfileEditor.declineTemperature", "Decline temperature"); from: Theme.cToDisplay(70); to: Theme.cToDisplay(100); stepSize: 0.1; suffix: Theme.tempUnitSuffix(); value: Theme.cToDisplay(editorPage.val(editorPage.params.tempDecline, 90)); onValueModified: function(newValue) { editorPage.updateParam("tempDecline", Math.round(Theme.displayToC(newValue) * 10) / 10) } }
+                    ValueInput { Layout.fillWidth: true; valueColor: Theme.temperatureColor; accessibleName: TranslationManager.translate("simpleProfileEditor.declineTemperature", "Decline temperature"); from: Theme.cToDisplay(TemperatureDisplay.minBrewC); to: Theme.cToDisplay(TemperatureDisplay.maxBrewC); stepSize: 0.1; suffix: Theme.tempUnitSuffix(); value: Theme.cToDisplay(editorPage.val(editorPage.params.tempDecline, 90)); onValueModified: function(newValue) { editorPage.updateParam("tempDecline", Math.round(Theme.displayToC(newValue) * 10) / 10) } }
                 }
 
                 AccessibleButton {

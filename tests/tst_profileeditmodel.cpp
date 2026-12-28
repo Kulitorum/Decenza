@@ -241,7 +241,13 @@ private slots:
         QCOMPARE(draft.sourceRevision(), QStringLiteral("catalog-rev-17"));
 
         const QVariantMap before = draft.profile();
-        QVERIFY(draft.setFrameProperty(0, QStringLiteral("flow"), 3.75));
+        QVariantMap edited = before;
+        QVariantList steps = edited.value(QStringLiteral("steps")).toList();
+        QVariantMap first = steps.first().toMap();
+        first.insert(QStringLiteral("flow"), 3.75);
+        steps.first() = first;
+        edited.insert(QStringLiteral("steps"), steps);
+        QVERIFY(draft.setProfile(edited));
         QVERIFY(draft.modified());
         QCOMPARE(draft.profile().value(QStringLiteral("steps")).toList().first().toMap()
                      .value(QStringLiteral("flow")).toDouble(), 3.75);

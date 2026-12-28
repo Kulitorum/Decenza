@@ -24,12 +24,4 @@ public:
                             QStringList* validationIssues = nullptr);
     static QVariantMap paramsForProfile(const Profile& profile);
     static Profile newEditorProfile(const QString& editorType, const QString& title);
-
-    static bool addFrame(Profile& profile, int afterIndex = -1);
-    static bool deleteFrame(Profile& profile, int index);
-    static bool moveFrame(Profile& profile, int index, int delta);
-    static bool duplicateFrame(Profile& profile, int index);
-    static bool setFrameProperty(Profile& profile, int index, const QString& property,
-                                 const QVariant& value);
-    static QVariantMap frameAt(const Profile& profile, int index);
 };

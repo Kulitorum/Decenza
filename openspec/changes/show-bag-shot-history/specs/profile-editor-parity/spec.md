@@ -26,6 +26,13 @@ A D-Flow or A-Flow edit SHALL keep each step's name, popup message, exit conditi
 - **WHEN** any value of A-Flow / default-medium is changed
 - **THEN** its steps keep the popup messages it shipped with
 
+### Requirement: A step's exit condition can be switched on
+Switching on "Move on if" for a step without an exit condition SHALL give it a pressure exit at 4 bar. Choosing a flow exit without a value SHALL start it at 6 mL/s, so an "over" exit never starts at zero.
+
+#### Scenario: A step added in the editor
+- **WHEN** the user adds a step and switches on "Move on if"
+- **THEN** the switch stays on and the step moves on when pressure is over 4 bar
+
 ### Requirement: A stored brew temperature is authoritative
 Loading SHALL keep a profile's stored brew temperature even when it lies outside its steps' temperatures. Only a profile that stores none SHALL take its first step's.
 

@@ -123,6 +123,7 @@ private slots:
     void recipeDraftKeepsOptionalBlocksAndClonesSavedSettings();
     void recipeWaterPreviewPassesSelectedProfileRecommendation();
     void brewDialogAdoptsItsOwnSaveAndKeepsTheDraft();
+    void stepEditorExitStartsFromAUsableValue();
     void hotWaterAndFlushInputsStayBoundToSharedDrafts();
     void grindDialInUsesOneCombinedPreferenceRequest();
     void profileEditorsRetainDraftsAcrossActivation();
@@ -168,6 +169,7 @@ const auto kWaterVesselDialog = QStringLiteral("/qml/components/WaterVesselDialo
 const auto kRecipeWizard = QStringLiteral("/qml/pages/RecipeWizardPage.qml");
 const auto kSharedPresetDraft = QStringLiteral("/qml/components/SharedPresetDraft.qml");
 const auto kBrewDialog = QStringLiteral("/qml/components/BrewDialog.qml");
+const auto kProfileEditorPage = QStringLiteral("/qml/pages/ProfileEditorPage.qml");
 const auto kStorageQueries  = QStringLiteral("/src/history/shothistorystorage_queries.cpp");
 const auto kMachineControlSource = QStringLiteral("/src/remote/machinecontrolservicesource.cpp");
 const auto kSleepEditor     = QStringLiteral("/qml/components/layout/SleepEditorPopup.qml");
@@ -2084,6 +2086,10 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
         QVERIFY2(!function.isEmpty(), qPrintable(name + " missing from BrewDialog.qml"));
         methods += function + QLatin1Char('\n');
     }
+    const QString profileEdited = liftHandler(src, QStringLiteral("id: profileInput"),
+                                              QStringLiteral("onTextEdited:"), QStringLiteral("profileEdited"));
+    QVERIFY(!profileEdited.isEmpty());
+    methods += profileEdited;
 
     QJSEngine engine;
     const QJSValue result = engine.evaluate(QString::fromUtf8(R"JS(
@@ -2158,10 +2164,16 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
             log.push([root.doseValue]);
             root.doseValue = 18.4;
 
-            // The field re-emits its text on blur: the loaded profile is not loaded again.
+            // The field re-emits its text on blur: not a pick, even when another device has
+            // since loaded a different profile. Nor is the loaded profile loaded again.
+            root.loadProfileByTitle = loadProfileByTitle;
+            root.getProfileSuggestions = function() { return ["Londinium", "Gagne"]; };
+            root.selectedProfileTitle = "Londinium";
+            root.currentProfile = {title: "Rao"};
+            profileEdited("Londinium");
             root.currentProfile = {title: "Londinium"};
             loadProfileByTitle("Londinium");
-            loadProfileByTitle("Gagne");
+            profileEdited("Gagne");
             root.hostWritePending = true;
             loadProfileByTitle("Gagne");
             log.push([loads]);
@@ -2237,6 +2249,27 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
         R"(["live-1",19,88,"9",900,"none",36,false],["live-2",20,84,"9",1200,"none",36,false],)"
         R"(["live-4",18,90,"10",1200,"none",36,false],["live-5",18,80,"15",1200,"none",36,false],)"
         R"(["live-6",19,90,"16",1200,"absolute",40,false],["live-7",18,90,"12",1200,"absolute",40,true]]})"));
+}
+
+// A step loaded without an exit condition has no type and zero values.
+void TestCustomWidgetHtml::stepEditorExitStartsFromAUsableValue()
+{
+    const QString setExit = liftFunction(readSource(SrcPath::kProfileEditorPage),
+                                         QStringLiteral("function setExit("));
+    QVERIFY(!setExit.isEmpty());
+    QJSEngine engine;
+    const QJSValue result = engine.evaluate(setExit + QStringLiteral(R"JS(
+        ;JSON.stringify([["pressure_over", 0], ["pressure_over", 2.5], ["flow_over", 0], ["flow_under", 0]]
+            .map(function(row) {
+                var step = {exit_if: false, exit_type: ""};
+                step["exit_" + row[0]] = row[1];
+                setExit(step, row[0]);
+                return [step.exit_if, step.exit_type, step["exit_" + row[0]]];
+            }));
+    )JS"));
+    QVERIFY2(!result.isError(), qPrintable(result.toString()));
+    QCOMPARE(result.toString(), QStringLiteral(
+        R"([[true,"pressure_over",4],[true,"pressure_over",2.5],[true,"flow_over",6],[true,"flow_under",0]])"));
 }
 
 void TestCustomWidgetHtml::hotWaterAndFlushInputsStayBoundToSharedDrafts()

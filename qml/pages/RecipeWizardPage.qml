@@ -2993,9 +2993,9 @@ T.Page {
                                         readonly property real displayDelta: Theme.cDeltaToDisplay(wizardPage.fTempDeltaC)
                                         value: displayDelta
                                         from: wizardPage.fProfileTempC > 0
-                                            ? Theme.cDeltaToDisplay(70 - wizardPage.fProfileTempC) : -10
+                                            ? Theme.cDeltaToDisplay(TemperatureDisplay.minBrewC - wizardPage.fProfileTempC) : -10
                                         to: wizardPage.fProfileTempC > 0
-                                            ? Theme.cDeltaToDisplay(100 - wizardPage.fProfileTempC) : 10
+                                            ? Theme.cDeltaToDisplay(TemperatureDisplay.maxBrewC - wizardPage.fProfileTempC) : 10
                                         stepSize: 1
                                         decimals: 0
                                         suffix: "°"
@@ -3022,7 +3022,7 @@ T.Page {
                                     label: TranslationManager.translate("recipes.wizard.teaTemp", "Temp (°C)")
                                     text: wizardPage.fTeaTempC > 0 ? String(Math.round(wizardPage.fTeaTempC)) : ""
                                     onEdited: function(newText) {
-                                        wizardPage.fTeaTempC = parseFloat(newText) || 0
+                                        wizardPage.fTeaTempC = Math.min(parseFloat(newText) || 0, TemperatureDisplay.maxBrewC)
                                         wizardPage._detailsUserEdited = true
                                     }
                                 }

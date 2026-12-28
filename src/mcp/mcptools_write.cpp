@@ -11,6 +11,7 @@
 #include "../core/basketaliases.h"
 #include "../core/puckprep.h"
 #include "../core/yieldspec.h"
+#include "../profile/brewtemperature.h"
 #include "../history/bagid.h"
 #include "../network/beanbase_blob.h"
 
@@ -802,9 +803,9 @@ void registerWriteTools(McpToolRegistry* registry, ProfileManager* profileManage
                 respond(QJsonObject{{"error", "'clearBrewOverrides' must be true or false."}});
                 return;
             }
-            if (setBrewTemp && !profileManager->isBrewTemperatureInRange(args.value("espressoTemperature").toDouble())) {
+            if (setBrewTemp && !BrewTemperature::isInRange(args.value("espressoTemperature").toDouble())) {
                 respond(QJsonObject{{"error", QStringLiteral("'espressoTemperature' must be between %1 and %2 °C, the Brew Settings range.")
-                                                  .arg(profileManager->minBrewTemperatureC()).arg(ProfileManager::kMaxBrewTemperatureC)}});
+                                                  .arg(BrewTemperature::kMinC).arg(BrewTemperature::kMaxC)}});
                 return;
             }
             // Clear restores the recipe's yield; before its row loads (startup
