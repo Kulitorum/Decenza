@@ -21,16 +21,7 @@ ProcedurePage {
     readonly property var machine: write.snapshot
     readonly property bool _finished: step === steps.length && !running
     readonly property bool _canStart: startText.length > 0 && !running
-    readonly property string _blocked: {
-        if (machine.blocked === undefined)
-            return TranslationManager.translate("machineProcedure.disconnected", "The machine is not connected.")
-        switch (machine.blocked) {
-        case "": return ""
-        case "asleep": return TranslationManager.translate("machineProcedure.asleep", "The machine is asleep. Wake it first.")
-        case "heating": return TranslationManager.translate("machineProcedure.heating", "The machine is heating. Wait until it is ready.")
-        default: return TranslationManager.translate("machineProcedure.busy", "The machine is busy. Wait until it is done.")
-        }
-    }
+    readonly property string _blocked: blockedText(machine.blocked ?? "disconnected")
     // A request the machine never got to, so it has no problem to report for it.
     property string _notSent: ""
 

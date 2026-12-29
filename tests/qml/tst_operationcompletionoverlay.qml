@@ -202,6 +202,7 @@ TestCase {
         compare(NavigationPolicy.operationAction("steamPage", "steamPage"), "stay")
         compare(NavigationPolicy.operationAction("espressoPage", "steamPage"), "replace")
         compare(NavigationPolicy.operationAction("screensaverPage", "steamPage"), "replace")
+        compare(NavigationPolicy.operationAction("descalingPage", "steamPage"), "push")
         compare(NavigationPolicy.backAction(1), "stay")
         compare(NavigationPolicy.backAction(2), "pop")
         compare(NavigationPolicy.dismissAction(1), "home")

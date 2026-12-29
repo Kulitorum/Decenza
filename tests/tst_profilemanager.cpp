@@ -827,6 +827,9 @@ private slots:
 
         f.profileManager.setStandIn({});
         QCOMPARE(f.writesTo(HEADER_WRITE).size(), 1);
+        QCOMPARE(qsizetype(f.writesTo(HEADER_WRITE).last().at(1)),
+                 f.profileManager.currentProfile().steps().size());
+        QCOMPARE(quint8(f.writesTo(FRAME_WRITE).first().at(3)), quint8(188));  // the dialed 94 °C
         QCOMPARE(f.profileManager.targetWeight(), 36.0);
         QCOMPARE(f.profileManager.getGroupTemperature(), 94.0);
 

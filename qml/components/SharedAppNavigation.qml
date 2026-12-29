@@ -177,7 +177,7 @@ T.StackView {
         // Flushes are part of a backflush.
         if (pageName === "flushPage" && currentName === "backflushPage") return
         const host = MaintenanceService.snapshot
-        // standIn is empty for the end of the last cleaning run, whose page is already open.
+        // standIn is empty while a run whose page has finished or closed comes to its end.
         if (pageName === "espressoPage" && (host.standIn || host.standInRunning)) {
             if (host.standIn) showStandInRun(host.standIn)
             return

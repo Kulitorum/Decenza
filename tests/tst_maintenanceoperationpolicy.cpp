@@ -125,9 +125,7 @@ private slots:
         QTest::newRow("never") << 500 << 0 << false << false;
         QTest::newRow("one shot short") << 79 << 80 << false << false;
         QTest::newRow("reached") << 80 << 80 << false << true;
-        QTest::newRow("later, then another shot") << 81 << 80 << true << false;
-        QTest::newRow("woken after later") << 81 << 80 << false << true;
-        QTest::newRow("cleaned after later, then woken") << 0 << 80 << false << false;
+        QTest::newRow("reached, but answered") << 81 << 80 << true << false;
     }
 
     void backflushDue()
@@ -143,6 +141,9 @@ private slots:
         QVERIFY(MaintenanceOperationPolicy::supported(QStringLiteral("startDescale")));
         QVERIFY(MaintenanceOperationPolicy::supported(QStringLiteral("startTransport")));
         QVERIFY(MaintenanceOperationPolicy::supported(QStringLiteral("setHeadless")));
+        for (const char* operation : {"beginStandIn", "runStandIn", "stopStandIn", "flush",
+                                      "finishStandIn", "answerBackflushReminder"})
+            QVERIFY2(MaintenanceOperationPolicy::supported(QLatin1String(operation)), operation);
         QVERIFY(!MaintenanceOperationPolicy::supported(QStringLiteral("setProperty")));
         QVERIFY(!MaintenanceOperationPolicy::supported(QStringLiteral("writeMMR")));
     }

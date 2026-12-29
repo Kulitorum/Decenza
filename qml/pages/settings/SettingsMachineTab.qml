@@ -25,11 +25,6 @@ KeyboardAwareContainer {
 
     property var pendingThemeRequests: ({})
 
-    // Tabs load through a Loader, which breaks `root` id resolution, so SettingsPage
-    // forwards these as AppShell signals.
-    signal openDescaling()
-    signal openTransport()
-
     function submitThemeSetting(operation, value) {
         if (!ThemeManagementService.ready) return
         const id = ThemeManagementService.newRequestId()
@@ -765,7 +760,7 @@ KeyboardAwareContainer {
                         title: TranslationManager.translate("settings.maintenance.descale.title", "Descaling Wizard")
                         description: TranslationManager.translate("settings.maintenance.descale.desc", "Remove scale buildup from the boiler")
                         accessibleName: TranslationManager.translate("settings.maintenance.descale.accessible", "Open descaling wizard")
-                        onTriggered: machineTab.openDescaling()
+                        onTriggered: AppShell.descalingRequested()
                     }
 
                     SettingsActionRow {
@@ -773,7 +768,7 @@ KeyboardAwareContainer {
                         title: TranslationManager.translate("settings.maintenance.transport.title", "Transport Mode")
                         description: TranslationManager.translate("settings.maintenance.transport.desc", "Drain all water before storage or transport")
                         accessibleName: TranslationManager.translate("settings.maintenance.transport.accessible", "Open transport mode")
-                        onTriggered: machineTab.openTransport()
+                        onTriggered: AppShell.transportRequested()
                     }
 
                     Text {

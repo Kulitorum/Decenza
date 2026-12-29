@@ -17,7 +17,8 @@ ProcedurePage {
     readonly property real steamTemperatureC: host.steamTemperature ?? 0
     readonly property bool steamTooHotToDescale: steamTemperatureC > steamSafeTempC
 
-    // The host keeps the heater off from here to Done or Cancel, also while this page is closed.
+    // The host keeps the heater off until Done or Cancel, also while this page is closed, unless the
+    // user steams.
     readonly property bool held: host.descaleWorkflowActive === true
     readonly property bool stopped: host.descaleStopped === true
     readonly property bool rinsing: !running && (stopped || host.descaleNeedsFinish === true || (_closed && cycles > 0))
@@ -55,8 +56,10 @@ ProcedurePage {
     }
 
     function start(): void {
-        if (steamTooHotToDescale) hotSteamConfirmDialog.open()
-        else request.submit("startDescale", {allowHotSteam: false})
+        if (steamTooHotToDescale) {
+            if (rinsing) request.submit("beginDescaleHold", {})  // the rinse's steaming ended it
+            hotSteamConfirmDialog.open()
+        } else request.submit("startDescale", {allowHotSteam: false})
     }
 
     Component.onCompleted: {
@@ -123,7 +126,7 @@ ProcedurePage {
                      value: TranslationManager.translate("descaling.solution.waterAmount", "1540 ml"), color: Theme.flowColor},
                     {label: TranslationManager.translate("descaling.solution.citricLabel", "Citric acid"),
                      value: TranslationManager.translate("descaling.solution.citricAmount", "80 g"), color: Theme.pressureColor}]
-        if (atStart)
+        if (atStart || (preparing && step === 0))
             return [{label: TranslationManager.translate("descaling.steam.title", "Steam Heater"),
                      value: Theme.formatTemperature(steamTemperatureC, 0),
                      color: steamTooHotToDescale ? Theme.errorColor : Theme.successColor}]
@@ -245,6 +248,7 @@ ProcedurePage {
     // reading is stale, can still proceed.
     DecenzaDialog {
         id: hotSteamConfirmDialog
+        parent: T.Overlay.overlay
         anchors.centerIn: parent
         width: Math.min(Theme.scaled(460), descalingPage.width - Theme.scaled(40))
         padding: Theme.scaled(20)

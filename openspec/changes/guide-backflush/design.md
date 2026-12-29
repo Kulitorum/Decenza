@@ -62,16 +62,16 @@ A run stopped during the last step counts as finished. By then every flush but t
 `SettingsHardware` holds the count and the reminder choice. The count goes up where a shot is confirmed saved. Counting history rows since a date was considered; it needs a database read, a made-up starting date for existing users, and changes when shots are deleted or imported. Existing users start from 0, so nobody is reminded on the day they update. Both are ordinary preferences, so **Reset count** and the AI `settings` tool need nothing of their own.
 
 ### Later lasts until the machine wakes
-`MaintenanceService` keeps one flag in memory, set by either answer and cleared when the machine leaves Sleep. An app restart also clears it, which shows the reminder once more.
+`MaintenanceService` keeps one flag in memory, set by either answer and cleared when the machine wakes or is switched on again. An app restart also clears it, which shows the reminder once more.
 
 ### The reminder is a dialog on Home
-It follows `NextShotReminderDialog`. It first appears after the shot that reaches the count.
+It shares `HomeReminderDialog` with the next-shot reminder. It first appears after the shot that reaches the count.
 
 ## Risks / Trade-offs
 
-- [Coffee brewed with the cleaning profile still on the machine] → Every screen's shot plan says it is a cleaning run, and the host puts the brew profile back on every ending in the spec.
+- [Coffee brewed with the cleaning profile still on the machine] → Every screen's shot plan says it is a cleaning run, and the host puts the brew profile back on every ending in the spec. A page left open in a browser through a sleep or a disconnect does not ask for the cleaning profile again; it says to open it again.
 - [Someone leaves after the first run, with detergent in the group head] → The page shows the second run as not done. It does not stop them leaving.
-- [Code that reads the loaded profile during a run and should read the machine's] → The reads in the espresso cycle path are listed above, and the tests cover the americano, missing-scale and step-weight cases.
+- [Code that reads the loaded profile during a run and should read the machine's] → The reads in the espresso cycle path are listed above, and the americano case was run on the simulator.
 - [People look for Steam Health on the Calibration tab] → Settings search finds it, and the release notes and manual say where it went.
 - [The older Cleaning/Forward flush has a 36 ml target and may stop before its last step, so it may not reset the count] → The page uses the x5 profile, which has no target, and Reset count is on the Backflush page.
 - [80 shots may not suit everyone, and it is Beanie's default rather than Decent's advice] → It is a setting, and Never turns it off.

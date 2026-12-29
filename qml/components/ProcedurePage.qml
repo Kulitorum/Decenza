@@ -47,11 +47,23 @@ T.Page {
         return Math.floor(whole / 60) + ":" + String(whole % 60).padStart(2, "0")
     }
 
+    // Why the machine cannot start; "" when it can.
+    function blockedText(reason: string): string {
+        switch (reason) {
+        case "": return ""
+        case "disconnected": return TranslationManager.translate("machineProcedure.disconnected", "The machine is not connected.")
+        case "asleep": return TranslationManager.translate("machineProcedure.asleep", "The machine is asleep. Wake it first.")
+        case "heating": return TranslationManager.translate("machineProcedure.heating", "The machine is heating. Wait until it is ready.")
+        default: return TranslationManager.translate("machineProcedure.busy", "The machine is busy. Wait until it is done.")
+        }
+    }
+
     background: ThemedPageBackground {}
     focus: true
     StackView.onActivated: page.forceActiveFocus()
 
     onHeadingChanged: AccessibilityManager.announce(heading)
+    onCautionChanged: if (caution.length > 0) AccessibilityManager.announce(caution)
     onNoticeChanged: if (notice.length > 0) AccessibilityManager.announce(notice)
     onProblemChanged: if (problem.length > 0) AccessibilityManager.announce(problem, true)
 
@@ -279,11 +291,13 @@ T.Page {
                                 spacing: Theme.spacingMedium
 
                                 Repeater {
-                                    model: page.readings
+                                    // The count, so a new value updates a tile instead of rebuilding all of them.
+                                    model: page.readings.length
 
                                     Rectangle {
                                         id: tile
-                                        required property var modelData
+                                        required property int index
+                                        readonly property var reading: page.readings[index] ?? {label: "", value: ""}
 
                                         Layout.fillWidth: true
                                         Layout.preferredWidth: 1
@@ -291,7 +305,7 @@ T.Page {
                                         radius: Theme.scaled(10)
                                         color: Theme.insetBackgroundColor
                                         Accessible.role: Accessible.StaticText
-                                        Accessible.name: tile.modelData.label + ": " + tile.modelData.value
+                                        Accessible.name: tile.reading.label + ": " + tile.reading.value
 
                                         ColumnLayout {
                                             id: tileText
@@ -300,16 +314,16 @@ T.Page {
                                             spacing: 0
 
                                             Line {
-                                                text: tile.modelData.label
+                                                text: tile.reading.label
                                                 color: Theme.textSecondaryColor
                                                 font: Theme.labelFont
                                                 Accessible.ignored: true
                                             }
 
                                             Line {
-                                                text: tile.modelData.value
-                                                color: tile.modelData.color ?? Theme.textColor
-                                                font: tile.modelData.large ? Theme.timerFont : Theme.valueFont
+                                                text: tile.reading.value
+                                                color: tile.reading.color ?? Theme.textColor
+                                                font: tile.reading.large ? Theme.timerFont : Theme.valueFont
                                                 fontSizeMode: Text.HorizontalFit
                                                 minimumPixelSize: Theme.bodyFont.pixelSize
                                                 wrapMode: Text.NoWrap
@@ -355,15 +369,25 @@ T.Page {
                     }
                 }
 
-                RowLayout {
+                // Side by side, or stacked where the longest label would not fit.
+                GridLayout {
                     id: actionRow
+                    readonly property real _widest: {
+                        let widest = 0
+                        for (let i = 0; i < visibleChildren.length; i++)
+                            widest = Math.max(widest, visibleChildren[i].implicitWidth)
+                        return widest
+                    }
+                    columns: visibleChildren.length * (_widest + columnSpacing) - columnSpacing <= width
+                        ? Math.max(1, visibleChildren.length) : 1
                     Layout.fillWidth: true
                     Layout.maximumWidth: Theme.scaled(620)
                     Layout.leftMargin: scroll.gutter
                     Layout.rightMargin: scroll.gutter
                     Layout.alignment: Qt.AlignHCenter
-                    spacing: Theme.spacingMedium
-                    uniformCellSizes: true
+                    columnSpacing: Theme.spacingMedium
+                    rowSpacing: Theme.spacingSmall
+                    uniformCellWidths: true
                 }
             }
 

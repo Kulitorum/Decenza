@@ -71,7 +71,7 @@ ProcedurePage {
              value: DE1Device.flow.toFixed(1), color: Theme.flowColor}]
         live.unshift(flushing
             ? {label: TranslationManager.translate("procedure.time", "Time"),
-               value: MachineState.shotTime.toFixed(0) + " s"}
+               value: clock(MachineState.shotTime)}
             : {label: TranslationManager.translate("procedure.timeLeft", "Time left"),
                value: clock(run.secondsLeft)})
         return live
@@ -90,9 +90,12 @@ ProcedurePage {
             TranslationManager.translate("backflush.finished.text",
                 "Your own profile is back on the machine.")]
         // With a group head controller only its buttons start the machine.
-        return MachineControlService.appCanStart || lastFlushDone ? texts[step]
-            : texts[step] + " " + TranslationManager.translate("backflush.groupHead",
-                "Start the cleaning with the espresso button on the group head, and flush with its flush button.")
+        if (MachineControlService.appCanStart || lastFlushDone) return texts[step]
+        // After the last run its espresso button starts the user's own profile again.
+        return texts[step] + " " + (run.finished
+            ? TranslationManager.translate("backflush.groupHead.flush", "Use the flush button on the group head.")
+            : TranslationManager.translate("backflush.groupHead",
+                "Start the cleaning with the espresso button on the group head, and flush with its flush button."))
     }
     caution: {
         if (run.running)
@@ -103,7 +106,7 @@ ProcedurePage {
                 "The portafilter comes out hot and may hold water with detergent.")
         return ""
     }
-    notice: running ? "" : run.waiting
+    notice: running || lastFlushDone ? "" : run.waiting
     property string setupError: ""
     problem: run.error || setupError
 
@@ -209,7 +212,7 @@ ProcedurePage {
         },
         AccessibleButton {
             Layout.fillWidth: true
-            visible: MachineControlService.appCanStart && !page.running && !run.finished
+            visible: MachineControlService.appCanStart && !page.running && !run.finished && !page.lastFlushDone
             primary: true
             enabled: run.canRun
             text: TranslationManager.translate("backflush.run", "Run cleaning")
@@ -218,7 +221,7 @@ ProcedurePage {
         },
         AccessibleButton {
             Layout.fillWidth: true
-            visible: run.finished && !page.running
+            visible: (run.finished || page.lastFlushDone) && !page.running
             primary: page.lastFlushDone
             text: TranslationManager.translate("common.button.done", "Done")
             accessibleName: text

@@ -475,6 +475,7 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/components/HideKeyboardButton.qml` | 26 | native + Wasm | presentation; `DeviceMigrationDialog.qml` (16/24) |
 | `qml/components/HistoryShotGraph.qml` | 26 | native + Wasm | presentation; `AutoFavoriteInfoPage.qml` (18) |
 | `qml/components/HomePresetActions.qml` | 14 / 17 | native + Wasm | shared host-command coordinator; Home/preparation and widgets (14/17/22.3) |
+| `qml/components/HomeReminderDialog.qml` | 14 / 26 | native + Wasm | presentation; `NextShotReminderDialog.qml`, `BackflushReminderDialog.qml` (14) |
 | `qml/components/HoverTip.qml` | 26 | native + Wasm | presentation; `FlowCalibrationPage.qml` (16/24) |
 | `qml/components/KbDerivedFromLabel.qml` | 18 / 26 | native + Wasm | presentation; `PostShotReviewPage.qml` (26.3) |
 | `qml/components/KeyboardAwareContainer.qml` | 26 | native + Wasm | presentation; `BeanInfoPage.qml` (26.2) |

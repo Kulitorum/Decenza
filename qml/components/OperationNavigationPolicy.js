@@ -2,9 +2,9 @@
 
 // StackView policy used by SharedAppNavigation. Application roots retain startup,
 // native device/window lifecycle and browser history wiring.
+// Not Descaling: its rinse flushes and steams, and each of those returns to it.
 var operationPageNames = ["espressoPage", "steamPage", "hotWaterPage",
-                          "flushPage", "descalingPage", "transportPage",
-                          "pistonPurgePage"]
+                          "flushPage", "transportPage", "pistonPurgePage"]
 
 function isOperationPage(name) {
     return operationPageNames.indexOf(name) >= 0

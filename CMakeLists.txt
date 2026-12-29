@@ -1917,6 +1917,7 @@ set(QML_FILES
     qml/components/ConversationOverlay.qml
     qml/components/ConversationArchiveDialog.qml
     qml/components/NextShotStrip.qml
+    qml/components/HomeReminderDialog.qml
     qml/components/NextShotReminderDialog.qml
     qml/components/BackflushReminderDialog.qml
     qml/components/ValueText.js

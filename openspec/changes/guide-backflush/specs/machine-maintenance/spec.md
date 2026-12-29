@@ -58,7 +58,7 @@ The Maintenance card SHALL list Backflush with the same kind of row as Descaling
 
 ### Requirement: Home reminds the user when a backflush is due
 
-When the count reaches the chosen number, Home SHALL show a reminder that names the count and offers **Run now**, which opens the Backflush page, and **Later**. Either choice SHALL close it until the next time the machine wakes, when it SHALL appear again if a backflush is still due. It SHALL appear only on Home, SHALL wait while a next-shot reminder is showing, and SHALL close when the machine starts an operation. An answer on one screen SHALL close it on every connected screen.
+When the count reaches the chosen number, Home SHALL show a reminder that names the count and offers **Run now**, which opens the Backflush page, and **Later**. Either choice SHALL close it on every screen until the machine next wakes or is switched on. It SHALL appear only on Home, SHALL wait while a next-shot reminder is showing, and SHALL close when the machine starts an operation.
 
 #### Scenario: The count is reached
 - **WHEN** the choice is 80, the 80th shot is saved and the user returns to Home
@@ -109,7 +109,7 @@ During a run the page SHALL tell the user to leave the portafilter locked in unt
 
 ### Requirement: The Backflush page runs the built-in cleaning profile and shows the run
 
-The cleaning SHALL be the built-in Cleaning/Forward Flush x5 profile. A run or flush SHALL show on the Backflush page and SHALL NOT open the Espresso or Flush page, whether the app or the group head started it. During a run the page SHALL show the profile's name for the current step, which of the five cycles it belongs to, the time left, the pressure, the flow and a Stop button. It SHALL count only runs that reached the last step.
+The cleaning SHALL be the built-in Cleaning/Forward Flush x5 profile. A run SHALL show on the Backflush page and SHALL NOT open the Espresso page, whether the app or the group head started it, and a flush SHALL NOT take a screen off the Backflush page. During a run the page SHALL show the profile's name for the current step, which of the five cycles it belongs to, the time left, the pressure, the flow and a Stop button. It SHALL count only runs that reached the last step.
 
 #### Scenario: During a run
 - **WHEN** the machine is at the profile step "Pause 2"
@@ -138,6 +138,7 @@ Where the app may start the machine, the Backflush page SHALL have a button to r
 #### Scenario: Group head controls
 - **WHEN** the machine starts from its group head and the Backflush page is open
 - **THEN** the page asks the user to press the espresso button there, and pressing it runs the cleaning profile
+- **AND** for the last flush the page names only the flush button
 
 #### Scenario: Saved scale switched off
 - **WHEN** a saved scale is not connected and the active recipe stops by weight
@@ -162,6 +163,10 @@ The active recipe, profile, bag, dialed dose, grind, temperature and yield, and 
 #### Scenario: Browser closed in the middle
 - **WHEN** the browser showing the Backflush page is closed after the first run and the machine later sleeps
 - **THEN** the machine has the brew profile when it wakes
+
+#### Scenario: Page left open overnight
+- **WHEN** the Backflush page is left open in a browser, and the machine sleeps and wakes
+- **THEN** the machine keeps the brew profile, and the page asks the user to open it again to go on
 
 #### Scenario: Closing the app in the middle
 - **WHEN** the app closes while the Backflush page is open and starts again

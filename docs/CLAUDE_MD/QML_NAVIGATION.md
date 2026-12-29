@@ -53,7 +53,8 @@ Which page a phase gets is `OperationNavigationPolicy.machineOperationPage(phase
 
 A run of a procedure's own profile (`MaintenanceService.snapshot.standIn`) opens that procedure's page instead of Espresso, on every screen, with no espresso completion overlay. A screen that did not start it gets the page with `following: true`, which leaves when the run ends.
 
-An operation started from another takes its place, the post-shot review replaces the shot page
+An operation started from another takes its place (but opens over Descaling, whose rinse flushes and
+steams), the post-shot review replaces the shot page
 and any review it was started from, and an operation the machine starts while the screensaver is
 up replaces it rather than returning to it. The screensaver itself is pushed over the home screen,
 so waking is a pop.

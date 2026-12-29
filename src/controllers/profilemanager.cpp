@@ -202,8 +202,8 @@ ProfileManager::ProfileManager(Settings* settings, DE1Device* device,
                 .arg(kMaxUploadRetryAttempts);
             m_profileUploadRetryTimer.start(delayMs);
             updateProfileUploadRetrying();
-            // The retry re-reads m_currentProfile at fire time, so it uploads
-            // the latest selection; hadPending needs no further handling.
+            // The retry re-reads machineProfile() at fire time, so it uploads
+            // the latest one; hadPending needs no further handling.
 
             // A shot started from the group head before the new profile landed
             // is extracting a stale or half-uploaded profile: stop it, as when
@@ -1918,7 +1918,7 @@ void ProfileManager::uploadCurrentProfile() {
     // While the model is awaited, initialSettingsComplete uploads afterwards.
     if (m_device && m_device->isConnected() && !m_device->awaitingModel()) {
         // Deferred rather than flooding the Android BLE GATT write queue;
-        // profileUploaded triggers the follow-up with the latest m_currentProfile.
+        // profileUploaded triggers the follow-up with the latest machineProfile().
         if (m_uploadInFlight) {
             DIAG_DEBUG(PROFILES, "ProfileManager") << "uploadCurrentProfile deferred — "
                         "upload in flight, will retry on profileUploaded";

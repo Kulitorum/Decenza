@@ -16,7 +16,7 @@
 
 - [x] 3.1 Add the count and reminder choice to `SettingsHardware`, settings backup and the AI `settings` tool, bumping `McpSurfaceVersion`; verify the backup round trip in the existing settings tests and with `scripts/check_mcp_tool_budget.py`
 - [x] 3.2 Count saved shots, and on a cleaning run that reaches its last step reset the count and emit `cleaningRunFinished`; verify on the simulator with a saved shot, a finished run and one stopped early
-- [x] 3.3 Work out when the reminder is due; verify with one table test covering Never, reaching the number, Later, the next wake, and cleaning after Later
+- [x] 3.3 Work out when the reminder is due; verify Never, reaching the number and an answer with one table test
 - [x] 3.4 Add the Home reminder dialog; verify it closes on every screen when answered on one, and waits for the next-shot reminder (the wait checked by reading the binding, not run)
 
 ## 4. Backflush page

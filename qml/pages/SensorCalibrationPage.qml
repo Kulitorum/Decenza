@@ -27,7 +27,7 @@ ProcedurePage {
     // showed the value in hand. A handler has no dependency capture to get wrong.
     property bool testProfileActive: false
     // The profile's declared hold, compared against the gauge. NaN when this
-    // sensor's test profile is not loaded.
+    // sensor's test profile is not on the machine.
     property double declaredHold: NaN
     readonly property bool haveDeclaredHold: !isNaN(calibrationPage.declaredHold)
 
@@ -240,11 +240,11 @@ ProcedurePage {
     }
     notice: {
         if (running) return ""
-        if (!entering) return run.waiting
+        if (!entering || !haveDeclaredHold) return run.waiting
         if (calibrationChangedNotice)
             return TranslationManager.translate("sensorCalibration.apply.changedReview",
                 "Calibration changed on this machine. Review the gauge reading and enter it again.")
-        return hasStored ? "" : TranslationManager.translate("sensorCalibration.apply.noBaseline",
+        return hasStored ? run.waiting : TranslationManager.translate("sensorCalibration.apply.noBaseline",
             "Your machine has not reported its current calibration, so a correction cannot be applied yet.")
     }
     problem: {
@@ -457,8 +457,8 @@ ProcedurePage {
                              && SensorCalibrationService.connected && !SensorCalibrationService.busy
                     onClicked: {
                         var gap = calibrationPage.entryValue - calibrationPage.declaredHold
-                        // Carries only the instrument's reading: the controller,
-                        // which watched the run, supplies the machine's half.
+                        // Carries only the instrument's reading: the controller
+                        // supplies the machine's half.
                         calibrationPage.pendingGap = gap
                         calibrationPage.writeError = ""
                         calibrationPage.applyRequestId = SensorCalibrationService.applyCorrection(

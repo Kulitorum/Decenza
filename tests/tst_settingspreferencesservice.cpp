@@ -139,6 +139,8 @@ struct SettingsRestore final
         , letRecipeDecide(targetSettings->brew()->letRecipeDecide())
         , autoFlush(targetSettings->brew()->steamAutoFlushSeconds())
         , steamTwoTapStop(targetSettings->hardware()->steamTwoTapStop())
+        , backflushReminderShots(targetSettings->hardware()->backflushReminderShots())
+        , shotsSinceCleaning(targetSettings->hardware()->shotsSinceCleaning())
         , advancedMode(targetSettings->graph()->advancedMode())
         , flowMultiplier(targetSettings->graph()->flowMultiplier())
         , showAfterShot(targetSettings->visualizer()->visualizerShowAfterShot())
@@ -177,6 +179,8 @@ struct SettingsRestore final
         settings->brew()->setLetRecipeDecide(letRecipeDecide);
         settings->brew()->setSteamAutoFlushSeconds(autoFlush);
         settings->hardware()->setSteamTwoTapStop(steamTwoTapStop);
+        settings->hardware()->setBackflushReminderShots(backflushReminderShots);
+        settings->hardware()->setShotsSinceCleaning(shotsSinceCleaning);
         settings->graph()->setAdvancedMode(advancedMode);
         settings->graph()->setFlowMultiplier(flowMultiplier);
         settings->visualizer()->setVisualizerShowAfterShot(showAfterShot);
@@ -250,6 +254,8 @@ struct SettingsRestore final
     bool letRecipeDecide;
     int autoFlush;
     bool steamTwoTapStop;
+    int backflushReminderShots;
+    int shotsSinceCleaning;
     bool advancedMode;
     int flowMultiplier;
     bool showAfterShot;
@@ -922,7 +928,12 @@ private slots:
              QStringLiteral("visualizer.visualizerShowAfterShot")},
             {QStringLiteral("visualizer"), QStringLiteral("visualizerClearNotesOnStart"), clearNotes,
              QStringLiteral("visualizer.visualizerClearNotesOnStart")},
+            {QStringLiteral("hardware"), QStringLiteral("backflushReminderShots"), 200,
+             QStringLiteral("hardware.backflushReminderShots")},
+            {QStringLiteral("hardware"), QStringLiteral("shotsSinceCleaning"), 0,
+             QStringLiteral("hardware.shotsSinceCleaning")},
         };
+        f.settings.hardware()->setShotsSinceCleaning(57);
 
         for (const AcceptedWrite& write : writes) {
             const qsizetype count = completed.count();

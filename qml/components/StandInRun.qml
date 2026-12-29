@@ -44,44 +44,50 @@ QtObject {
     readonly property string waiting: {
         if (finished || running) return ""
         if (!_host.connected && !_host.simulationMode)
-            return TranslationManager.translate("machineProcedure.disconnected", "The machine is not connected.")
+            return procedure.blockedText("disconnected")
         if (MachineState.phase === MachineState.Phase.Sleep)
-            return TranslationManager.translate("machineProcedure.asleep", "The machine is asleep. Wake it first.")
-        if (_begun && !onMachine)
-            return TranslationManager.translate("standIn.taken",
-                "Another screen has put a different profile on the machine. Open this page again to go on.")
+            return procedure.blockedText("asleep")
+        if (_begun && _settled && !onMachine && request.operation === "")
+            return TranslationManager.translate("standIn.ended",
+                "The machine went to sleep, disconnected or was given another profile. Open this page again to go on.")
         if (_host.standInReady !== true)
             return TranslationManager.translate("standIn.sending", "Sending the profile to the machine. Do not start yet.")
         if (!MachineState.isReady)
-            return TranslationManager.translate("machineProcedure.heating", "The machine is heating. Wait until it is ready.")
+            return procedure.blockedText("heating")
         return ""
     }
 
     property bool _begun: false
     onOnMachineChanged: if (onMachine) _begun = true
-    // The host ends it when the machine sleeps, disconnects or steams, so being back on the page
-    // with the machine idle starts it again.
+    // A page left open in a browser must not put the profile back on a machine that wakes for coffee.
+    property bool _ended: false
+    readonly property bool _gone: MaintenanceService.ready
+        && (_host.phase === MachineState.Phase.Sleep || _host.phase === MachineState.Phase.Disconnected)
+    on_GoneChanged: if (_gone && _begun) _ended = true
+    // Steaming ends it too, and being back on the page with the machine idle starts it again.
     readonly property bool _idleHere: MaintenanceService.ready && active
         && (_host.phaseIsIdle || _host.phaseIsHeating || _host.phaseIsReady)
     on_IdleHereChanged: {
-        if (_idleHere && !finished && !onMachine && !procedure.following)
+        if (_idleHere && !_ended && !finished && !onMachine && !procedure.following)
             request.submit("beginStandIn", {profile: profile})
+        _settled = _idleHere
     }
+    // Follows _idleHere once the request is on its way, so `waiting` never says it ended in between.
+    property bool _settled: false
 
     function start(): void { request.submit("runStandIn", {}) }
     function flush(): void { request.submit("flush", {}) }
-    function stop(): void {
-        if (MachineState.phase === MachineState.Phase.Flushing)
-            MachineControlService.stopFlush(MachineState.controlContextId)
-        else
-            MachineControlService.stopEspresso(MachineState.controlContextId)
+    function stop(): void { request.submit("stopStandIn", {}) }
+    onRunningChanged: {
+        if (running) request.error = ""
+        else if (active && procedure.following) AppShell.dismissRequested()
     }
-    onRunningChanged: if (!running && active && procedure.following) AppShell.dismissRequested()
     // Leaving the page also stops a run in progress.
     readonly property Connections _leaving: Connections {
         target: run.procedure.StackView
         function onRemoved() {
-            if (!run.procedure.following) MaintenanceService.execute("finishStandIn", {profile: run.profile})
+            if (!run.procedure.following && !run._ended)
+                MaintenanceService.execute("finishStandIn", {profile: run.profile})
         }
     }
 
