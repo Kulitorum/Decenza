@@ -1,8 +1,8 @@
 # Qt workarounds
 
-Every place Decenza works around a Qt defect or missing Qt feature, with the Qt issue that tracks it, plus the open or unshipped Qt bugs we filed or hit and do not work around. CLAUDE.md's rule: no new row without a verified defect and a QTBUG (a missing feature or a build-speed workaround says why instead), and on each Qt upgrade check every issue's status and remove what the new release fixes. Line numbers drift; search for the cited QTBUG.
+Follow the [Qt reporting policy](../../CLAUDE.md#qt-and-conventions). This registry includes open bugs without workarounds. For a missing feature or build-speed workaround, record the reason in place of a defect ID. On upgrade, check status and fix versions, remove fixes made redundant by Qt and update remaining entries. Search by QTBUG to locate code.
 
-Last checked against Qt 6.12.1 (2026-12-15); the bugs we filed, and their fixes, rechecked 2026-12-15. A report is filed when we are at least 75% sure it is a Qt bug rather than intended behaviour.
+Last checked against Qt 6.12.1 on 2026-12-15.
 
 ## Kept
 

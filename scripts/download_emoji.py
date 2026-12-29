@@ -8,7 +8,7 @@ Usage:
     python scripts/download_emoji.py noto          # Google Noto Emoji
     python scripts/download_emoji.py fluentui      # Microsoft Fluent UI Emoji (flat)
 
-Default: the ~750 emoji the app's own content references.
+Default: replaces the shipped set with a subset. Use a disposable checkout.
 --all: the COMPLETE upstream set (~4,000), which is what ships.
 Outputs to resources/emoji/ and generates resources/emoji.qrc.
 """
@@ -47,20 +47,10 @@ class EmojiSource:
 
 
 class Twemoji(EmojiSource):
-    """Twemoji - flat, colorful, widely used. MIT.
+    """Pin the maintained fork so rebuilds use the same artwork."""
 
-    Pinned to jdecked/twemoji, NOT twitter/twemoji. The original is not archived, but
-    its last release is v14.0.2 (March 2022) and it 404s on Unicode 15+ codepoints such
-    as 1fae8. jdecked/twemoji is the maintained continuation and the artwork is identical
-    where the two overlap (2615.svg is byte-identical across 14.0.2, 15.1.0, 16.0.1 and
-    17.0.3), so moving the pin adds emoji without restyling the ones already shipped.
-
-    Pinned rather than @latest: with no runtime fetching this is purely about build
-    reproducibility, but @latest would let a rebuild months from now produce different
-    artwork than the release it claims to reproduce, with no commit explaining why.
-    """
     name = "twemoji"
-    license_info = "Twemoji by Twitter, maintained by jdecked (MIT) - https://github.com/jdecked/twemoji"
+    license_info = "Twemoji by Twitter and contributors, maintained by jdecked (graphics CC BY 4.0, code MIT) - https://github.com/jdecked/twemoji#license"
     # Bump deliberately, and re-run with --all so bundled assets match the pin.
     repo = "jdecked/twemoji"
     tag = "v17.0.3"
@@ -229,24 +219,8 @@ def download_emoji(source: EmojiSource, emoji: str, cps: list[str]) -> bytes | N
 # --- Generate QRC ---
 
 def check_for_update(source) -> int:
-    """Report whether upstream has released a version newer than our pin.
+    """Report available updates without changing the pin or assets."""
 
-    The whole point of pinning is that upstream cannot change our rendering without a
-    commit. The cost is that the pin silently rots — nobody notices a year has passed and
-    two Unicode revisions have shipped. This closes that gap without giving up
-    reproducibility: the build tells you a newer version exists, and a human decides.
-
-    Deliberately advisory. It must never fail a build or auto-bump: a network hiccup, a
-    rate limit, or an upstream retag should not be able to break someone's compile or
-    silently change what their app renders.
-
-    Exit codes are DISTINCT so the CI job cannot report a crash as "current":
-      0 = pin is current
-      2 = a newer release exists
-      3 = could not determine (offline, rate-limited, API changed)
-    1 stays reserved for usage errors, which is what an unhandled traceback also is not —
-    an unexpected non-zero turns the job red rather than printing an all-clear.
-    """
     if not hasattr(source, "repo"):
         print(f"{source.name}: no pinned repo/tag, nothing to check")
         return 0
@@ -344,11 +318,7 @@ def download_full_set(source, emoji_dir: str) -> list[str]:
                 staged[fname] = f.read()
                 written.append(fname)
 
-    # "Not zero" is far too weak a check. If upstream restructures, or extractfile() returns
-    # None for most members, a handful of files would regenerate emoji.qrc with a handful of
-    # entries — and EmojiAssets would then find a non-empty set, keep quiet, and strip ~4,000
-    # emoji as if each were individually unbundled. tst_emojiassets asserts > 4000; the
-    # generator should refuse to produce something that test would reject.
+    # Catch large upstream layout changes. tst_emojiassets checks the stricter shipping minimum.
     MIN_EXPECTED = 3000
     if len(written) < MIN_EXPECTED:
         print(f"ERROR: only {len(written)} SVGs found under '{source.archive_svg_dir}' "
@@ -358,7 +328,7 @@ def download_full_set(source, emoji_dir: str) -> list[str]:
     if skipped:
         print(f"  note: skipped {skipped} unreadable member(s)")
 
-    # Only now is it safe to replace what is already committed.
+    # Replacement is not atomic. A write failure can leave a partial set.
     for f in os.listdir(emoji_dir):
         if f.endswith(".svg"):
             os.remove(os.path.join(emoji_dir, f))
@@ -392,7 +362,7 @@ def main():
     check_only = "--check-updates" in flags
 
     if not args or args[0] not in SOURCES:
-        print(f"Usage: {sys.argv[0]} <source> [--all]")
+        print(f"Usage: {sys.argv[0]} <source> [--all | --check-updates]")
         print(f"  Sources: {', '.join(SOURCES.keys())}")
         print()
         print("  --all   Fetch the COMPLETE upstream set (~4,000 emoji) instead of only")
@@ -401,8 +371,8 @@ def main():
         print("          not bundled is stripped from displayed text.")
         print()
         print("  --check-updates")
-        print("          Report whether upstream has a release newer than our pin, and exit.")
-        print("          Advisory only: prints and returns 1, never modifies anything.")
+        print("          Check without downloading assets. Exit 0 if current or unpinned,")
+        print("          2 if an update is available, 3 if the check is inconclusive.")
         print()
         for name, src in SOURCES.items():
             print(f"  {name:12s} - {src.license_info}")
@@ -433,8 +403,7 @@ def main():
         print(f"Total size: {total_size / 1024 / 1024:.2f} MB")
         return
 
-    # Curated path: safe to clear first, since each emoji is fetched individually and a
-    # partial result is reported rather than silently accepted.
+    # Curated downloads clear the installed set even if some requests fail.
     for f in os.listdir(EMOJI_DIR):
         if f.endswith(".svg"):
             os.remove(os.path.join(EMOJI_DIR, f))

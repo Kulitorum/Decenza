@@ -1,20 +1,10 @@
 # iOS CI/CD Setup for GitHub Actions
 
-This guide explains how to set up automated iOS builds that can be triggered from anywhere (your PC, phone, or GitHub website).
-
-## Overview
-
-The workflow (`.github/workflows/release.yml`) will:
-1. Build the iOS app using the Qt version in `qt-version.txt`
-2. Sign it with your distribution certificate
-3. Upload to App Store Connect
-4. Save the IPA as a downloadable artifact
+For test builds, publication conditions and artifact retention see [CI/CD](CLAUDE_MD/CI_CD.md). This guide covers signing and credentials.
 
 ## Required GitHub Secrets
 
 Go to your repo → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**
-
-You need to add these 8 secrets:
 
 | Secret Name | Description |
 |-------------|-------------|
@@ -22,7 +12,9 @@ You need to add these 8 secrets:
 | `P12_PASSWORD` | Password for the .p12 file |
 | `PROVISIONING_PROFILE_BASE64` | Your App Store provisioning profile (base64 encoded) |
 | `PROVISIONING_PROFILE_NAME` | Name of the provisioning profile (as shown in Apple Developer Portal) |
-| `KEYCHAIN_PASSWORD` | Any random password (just make one up, e.g., `gh-actions-keychain-2024`) |
+| `WIDGET_PROVISIONING_PROFILE_BASE64` | Widget distribution profile (base64 encoded) |
+| `WIDGET_PROVISIONING_PROFILE_NAME` | Widget provisioning profile name |
+| `KEYCHAIN_PASSWORD` | Random password for the temporary build keychain |
 | `APPLE_TEAM_ID` | Your Apple Developer Team ID (10 characters) |
 | `APP_STORE_CONNECT_API_KEY_ID` | App Store Connect API Key ID |
 | `APP_STORE_CONNECT_API_ISSUER_ID` | App Store Connect API Issuer ID |
@@ -36,7 +28,7 @@ On your Mac:
 
 1. Open **Keychain Access**
 2. Select **login** keychain → **My Certificates** category
-3. Find your **"Apple Distribution: ..."** certificate
+3. Find the distribution identity used by both profiles. The packaging project requests `iPhone Distribution`.
 4. Right-click → **Export**
 5. Save as `.p12` file with a password
 6. Convert to base64:
@@ -57,6 +49,8 @@ On your Mac:
    base64 -i profile.mobileprovision | pbcopy
    ```
 6. Paste into GitHub secret: `PROVISIONING_PROFILE_BASE64`
+
+Repeat for `io.github.kulitorum.decenza.widget` using the widget profile secrets. Both profiles must include the certificate exported above and match their respective entitlements.
 
 ### 3. Find Your Team ID
 
@@ -84,29 +78,11 @@ This is used for uploading to App Store Connect without your Apple ID password.
 
 ### 5. Set a Keychain Password
 
-Just make up any password and add it to `KEYCHAIN_PASSWORD`. This is only used temporarily during the build.
+Generate a random password for `KEYCHAIN_PASSWORD`. Keep credentials, exported keys and encoded copies private.
 
-Example: `github-actions-temp-keychain-12345`
+## Renewal
 
-## How to Trigger a Build
-
-### Option A: Manual trigger (from GitHub website)
-1. Go to your repo → **Actions** tab
-2. Select **iOS App Store Build**
-3. Click **Run workflow**
-4. Choose whether to upload to App Store Connect
-5. Click **Run workflow**
-
-### Option B: Push a version tag
-```bash
-git tag v1.2.0
-git push --tags
-```
-
-### Option C: GitHub CLI (from your PC)
-```bash
-gh workflow run release.yml -f platforms=ios
-```
+When the certificate changes, export the new identity with its private key, regenerate both provisioning profiles against it and update their secrets together. For an expiring profile, renew it with the existing valid signing identity and update its encoded contents and name. Check which certificate the profile includes with `security cms -D -i profile.mobileprovision` under `DeveloperCertificates`.
 
 ## Troubleshooting
 
@@ -123,24 +99,4 @@ gh workflow run release.yml -f platforms=ios
 - Verify the Issuer ID is correct (easy to confuse with Team ID)
 
 ### Build succeeds but upload fails
-- The IPA is still saved as an artifact - you can download and upload manually via Transporter
-
-## Quick Base64 Commands (Mac)
-
-```bash
-# Encode a file and copy to clipboard
-base64 -i yourfile.p12 | pbcopy
-
-# Encode and save to file (to transfer to PC)
-base64 -i yourfile.p12 > yourfile.p12.base64.txt
-
-# Verify encoding (decode and check)
-base64 -d -i yourfile.p12.base64.txt -o decoded.p12
-```
-
-## Security Notes
-
-- GitHub secrets are encrypted and never exposed in logs
-- The keychain and certificate files are deleted after each build
-- API keys can be revoked anytime from App Store Connect
-- Consider using a dedicated App Store Connect API key just for CI
+- Check whether the IPA reached the release assets. The workflow attempts the App Store Connect upload before the Actions artifact step, so the artifact may be missing. A signed IPA can also be uploaded via Transporter.

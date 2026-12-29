@@ -1,156 +1,57 @@
-# Bean Base Integration (Visualizer canonical)
+# Coffee bags and Bean Base
 
-Canonical coffee-database integration: users link beans to Visualizer canonical coffee-bag entries, and the snapshot enriches shot history, Visualizer uploads, and the AI advisor. OpenSpec change: `add-bean-base-integration` (design.md §§ Context 5–9 hold the historical empirical API findings).
+## Start with the right identity
 
-> **Note (June 2026):** The Loffee Labs Bean Base API path (`searchBeanBase()`, `testApiKey()`, the per-user `beanBaseApiKey` setting, and the whole `SettingsBeanBase` domain) was **removed** — it was never wired into production. Search is now 100% Visualizer canonical search (keyless). The sections below that describe the loffeelabs API, its rate/quota contract, and `searchBeanBase()` are kept only as historical context for the design doc; none of that code exists anymore.
+| Object | Meaning |
+|---|---|
+| Local bag | One inventory record, with current roast, freeze and defrost details. A recipe can select this specific bag. |
+| Canonical coffee | Visualizer catalog identity shared across bags. Its UUID differs from the Loffee Labs integer and from an account’s inventory ID. |
+| Visualizer coffee bag | A personal bag linked for [two-way sync](VISUALIZER.md#bag-edits-reach-visualizer-without-a-shot-upload). |
+| Shot bean values | The historical values referenced by `shots.bean_values_id`. Renaming or thawing a bag preserves earlier shots. |
 
-## Architecture
+[BagService](../../src/remote/bagservicesource.cpp) handles shared edits.
+[CoffeeBagStorage](../../src/history/coffeebagstorage.cpp) owns persistence,
+versioning and canonical-link conflict detection. Selecting a bag populates
+active bean state. Keep [recipe defaults and write-through](RECIPES.md)
+separate from corrections on a saved shot. See [data migration](DATA_MIGRATION.md)
+for ID remapping.
 
-```
-BeanBaseSearchBar (BeanInfoPage + PostShotReviewPage)
-   └─ MainController.beanbase
-        BeanBaseClient
-          └─ search() → visualizer.coffee
-               canonical search API (keyless)
-   user picks entry → DYE link state (SettingsDye: dyeBeanBaseId/RoasterId/Data)
-        ├─ bean presets carry the link (apply/save/rename handled)
-        └─ shot save links the bag's current bean_values row, blob included (migration 56)
-              ├─ ShotRecord/ShotProjection.beanBaseJson (sparse-emit)
-              ├─ MCP: shot action=get emits parsed `beanBase`
-              └─ advisor: currentBean.beanBase via DialingBlocks::buildCurrentBeanBlock
-```
+## Search and editing
 
-**Snapshot, not reference**: every shot records the full bean JSON in the bean_values row it links, which no edit rewrites once a shot uses it. Bean Base delists/mutates entries (`historical=true` is Dev-tier-gated), so history must never depend on their retention. The snapshot never preserves the photo — legacy pre-removal blobs carry a CDN `image` URL, canonical blobs nothing; locally displayed pixels live in an evictable file cache (see 'Bag images' below).
+[BeanSearchService](../../src/remote/beansearchservicesource.cpp) combines local
+and keyless Visualizer canonical search. Use [UnifiedBeanSearchModel](../../src/history/unifiedbeansearchmodel.cpp)
+for ranking and [BeanBaseClient](../../src/network/beanbaseclient.cpp) for
+query normalization, request coalescing and response mapping. Ignore results
+from a previous query or selection.
 
-## Historical: the Loffee Labs Bean Base API (removed June 2026)
+[BeanBaseBlob](../../src/network/beanbase_blob.h) owns editable fields, clearing,
+link state and original canonical details. A manual bag can carry details
+without a canonical ID. Changing identity can drop a conflicting canonical
+link. The storage write enforces this across UI and MCP. Preserve historical
+shots and queue applicable uploaded records for repair. A list response that
+omits bean fields cannot establish that remote values are empty.
 
-The notes below describe the loffeelabs API that the integration originally shipped against. **None of this code exists anymore** (`searchBeanBase()`, `testApiKey()`, `parseBeans()`, `classify429()`, the API key setting). Kept only so the design doc's empirical findings stay readable.
+[Canonical search](../../openspec/specs/canonical-bean-search/spec.md) and
+[the older scenario](../../openspec/specs/bean-base-search/spec.md) disagree on
+the search delay. Check the implementation before depending on a duration.
+Reconcile via a separate spec change, considering event-driven search.
 
-- Base `https://loffeelabs.com/api/v2`, auth `Authorization: Bearer <key>` (per-user free keys from loffeelabs.com/developers). Public: `/roasters /origins /varieties /processes` (`{"data":[…]}`).
-- `GET /beans` returned `{"meta":{…,"remainingQuota"},"beans":[…]}` — wrapper key was `beans`, NOT `data`. `id` was a JSON number (stored as an opaque string).
-- **Search matched whole words only** — no prefix matching, no wildcards, no term-AND.
-- **Free tier omitted `image`, `tasting-tag`, `general-tag`, `soldout`, `available`** (supporter-tier-gated per the query-builder source).
-- Quota counted beans returned (2,000/day free). Rate limit 1 req/3 s. Both returned 429.
+## Links and images
 
-## Canonical search (the only path, June 2026)
+[BagLinkController](../../src/network/baglinkcontroller.cpp) coordinates checks
+for manual and catalog links. Follow redirects. A confirmed missing page can
+use an archive snapshot. Preserve an unresolved URL and distinguish a missing
+page from a transient network or archive failure. Clear old URL-specific flags
+when the link changes. For provider-backed lookup or extraction see
+[authorization](../../CLAUDE.md#safety-and-authorization).
 
-`BeanBaseClient::search()` hits Visualizer's **official** `GET /api/canonical_coffee_bags?q=` (keyless, substring + multi-word; documented in `miharekar/visualizer` openapi.yaml, returns `{data:[…],paging:{…}}`). It is debounced 350 ms (latest-wins) with a session cache by normalized query; together they keep usage under the endpoint's rate limit (50 req/min per IP, 200/10 min). `searchFailed` emits only `network`, `parse`, `superseded` or `responseTooLarge` (HTTP 429 → `network`, never an empty "no matches"). Entries carry `visualizerCanonicalId` (UUID) = the identity stored locally and sent on shot PATCH (`shot[canonical_coffee_bag_id]`, accepted for all users) so the same bag id lands in both systems. The search response already includes every descriptive field, so it is a **single call**: each entry carries the descriptive blob + `canonicalRoasterId`, and `fetchCanonicalDetails()` is a local **deferred re-emit** of `canonicalDetails` with no network round-trip (silent when the entry has no descriptive values). MCP tool: `bean_search`, over the bean search service the picker uses. Community shots for a bean are a separate client, `CommunitySettingsClient`, over `GET /api/shots?community=1&full=1` (see the `community-settings-search` OpenSpec change). The old `/canonical/autocomplete_*` HTML endpoints are no longer used (migrate-canonical-search-api).
+Use [BeanImageKey](../../src/core/beanimagekey.h) for photo identity and limits.
+Distinguish a kept image from a replaceable cached download. Check the same
+bag in native and Wasm after replacing or unlinking a photo.
 
-## The entry / blob vocabulary (schema of record)
+## Verification
 
-Entries are QVariantMaps (QML lingua franca; deliberately not a C++ value type). Keys, by producer (the "Bean Base" column documents the removed `searchBeanBase()` shape — no live producer now, but consumers still tolerate these keys if a snapshot from before the removal carries them):
-
-**User-editable working keys (add-bag-detail-editing):** the bag editor (ChangeBeansDialog) and MCP `bag_update` edit the blob's descriptive keys through `BeanBaseBlob::mergeBeanDetails()` (`src/network/beanbase_blob.h`; QML bridge on `BeanBaseClient`). Editable list: `roasterName, roastName, degree, origin, region, farm, producer, variety, elevation, process, harvest, qualityScore, placeOfPurchase, tastingNotes, link` (`farm`/`qualityScore`/`placeOfPurchase` are user-input-only — the canonical DB has no such columns). An empty edit REMOVES the key (absent-not-empty). **A blob without `id` is valid**: a manual bag carrying user-entered details stays unlinked (`isLinked` keys solely off a non-empty `id`). On the first edit of a linked blob, the pre-edit values are snapshotted into a `canonical` sub-object (never touched by later edits) — `revertToCanonical()` restores them and `differsFromCanonical()` drives the editor's "Revert to Bean Base data" affordance. Consumers of flat keys ignore `canonical`; shot snapshots carry it along unchanged.
-
-| Key | canonical (`search()`) | Bean Base (removed `searchBeanBase()`) | enrichment (`canonicalDetails`) |
-|---|---|---|---|
-| `id` (opaque string; **non-empty = linked**) | UUID | integer-as-string | — |
-| `visualizerCanonicalId` | = id | — | — |
-| `source` | "visualizer" | "beanbase" | — |
-| `roasterName`, `roastName` | ✓ | ✓ | — |
-| `degree, origin, region, producer, variety, process, harvest, tastingNotes` | ✓ (remapped from Visualizer columns via `kAttrMap`) | ✓ | ✓ (same values; `canonicalDetails` is a local re-emit) |
-| `elevation` (display string) | ✓ | — | ✓ |
-| `link` (roaster product page) | ✓ (from `url`) | ✓ | — |
-| `minElevationM/maxElevationM` (int), `image, beanType, description, tastingTags, generalTags, soldout, available, roasterRegion, roasterCountry` | — | ✓ | — |
-
-The blob = one entry JSON-compacted. `src/network/beanbase_blob.h` is the C++ definition of "linked" (`isLinked`: parses + non-empty `id`) and of the uploader's canonical id (`canonicalId`); QML mirrors it via `bean.id !== ""` checks. A misspelled key reads as `undefined`/`""` with no diagnostics — check this table before adding readers.
-
-## Bag images (file cache, never in the DB)
-
-The canonical DB has **no image column**, so canonical blobs carry no `image` (only legacy pre-removal blobs do). Bag photos are resolved best-effort by `BeanBaseClient::ensureBagImage()`: the entry's `link` (roaster product page) is fetched once and its `og:image` meta tag (else the first schema.org `Product` `image` in its JSON-LD; `extractProductImage`) downloaded to a **file cache** at `CacheLocation/bagimages/<key>` — key = canonical id for linked bags, `bag-<rowid>` for manual bags with a user-entered URL (add-bag-detail-editing; `bag-` keys skip the canonical URL-recovery fallback) — size-capped (30 MB), oldest-written evicted first, re-resolvable; pixels never enter the database or the blob (writes are atomic: temp file + rename). Blobs linked before `link` was captured recover the URL by re-searching the canonical API by name. `BagLinkController` coordinates recovery and persistence, writing the recovered link only when the inspected blob still matches the current bag row. One attempt per canonical id per session; expected misses are silent (consumers keep their placeholder), local disk faults `qWarning`. Consumers: `BagCard` (`Theme.scaled(44)` thumbnail + beans-icon placeholder) and `BeanBaseDetailsPopup` (large photo) — both fall back to a legacy blob `image` URL; `BeanBaseDetailsRow` still renders only the legacy blob URL and does not use the cache. File writes and eviction run off the main thread. A photo the user adds (**Add photo** in the bag editor: `ImportService` kind `bagPhoto` → bean service `importImage` → `storeBagImageFile`, scaled by `core/photoscaling.h`) is not re-resolvable, so it goes to `AppDataLocation/bagphotos/<key>` instead: never evicted, looked up before the cache, and never replaced by a page photo.
-
-### Pick-time link validation (`validateBagLink`)
-
-The canonical DB's URLs are scrape snapshots that drift — a roaster renames a Shopify handle (old handle 301s to the new one) or removes a product (404). `BeanBaseClient::validateBagLink(canonicalId, productUrl)` checks a bag's stored URL and reports the result. `BagLinkController` owns inspection and persistence: it applies resolved links, dead-link markers, and archive fallbacks only if the bag's stored blob still matches the one inspected.
-
-- **200 (incl. via redirect)** → `bagLinkResolved(id, finalUrl)`. `BagLinkController` normalizes a stale alias to the redirect-resolved canonical URL and stamps the blob `linkChecked: true`. Emitted even when unchanged, so the marker lands without a needless rewrite.
-- **The check runs for EVERY bag holding a URL, linked or not**, keyed by the bag (`bag-<rowid>`
-  when there is no canonical id — the same key the photo cache uses). It used to require
-  `hasCanonical`, so a URL typed by hand was never probed, never marked and never recovered: the
-  bag simply stopped resolving a photo, silently and forever.
-- **confirmed 404/410** → the **Internet Archive is asked before giving up** (`queryArchiveSnapshot` → `https://archive.org/wayback/available`). Two outcomes: a capture → `bagLinkArchived(id, snapshotUrl)`, which `BagLinkController` adopts as `link` (stamping `linkChecked`, clearing `linkDead`) and follows with a forced `refreshBagImage` — the pick-time photo attempt already failed against the dead URL and stamped the once-per-session guard, so an `ensure` would no-op until the next launch; anything else, a confirmed no-capture or an archive **fault**, → `bagLinkDead(id)`, since the 404 is the proof and a dead bag asks the archive again when it is next used. `parseArchiveSnapshot` grants "answered" only when the reply carries the API's own `archived_snapshots` envelope, and treats an `available` capture whose URL it cannot parse as a fault.
-- **transient error** (timeout/DNS/5xx) → neither signal, so a later session retries.
-
-**"No usable URL"** is `BeanBaseBlob::linkIsUsable`. The bag editor and `bag` action=extract_details call it; the `/beans` page restates it in JavaScript because it runs in the browser, which is the one copy to keep in step. It says: a URL is usable unless it is absent or the blob's `linkDead` describes that same URL. It decides two things that must never disagree — whether Get info reads a page, and whether the product-page search is offered instead. As separate `isEmpty()` tests, a bag holding a DEAD URL satisfied both "extract from it" and "do not search", so the user was offered the action that could not succeed and had no route to the one that could.
-
-**When a bag has no usable URL at all**, the last rung asks the SELECTED AI provider to find the roaster's product page — a real web SEARCH (`AIProvider::searchWeb`: Anthropic `web_search_20250305`, OpenAI Responses `web_search`, Gemini `google_search` grounding), never the fetch-a-named-URL tool `analyzeUrl` uses, which asked to FIND a page answers from memory. The result is probed and then OFFERED with its host visible; only the user's accept stores it. Once per bag AUTOMATICALLY, marked by `aiPageSearched` in the blob — a press of the Get info action always searches, because that marker caps unattended spending and refusing a user who asked is not what it protects — its own key, because `linkDead` means "the stored URL died" and such a bag is precisely the one the search must still run for. The marker patches the STORED blob (`CoffeeBagStorage::requestMarkAiPageSearched`), never the editor's working copy, so a search completing cannot persist unsaved edits.
-
-Extraction reaches the archive **on its own**, not only through the link check: `fetchPageText` answers a 404/410 by asking `fetchArchiveAvailability` (the lookup without `queryArchiveSnapshot`'s per-bag one-shot, which is right for an unattended check and wrong for a button the user pressed twice) and re-fetching the snapshot's `id_` form. It matters because a URL that never passed the link check — restored with the Bean Base data, typed, or accepted from the AI — otherwise had no route to the archive at all. A 403/429 (the site refusing this device, `PageFetchFailure::isBlockedStatus`) asks too, before the provider's own fetch: the page exists, a capture needs no AI provider, and with no capture the `blocked` hand-off runs as before. The photo lookup does the same through `queryArchiveSnapshot` (once per bag and URL), reading the image from the capture. Each 403/429 logs one `[BeanBase]` WARN classifying the refusal (`blockedReplyDetails`): server, Cloudflare headers, whether the body is a bot-check page, `Retry-After`, HTTP/2 and the transport medium. A Cloudflare challenge scores the device's address or connection, which a rate limit does not, so this is what a user log needs to tell the two apart. A timeout or 5xx never asks: it says the network is unhappy, and answering it from a capture would hide a broken connection. The retry cannot recurse, and a snapshot URL asks nothing. A 404/410 whose lookup still faults after its retries fails with `archiveUnavailable`, which the dialog words as "try again later".
-
-The marks that describe a link's state belong to ONE url. `BeanBaseBlob::setBlobLink` drops `linkChecked`/`linkDead` whenever `link` changes, and `blobWithLinkState` writes a link together with the marks for the verdict writers that are SETTING them (resolved, archived, dead) — between them they are every path that writes `link`, and both refuse a corrupt blob. QML callers must pass the blob AS STORED: a failed `JSON.parse` yields `{}`, which is valid JSON and would sail past that guard, replacing the row with an empty object. the `m_linkValidated` and `m_archiveAttempted` guards are keyed on (bag, url), not bag. Both follow from the same defect: `link` is an editable key and the two marks are not, so **Revert to Bean Base data** restored the canonical URL over marks that survived it — leaving a bag holding a URL nothing would ever probe, and (when `linkDead` also survived) a blob claiming both to have a link and that its link is dead.
-
-**A dead URL is KEPT, marked rather than deleted**, and the mark follows the 404 rather than the
-archive's opinion. The archive is asked one question — can this be upgraded to a capture — and only
-a capture changes anything; an empty envelope, a 429 and a timeout all mean "no replacement yet".
-That is not a preference but a constraint: archive.org cuts its own lookup off after 5 s and then
-answers with an empty `archived_snapshots` envelope at HTTP 200, carrying an `error` member that
-`parseArchiveSnapshot` reads as a fault. Every lookup sends `timeout=20` to raise that, and a fault
-other than a 429 is asked twice more at once. Deciding "dead" on a timed-out answer let a degraded service settle a
-bag's fate.
-
-Because the URL survives, it is also the retry source: a bag marked dead asks the archive again
-when it is next USED (the active bag), not when its card is drawn — a retryable link has no
-persisted marker to settle it the way `linkChecked` settles the check, so a retry per card would
-query the archive for every dead bag on every inventory draw. This is what lets a MANUAL bag
-recover, which it never could while the retry read `canonical.link`.
-
-Consumers therefore ask whether a link is USABLE (`BeanBaseBlob::linkIsUsable`), not whether the key
-is present — a dead link drives no photo fetch and is not offered to "Get info from page", while the
-details popup still shows it, marked as no longer resolving.
-
-`link` therefore means **"the most recent URL known to work"**, which may be a `web.archive.org` snapshot; no second blob key was added. Snapshots are fetched in their **`id_` form** (`archiveRawForm`), which serves the original page bytes — no archive toolbar, no rewritten asset URLs — so `og:image` already names the roaster's own CDN file, which routinely outlives the product page. The archive's own copy of the asset (`im_`) is the fallback when the original is gone. Recovery is **terminal**: `validateBagLink` returns early on an archive URL, and a bag already stamped `linkDead` recovers once from the URL its pristine `canonical` snapshot still holds.
-
-`BagCard` asks `BagLinkController` to inspect its bag; the controller skips completed `linkChecked` entries and coordinates recovery, validation, archive lookup, and writes. Its request-correlated completion reports row-read failures; transient or failed Bean Base producer outcomes do not become a dead-link verdict. A stale blob compare-and-swap triggers a reread and only reapplies while the inspected link question is still current. The persisted `linkChecked` marker prevents repeated checks after a completed result, and the image cache remains independent so previewing a result cannot suppress validation. `BeanBaseClient` also has a per-session `m_linkValidated` guard. `linkChecked`/`linkDead`/`aiPageSearched` are bag markers: kept in `coffee_bags.beanbase_markers` and merged into the blob on read, never in a `bean_values` row, so a verdict creates no values row and no shot carries one. `BeanBaseClient` retains canonical URL lookup, validation/archive networking, image caching, and canonical blob helpers; `BagLinkController` owns bag-row inspection and compare-and-swap persistence.
-
-## UI rules
-
-- **Result rows carry their link state** (add-beanbase-archive-link-fallback): live, **Archived page**, or **No page**. Each result's URL is probed once per session (HEAD, GET on a 405; a 404/410 escalates to one availability query), at most four in flight, and results are ordered WITHIN their existing tier by that state — live first, archived next, no usable link last. An unresolved probe orders as live, so rows appear at once and only ever sink. Near-duplicate canonical entries for one coffee are common and often differ in nothing else, which is what this makes visible.
-- Search bar (`BeanBaseSearchBar.qml`) is always visible — search is keyless since the canonical switch. Label is the verbatim branding "Search Loffee Labs Bean Base" (untranslated).
-- **Lock-follows-data is retired** (add-bag-detail-editing): no surface locks bean fields anymore. BeanInfoPage has had no editable bean text fields since the bag-inventory switch (edits go through the dialog), and the bag editor (ChangeBeansDialog) keeps identity, roast level, and the whole Bean details section editable while linked — the canonical link is a badge, not a lock (matching Visualizer's own bag editor). **Editing the DETAILS never breaks the link; editing the IDENTITY does**: a canonical record is a roaster's product and visualizer.coffee rewrites a shot's bean fields from it, so a bag that no longer calls itself what the record calls it is stored unlinked, keeping every descriptive field. That is the one thing the "badge, not a lock" rule does not cover, and this file previously said the opposite. A non-combo canonical degree ("Light To Medium-light") shows as the roast-level combo's displayText until the user picks a level.
-- The link is always correctable: Unlink works without a key; typing while linked re-enters search; edit mode re-points the *shot* (`requestUpdateShotMetadata` carries `beanBaseJson`; the shot links the values row "Finding a bag for a bean" returns, its own bag first).
-- **"Get info from page"** (add-bag-detail-editing, hardened by add-recipe-wizard-tea): with a configured AI provider, the bag editor offers Visualizer-style extraction in **two stages**. With no usable URL the same action reads **"Find page & get info"** and runs the product-page search first, chaining into the extraction the moment the user accepts the page rather than asking for a second press; it is hidden only when no provider is configured, or the bag has no URL and the provider cannot search. Stage 1: `BeanBaseClient::fetchPageText()` (HTML→squished text, **48k cap** — the old 20k truncated menu-heavy Shopify pages from the wrong end) → `AIManager::extractCoffeeBagDetails(token, text, kind)` (dedicated `bagDetailsExtracted/-Failed` signals — never `recommendationReceived`, which the advisor consumes) → **fills empty fields and corrects Bean-Base-sourced ones**. The blob decides which is which, with no new state: a flat value equal to its `canonical` counterpart came from Bean Base and the roaster's page may correct it; one that differs was typed by the user and is never overwritten; a manual bag (no `canonical`) is wholly the user's. `captureCanonicalIfNeeded` runs first, so a linked blob that has never been edited gets its snapshot before anything is corrected and **Revert to Bean Base data** still undoes a correction. Corrections are reported to the user field-by-field, old value → new. The rule is `BeanBaseBlob::applyExtraction` and every surface shares it — the bag editor, `/api/beans/extract` (which takes the page's blob and live field values and returns what may be written, so the web editor carries no copy of the rule), and the MCP tool. The `roastLevel` → `degree` alias lives inside it too. Stage 2 (on `emptyPage` — the JS-rendered-SPA signature, e.g. fortnumandmason.com — or `blocked`, an HTTP 403/429 bot or rate block; the rule is `core/pagefetchfailure.h`): `AIManager::extractCoffeeBagDetailsFromUrl()` has the PROVIDER fetch the URL itself via its server-side web-fetch tool (`AIProvider::supportsUrlAnalysis`/`analyzeUrl`; Anthropic `web_fetch_20250910` with max_uses 2 + 20k max_content_tokens, OpenAI via the **Responses API** `web_search` tool at reasoning effort low — chat/completions has no general web tool, and "low" is the lowest effort gpt-6.2-sol accepts, Gemini `url_context`; Ollama/OpenRouter emit `urlFetchUnsupported` and the stage-1 error shows). Stage 2's JSON adds `imageUrl` (the main product photo — SPA pages have no og:image), consumed by `BeanBaseClient::cacheBagImageFromUrl()` exactly like an og:image hit (create mode stashes it until the row id exists). Caveat: Anthropic's server fetch does not execute JS either — SPA success depends on the shop serving prerendered content to crawlers. The `kind` selects the extraction vocabulary: coffee (origin…roastLevel) or **tea** (teaType/garden/cultivar/flush/tastingNotes + structured brewing numbers: `brewTempC` normalized to Celsius, `leafGramsPer100Ml` normalized from per-cup dosing, `steepTime` display string) — the tea keys are in `BeanBaseBlob::editableKeys()` and seed the recipe wizard (see RECIPES.md). Manual bags with a URL also resolve their photo (see Bag images).
-- **Tea bags** (add-recipe-wizard-tea): `coffee_bags.kind` ("coffee" default / "tea", migration 28, stamped at creation via BeanInfoPage's Add Coffee / Add Tea buttons, never edited — a mis-created zero-shot bag is deleted and recreated). Tea mode in ChangeBeansDialog is subtraction: Brand/Tea labels, roast level + grind/rpm + ALL canonical-link affordances hidden (the canonical DB is coffee-only; tea searches return coffees with tea-flavored tasting notes — verified live), tea detail fields shown. A search with kind `"tea"` (`NativeBeanSearchServiceSource`) suppresses the canonical lane and filters inventory/history lanes to known tea bags (`queryHistoryStatic`'s kind EXISTS clause). Visualizer shot upload/bag sync is unchanged for tea.
-- Details surfaces: `BeanBaseDetailsRow`/`BeanBaseDetailsPopup` on BeanInfoPage (live DYE state), PostShotReviewPage (per-shot snapshot). Zero footprint when the blob is empty. The Change Beans search list also puts an **info button** on each canonical-sourced result row (Tier `beanbase`/`beanbase+history`) — it opens one shared `BeanBaseDetailsPopup` re-pointed at that row's blob, showing all attributes plus the extracted product photo, so the canonical DB's same-name near-duplicates can be inspected (and the presence/absence of a photo checked) before picking. The result delegate lifts its `RowLayout` above the row-selection overlay (`z: 1`) so the button gets its own taps while the non-interactive text/chip fall through to select the row.
-- PostShotReviewPage also hosts the full search/link/unlink flow: a pick re-points the SHOT via the page's autosave (undoable); the sticky DYE link follows only for the MOST RECENT shot (gate on `lastSavedShotId`, which is seeded from MAX(id) at startup so the rule holds across restarts) — historic edits never touch the bean dialog or brew settings. The sticky sync runs only after the DB write is confirmed.
-
-## Visualizer linkage (shot PATCH + CM bag sync + edit-push shipped)
-
-From the open-source `miharekar/visualizer` repo: `canonical_coffee_bags.id` is a Visualizer UUID; the Bean Base integer lives in `loffee_labs_id` — **no API resolves one to the other today**, so canonical linkage needs a small upstream addition. Bag CRUD is at `/api/coffee_bags` (writes premium-gated); shot PATCH accepts `shot[canonical_coffee_bag_id]` (all users) and `shot[coffee_bag_id]` (coffee management enabled, auto-fills bean fields server-side).
-
-**A canonical id is an IDENTITY claim, not a details pointer — the invariant is enforced at the storage write**. `canonical_coffee_bags` rows are a ROASTER'S PRODUCT, and `Shot#refresh_coffee_bag_fields` (`app/models/shot.rb:64-75`) fires on `canonical_coffee_bag_id_changed?` and, **for a shot with no `coffee_bag`**, overwrites `bean_brand` = `canonical_roaster.name`, `bean_type` = `canonical_coffee_bag.name`. So a bag linked to a **borrowed** record — the same coffee scraped from another roaster, the only match when the user's own roaster is not in the database — renamed every shot it ever pulled on visualizer.coffee, per bean, while the app kept showing the right name. Reproduced end to end against a live account; the roaster is not in the canonical DB at all (`q=Stavanger` → 0 rows) and the endpoints are read-only, so for such a bag the only correct state is unlinked.
-
-- **The rule**: `CoffeeBagStorage::dropConflictedCanonicalLink()` in `insertBagStatic` and `updateBagFieldsStatic`, so the bag editor, MCP `bag_update` and the web `/beans` editor all inherit it — each could otherwise produce the mismatch in ONE save (pick a near-match, type your own roaster over the prefill, save; or rename a linked bag later). The predicate is `BeanBaseBlob::canonicalIdentityConflicts()`, comparing the blob's **pristine** names (the `canonical` snapshot where present — `roasterName`/`roastName` are user-editable working keys) against the bag's; an empty name on either side is not a conflict. The link keys go (`BeanBaseBlob::stripCanonicalLink`), every descriptive field and the `link` URL stay as the user's own.
-- **Shots keep the values they recorded**, so an unlink rewrites no local shot; it only queues the bag's uploaded shots for the repair sweep below.
-- **Migration 38** applies the same predicate to stored bags (one pass, entered from 36 or 37). Detection is offline and conservative: it can only prove a conflict while the blob still carries the record's own names.
-- **The repair sweep is a QUEUE, not a scan.** Shots are flagged at the unlink (`shots.bean_repair_pending`, `CoffeeBagStorage::markShotsForBeanRepairStatic`, uploaded shots only); `MainController::processVisualizerBeanRepair` drains it at startup and on `bagsChanged`, `VisualizerUploader::repairShotBeans` **reads each shot** (`GET /api/shots/<id>`) and PATCHes only on a real difference, sending `canonical_coffee_bag_id: null` — the one place we null it. `beanRepairSettled(shotId)` clears the flag; nothing else does, so a failure simply stays queued. A shot with no local bean names is dropped before the read — sending those would blank the server's, which is the destructive direction of the same "an empty name proves nothing" rule the storage predicate states. There is **no dry-run mode** — the pass exists to repair the shots, and a switch that turns it into a logger is a way to ship users a fix that does nothing. The diff is logged per shot before the PATCH, which is what a submitted log needs; a pass that ends with anything still queued says so, and that only ever means a real failure. **One request per 4 s**, and the pacing counts REQUESTS, not shots — a repaired shot sends a GET and a PATCH, which used to go back to back at ~2/s under a comment claiming 1/s. The interval comes from the server's published limits, which are worth knowing before touching this: `Api::BaseController` declares **50/min per IP**, **200/10 min per IP** and **200/10 min per user**, and shot upload shares that budget, so an unpaced repair pass at boot can 429 a user's actual espresso uploads for the rest of the window. The reads pass `?essentials=1` so they don't drag each shot's chart data along. A 429 or 401 abandons the pass, and so does a 403 on the READ — `show` runs no `authorize!` (that before_action is `only: %i[update destroy]`), so a 403 there can only come from something in front of the app and is account-wide. On the WRITE, 403 and 404 are per-shot verdicts (`authorize! @shot` / `find_by`) and settle just that shot; leaving them queued re-sends the same refusal every boot.
-  - **Why not a library scan:** the first version compared the paged shot list against the local rows. `Api::ShotsController#index` renders `{clock, id, updated_at}` and nothing else, so `bean_brand`/`bean_type` are **absent** — the scan read the missing keys back as empty strings, took that for "disagrees", and queued all 349 shots on a live account, then hit HTTP 429 on every request at ~6/s. (`Shot::LIST_ATTRIBUTES` does list both and is easy to mistake for this endpoint's field set; it belongs to `Shot.for_list`, for the HTML views.) Never source a shot's bean identity from the list.
-  - **Coffee Management shots were never renamed, and the pass leaves them alone.** The canonical assignment is the `elsif` (`shot.rb:64-75`): with a `coffee_bag` present the first branch always wins, so `bean_brand`/`bean_type` have always come from `coffee_bag.roaster.name` / `coffee_bag.name`. Such a shot is found `AlreadyCorrect` and never PATCHed. If one ever is — the server bag and the local bag having drifted — the PATCH returns **200 with the bag's names in its own response body**, so the write is read back and a mismatch logged rather than counted as a repair. Measured live, not reasoned: status alone cannot tell you a write took.
-  - **What a borrowed link costs a CM user, on the deployed server, is nothing beyond the stale id itself.** `CoffeeBag` upstream has `belongs_to :canonical_coffee_bag` and an `after_save_commit :refresh_shot_values_later` (itself guarded on `name`/`roast_date`/`roast_level`/`roaster_id` actually changing), and **no** descriptive inheritance — `inherit_descriptive_fields_from_canonical` and `CANONICAL_INHERITED_ATTRIBUTES` exist only on the in-flight branch `fix/coffee-bag-inherit-canonical-descriptive-fields`, not on `main`. An earlier version of this section described that fork behaviour as production. If that work lands upstream, a borrowed link will additionally copy the record's descriptive fields into the bag's own **blank** ones, once, on link change (never `name` — that is bag-owned). The local unlink does not clear the link on the server bag either way, deliberately: `VisualizerSync::bagPushBody` never sends `canonical_coffee_bag_id` as null.
-
-**Read the SERVER source at `upstream/main`, not at the local clone's checked-out `HEAD`.** `~/Development/GitHub/visualizer` is a fork whose `main` tracks `miharekar/visualizer` exactly — but the working tree sits on whatever contribution branch is in flight (as of August 2026, `fix/coffee-bag-inherit-canonical-descriptive-fields`, June 12), so the checkout is neither current nor deployed. Every line number in this file and in `src/` is `upstream/main`'s. Reading the working tree instead is how `shot.rb:64-75` got "corrected" to the fork's `52-63`, and how fork-only model code got documented as deployed behaviour. `git show upstream/main:<path>` costs nothing and cannot be stale in this way.
-
-- **The export gate stays** in the metadata PATCH and `linkShotCanonical` as the backstop for shot snapshots, which are historical records and are not rewritten. The bag-level canonical fields (`VisualizerSync::bagPushBody`, `buildBagEnrichBody`) are unguarded on purpose — the callback's `coffee_bag` branch takes the user's own bag roaster.
-
-**Bag edit-push:** a bag edit that changes a Visualizer-stored field (`CoffeeBagStorage::touchesVisualizerFields` → `bagVisualizerFieldsChanged` → `updateBagOnVisualizer`) PATCHes only the fields changed since Visualizer was last seen — see "Two-way sync" and "Bag edits reach Visualizer without a shot upload" in `VISUALIZER.md`, which own the rules. Failure handling is park-first: `coffee_bags.visualizer_sync_pending` is set before any network I/O and cleared only by an outcome; 403 → NoCoffeeManagement; 404 → cleared, the next upload recreates; 422 → cleared + `bagPushRejected` toast, local values kept. The upload-time `buildBagEnrichBody` path stays fill-blanks-only.
-
-## Testing
-
-`tests/tst_beanbaseclient.cpp` runs against a canned-response local HTTP server (`FakeBeanBaseServer`): canonical debounce coalescing, cache hits, `/api/canonical_coffee_bags` JSON parsing (`parseCanonicalCoffeeBags`), single-call enrichment (re-emit from the entry, zero requests), and the `bean_search` gather bridge (grace window + superseded). Gotcha: **no raw string literals in moc'd test files** — moc miscounts braces inside `R"(...)"` and silently drops subsequent classes (vtable link error).
-
-**Live roaster check.** `liveRoasterPageYieldsPhotoAndText` in `tests/tst_beanbaseclient.cpp` fetches one real
-product page per roaster and fails for any where the app finds no photo or no readable text. It is skipped unless
-`DECENZA_LIVE_ROASTERS` is set, so it never runs in the normal suite. Run it now and then, and after changing
-`extractProductImage`, `extractPageText` or a download limit.
-
-## Coffee bag model (bean-bag-inventory)
-
-Bags replaced bean presets entirely — one concept, no live-state divergence. Key invariants:
-
-- **The active bag supplies bean state.** Selecting a bag copies its bean identity and available dose/yield defaults; bean-identity and dose setters write through to the bag row. Equipment and grind are independent of bags: select equipment explicitly, or use a recipe with its own grind. `setActiveBagKeepFields()` selects without applying fields when the caller supplies them separately.
-- **Storage**: `coffee_bags` table in the shot history DB (migration 19, `shothistorystorage.cpp`); CRUD via `src/history/coffeebagstorage.{h,cpp}` (async + `withTempDb()` statics). A shot records its bean as `shots.bean_values_id`, a `bean_values` row of its bag (migration 56; read through `src/history/bagjoin.h`).
-- **Transfer**: `importDatabaseStatic` migrates bags and their `bean_values` rows, remapping `shots.bean_values_id`; `dye/activeBagId` is excluded from settings export (device-local row id).
-- **Freeze lifecycle**: `frozenDate`/`defrostDate` on the bag describe the CURRENT portion only; the values rows shots link are the permanent thermal history. "Thaw" on the bag card opens a calendar and writes `defrostDate` via `requestUpdateBag`.
-- **Search**: `UnifiedBeanSearchModel` (`src/history/unifiedbeansearchmodel.{h,cpp}`) holds the static merge and ranking rules, run by `NativeBeanSearchServiceSource`: inventory (Tier 0) + canonical search + shot history become the Change Beans dialog's ranked list; a history/canonical result matching an inventory bag is absorbed into its Tier 0 row.
-- **canonicalRoasterId** rides along on each canonical search entry (mapped from the API's `canonical_roaster_id` by `parseCanonicalCoffeeBags`) and is persisted in the beanBaseData blob for future Visualizer Coffee Management roaster linking.
-- **MCP**: the `bag` tool (list/select/create/update/delete); `shot` action=get carries the bean values the shot recorded.
-- Visualizer Coffee Management sync (CM detection, bag CRUD at upload time) is specced in `openspec/changes/bean-bag-inventory/specs/visualizer-coffee-management/spec.md` but blocked on a live-API verification spike.
+Check [bag persistence](../../tests/tst_coffeebags.cpp),
+[search](../../tests/tst_beansearchservice.cpp), [link recovery](../../tests/tst_baglinkcontroller.cpp)
+and [page parsing](../../tests/tst_beanbaseclient.cpp). The live roaster check is
+opt-in. A normal suite run gives no evidence about today’s external pages.

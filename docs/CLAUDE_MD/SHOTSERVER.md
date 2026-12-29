@@ -75,13 +75,10 @@ as soon as a request's headers are complete, before any body is buffered, and re
 a `Host` that is not this machine (DNS rebinding: only IP literals, localhost, single labels,
 exactly the machine's hostname and LAN/mDNS/Tailscale suffixes pass); an `Origin` naming
 another host; and on `/api` or `/mcp` paths any `Sec-Fetch-Site` other than `same-origin` or
-`none`. The `Origin` check is the defence for writes, and browsers send it over plain HTTP too,
-so **every route with a side effect takes POST**; the `Sec-Fetch-*` headers reach only https,
-the tsnet funnel and localhost (Fetch Standard, "append the Fetch metadata headers"), so on the
-default `http://<ip>` page a GET from an `<img>` on another site is indistinguishable from curl.
+`none`. Use POST for state changes. Missing browser metadata alone does not establish a trusted caller.
 A top-level navigation to a page from another site still opens; HTML responses carry
 `frame-ancestors 'self'`, so no other site can frame a page and click through it. Non-browser
-clients (curl, Home Assistant, MCP clients) send none of these headers and pass. No ShotServer
+clients can omit these headers. Sign-in checks still apply independently. No ShotServer
 response carries `Access-Control-Allow-Origin` (`/mcp` keeps its own CORS handling behind its
 access token, `mcpserver.cpp`), so a page on another site cannot read the server's JSON. The web
 pages only ever fetch their own origin. `tests/tst_webrequestguard.cpp` holds the cases.

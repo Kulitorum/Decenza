@@ -16,11 +16,7 @@
 class DE1Device;
 class DE1Transport;
 
-// State machine (see docs/plans/2026-04-20-firmware-update-design.md §5):
-//   Idle → Checking (checkForUpdate) → Idle (with updateAvailable=true/false)
-//   Idle/Ready → Downloading (startUpdate; skipped if cache already valid)
-//   Ready → Erasing → Uploading → Verifying → Succeeded
-//   any → Failed on disconnect / timeout / verify error
+// Transfer and recovery guidance in docs/CLAUDE_MD/FIRMWARE_UPDATE.md.
 
 class FirmwareUpdater : public QObject {
     Q_OBJECT
@@ -33,7 +29,6 @@ class FirmwareUpdater : public QObject {
     Q_PROPERTY(bool isReflash READ isReflash NOTIFY availabilityChanged)
     Q_PROPERTY(bool canInstall READ canInstall NOTIFY availabilityChanged)
     Q_PROPERTY(bool unsupportedMachine READ unsupportedMachine NOTIFY availabilityChanged)
-    // Under the simulator only the flash itself is blocked.
     Q_PROPERTY(bool isSimulated READ isSimulated NOTIFY isSimulatedChanged)
     // Root QML suppresses the sleep countdown and screensaver while true,
     // for the ~15-minute flash.
@@ -77,7 +72,7 @@ public:
     // Dependency injection / test hooks --------------------------------
 
     // Installed version (typically MMR 0x800010); defaults to the device's
-    // build, including in simulation. Also re-read to race-guard before erase.
+    // build, including in simulation. Refreshed before erase.
     void setInstalledVersionProvider(std::function<uint32_t()> fn);
 
     // Unset allows. Typical wiring allows only Sleep/Idle/Heating/Ready.
@@ -112,7 +107,7 @@ public:
     QString availableVersionLabel() const { return m_availableVersionLabel; }
     QString availableChannelLabel() const { return m_availableChannelLabel; }
     QString availableReleaseNotes() const { return m_availableReleaseNotes; }
-    int installedVersion() const;  // logs [firmware] getter call so we can verify QML reads it
+    int installedVersion() const;
     // Acknowledged packets, 0..1; preparation and verify are not a share of it.
     double progress() const { return m_progress; }
     // -1 until ACKs establish a rate, and outside Uploading.

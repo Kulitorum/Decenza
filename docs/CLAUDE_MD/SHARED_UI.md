@@ -45,9 +45,9 @@ Use `EquipmentService` as a concrete example:
 4. For destinations and browser history, follow the single navigation procedure in
    [QML_NAVIGATION.md](QML_NAVIGATION.md).
 5. Add each new shared QML file to the native `CMakeLists.txt` and Wasm
-   `src/webclient/CMakeLists.txt` source sets. Update the complete QML inventory in
-   `openspec/changes/archive/2026-10-27-replace-web-interface-with-wasm/design.md`
-   (checked by `tst_qmlinventory`). Dynamic Loaders and literal resource URLs need
+   `src/webclient/CMakeLists.txt` source sets. Update
+   [the application inventory](../../openspec/changes/archive/2026-10-27-replace-web-interface-with-wasm/design.md#complete-application-qml-inventory-2026-10-22)
+   (checked by [tst_qmlinventory](../../tools/webclient/check_qml_inventory.py)). Dynamic Loaders and literal resource URLs need
    the same dependency check as directly instantiated types.
 
 Actual platform boundaries use an existing boundary service, for example
@@ -72,12 +72,9 @@ finish. A cached property refresh is not a new measurement.
 
 ## Verify the shared change
 
-Use [the build setup guide](../../tools/webclient/README.md) and follow the
-repository's Qt Creator permission/build/test rules in `CLAUDE.md`.
-Run relevant service tests and the QML inventory/resource-closure checks through
-Qt Creator. Then inspect the affected native screen and the host-served browser
-screen at `/` (alias `/wasm/`), including the changed action and failure/draft path.
-A source-inclusion or green lint result alone is not runtime parity evidence.
+See [build setup](../../tools/webclient/README.md) and [validation](../../CONTRIBUTING.md#validation).
+Run relevant service tests and the QML inventory and resource-closure checks.
+For manual checks use the host-served client at `/` (alias `/wasm/`). Exercise the changed action and failure or draft path. Check both surfaces when investigating parity. A green lint result alone cannot establish runtime parity.
 
 The client is shipped with its host and may connect only to the matching package
 and host epoch. After a restart or rebuild, reload the served entry document rather

@@ -6,7 +6,7 @@ Decenza supports home automation integration via MQTT and REST API. This allows 
 - Wake/sleep the machine remotely (e.g., turn on when your alarm goes off)
 - Integrate with Home Assistant, Node-RED, and other platforms
 
-**Security Note:** The REST API is for home-automation clients, scripts and the app's own web pages. Every endpoint with a side effect takes POST, a page served from another site is refused (HTTP 403) when it posts to an `/api` endpoint from the user's browser, no endpoint allows cross-origin reads, and the pages cannot be framed by another site. Reach the server by IP address, a `.local`/`.lan` name, the machine's hostname or a Tailscale name; a public domain pointed at it is refused. Remote control is limited to wake/sleep only. Physical operations (espresso, steam, hot water, flush) cannot be triggered remotely - you must be at the machine with a portafilter/cup.
+For browser origin and host restrictions see [ShotServer](CLAUDE_MD/SHOTSERVER.md#cross-site-requests).
 
 ---
 
@@ -14,8 +14,8 @@ Decenza supports home automation integration via MQTT and REST API. This allows 
 
 ### Option 1: REST API (simplest)
 
-1. Enable **Remote Access** in Settings → Shot History tab
-2. Note the URL shown (e.g., `http://192.168.1.100:8888`)
+1. In Settings → Connections → Network, enable the network service.
+2. Use the displayed HTTPS address. Sign in when security is enabled.
 3. Access endpoints:
    - `GET /api/state` - Machine state
    - `GET /api/telemetry` - All sensor data
@@ -23,27 +23,26 @@ Decenza supports home automation integration via MQTT and REST API. This allows 
 
 ### Option 2: MQTT (for home automation)
 
-1. Go to Settings → Home Automation tab
-2. Enable MQTT and configure your broker (or tap "Scan" to find it)
-3. If using Home Assistant, enable "Home Assistant Discovery" for automatic setup
-4. The machine will appear as a device with sensors and a power switch
+1. Go to Settings → MQTT
+2. Enable MQTT and enter the broker host and port.
+3. For Home Assistant, enable **Auto-Discovery** before connecting to the broker.
 
 ---
 
 ## REST API Reference
 
-The REST API is served by the same HTTP server used for shot history (port 8888 by default). Enable it in Settings → Shot History → Remote Access.
+Use the [REST connection settings](#option-1-rest-api-simplest) above.
 
 ### GET /api/state
 
-Returns current machine state.
+For brew readiness, check `connected` and `phase == "Ready"`.
 
 **Response:**
 ```json
 {
   "connected": true,
   "state": "Idle",
-  "substate": "ready",
+  "substate": "Ready",
   "phase": "Ready",
   "isFlowing": false,
   "isHeating": false,
@@ -54,17 +53,17 @@ Returns current machine state.
 **Fields:**
 | Field | Type | Description |
 |-------|------|-------------|
-| `connected` | boolean | Whether app is connected to DE1 via BLE |
+| `connected` | boolean | Connection to the DE1 |
 | `state` | string | DE1 state: Sleep, Idle, Espresso, Steam, HotWater, Flush, etc. |
-| `substate` | string | DE1 substate: ready, heating, preinfusion, pouring, ending, etc. |
+| `substate` | string | Case-sensitive DE1 substate, such as `Ready` or `Pouring` |
 | `phase` | string | App phase: Disconnected, Sleep, Idle, Heating, Ready, Preinfusion, Pouring, etc. |
-| `isFlowing` | boolean | True during espresso/steam/hot water/flush operations |
+| `isFlowing` | boolean | Active flow phase, including cleaning and descaling |
 | `isHeating` | boolean | True while machine is heating up |
-| `isReady` | boolean | True when machine is ready to brew |
+| `isReady` | boolean | [True in Ready, Idle, Sleep and Heating](../src/machine/machinestate.cpp) |
 
 ### GET /api/telemetry
 
-Returns all current sensor readings.
+See [sessionTelemetrySnapshot](../src/network/shotserver_session.cpp) for the full response. Fields depend on the connected services.
 
 **Response:**
 ```json
@@ -82,9 +81,8 @@ Returns all current sensor readings.
   "shotTime": 0.0,
   "targetWeight": 36.0,
   "state": "Idle",
-  "substate": "ready",
+  "substate": "Ready",
   "phase": "Ready",
-  "firmwareVersion": "1.2.3",
   "timestamp": "2024-01-19T10:30:00Z"
 }
 ```
@@ -92,7 +90,7 @@ Returns all current sensor readings.
 **Fields:**
 | Field | Type | Unit | Description |
 |-------|------|------|-------------|
-| `connected` | boolean | - | BLE connection status |
+| `connected` | boolean | - | DE1 connection status |
 | `pressure` | number | bar | Current pressure at puck |
 | `flow` | number | ml/s | Current flow rate |
 | `temperature` | number | °C | Group head temperature |
@@ -107,7 +105,7 @@ Returns all current sensor readings.
 | `state` | string | - | DE1 state |
 | `substate` | string | - | DE1 substate |
 | `phase` | string | - | App phase |
-| `firmwareVersion` | string | - | DE1 firmware version |
+| `firmwareVersion` | string | - | DE1 version information, which can span multiple lines |
 | `timestamp` | string | ISO 8601 | Server timestamp |
 
 ### POST /api/command
@@ -127,7 +125,7 @@ Execute a command. Only wake/sleep commands are supported.
 | `wake` | Wake machine from sleep → idle |
 | `sleep` | Put machine to sleep |
 
-**Response (success):**
+A successful response acknowledges the request. Check [machine state](#get-apistate) for the result.
 ```json
 {
   "success": true,
@@ -151,9 +149,9 @@ The server also provides these existing endpoints:
 | `GET /api/power/status` | Power state: `connected`, `awake`, `state`, `substate`, `phase`, and `temperature` / `averageWarmupSec` when known. Also served over Remote Web Access, for Pocket's widgets |
 | `POST /api/power/wake` | Wake machine (legacy; GET answers 405) |
 | `POST /api/power/sleep` | Sleep machine (legacy; GET answers 405) |
-| `GET /api/shots` | List all shots |
+| `GET /api/shots` | Return up to the 1,000 most recent shots |
 | `GET /api/shot/{id}` | Get shot details |
-| `GET /` | Web interface for shot history |
+| `GET /` | [Wasm application](CLAUDE_MD/SHOTSERVER.md#browser-entry-points) |
 
 ---
 
@@ -163,23 +161,23 @@ The server also provides these existing endpoints:
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| Broker Host | (empty) | MQTT broker hostname or IP. Use "Scan" to discover via mDNS. |
+| Broker Host | (empty) | MQTT broker hostname or IP address |
 | Port | 1883 | MQTT broker port (1883 standard, 8883 for TLS) |
 | Username | (empty) | Optional authentication username |
 | Password | (empty) | Optional authentication password |
-| Client ID | auto | Unique client identifier (auto-generated if empty) |
+| Client ID | auto | Generated on setup. Use a unique, nonempty value when editing. |
 | Base Topic | decenza | Root topic for all messages |
 
 ### Published Topics
 
-All topics are prefixed with the base topic (default: `decenza/`).
+Common telemetry topics are shown below, relative to the base topic. See [MqttClient](../src/network/mqttclient.cpp) for all published state, shot events and discovery messages.
 
 | Topic | Payload | Update Trigger |
 |-------|---------|----------------|
-| `state` | "Sleep", "Idle", "Espresso", "Steam", "HotWater", "Flush" | On state change |
-| `substate` | "ready", "heating", "preinfusion", "pouring", "ending" | On substate change |
+| `state` | Machine state name | On state change |
+| `substate` | Machine substate name | On substate change |
 | `phase` | Full phase name from app | On phase change |
-| `connected` | "true" / "false" | On BLE connection change |
+| `connected` | "true" / "false" | On DE1 connection change |
 | `availability` | "online" / "offline" | On app connect/disconnect (LWT) |
 | `temperature/head` | number (°C) | At publish interval |
 | `temperature/mix` | number (°C) | At publish interval |
@@ -189,17 +187,20 @@ All topics are prefixed with the base topic (default: `decenza/`).
 | `weight` | number (g) | At publish interval |
 | `water_level` | number (%) | On change |
 | `water_level_ml` | number (ml) | On change |
-| `shot_time` | number (s) | During shot |
-| `target_weight` | number (g) | On change |
+| `shot_time` | number (s) | At publish interval |
+| `target_weight` | number (g) | At publish interval |
 
 ### Command Topic
 
-Subscribe to `{base_topic}/command` to receive commands. The app subscribes to this topic and responds to:
+Publish to the following topics under the configured base topic. Decenza subscribes to these inputs. Restrict publish access to trusted controllers and avoid retained commands that could replay after reconnection.
 
-| Payload | Action |
-|---------|--------|
-| `wake` | Wake machine from sleep |
-| `sleep` | Put machine to sleep |
+| Topic suffix | Payload | Effect |
+|---|---|---|
+| `command` | `wake` or `sleep` | Change the machine’s power state |
+| `command` | `steam_on` or `steam_off` | Control the steam heater without starting steam dispensing |
+| `command` | `stop` | Stop an active espresso, steam, hot water or flush operation. Stopping steam can trigger a purge. Maintenance cycles are excluded. |
+| `profile/set` or `profile/select` | Profile title or filename | Load a known profile |
+| `recipe/select` | Recipe name | Activate the named recipe |
 
 **Example (mosquitto):**
 ```bash
@@ -214,36 +215,15 @@ mosquitto_pub -h broker_ip -t "decenza/command" -m "sleep"
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| Publish Interval | 1000 ms | How often to publish telemetry (0 = only on change) |
+| Publish Interval | 1000 ms | Telemetry interval. Choose a supported value in [MQTT settings](../src/remote/mqttservicepolicy.h). |
 | Retain Messages | true | Broker retains last value for new subscribers |
-| Home Assistant Discovery | true | Publish discovery config for automatic HA setup |
+| Auto-Discovery | true | Publish discovery config for automatic HA setup |
 
 ---
 
 ## Home Assistant Integration
 
-When "Home Assistant Discovery" is enabled, the app publishes MQTT discovery messages that Home Assistant automatically picks up.
-
-### Automatically Created Entities
-
-**Sensors:**
-- `sensor.de1_state` - Machine state (Sleep, Idle, Espresso, etc.)
-- `sensor.de1_temperature` - Head temperature (°C)
-- `sensor.de1_pressure` - Pressure (bar)
-- `sensor.de1_flow` - Flow rate (ml/s)
-- `sensor.de1_weight` - Scale weight (g)
-- `sensor.de1_water_level` - Water tank level (%)
-- `sensor.de1_shot_time` - Shot elapsed time (s)
-
-**Controls:**
-- `switch.de1_power` - Wake/sleep toggle
-
-### Device Info
-
-All entities are grouped under a single device:
-- **Name:** DE1 Espresso Machine
-- **Manufacturer:** Decent Espresso
-- **Model:** DE1
+Auto-Discovery configures telemetry sensors, power and steam-heater switches, a Stop button and, when choices are available, profile and recipe selectors. Use the entity IDs assigned by Home Assistant in the examples below.
 
 ### Example Automations
 
@@ -301,48 +281,6 @@ automation:
 
 ---
 
-## mDNS Discovery
-
-The app can scan your local network for MQTT brokers using mDNS (Bonjour/Avahi). This helps you find your broker without manually entering the IP address.
-
-### How It Works
-
-1. Tap "Scan" in the MQTT settings
-2. The app broadcasts a query for `_mqtt._tcp` services
-3. Any broker advertising via mDNS will appear in the list
-4. Tap a result to fill in the host and port
-
-### Enabling mDNS on Your Broker
-
-**Mosquitto (with Avahi on Linux):**
-```bash
-# Install avahi-daemon if not present
-sudo apt install avahi-daemon
-
-# Create service file
-sudo nano /etc/avahi/services/mqtt.service
-```
-
-```xml
-<?xml version="1.0" standalone='no'?>
-<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
-<service-group>
-  <name>MQTT Broker</name>
-  <service>
-    <type>_mqtt._tcp</type>
-    <port>1883</port>
-  </service>
-</service-group>
-```
-
-```bash
-sudo systemctl restart avahi-daemon
-```
-
-**Home Assistant:** The built-in MQTT broker (if using the Mosquitto add-on) typically advertises via mDNS automatically.
-
----
-
 ## Troubleshooting
 
 ### MQTT Connection Issues
@@ -357,19 +295,17 @@ sudo systemctl restart avahi-daemon
 - Check broker ACL configuration
 
 **"Client ID rejected"**
-- Try leaving Client ID empty (auto-generates unique ID)
-- Another client may be using the same ID
+- Check for another client using the same ID. Clearing the field leaves the saved ID unchanged.
 
 ### REST API Issues
 
 **"Connection refused"**
-- Enable Remote Access in Settings → Shot History
+- Verify the [REST connection settings](#option-1-rest-api-simplest)
 - Check the URL shown matches what you're using
-- Verify firewall allows port 8888
+- Verify the firewall allows the port in the displayed URL.
 
 **No data in responses**
-- Ensure app is connected to DE1 via Bluetooth
-- Check Bluetooth tab shows "Connected"
+- Check the DE1 connection in Decenza.
 
 ### Home Assistant Not Discovering
 
@@ -383,10 +319,4 @@ sudo systemctl restart avahi-daemon
 
 ## Security Considerations
 
-- **Local network only:** Both REST and MQTT are intended for local network use
-- **No authentication on REST:** The HTTP API has no built-in authentication
-- **Limited commands:** Only wake/sleep can be triggered remotely
-- **Physical operations blocked:** Espresso, steam, hot water, and flush require being at the machine
-- **Password storage:** MQTT password is stored in app settings (same as other passwords)
-
-For remote access outside your home network, use a VPN rather than exposing these services directly to the internet.
+Use trusted networks. [REST commands](#post-apicommand) and [MQTT controls](#command-topic) have different capabilities. The [paired browser application](CLAUDE_MD/SHOTSERVER.md#remote-web-access) is a separate interface that can operate the connected machine. Keep credentials and pairing links private.

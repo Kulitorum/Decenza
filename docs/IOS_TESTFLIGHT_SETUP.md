@@ -1,6 +1,6 @@
 # iOS TestFlight Setup
 
-All iOS CI builds (including pre-releases) are uploaded to App Store Connect automatically. Once uploaded, builds appear in TestFlight for distribution to testers. App Store submission remains a separate manual step.
+See [CI/CD](CLAUDE_MD/CI_CD.md#publishing-releases) for when builds upload to App Store Connect. Once uploaded, builds appear in TestFlight for distribution to testers. App Store submission remains a separate manual step.
 
 ## One-Time Setup in App Store Connect
 
@@ -22,17 +22,14 @@ Alternatively, you can add testers individually by email if you prefer a control
 
 ### 3. Enable Automatic Distribution (Optional)
 
-In the test group settings, enable **"Automatically distribute new builds"**. This makes every CI upload immediately available to testers without manual approval in App Store Connect.
+In the test group settings, enable **"Automatically distribute new builds"**. This distributes eligible builds after processing and any required beta review.
 
 Without this, each new build must be manually enabled for distribution in the TestFlight tab.
 
 ## How CI Builds Flow to TestFlight
 
-1. A `v*` tag is pushed (or workflow is triggered manually)
-2. `release.yml` builds, signs, and uploads the IPA to App Store Connect
-3. App Store Connect processes the build (usually 5–15 minutes)
-4. If automatic distribution is enabled, testers get a notification in TestFlight
-5. Testers install/update via the TestFlight app on their iOS device
+1. App Store Connect processes an uploaded build.
+2. Once eligible for distribution, the build is available to the selected groups according to their distribution settings.
 
 ## Submitting a Stable Build to the App Store
 
@@ -60,4 +57,4 @@ Uploading to App Store Connect does **not** publish to the App Store. To release
 ### Upload fails in CI
 - Verify App Store Connect API credentials are not expired (`APP_STORE_CONNECT_API_KEY_*` secrets)
 - Check that the provisioning profile and certificate are still valid
-- See `docs/IOS_CI_FOR_CLAUDE.md` for credential renewal steps
+- See [iOS signing setup](IOS_CI_SETUP.md#renewal) for credential renewal steps

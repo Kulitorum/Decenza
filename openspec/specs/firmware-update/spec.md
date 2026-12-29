@@ -117,56 +117,63 @@ The system SHALL load the selected bundled firmware file only when the user init
 - **AND** no BLE write is issued
 
 ### Requirement: The DE1's verify response is the correctness check
-The DE1's own verify-phase response (FirstError == {0xFF, 0xFF, 0xFD}) SHALL be the authoritative correctness check for the written firmware. Client-side checksum validation over the encrypted payload is deferred pending a protocol question to Decent.
+
+The system SHALL distinguish verification of the written image from confirmation that the machine booted it.
 
 #### Scenario: Verify response decides correctness
-- **WHEN** the DE1's verify-phase response reports FirstError {0xFF, 0xFF, 0xFD}
-- **THEN** the written firmware is accepted as correct
+
+- **WHEN** A009 reports `WindowIncrement=0`, `FWToErase=0`, `FWToMap=1` and `FirstError` differs from `FF FF FF` during verification
+- **THEN** only `FF FF FD` verifies the image
+- **AND** any other terminal value identifies the failing offset
+
+#### Scenario: Verification in progress
+
+- **WHEN** the device echoes `FF FF FF` or reports a nonterminal scan position
+- **THEN** the app continues waiting for a verdict within the response window
 
 ### Requirement: Three-phase firmware flash procedure
 
-The system SHALL execute a three-phase erase, upload and verify procedure against the DE1 over BLE. Phase 1 SHALL write an FWMapRequest with FWToErase=1 and FWToMap=1 and wait for the DE1 to notify FWToErase=0, plus an OS-dependent post-erase delay. Phase 2 SHALL stream the payload in 16-byte chunks paced by a 1 ms timer. Phase 3 SHALL write an FWMapRequest with FWToErase=0, and SHALL treat a firstError of {0xFF, 0xFF, 0xFD} as success.
+The system SHALL erase the inactive bank, upload the validated image and verify it in order. It SHALL prevent unrelated register writes during the transfer.
 
 #### Scenario: Successful end-to-end flash
 
-- **GIVEN** the DE1 is connected and in `Idle` or `Sleep` state
-- **AND** a validated firmware file is cached
-- **WHEN** the user initiates the update
-- **THEN** the system subscribes to A009 notifications
-- **AND** writes the erase request
-- **AND** waits for the erase-complete notification plus the OS-dependent post-erase delay
-- **AND** streams all firmware chunks in 16-byte blocks
-- **AND** writes the verify request
-- **AND** receives a notification with `firstError == {0xFF, 0xFF, 0xFD}`
-- **AND** transitions to `Succeeded`
-- **AND** unsubscribes from A009 notifications
+- **WHEN** a compatible physical DE1 acknowledges the Sleep request after image validation
+- **THEN** the app subscribes to A009 and requests erase with `FWToErase=1` and `FWToMap=1`
+- **AND** once the device acknowledges the last chunk, the app subscribes again and requests verification with `FWToErase=0` and `FWToMap=1`
+- **AND** the 60-second response window starts when the device acknowledges that verify request
+- **AND** successful verification prompts a power cycle and the app confirms the target version on reconnect
 
 #### Scenario: Precondition — machine busy
 
-- **WHEN** the user attempts to start an update and `MachineState::phase` is not `Idle` and not `Sleep`
-- **THEN** no BLE writes are issued
-- **AND** no firmware download is initiated
-- **AND** the user is shown the message "Finish current operation first"
-- **AND** the state does not advance to `Erasing`
+- **WHEN** the machine is outside Sleep, Idle, Heating and Ready
+- **THEN** the app refuses the update before loading the image or writing to the device and shows "Finish current operation first"
 
 #### Scenario: Precondition — version race
 
-- **WHEN** the pre-flight re-read of `MMR 0x800010` shows the installed version exactly equals the downloaded version
-- **THEN** the flow transitions to `Succeeded` without issuing an erase
-- **AND** the banner is cleared
-- **NOTE:** an installed version that is *greater* than the downloaded version is a deliberate downgrade and SHALL proceed with the flash.
-- **AND** the outcome is logged as `race` to aid future debugging
+- **WHEN** the installed build matches or exceeds the validated target before erase
+- **THEN** an explicitly requested reflash or downgrade still proceeds
+
+#### Scenario: Erase completion
+
+- **WHEN** the erase request is acknowledged
+- **THEN** a completion notification with `WindowIncrement=0`, `FWToErase=0` and `FWToMap=1` starts upload immediately
+- **AND** earlier notifications and the echoed `FirstError` field cannot establish completion
+
+#### Scenario: Missing erase notification
+
+- **WHEN** no valid completion arrives within 10 seconds of the erase request
+- **THEN** the app begins upload on every platform if the attempt is still erasing
+
+#### Scenario: Wire details of each phase
+
+- **WHEN** the app writes sequential firmware chunks to A006
+- **THEN** each packet contains the payload length (`0x10`), a 24-bit big-endian byte address and 16 payload bytes
+- **AND** address `0x123456` produces the prefix `10 12 34 56`
 
 #### Scenario: Progress reporting
 
-- **WHEN** the flash is in progress
-- **THEN** `firmwareUpdater.progress` reports values in `[0.0, 1.0]` weighted 10 % for erase, 80 % for upload, 10 % for verify
-- **AND** the value is strictly non-decreasing across the update
-
-#### Scenario: Wire details of each phase
-- **WHEN** a firmware flash runs
-- **THEN** phase 1 writes the request to characteristic `0000A009-…`, with a post-erase delay of 10 s on Android and 1 s on other platforms
-- **AND** phase 2 writes to characteristic `0000A006-…` with opcode `0x10` and a 24-bit little-endian address field
+- **WHEN** chunks are queued faster than the device acknowledges them
+- **THEN** progress tracks the acknowledged fraction and reaches 100% before verification
 
 ### Requirement: Failure recovery
 
@@ -182,26 +189,24 @@ The system SHALL treat any interruption during flash as a non-destructive failur
 
 #### Scenario: Erase phase timeout
 
-- **WHEN** no `fwMapResponse` notification arrives within 30 seconds of the erase request
-- **THEN** the flow enters `Failed` with `retryAvailable = true`
-- **AND** the error message reads "Erase did not complete. Retry, or power-cycle the DE1."
+- **WHEN** the updater is still erasing at the 30-second safety timeout
+- **THEN** the attempt fails with a retry option and the message "Erase did not complete. Retry, or power-cycle the DE1."
 
 #### Scenario: Verify-phase disconnect with retroactive success
 
-- **WHEN** the DE1 disconnects during the verify phase
-- **AND** BLE auto-reconnects within 15 seconds
-- **AND** the post-reconnect firmware version matches the just-flashed version
-- **THEN** the flow is reclassified as `Succeeded` without offering a retry
+- **WHEN** the DE1 disconnects during verification or while awaiting reboot
+- **THEN** the app allows 180 seconds for reconnection
+- **AND** an exact version match confirms success, while a different reported version prompts a power cycle
 
 #### Scenario: Verify-phase disconnect with true failure
 
-- **WHEN** the DE1 disconnects during the verify phase
-- **AND** BLE does not reconnect within 15 seconds, or the post-reconnect version does not match
-- **THEN** the flow enters `Failed` with `retryAvailable = true`
+- **WHEN** the reconnect window expires without a reported version
+- **THEN** the app offers a retry
+- **AND** a later exact match can still confirm a verified flash before a new attempt
 
 #### Scenario: Retry restarts from erase
 
-- **GIVEN** a prior update attempt failed at any phase
+- **GIVEN** the previous attempt failed with retry available
 - **WHEN** the user taps Retry
 - **THEN** the system writes a fresh erase request before any new chunks are sent
 - **AND** the chunk-upload index restarts from 0
@@ -233,15 +238,13 @@ The system SHALL respect user dismissal of availability banners on a per-version
 
 ### Requirement: Simulator exclusion
 
-The system SHALL disable firmware-update offerings when the DE1 simulator is the active device. The update UI SHALL NOT be shown and availability checks SHALL report `updateAvailable = false` regardless of remote state.
+The system SHALL isolate simulated firmware updates from the physical transport.
 
 #### Scenario: Simulator mode active
 
-- **GIVEN** `DE1Device::isSimulator() == true`
-- **WHEN** the app evaluates firmware availability
-- **THEN** `firmwareUpdater.updateAvailable` is `false`
-- **AND** the home-screen banner does not appear
-- **AND** the "Update now" button in `SettingsFirmwareTab` is hidden
+- **WHEN** a compatible simulated machine receives a firmware update
+- **THEN** the simulator handles the transfer without physical writes or subscriptions
+- **AND** successful verification applies the simulated version locally without a power cycle
 
 ### Requirement: Two bundled firmware channels
 The system SHALL bundle two channels: Stable (the default, DE1 build 1352 from `decentespresso/decaid` `assets/firmware/de1/de1-1352.bin`) and Early access (opt-in, build 1358 from decentespresso/decaid#594 `assets/firmware/de1/de1-1358.bin`). The selected image SHALL expose its version, channel label, release notes, expected header fields, byte length, digest and provenance.
