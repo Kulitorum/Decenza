@@ -27,6 +27,13 @@ DE1Simulator::DE1Simulator(QObject* parent)
 {
     m_tickTimer.setInterval(TICK_INTERVAL_MS);
     connect(&m_tickTimer, &QTimer::timeout, this, &DE1Simulator::onSimulationTimerTick);
+    m_steamCoolTimer.setInterval(1000);
+    connect(&m_steamCoolTimer, &QTimer::timeout, this, [this] {
+        // 140 to 60 C in about 80 s. A real machine needs more than an hour.
+        m_steamTemp = STEAM_RESTING_C + (m_steamTemp - STEAM_RESTING_C) * 0.985;
+        if (m_steamTemp < STEAM_RESTING_C + 5.0) m_steamCoolTimer.stop();
+        publishSample();
+    });
     m_bengleTimer.setInterval(1000);
     connect(&m_bengleTimer, &QTimer::timeout, this, [this] {
         const bool wakes = m_bengle->passTime(1.0, m_state);
@@ -279,14 +286,15 @@ void DE1Simulator::startSteam()
 
 void DE1Simulator::setTargetSteamTemp(double targetC)
 {
-    // Ambient when heater is off, otherwise snap to target. Real DE1 has a
-    // thermal ramp; we skip it because the sim doesn't run a tick loop when
-    // idle, and the UI only cares that "Heating steam..." clears instead of
-    // climbing indefinitely.
-    constexpr double kAmbientC = 25.0;
-    double newSteamTemp = (targetC <= 0.0) ? kAmbientC : targetC;
-    if (qFuzzyCompare(newSteamTemp, m_steamTemp)) return;
-    m_steamTemp = newSteamTemp;
+    // Cools over time with the heater off, since Descaling waits for it. Otherwise snaps
+    // to target: the UI only cares that "Heating steam..." clears.
+    if (targetC <= 0.0) {
+        if (m_steamTemp > STEAM_RESTING_C + 5.0) m_steamCoolTimer.start();
+        return;
+    }
+    m_steamCoolTimer.stop();
+    if (qFuzzyCompare(targetC, m_steamTemp)) return;
+    m_steamTemp = targetC;
     SIM_LOG(QStringLiteral("Target steam temp %1C -> simulated %2C")
                 .arg(targetC, 0, 'f', 1).arg(m_steamTemp, 0, 'f', 1));
     // The Steam tick replaces m_steamTemp with 140°C + noise, so publishing the target would put

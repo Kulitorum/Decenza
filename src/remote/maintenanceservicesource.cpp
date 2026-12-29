@@ -24,13 +24,17 @@ NativeMaintenanceServiceSource::NativeMaintenanceServiceSource(
     connect(&m_device, &DE1Device::simulationModeChanged, this, [this] { publish(true); });
     connect(&m_device, &DE1Device::isHeadlessChanged, this, [this] { publish(true); });
     connect(&m_device, &DE1Device::descaleProgressChanged, this, [this] {
+        // Back to 0 as the run ends, before the phase says it has.
+        if (m_device.descaleProgress() > 0.0) m_descaleProgress = m_device.descaleProgress();
         if (m_descaleWorkflowActive
             && m_machineState.phase() == MachineState::Phase::Descaling) publish();
     });
-    connect(&m_device, &DE1Device::shotSampleReceived, this, [this] {
+    connect(&m_device, &DE1Device::shotSampleReceived, this, [this](const ShotSample& sample) {
         // Cooling is part of the workflow too: the shared page must see
         // the boiler cross its start threshold before a cycle starts.
-        if (m_descaleWorkflowActive) publish();
+        if (!m_descaleWorkflowActive) return;
+        m_steamCooldown.observe(sample.steamTemp, sample.timestamp);
+        publish();
     });
     m_lastObservedPhase = static_cast<int>(m_machineState.phase());
     m_transportWorkflowActive = m_machineState.phase() == MachineState::Phase::Transport;
@@ -44,7 +48,9 @@ NativeMaintenanceServiceSource::NativeMaintenanceServiceSource(
             m_descaleCompletion.observe(
                 phase == MachineState::Phase::Descaling,
                 phase == MachineState::Phase::Disconnected,
-                phase == MachineState::Phase::Idle || phase == MachineState::Phase::Ready);
+                phase == MachineState::Phase::Idle || phase == MachineState::Phase::Ready,
+                // Every descale takes the same time, so one that ends well short of it was stopped.
+                m_descaleProgress >= 0.9);
         }
         if (!m_transportWorkflowActive && phase == MachineState::Phase::Transport
             && previousPhase != static_cast<int>(MachineState::Phase::Transport)) {
@@ -144,6 +150,7 @@ QVariantMap NativeMaintenanceServiceSource::capture() const
         {QStringLiteral("simulationMode"), m_device.simulationMode()},
         {QStringLiteral("isHeadless"), m_device.isHeadless()},
         {QStringLiteral("steamTemperature"), m_device.steamTemperature()},
+        {QStringLiteral("steamCoolMinutes"), m_steamCooldown.minutesLeft()},
         {QStringLiteral("subState"), m_device.subStateInt()},
         {QStringLiteral("descaleProgress"), m_device.descaleProgress()},
         {QStringLiteral("descaleStepIndex"), m_device.descaleStepIndex()},
@@ -272,6 +279,7 @@ void NativeMaintenanceServiceSource::execute(QString requestId, QString operatio
             m_descaleWorkflowActive = true;
             m_descaleStarted = phase == MachineState::Phase::Descaling;
             m_descaleCompletion.reset();
+            m_steamCooldown = {};
             if (m_descaleStarted)
                 m_descaleCompletion.observe(true, false, false);
         }
@@ -290,6 +298,7 @@ void NativeMaintenanceServiceSource::execute(QString requestId, QString operatio
         }
         m_device.startDescale();
         m_descaleStarted = true;
+        m_descaleProgress = 0.0;
         m_descaleCompletion.reset();
         result.insert(QStringLiteral("submitted"), true);
     } else if (operation == QLatin1String("stopDescale")) {

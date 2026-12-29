@@ -145,6 +145,7 @@ private:
 
     // Timing
     QTimer m_tickTimer;
+    QTimer m_steamCoolTimer;
     QElapsedTimer m_shotTimer;
     QElapsedTimer m_sinceEspressoEnded;  // valid only while Idle after an espresso
     QElapsedTimer m_operationTimer;
@@ -202,6 +203,8 @@ private:
 
     // ============ Physics Constants ============
     // Based on research from Coffee ad Astra, Barista Hustle, and espresso physics papers
+
+    static constexpr double STEAM_RESTING_C = 25.0;  // the boiler with its heater off
 
     // Timing
     static constexpr double PREHEAT_DURATION = 5.0;       // seconds valve stays closed

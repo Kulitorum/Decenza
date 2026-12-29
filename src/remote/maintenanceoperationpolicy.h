@@ -1,7 +1,11 @@
 #pragma once
 
+#include <QList>
 #include <QString>
-#include <QtGlobal>
+#include <QtMath>
+
+#include <cmath>
+#include <optional>
 
 // Tracks only machine-observed phase transitions. A transport drop between an
 // active maintenance phase and a settled phase is not evidence of completion.
@@ -24,7 +28,8 @@ public:
         m_stopped = stopped;
     }
 
-    void observe(bool activePhase, bool disconnected, bool settledPhase)
+    // ranToEnd: false when the machine settled too early to have finished.
+    void observe(bool activePhase, bool disconnected, bool settledPhase, bool ranToEnd = true)
     {
         if (m_stopped) return;
         if (activePhase) {
@@ -35,12 +40,11 @@ public:
             if (m_observedActive) m_interrupted = true;
             m_needsFinish = false;
         } else if (m_observedActive && !m_interrupted && settledPhase) {
-            m_needsFinish = true;
+            m_needsFinish = ranToEnd;
+            m_stopped = !ranToEnd;
         }
     }
 
-    bool observedActive() const { return m_observedActive; }
-    bool interrupted() const { return m_interrupted; }
     bool needsFinish() const { return m_needsFinish; }
     bool stopped() const { return m_stopped; }
 
@@ -49,6 +53,46 @@ private:
     bool m_interrupted = false;
     bool m_needsFinish = false;
     bool m_stopped = false;
+};
+
+// Decent's limit for the steam boiler before a descale.
+inline constexpr double DescaleMaxSteamC = 60.0;
+
+// How long until the steam boiler, its heater off, is cool enough to descale, going by how fast it
+// is cooling now. A DE1 reports whole degrees, so only the moment it loses one says how fast.
+class SteamBoilerCooldown final
+{
+public:
+    void observe(double steamC, qint64 atMs)
+    {
+        if (!m_lastC || steamC > *m_lastC + 2.0) {  // the first reading, or it heated again
+            m_drops.clear();
+            m_lastC = steamC;
+        } else if (steamC <= *m_lastC - 1.0) {
+            m_lastC = steamC;
+            m_drops.append({steamC, atMs});
+            if (m_drops.size() > 11) m_drops.removeFirst();
+        }
+    }
+
+    // 0 when it is cool enough, or has not cooled for long enough to say.
+    int minutesLeft() const
+    {
+        if (m_drops.size() < 4 || m_drops.last().steamC <= DescaleMaxSteamC) return 0;
+        // What it cools towards. A DE1 asleep went from 160 to 61 C in 87 min, its group then at 30 C.
+        constexpr double restingC = 30.0;
+        const auto above = [](double celsius) { return celsius - restingC; };
+        const Drop& first = m_drops.first();
+        const Drop& last = m_drops.last();
+        const double minutes = (last.atMs - first.atMs) / 60000.0;
+        return qCeil(minutes * std::log(above(last.steamC) / above(DescaleMaxSteamC))
+                     / std::log(above(first.steamC) / above(last.steamC)));
+    }
+
+private:
+    struct Drop { double steamC; qint64 atMs; };
+    std::optional<double> m_lastC;
+    QList<Drop> m_drops;
 };
 
 class MaintenanceOperationPolicy final
@@ -93,6 +137,6 @@ public:
 
     static bool hotDescaleAllowed(double steamTemperatureC, bool allowHotSteam)
     {
-        return steamTemperatureC <= 60.0 || allowHotSteam;
+        return steamTemperatureC <= DescaleMaxSteamC || allowHotSteam;
     }
 };
