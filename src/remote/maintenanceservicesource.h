@@ -8,6 +8,7 @@ class DE1Device;
 class MachineState;
 class MainController;
 class ProfileManager;
+class SettingsHardware;
 
 class NativeMaintenanceServiceSource final : public MaintenanceStateSimpleSource
 {
@@ -15,7 +16,7 @@ class NativeMaintenanceServiceSource final : public MaintenanceStateSimpleSource
 public:
     NativeMaintenanceServiceSource(MainController& controller, DE1Device& device,
                                     MachineState& machineState, ProfileManager& profiles,
-                                    QObject* parent = nullptr);
+                                    SettingsHardware& hardware, QObject* parent = nullptr);
 
     void refresh() override;
     void execute(QString requestId, QString operation, QVariantMap arguments,
@@ -28,11 +29,13 @@ private:
                 const QVariantMap& result = {}, const QString& reason = {});
     void finishDescaleWorkflow(bool stopped = false);
     void finishTransportWorkflow(bool stopped = false);
+    void observeBackflushPhase(int previousPhase);
 
     MainController& m_controller;
     DE1Device& m_device;
     MachineState& m_machineState;
     ProfileManager& m_profiles;
+    SettingsHardware& m_hardware;
     ServiceRequestIds m_requests;
     qint64 m_revision = 0;
     bool m_descaleWorkflowActive = false;
@@ -40,5 +43,8 @@ private:
     MaintenanceWorkflowCompletion m_descaleCompletion;
     bool m_transportWorkflowActive = false;
     MaintenanceWorkflowCompletion m_transportCompletion;
+    static constexpr int BackflushRuns = 2;  // with detergent, then without
+    int m_backflushRunsDone = 0;
+    bool m_backflushReminderAnswered = false;
     int m_lastObservedPhase = -1;
 };

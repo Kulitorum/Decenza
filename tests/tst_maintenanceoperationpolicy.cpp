@@ -116,6 +116,28 @@ private slots:
         QVERIFY(!MaintenanceOperationPolicy::supported(QStringLiteral("releaseTransport")));
     }
 
+    void backflushDue_data()
+    {
+        QTest::addColumn<int>("shots");
+        QTest::addColumn<int>("reminderShots");
+        QTest::addColumn<bool>("answered");
+        QTest::addColumn<bool>("due");
+        QTest::newRow("never") << 500 << 0 << false << false;
+        QTest::newRow("one shot short") << 79 << 80 << false << false;
+        QTest::newRow("reached") << 80 << 80 << false << true;
+        QTest::newRow("later, then another shot") << 81 << 80 << true << false;
+        QTest::newRow("woken after later") << 81 << 80 << false << true;
+        QTest::newRow("cleaned after later, then woken") << 0 << 80 << false << false;
+    }
+
+    void backflushDue()
+    {
+        QFETCH(int, shots);
+        QFETCH(int, reminderShots);
+        QFETCH(bool, answered);
+        QTEST(MaintenanceOperationPolicy::backflushDue(shots, reminderShots, answered), "due");
+    }
+
     void operationsAreExplicitlyAllowlisted()
     {
         QVERIFY(MaintenanceOperationPolicy::supported(QStringLiteral("startDescale")));

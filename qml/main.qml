@@ -938,6 +938,7 @@ T.ApplicationWindow {
             "shotHistoryPage": TranslationManager.translate("main.pageShotHistory", "Shot history"),
             "descalingPage": TranslationManager.translate("main.pageDescalingScreen", "Descaling screen"),
             "transportPage": TranslationManager.translate("main.pageTransportScreen", "Transport mode screen"),
+            "backflushPage": TranslationManager.translate("backflush.title", "Backflush"),
             "pistonPurgePage": TranslationManager.translate("pistonPurge.title", "Piston Purge"),
             "scaleCalibrationPage": TranslationManager.translate("scaleCalibration.title", "Built-in Scale Calibration"),
             "sensorCalibrationPage": TranslationManager.translate("main.pageSensorCalibration", "Sensor calibration screen"),

@@ -1271,4 +1271,8 @@ T.Page {
     NextShotReminderDialog {
         onHomeScreen: idlePage.StackView.status === StackView.Active
     }
+
+    BackflushReminderDialog {
+        onHomeScreen: idlePage.StackView.status === StackView.Active
+    }
 }

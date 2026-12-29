@@ -962,6 +962,8 @@ private slots:
             {QStringLiteral("brew"), QStringLiteral("steamAutoFlushSeconds"), true},
             {QStringLiteral("brew"), QStringLiteral("keepWarmWhenIdle"), QStringLiteral("true")},
             {QStringLiteral("hardware"), QStringLiteral("steamTwoTapStop"), 1},
+            {QStringLiteral("hardware"), QStringLiteral("backflushReminderShots"), 201},
+            {QStringLiteral("hardware"), QStringLiteral("shotsSinceCleaning"), 5},  // reset only
             {QStringLiteral("visualizer"), QStringLiteral("visualizerShowAfterShot"), 0},
         };
 

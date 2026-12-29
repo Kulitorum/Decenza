@@ -354,7 +354,9 @@ double ProfileManager::targetWeight() const {
     // short. A direct MachineState::setTargetWeight() bypasses the latch, which is
     // how the deliberate mid-shot +10 g bump works, and pushing this value mid-shot
     // would undo that bump: push with syncMachineStateToCurrentProfile().
-    return m_shotLatched ? m_latchedTargetG : configuredTargetWeight();
+    if (m_shotLatched)
+        return m_latchedTargetG;
+    return m_cleaningProfile ? m_cleaningProfile->targetWeight() : configuredTargetWeight();
 }
 
 double ProfileManager::configuredTargetWeight() const {
@@ -422,8 +424,9 @@ void ProfileManager::latchForShot() {
         m_latchedFlowCalibration =
             m_settings->calibration()->effectiveFlowCalibration(m_baseProfileName);
     }
-    m_shotProfile = m_currentProfile;
-    m_shotBaseProfileName = m_baseProfileName;
+    m_shotProfile = machineProfile();
+    // Unnamed for a cleaning run, so nothing is learned under the loaded profile's name.
+    m_shotBaseProfileName = m_cleaningProfile ? QString() : m_baseProfileName;
     m_latchedTemperatureC = getGroupTemperature();
     m_shotSnapshotValid = true;
     // main.cpp configures the WeightProcessor from machineState.targetWeight()
@@ -1873,6 +1876,29 @@ void ProfileManager::restoreCurrentProfile() {
     uploadCurrentProfile();
 }
 
+void ProfileManager::setCleaningOnMachine(bool on) {
+    if (on == cleaningOnMachine())
+        return;
+    if (on) {
+        Profile cleaning = Profile::loadFromFile(QStringLiteral(":/profiles/cleaning_forward_flush_x5.json"));
+        cleaning.applyDefaultPressureFlowLimit();
+        m_cleaningProfile = std::move(cleaning);
+    } else {
+        m_cleaningProfile.reset();
+    }
+    DIAG_INFO(PROFILES, "ProfileManager") << "The machine gets" << machineProfile().title()
+            << (on ? "for a backflush" : "back after a backflush");
+    syncMachineStateToCurrentProfile();
+    restoreCurrentProfile();
+    emit cleaningOnMachineChanged();
+    emit targetWeightChanged();
+}
+
+bool ProfileManager::machineHasProfile() const {
+    return uploadState() == UploadState::Sent && !m_uploadInFlight && !m_profileRestorePending
+        && !m_profileUploadRetryTimer.isActive();
+}
+
 void ProfileManager::uploadCurrentProfile() {
     // Uploading during an active operation corrupts the running shot.
     if (m_machineState) {
@@ -1903,7 +1929,7 @@ void ProfileManager::uploadCurrentProfile() {
         double groupTemp;
 
         // Apply temperature override as delta offset (preserves per-frame differences)
-        if (m_settings && m_settings->brew()->hasTemperatureOverride() && brewOverridesApply()) {
+        if (!m_cleaningProfile && m_settings && m_settings->brew()->hasTemperatureOverride() && brewOverridesApply()) {
             Profile modifiedProfile = m_currentProfile;
             double overrideTemp = m_settings->brew()->temperatureOverride();
             modifiedProfile.shiftTemperatureTo(overrideTemp);
@@ -1912,8 +1938,8 @@ void ProfileManager::uploadCurrentProfile() {
             m_device->uploadProfile(modifiedProfile);
             groupTemp = overrideTemp;
         } else {
-            m_device->uploadProfile(m_currentProfile);
-            groupTemp = m_currentProfile.espressoTemperature();
+            m_device->uploadProfile(machineProfile());
+            groupTemp = machineProfile().espressoTemperature();
         }
 
         // Belongs to the profile, so it waits out a shot and follows every change of profile with it.
@@ -1934,7 +1960,7 @@ void ProfileManager::uploadCurrentProfile() {
             sendShotSettings(*m_device, *m_settings->brew(),
                              m_steamHeaterPolicy->commandedTemperatureC(), groupTemp,
                              QStringLiteral("uploadCurrentProfile"));
-            DIAG_DEBUG(PROFILES, "ProfileManager") << "Set group temp to" << groupTemp << "C for profile" << m_currentProfile.title();
+            DIAG_DEBUG(PROFILES, "ProfileManager") << "Set group temp to" << groupTemp << "C for profile" << machineProfile().title();
         }
     } else if (m_profileUploadPending) {
         DIAG_DEBUG(PROFILES, "ProfileManager") << "uploadCurrentProfile: device not ready, keeping pending flag for later retry";
@@ -2307,6 +2333,10 @@ void ProfileManager::applyFlowCalibration() {
 void ProfileManager::setCurrentProfile(Profile profile, const QString& context) {
     const int capped = profile.applyDefaultPressureFlowLimit();
     m_currentProfile = std::move(profile);
+    if (m_cleaningProfile) {
+        m_cleaningProfile.reset();
+        emit cleaningOnMachineChanged();
+    }
     if (capped <= 0) return;
     // INFO: this changes how the shot pours and can reach the user's file on a
     // later save, so it belongs in the log a user reads.
@@ -2319,8 +2349,8 @@ void ProfileManager::setCurrentProfile(Profile profile, const QString& context) 
 void ProfileManager::syncMachineStateToCurrentProfile() {
     if (!m_machineState || m_shotLatched) return;
     m_machineState->setTargetWeight(targetWeight());
-    m_machineState->setTargetVolume(m_currentProfile.targetVolume());
-    m_machineState->setProfileType(m_currentProfile.profileType());
+    m_machineState->setTargetVolume(machineProfile().targetVolume());
+    m_machineState->setProfileType(machineProfile().profileType());
 }
 
 void ProfileManager::loadDefaultProfile() {
@@ -2363,6 +2393,8 @@ QString ProfileManager::downloadedProfilesPath() const {
 }
 
 double ProfileManager::getGroupTemperature() const {
+    if (m_cleaningProfile)
+        return m_cleaningProfile->espressoTemperature();
     if (m_settings && m_settings->brew()->hasTemperatureOverride() && brewOverridesApply()) {
         return m_settings->brew()->temperatureOverride();
     }

@@ -3,6 +3,7 @@
 #include "../ble/de1device.h"
 #include "../controllers/maincontroller.h"
 #include "../controllers/profilemanager.h"
+#include "../core/settings_hardware.h"
 #include "../machine/machinestate.h"
 #include "maintenanceoperationpolicy.h"
 
@@ -12,9 +13,9 @@ namespace { constexpr qint64 kMaxSafeRevision = 9007199254740991LL; }
 
 NativeMaintenanceServiceSource::NativeMaintenanceServiceSource(
     MainController& controller, DE1Device& device, MachineState& machineState,
-    ProfileManager& profiles, QObject* parent)
+    ProfileManager& profiles, SettingsHardware& hardware, QObject* parent)
     : MaintenanceStateSimpleSource(parent), m_controller(controller), m_device(device),
-      m_machineState(machineState), m_profiles(profiles)
+      m_machineState(machineState), m_profiles(profiles), m_hardware(hardware)
 {
     connect(&m_device, &DE1Device::connectedChanged, this, [this] { publish(true); });
     connect(&m_device, &DE1Device::stateChanged, this, [this] { publish(true); });
@@ -57,13 +58,40 @@ NativeMaintenanceServiceSource::NativeMaintenanceServiceSource(
                 phase == MachineState::Phase::Idle || phase == MachineState::Phase::Ready
                     || phase == MachineState::Phase::Heating);
         }
+        observeBackflushPhase(previousPhase);
         publish(true);
     });
     connect(&m_machineState, &MachineState::shotTimeChanged, this, [this] {
         if (m_descaleWorkflowActive && m_machineState.phase() == MachineState::Phase::Descaling)
             publish();
     });
+    connect(&m_controller, &MainController::cleaningRunFinished, this, [this] {
+        if (m_profiles.cleaningOnMachine() && ++m_backflushRunsDone >= BackflushRuns)
+            m_profiles.setCleaningOnMachine(false);
+        publish(true);
+    });
+    connect(&m_controller, &MainController::recipeActivated, this, [this] {
+        m_profiles.setCleaningOnMachine(false);
+    });
+    connect(&m_profiles, &ProfileManager::cleaningOnMachineChanged, this, [this] { publish(true); });
+    // The Run button waits for the cleaning profile to arrive.
+    connect(&m_device, &DE1Device::profileUploaded, this, [this] { publish(true); }, Qt::QueuedConnection);
+    connect(&m_hardware, &SettingsHardware::shotsSinceCleaningChanged, this, [this] { publish(); });
+    connect(&m_hardware, &SettingsHardware::backflushReminderShotsChanged, this, [this] { publish(); });
     publish();
+}
+
+// A browser that closes never says so, so the machine's own next move ends a backflush too.
+void NativeMaintenanceServiceSource::observeBackflushPhase(int previousPhase)
+{
+    const auto phase = m_machineState.phase();
+    const bool gone = phase == MachineState::Phase::Sleep || phase == MachineState::Phase::Disconnected;
+    if (gone)
+        m_backflushRunsDone = 0;
+    else if (previousPhase == static_cast<int>(MachineState::Phase::Sleep))
+        m_backflushReminderAnswered = false;
+    if (gone || phase == MachineState::Phase::Steaming || phase == MachineState::Phase::HotWater)
+        m_profiles.setCleaningOnMachine(false);
 }
 
 void NativeMaintenanceServiceSource::refresh() { publish(); }
@@ -77,7 +105,19 @@ QVariantMap NativeMaintenanceServiceSource::capture() const
             static_cast<int>(MachineState::Phase::Idle),
             static_cast<int>(MachineState::Phase::Heating),
             static_cast<int>(MachineState::Phase::Ready));
+    const bool cleaning = m_profiles.cleaningOnMachine();
     return {
+        {QStringLiteral("shotsSinceCleaning"), m_hardware.shotsSinceCleaning()},
+        {QStringLiteral("backflushReminderShots"), m_hardware.backflushReminderShots()},
+        {QStringLiteral("backflushDue"), !m_machineState.isOperating()
+            && MaintenanceOperationPolicy::backflushDue(m_hardware.shotsSinceCleaning(),
+                m_hardware.backflushReminderShots(), m_backflushReminderAnswered)},
+        {QStringLiteral("backflushOnMachine"), cleaning},
+        {QStringLiteral("backflushRunsDone"), m_backflushRunsDone},
+        // The next run is a cleaning run. The simulator never acknowledges an upload.
+        {QStringLiteral("backflushReady"), cleaning
+            && (m_device.simulationMode() || m_profiles.machineHasProfile())},
+        {QStringLiteral("canStartFromApp"), m_controller.canStartHomeOperation()},
         {QStringLiteral("connected"), m_device.isConnected()},
         {QStringLiteral("simulationMode"), m_device.simulationMode()},
         {QStringLiteral("isHeadless"), m_device.isHeadless()},
@@ -175,7 +215,9 @@ void NativeMaintenanceServiceSource::execute(QString requestId, QString operatio
         return;
     }
     const bool startOperation = operation == QLatin1String("startDescale")
-        || operation == QLatin1String("startTransport");
+        || operation == QLatin1String("startTransport")
+        || operation == QLatin1String("runBackflush")
+        || operation == QLatin1String("flushBackflush");
     if (startOperation && !MaintenanceOperationPolicy::revisionMatches(expectedRevision, m_revision)) {
         finish(requestId, operation, false, {}, QStringLiteral("conflict"));
         return;
@@ -256,6 +298,27 @@ void NativeMaintenanceServiceSource::execute(QString requestId, QString operatio
         if (m_transportWorkflowActive)
             finishTransportWorkflow(stopped);
         result.insert(QStringLiteral("stopped"), stopped);
+    } else if (operation == QLatin1String("beginBackflush")) {
+        if (m_backflushRunsDone >= BackflushRuns)
+            m_backflushRunsDone = 0;
+        m_profiles.setCleaningOnMachine(true);
+    } else if (operation == QLatin1String("runBackflush")) {
+        const QVariantMap state = capture();
+        if (!state.value(QStringLiteral("backflushReady")).toBool()
+            || !state.value(QStringLiteral("canStartFromApp")).toBool()) {
+            finish(requestId, operation, false, {}, QStringLiteral("notReady")); return;
+        }
+        m_device.startEspresso();
+    } else if (operation == QLatin1String("flushBackflush")) {
+        if (!m_controller.canStartHomeOperation()) {
+            finish(requestId, operation, false, {}, QStringLiteral("notReady")); return;
+        }
+        m_device.startFlush();
+    } else if (operation == QLatin1String("finishBackflush")) {
+        m_profiles.setCleaningOnMachine(false);
+        m_backflushRunsDone = 0;
+    } else if (operation == QLatin1String("answerBackflushReminder")) {
+        m_backflushReminderAnswered = true;
     }
 
     publish(true);

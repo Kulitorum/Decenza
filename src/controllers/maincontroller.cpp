@@ -224,7 +224,8 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     m_steamAutoFlush = new SteamAutoFlushController(m_settings ? m_settings->brew() : nullptr,
                                                     m_device, m_machineState, this);
     m_drinkSequence = new DrinkSequenceController(m_device, m_machineState,
-                                                  [this] { return activeRecipe(); }, this);
+                                                  // A cleaning run is not the recipe's drink: no step follows it.
+                                                  [this] { return m_profileManager->cleaningOnMachine() ? QVariantMap() : activeRecipe(); }, this);
     m_drinkSequence->setEspressoOperationProvider([this] { return m_espressoOperationId; });
     m_recipeWater = new RecipeWaterController(m_settings, m_device, m_machineState, m_drinkSequence,
         [this] { applyHotWaterSettings(); }, this, [this] { deactivateRecipe(); });
@@ -856,7 +857,7 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     // Shot events.
     connect(m_machineState, &MachineState::espressoCycleStarted, m_mqttClient, [this]() {
         m_mqttClient->onEspressoCycleStarted(
-            Profile::isMaintenanceBeverageType(m_profileManager->currentProfile().beverageType()));
+            Profile::isMaintenanceBeverageType(m_profileManager->machineProfile().beverageType()));
     });
     connect(this, &MainController::shotDiscarded, m_mqttClient, [this]() { m_mqttClient->onShotNotSaved(); });
     connect(this, &MainController::shotAbortedNoScale, m_mqttClient, &MqttClient::onShotNotSaved);
@@ -3860,7 +3861,9 @@ void MainController::onEspressoCycleStarted() {
     constexpr qint64 MaxSafeQmlInteger = 9007199254740991LL;
     m_espressoOperationId = m_espressoOperationId >= MaxSafeQmlInteger
         ? 1 : m_espressoOperationId + 1;
-    m_recipeWater->bindEspresso(m_espressoOperationId);
+    const bool cleaning = m_profileManager->cleaningOnMachine();
+    if (!cleaning)
+        m_recipeWater->bindEspresso(m_espressoOperationId);
     if (const auto setup = currentShotReviewSetup())
         m_shotReviewBaselines.started(m_espressoOperationId, *setup, currentHotWaterSpecJson());
     emit espressoOperationIdChanged();
@@ -3880,9 +3883,9 @@ void MainController::onEspressoCycleStarted() {
         && m_bleManager->hasSavedScale() && !m_bleManager->savedScaleIsSimulated()) {
         const ScaleDevice* activeScale = m_machineState ? m_machineState->scale() : nullptr;
         if (!activeScale || !activeScale->realScaleConnected()) {
-            bool profileNeedsScale = (m_profileManager->currentProfile().targetWeight() > 0);
+            bool profileNeedsScale = (m_profileManager->machineProfile().targetWeight() > 0);
             if (!profileNeedsScale) {
-                for (const auto& step : m_profileManager->currentProfile().steps()) {
+                for (const auto& step : m_profileManager->machineProfile().steps()) {
                     if (step.exitWeight > 0) {
                         profileNeedsScale = true;
                         break;
@@ -3940,7 +3943,7 @@ void MainController::onEspressoCycleStarted() {
     }
     m_espressoStartedAt = QDateTime::currentSecsSinceEpoch();
     // latchForShot() runs after this, so shotProfile() is still the last shot's.
-    loadPriorShot(m_profileManager->currentProfile());
+    loadPriorShot(m_profileManager->machineProfile());
 
     // The dose feeds puck absorption compensation.
     if (m_flowScale) {
@@ -3950,15 +3953,15 @@ void MainController::onEspressoCycleStarted() {
     }
 
     // First-shot heat, or a pitcher write lost in the clear above.
-    if (m_device && (m_steamHeaterPolicy->espressoStarted() || m_device->shotSettingsNeedRetry()))
+    if (m_device && ((!cleaning && m_steamHeaterPolicy->espressoStarted()) || m_device->shotSettingsNeedRetry()))
         pushShotSettings(m_steamHeaterPolicy->commandedTemperatureC(), QStringLiteral("espresso-start"));
 
     if (m_shotDebugLogger) {
         m_shotDebugLogger->startCapture();
-        m_shotDebugLogger->logInfo(QString("Profile: %1").arg(m_profileManager->currentProfile().title()));
+        m_shotDebugLogger->logInfo(QString("Profile: %1").arg(m_profileManager->machineProfile().title()));
     }
 
-    if (m_settings && m_settings->visualizer()->visualizerClearNotesOnStart()) {
+    if (!cleaning && m_settings && m_settings->visualizer()->visualizerClearNotesOnStart()) {
         m_settings->dye()->setDyeShotNotes("");
     }
 }
@@ -4046,6 +4049,11 @@ void MainController::onShotEnded() {
             if (m_shotDebugLogger)
                 m_shotDebugLogger->stopCapture();
             m_extractionStarted = false;
+            if (Profile::isCleaningBeverageType(beverageType)
+                && m_lastFrameNumber >= m_profileManager->shotProfile().steps().size() - 1) {
+                m_settings->hardware()->setShotsSinceCleaning(0);
+                emit cleaningRunFinished();
+            }
             return;
         }
     }
@@ -4213,6 +4221,7 @@ void MainController::onShotEnded() {
                     // `duration` and `finalWeight` are captured by value, so they
                     // describe THIS shot whatever the live models hold by now.
                     emit shotPersisted(shotId, duration, finalWeight);
+                    m_settings->hardware()->setShotsSinceCleaning(m_settings->hardware()->shotsSinceCleaning() + 1);
 
                     // Uploaded from the saved row, so only a shot that saved is uploaded.
                     m_shotUploads->shotSaved(shotId);

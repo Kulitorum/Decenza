@@ -141,7 +141,7 @@ private:
     // before counting writes.
     static void settleUploads(McpTestFixture& f) {
         while (f.profileManager.m_uploadInFlight)
-            emit f.device.profileUploaded(true, QString());
+            f.device.finishProfileUpload(true);
         f.transport.clearWrites();
     }
 
@@ -795,6 +795,46 @@ private slots:
         double groupTemp = BinaryCodec::decodeU16P8(encoded);
         QVERIFY2(qAbs(groupTemp - 91.0) < 0.5,
                  qPrintable(QString("Group temp should be ~91.0, got %1").arg(groupTemp)));
+    }
+
+    // A backflush borrows the machine: what the user set up stays loaded and goes back afterwards.
+    void cleaningOnMachineLeavesTheLoadedProfileAlone() {
+        McpTestFixture f;
+        loadDFlowProfile(f, "Test", 36.0, 91.0);
+        f.settings.brew()->setTemperatureOverride(94.0);
+        f.device.m_state = DE1::State::Idle;
+        f.machineState.m_phase = MachineState::Phase::Ready;
+        f.device.finishProfileUpload(true);  // the loader only told the manager
+        settleUploads(f);
+        const QJsonObject loaded = f.profileManager.currentProfile().toJsonObject();
+
+        f.profileManager.setCleaningOnMachine(true);
+        QCOMPARE(f.profileManager.machineProfile().beverageType(), QStringLiteral("cleaning"));
+        QCOMPARE(f.writesTo(HEADER_WRITE).size(), 1);
+        QCOMPARE(f.writesTo(HEADER_WRITE).last().at(1), char(10));  // its ten steps
+        QCOMPARE(f.profileManager.targetWeight(), 0.0);
+        QCOMPARE(f.machineState.targetWeight(), 0.0);
+        QCOMPARE(f.profileManager.getGroupTemperature(), 85.0);
+        QVERIFY(!f.profileManager.machineHasProfile());  // still on its way
+        f.profileManager.latchForShot();
+        QCOMPARE(f.profileManager.shotProfile().title(), f.profileManager.machineProfile().title());
+        QVERIFY(f.profileManager.shotBaseProfileName().isEmpty());
+        f.profileManager.releaseShotLatch();
+        QCOMPARE(f.profileManager.currentProfile().toJsonObject(), loaded);
+        settleUploads(f);
+        QVERIFY(f.profileManager.machineHasProfile());
+        f.transport.clearWrites();
+
+        f.profileManager.setCleaningOnMachine(false);
+        QCOMPARE(f.writesTo(HEADER_WRITE).size(), 1);
+        QCOMPARE(f.profileManager.targetWeight(), 36.0);
+        QCOMPARE(f.profileManager.getGroupTemperature(), 94.0);
+
+        // Choosing any profile ends it too.
+        f.profileManager.setCleaningOnMachine(true);
+        loadDFlowProfile(f, "Other", 40.0, 90.0);
+        QVERIFY(!f.profileManager.cleaningOnMachine());
+        QCOMPARE(f.profileManager.machineProfile().title(), QStringLiteral("Other"));
     }
 
     void uploadCurrentProfileSends200mlSafetyLimit() {

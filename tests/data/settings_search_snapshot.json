@@ -112,6 +112,7 @@
       "title": "Maintenance",
       "keywords": [
         "maintenance",
+        "backflush",
         "descale",
         "descaling",
         "transport",
@@ -719,7 +720,7 @@
       ]
     },
     {
-      "tabId": "calibration",
+      "tabId": "machine",
       "cardId": "steamHealth",
       "title": "Steam Health",
       "keywords": [

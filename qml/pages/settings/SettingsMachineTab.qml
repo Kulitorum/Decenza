@@ -714,7 +714,7 @@ KeyboardAwareContainer {
                     searchId: "maintenance"
                     title: TranslationManager.translate("settings.maintenance.title", "Maintenance")
                     description: TranslationManager.translate("settings.maintenance.description", "Keep your machine clean and ready for storage.")
-                    keywords: ["maintenance", "descale", "descaling", "transport", "drain", "air purge", "clean", "storage", "travel", "vacation", "empty", "water"]
+                    keywords: ["maintenance", "backflush", "detergent", "group head", "reminder", "descale", "descaling", "transport", "drain", "air purge", "clean", "storage", "travel", "vacation", "empty", "water"]
                     showHeader: false
                     spacing: Theme.scaled(10)
 
@@ -745,6 +745,87 @@ KeyboardAwareContainer {
                         font.family: Theme.bodyFont.family
                         font.pixelSize: Theme.scaled(12)
                         wrapMode: Text.WordWrap
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        readonly property int shots: machineTab.scalarPreference("hardware.shotsSinceCleaning", 0)
+                        text: TranslationManager.translate("backflush.title", "Backflush") + ": "
+                              + (reminderInput.effectiveValue > 0
+                                 ? TranslationManager.translate("settings.maintenance.backflush.countOf", "%1 of %2 shots")
+                                       .arg(shots).arg(reminderInput.effectiveValue)
+                                 : TranslationManager.translate("settings.maintenance.backflush.count", "%1 shots").arg(shots))
+                        color: Theme.textColor
+                        font.family: Theme.bodyFont.family
+                        font.pixelSize: Theme.scaled(14)
+                        wrapMode: Text.WordWrap
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: TranslationManager.translate("settings.maintenance.backflush.desc",
+                            "Shots since the last cleaning. A finished cleaning run resets the count.")
+                        color: Theme.textSecondaryColor
+                        font.family: Theme.bodyFont.family
+                        font.pixelSize: Theme.scaled(12)
+                        wrapMode: Text.WordWrap
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.scaled(8)
+
+                        AccessibleButton {
+                            Layout.fillWidth: true
+                            primary: true
+                            text: TranslationManager.translate("backflush.runNow", "Run now")
+                            accessibleName: TranslationManager.translate("settings.maintenance.backflush.run", "Run a backflush")
+                            onClicked: AppShell.backflushRequested()
+                        }
+
+                        AccessibleButton {
+                            Layout.fillWidth: true
+                            enabled: hardwarePreferenceWrite.ready
+                                     && machineTab.scalarPreference("hardware.shotsSinceCleaning", 0) > 0
+                            text: TranslationManager.translate("settings.maintenance.backflush.reset", "Reset count")
+                            accessibleName: TranslationManager.translate("settings.maintenance.backflush.resetAccessible", "Reset backflush count")
+                            onClicked: hardwarePreferenceWrite.submit("shotsSinceCleaning", 0)
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.scaled(8)
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: TranslationManager.translate("settings.maintenance.backflush.remind", "Remind me after")
+                            color: Theme.textColor
+                            font.family: Theme.bodyFont.family
+                            font.pixelSize: Theme.scaled(14)
+                            wrapMode: Text.WordWrap
+                            Accessible.ignored: true
+                        }
+
+                        ValueInput {
+                            id: reminderInput
+                            Layout.preferredWidth: Theme.scaled(170)
+                            from: 0
+                            to: 200
+                            stepSize: 5
+                            enabled: hardwarePreferenceWrite.connected
+                            saving: hardwarePreferenceWrite.busy
+                            value: hardwarePreferenceWrite.displayedValue(
+                                       "backflushReminderShots",
+                                       machineTab.scalarPreference("hardware.backflushReminderShots", 80))
+                            displayText: effectiveValue === 0
+                                ? TranslationManager.translate("settings.preferences.never", "Never")
+                                : TranslationManager.translate("settings.maintenance.backflush.count", "%1 shots").arg(effectiveValue)
+                            accessibleName: TranslationManager.translate("settings.maintenance.backflush.reminder", "Backflush reminder")
+                            onValueCommitted: newValue => hardwarePreferenceWrite.submit("backflushReminderShots", newValue)
+                        }
                     }
 
                     SettingsActionRow {
@@ -785,6 +866,13 @@ KeyboardAwareContainer {
                     }
                 }
 
+                SteamHealthCard {
+                    searchId: "steamHealth"
+                    title: TranslationManager.translate("settings.calibration.steamHealth", "Steam Health")
+                    description: TranslationManager.translate("settings.search.steamHealthDesc", "Steam pressure and temperature drift from your clean-machine baseline")
+                    keywords: ["steam", "health", "descale", "clean", "milk", "residue", "scale", "buildup", "drift", "baseline", "reset", "wand"]
+                    onFailed: message => preferenceError.show(message)
+                }
             }
 
             // ========== MIDDLE COLUMN: App Behavior ==========
