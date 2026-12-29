@@ -168,6 +168,48 @@ The server also provides these existing endpoints:
 | Client ID | auto | Generated on setup. Use a unique, nonempty value when editing. |
 | Base Topic | decenza | Root topic for all messages |
 
+The app, browser and authorized MCP settings clients reuse the saved password
+when you edit the broker, port, TLS or CA certificate. Grant settings access
+only to clients you trust to choose where your credentials go. With TLS off,
+credentials and messages travel unencrypted. Backup imports without a password
+still protect your existing broker credentials.
+
+### Choose what to publish
+
+Open **Settings → MQTT → Publishing Options → Choose what to publish** in
+Decenza or its browser client. Check the groups you want, then press **Save**.
+**Select all** and **Restore defaults** change the draft. **Cancel** discards it.
+Your saved choices travel with a settings backup.
+
+| Category | Published data | Default |
+|---|---|---|
+| Machine status | State, substate, phase, steam mode and heater state, connection indicators | On |
+| Temperatures | Head, mix and steam temperatures | On |
+| Live telemetry and target weight | Pressure, flow, weight, shot time and target weight | On |
+| Water level | Percentage and milliliters | On |
+| Profiles and recipes | Active selections, filename and discovery options | On |
+| Shot events | Started, finished and aborted | On |
+| Last shot | Saved shot summary | On |
+| Shot counters | Espresso count | On |
+| Battery diagnostics | Tablet charge and charging status, scale battery | On |
+| Coffee and grinder | Current coffee, grinder and dose | Off |
+| Recent brews | Up to 20 saved beverages | Off |
+| Visualizer links | Last shot link, upload event and links in enabled recent brews | Off |
+
+Saving stops publication of unchecked groups, removes their Home Assistant
+entities and sends an empty retained message to each disabled state topic.
+This clears broker copies even when **Retain Messages** is off. Decenza repeats
+cleanup on connection, including after offline changes. Give each publisher
+a **unique base topic**. Cleanup only reaches the configured broker and topic,
+requires publish access and cannot erase a subscriber's own database.
+Turning off links also clears and refreshes the recent list without URLs.
+
+Connection and availability topics remain active for other entities. Stop and
+MQTT command permissions are independent of publishing choices. Hiding a
+selector or switch does not revoke broker access. Historical profiles in
+enabled shot summaries, events and brew lists are independent of the current
+profile selector.
+
 ### Published Topics
 
 Common telemetry topics are shown below, relative to the base topic. See [MqttClient](../src/network/mqttclient.cpp) for all published state, shot events and discovery messages.
@@ -218,12 +260,173 @@ mosquitto_pub -h broker_ip -t "decenza/command" -m "sleep"
 | Publish Interval | 1000 ms | Telemetry interval. Choose a supported value in [MQTT settings](../src/remote/mqttservicepolicy.h). |
 | Retain Messages | true | Broker retains last value for new subscribers |
 | Auto-Discovery | true | Publish discovery config for automatic HA setup |
+| Reduce idle telemetry | off | During Idle, Ready and Sleep, skip unchanged periodic readings and weight drift under 0.5 g since the last published weight. Active operations keep every tick. |
+| Allow MQTT scale tare | off | Enable the DE1 Tare Scale button for a connected physical scale while the machine is idle or ready. |
+| Allow MQTT shot feedback | off | Permit ratings and tasting notes for shots shared by Last shot or Recent brews. |
+
+The two write permissions are separate from **Select all** and stay local to this
+installation. Changing either reconnects MQTT. Use a private broker with TLS and
+restrict command publishing to trusted controllers. Anyone able to read command
+traffic may see submitted notes. Send commands with **retain disabled**. Decenza
+ignores retained replays and MQTT duplicate deliveries, but a broker can deliver
+a newly published retained command to a live subscriber as a regular message.
+
+### Scale tare
+
+Press **DE1 Tare Scale** in Home Assistant. For a custom controller, send the
+current value of `scale/tare_token` unchanged to `scale/tare` once. `None` means
+unavailable. This availability value stays retained even with telemetry retention
+off. A press, scale change, loss of eligibility or reconnect invalidates
+the previous value. Disabling the option removes the button and clears its
+retained token on connection.
+
+### Shot feedback
+
+Enable **Allow MQTT shot feedback** and select **Last shot** or **Recent brews**.
+The **DE1 Feedback Targets** sensor has a `shots` attribute from `feedback/targets`.
+It lists the latest saved shot if eligible, or up to 20 beverages with Recent
+brews selected. Maintenance records are excluded. Match the displayed
+`shot_id` and capture its `shot_uuid` and `revision` when the user selects a
+shot. Keep that pair throughout editing so a newer shot cannot receive the edit.
+Deselecting both categories or revoking permission clears the retained list and
+removes its discovery sensor on connection.
+
+For example, this Home Assistant action uses the captured target and a fresh
+request ID supplied by the calling script. Replace the default topic prefix
+if necessary.
+
+```yaml
+action: mqtt.publish
+data:
+  topic: decenza/feedback/set
+  qos: 1
+  retain: false
+  payload: >-
+    {{ {"request_id": request_id, "shot_uuid": target.shot_uuid,
+        "revision": target.revision, "enjoyment": 87,
+        "notes": "Sweet finish"} | to_json }}
+```
+
+Use a unique `request_id` of 1–64 ASCII letters, digits, underscores or hyphens.
+Include an integer `enjoyment` from 0 to 100, a `notes` string up to 1024 UTF-8
+bytes, or both. Omit a field to keep it unchanged. An empty string clears notes.
+Send only the fields shown. Listen on `feedback/result` for a non-retained
+reply such as `{"request_id":"edit-42","status":"saved"}`. Saved means the
+local transaction committed. Existing upload settings govern later sync.
+For `stale`, recheck the shot and revision. For `busy`, wait for the outstanding
+edit. A `duplicate` is ignored. Check the input on `invalid` and local storage
+on `failed`. Commands without a usable request ID, oversized messages and
+unauthorized requests are silently ignored.
 
 ---
 
 ## Home Assistant Integration
 
+With Auto-Discovery off, **Publish Discovery Now** keeps controls and options up to date until MQTT disconnects. The next connection clears that manual announcement unless you enable Auto-Discovery.
+
 Auto-Discovery configures telemetry sensors, power and steam-heater switches, a Stop button and, when choices are available, profile and recipe selectors. Use the entity IDs assigned by Home Assistant in the examples below.
+
+### Coffee dashboard
+
+Selected read-only topics work with or without discovery. They use QoS 0 and the
+configured retain setting. The original `last_shot` summary remains retained.
+On reconnect or Home Assistant restart, Decenza refreshes state without
+replaying events. Use the actual entity IDs shown on your device.
+
+| Topic suffix | What it shows |
+|---|---|
+| `recent_brews` | The count in Home Assistant and a `shots` attribute with up to 20 newest saved beverages, newest first. Cleaning, descaling and calibration are excluded. |
+| `last_shot_visualizer` | The last saved shot's local `shot_id` and optional `visualizer_url`. The link is unknown until saved and clears on a new unlinked shot. |
+| `event/visualizer` | Non-retained `visualizer_linked` event with the linked brew's `shot_id` and `visualizer_url`. |
+| `tablet/battery`, `tablet/charging` | OS battery percentage and charging status, even when the DE1 disconnects. Desktop reports unknown. |
+| `scale/battery` | Active physical scale percentage, unavailable when disconnected and unknown when unsupported. `None` denotes an unknown battery reading. |
+| `coffee` | Current setup with optional `bean`, `roaster`, `roast_date`, `roast_level`, `grinder_brand`, `grinder_model`, `grinder_setting` (text) and `dose_g`. Target yield uses the existing `target_weight` sensor. |
+
+Restrict broker read access to trusted clients. Coffee details and shot links
+can be visible to subscribers even with discovery off. Disabling retention
+does not erase existing retained messages. If removing the integration, stop
+the publisher and clear its retained topics using your broker's management
+tools. Check the base topic first, especially on a shared broker.
+
+#### Example dashboard with simulated data
+
+Enable Coffee and grinder, Recent brews and Visualizer links for this example.
+With the tablet at 62% and charging, a scale at 45%, and a grinder set to
+`3.2a`, the coffee topic might read
+`{"bean":"Natural","roaster":"Sample","grinder_setting":"3.2a","dose_g":18}`.
+The existing target weight might read 36 g. The following example shows a new
+brew awaiting upload and an older one with a link. The UUID is illustrative.
+
+```json
+{"shots":[
+  {"shot_id":"42","started_at":"2026-12-29T15:32:00Z","profile":"Blooming","beverage_type":"espresso","duration_s":29,"dose_g":18,"yield_g":37,"ratio":2.06,"enjoyment":85},
+  {"shot_id":"41","started_at":"2026-12-29T15:15:00Z","profile":"Adaptive","duration_s":28,"dose_g":18,"yield_g":36,"ratio":2,"visualizer_url":"https://visualizer.coffee/shots/00000000-0000-4000-8000-000000000041"}
+]}
+```
+
+Only available values appear. Duration is in seconds, dose and yield in
+grams, ratio is yield divided by dose, and enjoyment uses the 0–100 scale.
+Dashboard messages omit notes and curves. Edits and deletions refresh the list.
+Add a Markdown card for the table and an Entities card for the current
+coffee, target weight and battery readings.
+
+```yaml
+type: markdown
+content: |
+  | Time | Profile | Yield (g) | Ratio | Shot |
+  |---|---|---|---|---|
+  {% for s in state_attr('sensor.de1_recent_brews', 'shots') or [] -%}
+  | {{ as_local(as_datetime(s.started_at)).strftime('%b %d %H:%M') }} | {{ s.profile | default('—') }} | {{ s.yield_g | default('—') }} | {{ s.ratio | default('—') }} | {% if s.visualizer_url is defined %}[View]({{ s.visualizer_url }}){% else %}—{% endif %} |
+  {% else -%}
+  | No brews yet | | | | |
+  {% endfor %}
+```
+
+To avoid recording repeated copies of the list, merge this exclusion into
+your Home Assistant recorder configuration.
+
+```yaml
+recorder:
+  exclude:
+    entities:
+      - sensor.de1_recent_brews
+```
+
+#### Notify when a link arrives
+
+Uploads can finish out of order. Use the event's own ID and URL so a late
+upload for shot 41 opens shot 41 even if 42 is now the latest. The example
+assumes the default base topic. Replace the notification action with yours.
+
+```yaml
+alias: Visualizer shot ready
+triggers:
+  - trigger: mqtt
+    topic: decenza/event/visualizer
+actions:
+  - action: notify.mobile_app_phone
+    data:
+      message: "Shot {{ trigger.payload_json.shot_id }} is ready"
+      data:
+        url: "{{ trigger.payload_json.visualizer_url }}"
+```
+
+#### Warn when the scale battery drops below 20%
+
+A numeric trigger ignores unknown and unavailable readings. Substitute the
+tablet battery sensor for a tablet warning.
+
+```yaml
+alias: Charge the coffee scale
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.de1_scale_battery
+    below: 20
+actions:
+  - action: persistent_notification.create
+    data:
+      message: "Coffee scale battery is below 20%."
+```
 
 ### Example Automations
 

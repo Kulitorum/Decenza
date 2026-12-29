@@ -1,4 +1,7 @@
 #include <QtTest>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QSqlQuery>
 #include <algorithm>
 #include <QSignalSpy>
 #include <QJsonArray>
@@ -6,17 +9,25 @@
 #include <QtMqtt/qmqttclient.h>
 
 #include "ble/de1device.h"
+#include "ble/scaledeviceproxy.h"
+#include "mocks/MockScaleDevice.h"
+#include "mocks/MockTransport.h"
 #include "core/appsettings.h"
+#include "core/dbutils.h"
 #include "core/settings.h"
+#include "core/settings_dye.h"
 #include "core/settings_mqtt.h"
+#include "history/shothistorystorage.h"
 #include "machine/machinestate.h"
 #include "network/mqttclient.h"
+#include "remote/mqttpublishing.h"
+#include "remote/mqttservicepolicy.h"
 
 // MqttClient's own logic: the reconnect state machine, status text, Home Assistant
 // discovery, remote stop gating and shot-event bookkeeping.
 //
 // Everything here drives private members through the DECENZA_TESTING friend declaration.
-// No broker and no waiting: QMqttClient's setState()/setError() are public slots
+// For reconnect tests, QMqttClient's setState()/setError() are public slots
 // (qmqttclient.h:179-180), so the client's reaction to a broker outcome can be driven
 // directly.
 class tst_MqttClient : public QObject {
@@ -129,6 +140,25 @@ private slots:
 
         c->onMdnsResolved(c->m_attemptGeneration, host, QStringLiteral("192.0.2.1"));
         QVERIFY2(c->m_pendingSocket, "the current attempt's answer still dials");
+    }
+
+    void manualMdnsConnectWhileAutoConnectOff()
+    {
+        Settings settings;
+        auto* mqtt = settings.mqtt();
+        mqtt->setMqttBrokerHost("broker.local");
+        QVERIFY(!mqtt->mqttEnabled());
+        QTcpServer broker;
+        QVERIFY(broker.listen(QHostAddress::LocalHost));
+        mqtt->setMqttBrokerPort(broker.serverPort());
+        QScopedPointer<MqttClient> c(makeClient(settings));
+        const auto old = c->m_attemptGeneration;
+        mqtt->setMqttUsername("changed");
+        c->onMdnsResolved(old, mqtt->mqttBrokerHost(), "127.0.0.1");
+        QVERIFY(!c->m_pendingSocket);
+        c->onMdnsResolved(c->m_attemptGeneration, mqtt->mqttBrokerHost(), "127.0.0.1");
+        QTRY_VERIFY(broker.hasPendingConnections());
+        c->disconnectFromBroker();
     }
 
     // ===== Backoff cadence =====
@@ -359,9 +389,43 @@ private slots:
         QVERIFY(c->status().contains(QStringLiteral("protocol version")));
     }
 
-    void changesThatWouldExposeTheStoredPasswordAreFlagged() {
-        // Any of these without the password typed again would hand the stored password to a broker nobody vetted, or
-        // send it in the clear.
+    void brokerEditsReuseSavedPassword()
+    {
+        Settings settings;
+        auto& mqtt = *settings.mqtt();
+        mqtt.setMqttPassword("saved");
+        mqtt.setMqttUseTls(true);
+        mqtt.setMqttBrokerPort(8883);
+        QString reason;
+        auto apply = [&](const QString& name, const QVariant& value, QVariantMap extra = {}) {
+            extra.insert("name", name);
+            extra.insert("value", value);
+            return MqttServicePolicy::applyPreference(mqtt, extra, &reason);
+        };
+        QVERIFY(apply("mqttPassword", "replacement"));
+        QCOMPARE(mqtt.mqttPassword(), "replacement");
+        QVERIFY(apply("mqttBrokerHost", "test.local"));
+        QCOMPARE(mqtt.mqttBrokerHost(), "test.local");
+        QVERIFY(apply("mqttUseTls", false, {{"recommendedPort", 1883}}));
+        QVERIFY(!mqtt.mqttUseTls());
+        QCOMPARE(mqtt.mqttBrokerPort(), 1883);
+        QVERIFY(apply("mqttBrokerPort", 1884));
+        QCOMPARE(mqtt.mqttBrokerPort(), 1884);
+        QVERIFY(apply("mqttUseTls", true));
+        QVERIFY(apply("mqttUseTls", false));
+        QCOMPARE(mqtt.mqttBrokerPort(), 1884);
+        mqtt.setMqttCaCertificate("old");
+        QVERIFY(!apply("mqttCaCertificate", "invalid"));
+        QCOMPARE(reason, "invalidCertificate");
+        QCOMPARE(mqtt.mqttCaCertificate(), "old");
+        QVERIFY(apply("mqttCaCertificate", ""));
+        QVERIFY(mqtt.mqttCaCertificate().isEmpty());
+        QVERIFY(!apply("mqttBrokerPort", 0));
+        QCOMPARE(mqtt.mqttBrokerPort(), 1884);
+        QCOMPARE(mqtt.mqttPassword(), "replacement");
+    }
+
+    void backupChangesThatWouldExposeTheStoredPasswordAreFlagged() {
         Settings settings;
         SettingsMqtt* m = settings.mqtt();
         m->setMqttBrokerHost(QStringLiteral("broker.lan"));
@@ -373,10 +437,6 @@ private slots:
 
         m->setMqttPassword(QStringLiteral("secret"));
         QCOMPARE(m->passwordExposingChanges(risky).size(), 4);
-        for (auto it = risky.begin(); it != risky.end(); ++it) {
-            QVERIFY2(!m->allowsChanges({{it.key(), it.value()}}, {}), qPrintable(it.key()));
-            QVERIFY(m->allowsChanges({{it.key(), it.value()}}, "secret"));
-        }
 
         // Same values, or turning TLS ON, expose nothing.
         const QJsonObject harmless{{"mqttBrokerHost", "broker.lan"}, {"mqttBrokerPort", m->mqttBrokerPort()},
@@ -552,6 +612,54 @@ private slots:
         QCOMPARE(sent.size(), 1);   // once migrated, only the device message
     }
 
+    void categoryChangesReconcileManualDiscovery()
+    {
+        Settings settings;
+        auto* mqtt = settings.mqtt();
+        mqtt->setMqttHomeAssistantDiscovery(false);
+        mqtt->setMqttRetainMessages(true);
+        QList<MqttClient::Published> sent;
+        QScopedPointer<MqttClient> c(makeClient(settings));
+        c->m_publishRecorder = &sent;
+        c->m_sessionUp = true;
+        c->publishDiscovery();
+        sent.clear();
+        c->setProfileTitles({"Private"});
+        QVERIFY(std::any_of(sent.cbegin(), sent.cend(), [&](const auto& msg) {
+            return msg.topic == c->deviceDiscoveryTopic() && msg.payload.contains("Private");
+        }));
+        sent.clear();
+        mqtt->setMqttCategories("battery");
+        int announcements = 0;
+        for (const auto& msg : sent) {
+            if (msg.topic != c->deviceDiscoveryTopic()) continue;
+            ++announcements;
+            QVERIFY(msg.retain);
+            QVERIFY(!msg.payload.contains("Private"));
+            const auto components = QJsonDocument::fromJson(msg.payload.toUtf8()).object()["components"].toObject();
+            QCOMPARE(components["profile_select"].toObject(), (QJsonObject{{"platform", "select"}}));
+        }
+        QCOMPARE(announcements, 1);
+        QVERIFY(!mqtt->mqttHomeAssistantDiscovery());
+        c->endSession();
+        c->m_sessionUp = true;
+        sent.clear();
+        c->setProfileTitles({"Next"});
+        c->setRecipeTitles({"Next recipe"});
+        c->onMessageReceived("online", "homeassistant/status");
+        QVERIFY(sent.isEmpty());
+    }
+
+    void invalidTopicStopsConnect()
+    {
+        Settings settings;
+        settings.mqtt()->setMqttBrokerHost("127.0.0.1");
+        settings.mqtt()->setMqttBaseTopic("invalid/#");
+        QScopedPointer<MqttClient> c(makeClient(settings));
+        QVERIFY(!c->connectToBroker());
+        QVERIFY(!c->m_pendingSocket);
+    }
+
     void aComponentThatLeavesIsSentOnceWithOnlyItsPlatform() {
         Settings settings;
         QScopedPointer<MqttClient> c(makeClient(settings));
@@ -597,17 +705,28 @@ private slots:
         QVERIFY(settings.mqtt()->mqttPublishedDiscoveryComponents().isEmpty());
     }
 
+    void newDeviceIdLeavesThePreviousIdentityAlone_data() {
+        QTest::addColumn<bool>("automatic");
+        QTest::newRow("automatic") << true;
+        QTest::newRow("manual") << false;
+    }
+
     void newDeviceIdLeavesThePreviousIdentityAlone() {
+        QFETCH(bool, automatic);
         // Its use is a second install restored from the same backup: the previous identity
         // is the other install's, so nothing published under it may be cleared or migrated.
         Settings settings;
         settings.mqtt()->setMqttClientId(QStringLiteral("shared_with_the_tablet"));
-        settings.mqtt()->setMqttHomeAssistantDiscovery(true);
+        settings.mqtt()->setMqttHomeAssistantDiscovery(automatic);
         QScopedPointer<MqttClient> c(makeClient(settings));
         const QString previousTopic = c->deviceDiscoveryTopic();
         QList<MqttClient::Published> sent;
         c->m_publishRecorder = &sent;
         c->m_sessionUp = true;
+        if (!automatic) {
+            c->publishDiscovery();
+            sent.clear();
+        }
 
         c->newDeviceId();
 
@@ -642,6 +761,665 @@ private slots:
     }
 
     // ===== Last shot and shot events =====
+
+    void writesThroughMqttSubscriptions()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath("mqtt.db");
+        ShotHistoryStorage history;
+        QVERIFY(history.initialize(path));
+        QVERIFY(withTempDb(path, "mqtt_seed", [](QSqlDatabase& db) {
+            QSqlQuery q(db);
+            QVERIFY(q.exec("INSERT INTO shots(id,uuid,timestamp,profile_name,duration_seconds,beverage_type) "
+                           "VALUES(1,'abc',123,'Brew',25,'espresso')"));
+        }));
+
+        QTcpServer broker;
+        QVERIFY(broker.listen(QHostAddress::LocalHost));
+        Settings settings;
+        auto* mqtt = settings.mqtt();
+        mqtt->setMqttBaseTopic("test");
+        mqtt->setMqttBrokerHost("127.0.0.1");
+        mqtt->setMqttBrokerPort(broker.serverPort());
+        mqtt->setMqttAllowTare(true);
+        mqtt->setMqttAllowFeedback(true);
+        MockTransport transport;
+        DE1Device device;
+        device.setTransport(&transport);
+        device.m_state = DE1::State::Idle;
+        MockScaleDevice scale;
+        scale.mockSetConnected(true);
+        ScaleDeviceProxy proxy;
+        MachineState state(&device);
+        state.m_phase = MachineState::Phase::Ready;
+        state.setScale(&scale);
+        proxy.setTarget(&scale);
+        QList<MqttClient::Published> sent;
+        QScopedPointer<MqttClient> c(makeClient(settings, &device, &state));
+        c->m_publishRecorder = &sent;
+        c->bindScale(proxy);
+        connect(c.data(), &MqttClient::feedbackRequested, &history, &ShotHistoryStorage::requestUpdateShotMetadataForRequest);
+        connect(&history, &ShotHistoryStorage::shotMetadataUpdateRequestFinished, c.data(), &MqttClient::onFeedbackFinished);
+        connect(c.data(), &MqttClient::brewSnapshotRequested, &history, &ShotHistoryStorage::requestBrewSnapshot);
+        connect(&history, &ShotHistoryStorage::brewSnapshotReady, c.data(), &MqttClient::acceptBrewSnapshot);
+        connect(&history, &ShotHistoryStorage::historyDataChanged, c.data(), &MqttClient::refreshBrews);
+
+        // Only CONNECT and short SUBSCRIBEs go over loopback. Outbound application
+        // publications use the recorder, so no external broker or upload service is involved.
+        c->setCurrentProfile("Startup");
+        c->setCurrentProfileFilename("startup");
+        c->connectWithHost("127.0.0.1");
+        QTRY_VERIFY(broker.hasPendingConnections());
+        auto* peer = broker.nextPendingConnection();
+        QTRY_VERIFY(peer->bytesAvailable() >= 2);
+        QCOMPARE(peer->peek(1), QByteArray::fromHex("10"));
+        const int connectSize = 2 + quint8(peer->peek(2).at(1));
+        QTRY_VERIFY(peer->bytesAvailable() >= connectSize);
+        peer->read(connectSize);
+        peer->write(QByteArray::fromHex("20020000")); // CONNACK
+        QTRY_VERIFY(!c->m_sessionSubscriptions.isEmpty());
+        for (qsizetype i = 0; i < c->m_sessionSubscriptions.size(); ++i) {
+            QTRY_VERIFY(peer->bytesAvailable() >= 2);
+            QCOMPARE(peer->peek(1), QByteArray::fromHex("82"));
+            const int size = 2 + quint8(peer->peek(2).at(1));
+            QTRY_VERIFY(peer->bytesAvailable() >= size);
+            const auto sub = peer->read(size);
+            peer->write(QByteArray::fromHex("9003") + sub.mid(2, 2) + char(1)); // SUBACK
+        }
+        QTRY_VERIFY(c->isConnected());
+        QTRY_VERIFY(c->m_targets.contains("abc"));
+        QVERIFY(c->m_publishTimer.isActive());
+        for (int ms : MqttServicePolicy::publishIntervals()) {
+            mqtt->setMqttPublishInterval(ms);
+            QCOMPARE(c->m_publishTimer.interval(), ms);
+        }
+        QMap<QString, QString> startup;
+        for (const auto& msg : sent)
+            startup.insert(msg.topic, msg.payload);
+        QCOMPARE(startup.value("test/profile"), "Startup");
+        QCOMPARE(startup.value("test/profile_filename"), "startup");
+
+        // MQTT 3.1.1 QoS 1. Exercise Qt's RETAIN and DUP decoding as well as routing.
+        auto publish = [peer](const QByteArray& topic, const QByteArray& data, int id, int flags) {
+            QByteArray body;
+            body += char(0);
+            body += char(topic.size());
+            body += topic;
+            body += char(0);
+            body += char(id);
+            body += data;
+            QByteArray frame(1, char(0x32 | flags));
+            frame += char(body.size() < 128 ? body.size() : (body.size() % 128) | 128);
+            if (body.size() >= 128) frame += char(body.size() / 128);
+            peer->write(frame + body);
+        };
+        const auto token = c->m_tareToken.toUtf8();
+        QVERIFY(!token.isEmpty());
+        const auto revision = c->m_targets.value("abc").revision;
+        const auto edit = QJsonDocument(QJsonObject{{"request_id", "a"}, {"shot_uuid", "abc"},
+            {"revision", revision}, {"enjoyment", 91}, {"notes", "test notes"}}).toJson(QJsonDocument::Compact);
+        publish("test/scale/tare", token, 1, 1);
+        publish("test/scale/tare", token, 2, 8);
+        publish("test/feedback/set", edit, 3, 1);
+        publish("test/feedback/set", edit, 4, 8);
+        QTRY_COMPARE(peer->bytesAvailable(), 16); // four PUBACKs
+        peer->readAll();
+        QCOMPARE(scale.tareCount(), 0);
+        QVERIFY(c->m_recentRequests.isEmpty());
+
+        publish("test/scale/tare", token, 5, 0);
+        publish("test/scale/tare", token, 6, 0);
+        publish("test/feedback/set", edit, 7, 0);
+        publish("test/feedback/set", edit, 8, 0);
+        QTRY_COMPARE(peer->bytesAvailable(), 16);
+        QCOMPARE(scale.tareCount(), 1);
+        QTRY_VERIFY(c->m_targets.contains("abc") && c->m_targets.value("abc").revision != revision);
+        QStringList results;
+        for (const auto& message : sent) {
+            QVERIFY(!message.payload.contains("test notes"));
+            if (message.topic == "test/feedback/result")
+                results << QJsonDocument::fromJson(message.payload.toUtf8()).object()["status"].toString();
+        }
+        results.sort();
+        QCOMPARE(results, QStringList({"duplicate", "saved"}));
+        QVERIFY(withTempDb(path, "mqtt_check", [](QSqlDatabase& db) {
+            QSqlQuery q(db);
+            QVERIFY(q.exec("SELECT enjoyment, espresso_notes, visualizer_dirty_seq FROM shots WHERE id=1"));
+            QVERIFY(q.next());
+            QCOMPARE(q.value(0).toInt(), 91);
+            QCOMPARE(q.value(1).toString(), "test notes");
+            QCOMPARE(q.value(2).toInt(), 1);
+        }));
+        QTRY_COMPARE(c->m_activeSocket->bytesToWrite(), 0);
+        sent.clear();
+        mqtt->setMqttBaseTopic("next");
+        QCOMPARE(sent.size(), 1);
+        QCOMPARE(sent.first().topic, "test/availability");
+        QCOMPARE(sent.first().payload, "offline");
+        QVERIFY(sent.first().retain);
+    }
+
+    void targetedFeedback()
+    {
+        Settings settings;
+        settings.mqtt()->setMqttAllowFeedback(true);
+        settings.mqtt()->setMqttCategories("lastShot");
+        QList<MqttClient::Published> sent;
+        QScopedPointer<MqttClient> c(makeClient(settings));
+        c->m_publishRecorder = &sent;
+        c->m_sessionUp = true;
+        QSignalSpy writes(c.data(), &MqttClient::feedbackRequested);
+        BrewSummary shot;
+        shot.id = 42;
+        shot.feedback = {"abc", "local-only"};
+        auto older = shot;
+        older.id = 41;
+        older.feedback.uuid = "older";
+        c->refreshBrews();
+        c->acceptBrewSnapshot(c->m_brewRequest, true, {shot, {shot, older}});
+        QVERIFY(!configFor(c.data(), "feedback_targets").isEmpty());
+        const auto targets = QJsonDocument::fromJson(c->m_dashboard.value("feedback/targets").toUtf8())
+                                 .object()["shots"].toArray();
+        QCOMPARE(targets.size(), 1);
+        auto request = targets.first().toObject();
+        QCOMPARE(request.take("shot_id").toString(), "42");
+        request["request_id"] = "edit-1";
+        auto send = [&](bool retained = false, bool duplicate = false) {
+            c->handleWrite("feedback/set", QJsonDocument(request).toJson(), retained, duplicate);
+        };
+        auto status = [&]() {
+            return QJsonDocument::fromJson(sent.last().payload.toUtf8()).object()["status"].toString();
+        };
+        auto expectReply = [&](const QString& expected) {
+            const auto before = sent.size();
+            send();
+            QCOMPARE(sent.size(), before + 1);
+            QCOMPARE(sent.last().topic, "decenza/feedback/result");
+            const auto reply = QJsonDocument::fromJson(sent.last().payload.toUtf8()).object();
+            QCOMPARE(reply["request_id"].toString(), request["request_id"].toString());
+            QCOMPARE(status(), expected);
+        };
+        expectReply("invalid");
+        request["notes"] = QString(513, QChar(0xe9));
+        expectReply("invalid");
+        request["notes"] = "private notes";
+        for (const auto& value : QJsonArray{-1, 101, 1.2, "80", true}) {
+            request["enjoyment"] = value;
+            expectReply("invalid");
+        }
+        request["enjoyment"] = 0;
+        request["profile"] = "forbidden";
+        expectReply("invalid");
+        request.remove("profile");
+        const auto beforeIgnored = sent.size();
+        send(true);
+        send(false, true);
+        QCOMPARE(sent.size(), beforeIgnored);
+        QCOMPARE(writes.size(), 0);
+        send();
+        QCOMPARE(writes.size(), 1);
+        QCOMPARE(writes.first().at(1).toLongLong(), 42);
+        QCOMPARE(writes.first().at(2).toMap().value("espressoNotes").toString(), "private notes");
+        expectReply("duplicate");
+        request["request_id"] = "edit-2";
+        expectReply("busy");
+        const auto beforeFinish = sent.size();
+        c->onFeedbackFinished("unrelated", 42, true, {});
+        QCOMPARE(sent.size(), beforeFinish);
+        c->onFeedbackFinished(writes.first().at(0).toString(), 42, true, {});
+        QCOMPARE(sent.size(), beforeFinish + 1);
+        QCOMPARE(status(), "saved");
+        QVERIFY(!sent.last().retain);
+        send();
+        QCOMPARE(status(), "stale");
+        settings.mqtt()->setMqttCategories("machine");
+        QVERIFY(configFor(c.data(), "feedback_targets").isEmpty());
+        send();
+        QCOMPARE(writes.size(), 1);
+        bool cleared = false;
+        for (const auto& msg : sent) {
+            QVERIFY(!msg.payload.contains("private notes") && !msg.payload.contains("local-only"));
+            if (msg.topic.endsWith("/feedback/targets") && msg.retain && msg.payload.isEmpty())
+                cleared = true;
+        }
+        QVERIFY(cleared);
+    }
+
+    void tareRequiresFreshEligiblePress()
+    {
+        Settings settings;
+        settings.mqtt()->setMqttAllowTare(true);
+        settings.mqtt()->setMqttRetainMessages(false);
+        MockTransport transport;
+        DE1Device device;
+        device.setTransport(&transport);
+        device.m_state = DE1::State::Idle;
+        MockScaleDevice first, replacement;
+        first.mockSetConnected(true);
+        replacement.mockSetConnected(true);
+        ScaleDeviceProxy proxy;
+        MachineState state(&device);
+        state.m_phase = MachineState::Phase::Ready;
+        state.setScale(&first);
+        proxy.setTarget(&first);
+        QList<MqttClient::Published> sent;
+        QScopedPointer<MqttClient> c(makeClient(settings, &device, &state));
+        c->m_publishRecorder = &sent;
+        c->m_sessionUp = true;
+        c->bindScale(proxy);
+        auto token = [&] { return configFor(c.data(), "tare")["payload_press"].toString().toUtf8(); };
+        const auto old = token();
+        QVERIFY(!old.isEmpty() && old != "None");
+        QVERIFY(std::any_of(sent.cbegin(), sent.cend(), [&](const auto& msg) {
+            return msg.topic.endsWith("/scale/tare_token") && msg.retain && msg.payload.toUtf8() == old;
+        }));
+        c->handleWrite("scale/tare", old, true, false);
+        c->handleWrite("scale/tare", old, false, true);
+        QCOMPARE(first.tareCount(), 0);
+        state.m_phase = MachineState::Phase::Pouring;
+        c->onPhaseChanged();
+        c->handleWrite("scale/tare", old, false, false);
+        QCOMPARE(first.tareCount(), 0);
+        state.m_phase = MachineState::Phase::Idle;
+        c->onPhaseChanged();
+        const auto beforeSwap = token();
+        state.setScale(&replacement);
+        proxy.setTarget(&replacement);
+        c->handleWrite("scale/tare", beforeSwap, false, false);
+        const auto beforeReconnect = token();
+        c->endSession();
+        c->m_sessionUp = true;
+        c->refreshTare();
+        c->handleWrite("scale/tare", beforeReconnect, false, false);
+        QCOMPARE(replacement.tareCount(), 0);
+        settings.mqtt()->setMqttHomeAssistantDiscovery(false);
+        c->publishDiscovery();
+        const auto current = token();
+        sent.clear();
+        c->handleWrite("scale/tare", current, false, false);
+        QVERIFY(token() != current);
+        QVERIFY(std::any_of(sent.cbegin(), sent.cend(), [&](const auto& msg) {
+            if (msg.topic != c->deviceDiscoveryTopic()) return false;
+            const auto components = QJsonDocument::fromJson(msg.payload.toUtf8()).object()["components"].toObject();
+            return components["tare"].toObject()["payload_press"].toString().toUtf8() == token();
+        }));
+        c->handleWrite("scale/tare", current, false, false);
+        QCOMPARE(replacement.tareCount(), 1);
+        replacement.markExpectedDisconnect();
+        replacement.mockSetConnected(false);
+        QCOMPARE(token(), "None");
+        replacement.setIsFlowScale(true);
+        replacement.mockSetConnected(true);
+        QCOMPARE(token(), "None");
+        settings.mqtt()->setMqttAllowTare(false);
+        c->clearExcludedState();
+        QVERIFY(configFor(c.data(), "tare").isEmpty());
+        QVERIFY(std::any_of(sent.cbegin(), sent.cend(), [](const auto& msg) {
+            return msg.topic.endsWith("/scale/tare_token") && msg.retain && msg.payload.isEmpty();
+        }));
+    }
+
+    void writePermissionsAreIndependent()
+    {
+        Settings settings;
+        auto* mqtt = settings.mqtt();
+        mqtt->setMqttCategories(MqttPublishing::keys().join(','));
+        QVERIFY(!mqtt->mqttQuietIdle() && !mqtt->mqttAllowTare() && !mqtt->mqttAllowFeedback());
+        mqtt->setMqttAllowTare(true);
+        QVERIFY(!mqtt->mqttAllowFeedback());
+        mqtt->setMqttAllowFeedback(true);
+        mqtt->setMqttQuietIdle(true);
+        SettingsMqtt reloaded;
+        QVERIFY(reloaded.mqttQuietIdle() && reloaded.mqttAllowTare() && reloaded.mqttAllowFeedback());
+    }
+
+    void idleTelemetryTrace()
+    {
+        Settings settings;
+        DE1Device device;
+        device.m_simulationMode = true;
+        device.m_state = DE1::State::Idle;
+        MockScaleDevice scale;
+        scale.mockSetConnected(true);
+        MachineState state(&device);
+        state.setScale(&scale);
+        state.m_phase = MachineState::Phase::Ready;
+        QList<MqttClient::Published> sent;
+        QScopedPointer<MqttClient> c(makeClient(settings, &device, &state));
+        c->m_publishRecorder = &sent;
+        c->m_sessionUp = true;
+        auto trace = [&] {
+            sent.clear();
+            for (int i = 0; i < 60; ++i) {
+                scale.mockSetWeight(10.0 + (i % 4) * 0.1);
+                c->onPublishTimerTick();
+            }
+            QHash<QString, QString> previous;
+            int changes = 0;
+            for (const auto& msg : sent) {
+                if (previous.value(msg.topic) != msg.payload) ++changes;
+                previous.insert(msg.topic, msg.payload);
+            }
+            return changes;
+        };
+        QCOMPARE(trace(), 67);
+        QCOMPARE(sent.size(), 480);
+        settings.mqtt()->setMqttQuietIdle(true);
+        QCOMPARE(trace(), 8);
+        QCOMPARE(sent.size(), 8);
+        scale.mockSetWeight(10.5);
+        c->onPublishTimerTick();
+        QCOMPARE(sent.size(), 9);
+        QCOMPARE(sent.last().payload, "10.5");
+        for (int interval : MqttServicePolicy::publishIntervals()) {
+            settings.mqtt()->setMqttPublishInterval(interval);
+            state.m_phase = MachineState::Phase::Pouring;
+            c->onPhaseChanged();
+            trace();
+            QCOMPARE(sent.size(), 480);
+            state.m_phase = MachineState::Phase::Ready;
+            c->onPhaseChanged();
+            QCOMPARE(trace(), 8);
+            sent.clear();
+            c->republishAll();
+            QVERIFY(std::any_of(sent.cbegin(), sent.cend(), [](const auto& m) {
+                return m.topic.endsWith("/weight");
+            }));
+        }
+    }
+
+    void categoriesControlDiscoveryStateAndCleanup()
+    {
+        Settings settings;
+        auto* mqtt = settings.mqtt();
+        mqtt->setMqttBaseTopic("kitchen/de1");
+        QList<MqttClient::Published> sent;
+        QScopedPointer<MqttClient> c(makeClient(settings));
+        c->m_publishRecorder = &sent;
+        c->m_sessionUp = true;
+        QVERIFY(configFor(c.data(), "coffee_bean").isEmpty());
+        QVERIFY(configFor(c.data(), "recent_brews").isEmpty());
+        QVERIFY(configFor(c.data(), "visualizer_linked").isEmpty());
+        QVERIFY(!configFor(c.data(), "tablet_battery").isEmpty());
+        BrewSummary a;
+        a.id = 12;
+        a.visualizerUrl = "https://visualizer.coffee/shots/00000000-0000-4000-8000-000000000012";
+        mqtt->setMqttCategories(MqttPublishing::keys().join(','));
+        c->acceptBrewSnapshot(c->m_brewRequest, true, {a, {a}});
+        QVERIFY(c->m_dashboard.value("recent_brews").contains(a.visualizerUrl));
+        QVERIFY(!configFor(c.data(), "coffee_bean").isEmpty());
+        c->onVisualizerLinkChanged(a.id, a.visualizerUrl);
+        const auto stale = c->m_brewRequest;
+        sent.clear();
+        mqtt->setMqttCategories("brews");
+        c->acceptBrewSnapshot(stale, true, {a, {a}});
+        c->acceptBrewSnapshot(c->m_brewRequest, true, {a, {a}});
+        QSet<QString> cleared;
+        QJsonObject components;
+        for (const auto& message : sent) {
+            QVERIFY(!message.payload.contains(a.visualizerUrl));
+            QVERIFY(!message.topic.contains("/event/"));
+            if (message.topic == c->deviceDiscoveryTopic()) {
+                components = QJsonDocument::fromJson(message.payload.toUtf8()).object()["components"].toObject();
+            } else if (message.payload.isEmpty()) {
+                QVERIFY(message.retain);
+                QCOMPARE(message.qos, 1);
+                QVERIFY(message.topic.startsWith("kitchen/de1/"));
+                cleared.insert(message.topic);
+            }
+        }
+        for (const auto& suffix : {"last_shot", "coffee", "tablet/battery", "profile", "recent_brews",
+                                   "last_shot_visualizer", "temperature/head", "weight", "state"})
+            QVERIFY2(cleared.contains(c->topicPath(suffix)), suffix);
+        QVERIFY(!cleared.contains(c->topicPath("connected")));
+        QVERIFY(!cleared.contains(c->topicPath("command")));
+        QCOMPARE(components["coffee_bean"].toObject(), (QJsonObject{{"platform", "sensor"}}));
+        QVERIFY(components["recent_brews"].toObject().contains("unique_id"));
+        QVERIFY(components["stop"].toObject().contains("unique_id"));
+        QVERIFY(c->m_dashboard.value("recent_brews").contains("shot_id"));
+        QVERIFY(!c->m_dashboard.value("recent_brews").contains("visualizer_url"));
+        sent.clear();
+        c->setTabletBattery(31, 0);
+        c->setActiveRecipe("Hidden");
+        c->onEspressoCycleStarted(false);
+        c->onShotPersisted(21, 33);
+        c->onVisualizerLinkChanged(a.id, a.visualizerUrl);
+        c->publishStateValue("pressure", "8");
+        QVERIFY(sent.isEmpty());
+        mqtt->setMqttCategories("events,battery");
+        QCOMPARE(c->m_dashboard.value("tablet/battery"), "31");
+        for (const auto& message : sent)
+            QVERIFY(!message.topic.contains("/event/"));
+    }
+
+    void disabledRetentionRemovesOldDiscoveryBeforeReplacement()
+    {
+        Settings settings;
+        auto* mqtt = settings.mqtt();
+        mqtt->setMqttRetainMessages(true);
+        QList<MqttClient::Published> sent;
+        QScopedPointer<MqttClient> c(makeClient(settings));
+        c->m_publishRecorder = &sent;
+        c->m_sessionUp = true;
+        c->publishHomeAssistantDiscovery();
+        sent.clear();
+        mqtt->setMqttRetainMessages(false);
+        mqtt->setMqttCategories("battery");
+        int updates = 0;
+        for (const auto& message : sent) {
+            if (message.topic != c->deviceDiscoveryTopic()) continue;
+            QCOMPARE(message.retain, updates == 0);
+            QCOMPARE(message.payload.isEmpty(), updates == 0);
+            ++updates;
+        }
+        QCOMPARE(updates, 2);
+    }
+
+    void offlineCategoryEditsClearEvenWithoutRetentionOrDiscovery()
+    {
+        Settings settings;
+        auto* mqtt = settings.mqtt();
+        mqtt->setMqttCategories("coffee");
+        mqtt->setMqttRetainMessages(false);
+        mqtt->setMqttHomeAssistantDiscovery(false);
+        QList<MqttClient::Published> sent;
+        QScopedPointer<MqttClient> c(makeClient(settings));
+        c->m_publishRecorder = &sent;
+        mqtt->setMqttCategories("");
+        QVERIFY(sent.isEmpty());
+        c->m_sessionUp = true;
+        c->clearExcludedState();
+        c->republishAll();
+        QVERIFY(!c->m_readingBrews);
+        bool coffeeCleared = false;
+        for (const auto& message : sent) {
+            if (message.topic == "decenza/coffee")
+                coffeeCleared = message.payload.isEmpty() && message.retain;
+            if (!message.payload.isEmpty())
+                QVERIFY(message.topic.endsWith("connected") || message.topic.endsWith("availability"));
+        }
+        QVERIFY(coffeeCleared);
+    }
+
+    void delayedLinkStaysWithItsBrew()
+    {
+        Settings settings;
+        settings.mqtt()->setMqttCategories(MqttPublishing::keys().join(','));
+        QScopedPointer<MqttClient> c(makeClient(settings));
+        QList<MqttClient::Published> sent;
+        c->m_publishRecorder = &sent;
+        c->m_sessionUp = true;
+        QSignalSpy reads(c.data(), &MqttClient::brewSnapshotRequested);
+        BrewSummary a;
+        a.id = 41;
+        a.startEpochSec = 1790000000;
+        a.durationSec = 28.04;
+        a.doseG = 18;
+        a.yieldG = 36;
+        a.visualizerUrl = "https://visualizer.coffee/shots/298fbba1-ac7a-49eb-b293-b0620e99dca6";
+        BrewSummary b;
+        b.id = 42;
+        b.startEpochSec = a.startEpochSec + 60;
+        c->refreshBrews();
+        c->refreshBrews();
+        c->onVisualizerLinkChanged(a.id, a.visualizerUrl);
+        QCOMPARE(reads.size(), 1);
+        c->acceptBrewSnapshot(1, true, {a, {a}});
+        QCOMPARE(reads.size(), 2);
+        c->acceptBrewSnapshot(1, true, {});
+        QVERIFY(sent.isEmpty());
+        c->acceptBrewSnapshot(2, true, {b, {b, a}});
+        const auto json = [&](const QString& key) {
+            return QJsonDocument::fromJson(c->m_dashboard.value(key).toUtf8()).object();
+        };
+        const auto rows = json("recent_brews")["shots"].toArray();
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows.first().toObject()["shot_id"].toString(), "42");
+        QVERIFY(!rows.first().toObject().contains("ratio"));
+        const auto older = rows.last().toObject();
+        QCOMPARE(older["ratio"].toDouble(), 2.0);
+        QCOMPARE(older["duration_s"].toDouble(), 28.0);
+        QCOMPARE(older["visualizer_url"].toString(), a.visualizerUrl);
+        QVERIFY(!older.contains("notes") && !older.contains("curves"));
+        QVERIFY(!json("last_shot_visualizer").contains("visualizer_url"));
+        int events = 0;
+        for (const auto& message : sent) {
+            if (!message.topic.contains("/event/")) continue;
+            ++events;
+            QCOMPARE(message.topic, "decenza/event/visualizer");
+            QVERIFY(!message.retain);
+            QCOMPARE(QJsonDocument::fromJson(message.payload.toUtf8()).object()["shot_id"].toString(), "41");
+        }
+        QCOMPARE(events, 1);
+        sent.clear();
+        c->refreshBrews();
+        c->acceptBrewSnapshot(3, false, {});
+        QVERIFY(sent.isEmpty());
+        QCOMPARE(json("recent_brews")["shots"].toArray(), rows);
+        c->refreshBrews();
+        c->acceptBrewSnapshot(4, true, {a, {a}});
+        QCOMPARE(json("last_shot_visualizer")["visualizer_url"].toString(), a.visualizerUrl);
+        a.visualizerUrl += "?token=private";
+        c->onVisualizerLinkChanged(a.id, a.visualizerUrl);
+        c->acceptBrewSnapshot(5, true, {a, {a}});
+        QVERIFY(!json("last_shot_visualizer").contains("visualizer_url"));
+        c->refreshBrews();
+        c->acceptBrewSnapshot(6, true, {});
+        QVERIFY(json("recent_brews")["shots"].toArray().isEmpty());
+        for (const auto& message : sent)
+            QVERIFY(!message.topic.contains("/event/") && !message.payload.contains("private"));
+    }
+
+    void dashboardRecovery()
+    {
+        for (bool retain : {false, true}) {
+            Settings settings;
+            settings.mqtt()->setMqttCategories(MqttPublishing::keys().join(','));
+            settings.mqtt()->setMqttRetainMessages(retain);
+            settings.mqtt()->setMqttHomeAssistantDiscovery(false);
+            QScopedPointer<MqttClient> c(makeClient(settings));
+            QList<MqttClient::Published> sent;
+            c->m_publishRecorder = &sent;
+            connect(c.data(), &MqttClient::brewSnapshotRequested, this, [&](quint64 request) {
+                c->acceptBrewSnapshot(request, true, {});
+            });
+            c->m_sessionUp = true;
+            c->republishAll();
+            for (int pass = 0; pass < 3; ++pass) {
+                for (const auto& topic : {"coffee", "tablet/battery", "tablet/charging", "scale/battery",
+                                          "recent_brews", "last_shot_visualizer"}) {
+                    const auto found = std::find_if(sent.cbegin(), sent.cend(), [&](const auto& m) {
+                        return m.topic == c->topicPath(topic);
+                    });
+                    QVERIFY2(found != sent.cend(), topic);
+                    QCOMPARE(found->retain, retain);
+                }
+                for (const auto& message : sent)
+                    QVERIFY(!message.topic.contains("/event/"));
+                sent.clear();
+                if (pass == 0) {
+                    settings.mqtt()->setMqttHomeAssistantDiscovery(true);
+                    sent.clear();
+                    c->onMessageReceived("online", "homeassistant/status");
+                } else if (pass == 1) {
+                    c->endSession();
+                    c->m_sessionUp = true;
+                    c->republishAll();
+                }
+            }
+            QCOMPARE(configFor(c.data(), "recent_brews")["json_attributes_topic"].toString(),
+                     "decenza/recent_brews");
+        }
+    }
+
+    void measuredBatteriesAndCoffee()
+    {
+        Settings settings;
+        settings.mqtt()->setMqttCategories(MqttPublishing::keys().join(','));
+        QScopedPointer<MqttClient> c(makeClient(settings));
+        QList<MqttClient::Published> sent;
+        c->m_publishRecorder = &sent;
+        c->m_sessionUp = true;
+        c->republishAll();
+        const auto& state = c->m_dashboard;
+        QCOMPARE(state.value("tablet/battery"), "None");
+        QCOMPARE(state.value("tablet/charging"), "None");
+        c->setTabletBattery(0, 1);
+        QCOMPARE(state.value("tablet/battery"), "0");
+        QCOMPARE(state.value("tablet/charging"), "true");
+        c->setTabletBattery(100, 0);
+        QCOMPARE(state.value("tablet/charging"), "false");
+        struct Scale : MockScaleDevice { using ScaleDevice::setBatteryLevel; };
+        Scale first, replacement, flow;
+        ScaleDeviceProxy proxy;
+        c->bindScale(proxy);
+        first.mockSetConnected(true);
+        first.setBatteryLevel(45);
+        proxy.setTarget(&first);
+        QCOMPARE(state.value("scale/battery"), "45");
+        first.markExpectedDisconnect();
+        first.mockSetConnected(false);
+        QCOMPARE(state.value("scale/battery"), "None");
+        replacement.mockSetConnected(true);
+        proxy.setTarget(&replacement);
+        first.setBatteryLevel(23);
+        QCOMPARE(state.value("scale/battery"), "None");
+        replacement.setBatteryLevel(31);
+        QCOMPARE(state.value("scale/battery"), "31");
+        flow.setIsFlowScale(true);
+        flow.mockSetConnected(true);
+        flow.setBatteryLevel(88);
+        proxy.setTarget(&flow);
+        QVERIFY(!c->m_scaleConnected);
+        QCOMPARE(state.value("scale/battery"), "None");
+        QCOMPARE(configFor(c.data(), "scale_battery")["availability"].toArray().size(), 2);
+        QVERIFY(!configFor(c.data(), "tablet_battery").contains("availability"));
+
+        const auto coffee = [&] { return QJsonDocument::fromJson(state.value("coffee").toUtf8()).object(); };
+        auto* dye = settings.dye();
+        dye->setDyeBeanType("Washed");
+        c->setActiveRecipe("Morning");
+        dye->setDyeBeanType("Natural");
+        dye->setDyeBeanWeight(18.5);
+        dye->setDyeGrinderSetting("3.2a");
+        QCOMPARE(coffee()["bean"].toString(), "Natural");
+        QCOMPARE(coffee()["dose_g"].toDouble(), 18.5);
+        QCOMPARE(coffee()["grinder_setting"].toString(), "3.2a");
+        dye->setDyeBeanType({});
+        dye->setDyeBeanWeight(0);
+        QVERIFY(!coffee().contains("bean") && !coffee().contains("dose_g"));
+        int targets = 0;
+        for (const auto& entry : c->discoveryEntries())
+            targets += entry.config.value("state_topic").toString() == "decenza/target_weight";
+        QCOMPARE(targets, 1);
+        QSignalSpy reads(c.data(), &MqttClient::brewSnapshotRequested);
+        c->acceptBrewSnapshot(c->m_brewRequest, true, {});
+        sent.clear();
+        c->onPublishTimerTick();
+        QCOMPARE(reads.size(), 0);
+        QVERIFY(sent.isEmpty());
+    }
 
     void lastShotOmitsWhatTheShotDoesNotHave() {
         MqttClient::LastShot noScale;

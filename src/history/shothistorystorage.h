@@ -1,6 +1,7 @@
 #pragma once
 
 #include "shothistory_types.h"
+#include "brewsummary.h"
 #include "shotprojection.h"
 #include "shotuploadchange.h"
 #include "shotscope.h"
@@ -329,7 +330,8 @@ public:
     // `refusal`, when given, receives why the write was refused (a bag id that
     // names no bag); "" for any other failure.
     static bool updateShotMetadataStatic(QSqlDatabase& db, qint64 shotId, const QVariantMap& metadata,
-                                         QString* refusal = nullptr, ShotUploadChange* uploadChanged = nullptr);
+                                         QString* refusal = nullptr, ShotUploadChange* uploadChanged = nullptr,
+                                         const ShotFeedbackGuard& guard = {});
     // Caller owns a DbWriteTxn spanning validation and this write (MCP shot action=update).
     static bool updateShotMetadataInTransaction(QSqlDatabase& db, qint64 shotId, const QVariantMap& metadata,
                                                 QString* refusal = nullptr, ShotUploadChange* uploadChanged = nullptr);
@@ -347,7 +349,7 @@ public:
     static bool updateShotWaterResultStatic(QSqlDatabase& db, qint64 shotId, const QString& uuid,
                                             const QVariantMap& result);
     void requestUpdateShotMetadataForRequest(const QString& requestId, qint64 shotId,
-                                             const QVariantMap& metadata);
+                                             const QVariantMap& metadata, const ShotFeedbackGuard& guard = {});
 
     // Two-way Visualizer sync (visualizer-two-way-sync). An edit through
     // updateShotMetadataStatic sets a VisualizerSync::Field bit in
@@ -386,6 +388,8 @@ public:
     // The local shot linked to each of `visualizerIds`, for those linked here.
     static bool shotIdsForVisualizerIdsStatic(QSqlDatabase& db, const QStringList& visualizerIds,
                                               QHash<QString, VisualizerSync::ShotLink>* out);
+
+    void requestBrewSnapshot(quint64 request, bool includeFeedback = false);
 
     // Async; emits mostRecentShotIdReady()
     Q_INVOKABLE void requestMostRecentShotId();
@@ -613,6 +617,8 @@ signals:
     // database imported. Nothing is cached; this only tells a QML binding that
     // reads live that its answer may have moved. Fires on writes only.
     void historyDataChanged();
+    void brewSnapshotReady(quint64 request, bool success, const BrewSnapshot& snapshot);
+    void visualizerLinkChanged(qint64 shotId, const QString& url);
     void autoFavoritesRequestReady(const QString& requestId, const QVariantList& results, const QString& reason);
     void autoFavoriteGroupDetailsRequestReady(const QString& requestId, const QVariantMap& details, const QString& reason);
     void visualizerInfoUpdated(qint64 shotId, bool success);

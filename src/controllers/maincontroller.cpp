@@ -761,15 +761,12 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     connect(m_mqttClient, &MqttClient::profileSelectRequested, this, selectProfile);
     connect(m_mqttClient, &MqttClient::profileTitleSelectRequested, this, selectProfile);
 
-    connect(m_profileManager, &ProfileManager::currentProfileChanged, this, [this]() {
-        if (m_mqttClient) {
-            m_mqttClient->setCurrentProfile(m_profileManager->currentProfile().title());
-            // Settings::currentProfile() stores the filename (set in loadProfile)
-            if (m_settings) {
-                m_mqttClient->setCurrentProfileFilename(m_settings->app()->currentProfile());
-            }
-        }
-    });
+    const auto pushCurrentProfile = [this] {
+        m_mqttClient->setCurrentProfile(m_profileManager->currentProfile().title());
+        m_mqttClient->setCurrentProfileFilename(m_settings->app()->currentProfile());
+    };
+    pushCurrentProfile(); // ProfileManager loaded the startup profile before MQTT was created.
+    connect(m_profileManager, &ProfileManager::currentProfileChanged, m_mqttClient, pushCurrentProfile);
 
     connect(m_mqttClient, &MqttClient::steamOnRequested, this, [this]() {
         startSteamHeating(QStringLiteral("mqtt-steam-on"));
@@ -862,42 +859,18 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     connect(this, &MainController::shotDiscarded, m_mqttClient, [this]() { m_mqttClient->onShotNotSaved(); });
     connect(this, &MainController::shotAbortedNoScale, m_mqttClient, &MqttClient::onShotNotSaved);
 
-    // Last-shot summary: read the saved row back so dose and profile are what history holds.
-    // shotReady and mostRecentShotIdReady are broadcasts — answer only our own requests.
     connect(this, &MainController::shotPersisted, m_mqttClient,
-            [this](qint64 shotId, double durationSec, double yieldG) {
+            [this](qint64, double durationSec, double yieldG) {
                 m_mqttClient->onShotPersisted(durationSec, yieldG);
-                if (shotId > 0) {
-                    m_mqttLastShotRequestId = shotId;
-                    m_shotHistory->requestShot(shotId);
-                }
             });
-    connect(m_mqttClient, &MqttClient::lastShotRequested, this, [this]() {
-        m_mqttWantsMostRecentShot = true;
-        m_shotHistory->requestMostRecentShotId();
-    });
-    connect(m_shotHistory, &ShotHistoryStorage::mostRecentShotIdReady, this, [this](qint64 shotId) {
-        if (!m_mqttWantsMostRecentShot)
-            return;
-        m_mqttWantsMostRecentShot = false;
-        if (shotId > 0) {
-            m_mqttLastShotRequestId = shotId;
-            m_shotHistory->requestShot(shotId);
-        }
-    });
-    connect(m_shotHistory, &ShotHistoryStorage::shotReady, this,
-            [this](qint64 shotId, const ShotProjection& shot) {
-                if (shotId != m_mqttLastShotRequestId || shot.id == 0)
-                    return;
-                m_mqttLastShotRequestId = 0;
-                MqttClient::LastShot last;
-                last.startEpochSec = shot.timestamp;
-                last.durationSec = shot.durationSec;
-                last.doseG = shot.doseWeightG;
-                last.yieldG = shot.finalWeightG;
-                last.profile = shot.profileName;
-                m_mqttClient->setLastShot(last);
-            });
+    connect(m_mqttClient, &MqttClient::feedbackRequested,
+            m_shotHistory, &ShotHistoryStorage::requestUpdateShotMetadataForRequest);
+    connect(m_shotHistory, &ShotHistoryStorage::shotMetadataUpdateRequestFinished,
+            m_mqttClient, &MqttClient::onFeedbackFinished);
+    connect(m_mqttClient, &MqttClient::brewSnapshotRequested, m_shotHistory, &ShotHistoryStorage::requestBrewSnapshot);
+    connect(m_shotHistory, &ShotHistoryStorage::brewSnapshotReady, m_mqttClient, &MqttClient::acceptBrewSnapshot);
+    connect(m_shotHistory, &ShotHistoryStorage::historyDataChanged, m_mqttClient, &MqttClient::refreshBrews);
+    connect(m_shotHistory, &ShotHistoryStorage::visualizerLinkChanged, m_mqttClient, &MqttClient::onVisualizerLinkChanged);
 
     connect(m_settings->brew(), &SettingsBrew::steamDisabledChanged, m_mqttClient, &MqttClient::onSteamSettingsChanged);
     connect(m_settings->brew(), &SettingsBrew::keepWarmWhenIdleChanged, m_mqttClient, &MqttClient::onSteamSettingsChanged);

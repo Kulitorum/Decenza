@@ -1,4 +1,5 @@
 #include "settings_mqtt.h"
+#include "remote/mqttpublishing.h"
 #include "settings.h"
 
 #include <QDate>
@@ -92,6 +93,52 @@ void SettingsMqtt::setMqttPublishInterval(int interval) {
     if (mqttPublishInterval() != interval) {
         m_settings.setValue("mqtt/publishInterval", interval);
         emit mqttPublishIntervalChanged();
+    }
+}
+
+QString SettingsMqtt::mqttCategories() const
+{
+    return m_settings.value("mqtt/categories", MqttPublishing::keys(true).join(',')).toString();
+}
+
+void SettingsMqtt::setMqttCategories(const QString& selection)
+{
+    if (MqttPublishing::valid(selection) && mqttCategories() != selection) {
+        m_settings.setValue("mqtt/categories", selection);
+        emit mqttCategoriesChanged();
+    }
+}
+
+bool SettingsMqtt::mqttQuietIdle() const {
+    return m_settings.value("mqtt/quietIdle", false).toBool();
+}
+
+void SettingsMqtt::setMqttQuietIdle(bool enabled) {
+    if (mqttQuietIdle() != enabled) {
+        m_settings.setValue("mqtt/quietIdle", enabled);
+        emit mqttQuietIdleChanged();
+    }
+}
+
+bool SettingsMqtt::mqttAllowTare() const {
+    return m_settings.value("mqtt/allowTare", false).toBool();
+}
+
+void SettingsMqtt::setMqttAllowTare(bool enabled) {
+    if (mqttAllowTare() != enabled) {
+        m_settings.setValue("mqtt/allowTare", enabled);
+        emit mqttAllowTareChanged();
+    }
+}
+
+bool SettingsMqtt::mqttAllowFeedback() const {
+    return m_settings.value("mqtt/allowFeedback", false).toBool();
+}
+
+void SettingsMqtt::setMqttAllowFeedback(bool enabled) {
+    if (mqttAllowFeedback() != enabled) {
+        m_settings.setValue("mqtt/allowFeedback", enabled);
+        emit mqttAllowFeedbackChanged();
     }
 }
 
@@ -235,7 +282,13 @@ QStringList SettingsMqtt::mqttPublishedDiscoveryComponents() const {
     return m_settings.value("mqtt/publishedDiscoveryComponents").toStringList();
 }
 
+bool SettingsMqtt::mqttDiscoveryWasRetained() const {
+    // Older installations recorded the components but not the retain flag.
+    return m_settings.value("mqtt/discoveryWasRetained", !mqttPublishedDiscoveryComponents().isEmpty()).toBool();
+}
+
 void SettingsMqtt::setMqttPublishedDiscoveryComponents(const QStringList& components) {
+    m_settings.setValue("mqtt/discoveryWasRetained", !components.isEmpty() && mqttRetainMessages());
     m_settings.setValue("mqtt/publishedDiscoveryComponents", components);
 }
 

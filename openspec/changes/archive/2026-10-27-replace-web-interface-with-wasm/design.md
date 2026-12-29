@@ -486,6 +486,8 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/components/LiveCoachingBanner.qml` | 17 | native + Wasm | presentation; `SteamPage.qml` (10 / 17) |
 | `qml/components/LiveOperation.qml` | 17 | native + Wasm | state/style/interaction producer; `EspressoPage.qml` (14/17) |
 | `qml/components/MachineSerialNumber.qml` | 23 | native + Wasm | presentation; `SettingsUpdateTab.qml` (23) |
+| `qml/components/MqttPublishingDialog.qml` | 21 | native + Wasm | MQTT publishing choices in `SettingsHomeAutomationTab.qml` (21) |
+| `qml/components/MqttSettingsRequests.qml` | 21 | native + Wasm | MQTT settings requests and password save ordering in `SettingsHomeAutomationTab.qml` (21) |
 | `qml/components/McpConfirmDialog.qml` | 24 / 26 | native + Wasm | presentation; `qml/main.qml` (16/24) |
 | `qml/components/MilkCapture.qml` | 14 / 17 | native + Wasm | presentation; `IdlePage.qml` (14) |
 | `qml/components/NativeBottomBarStyle.qml` | 26 | native + Wasm | state/style/interaction producer; `AISettingsPage.qml` (16/24) |
@@ -793,6 +795,7 @@ The following files are explicitly tracked outside the app presentation denomina
 | `tests/qml/GrindRowSourceRecipeContext.qml` | Test fixture; 27.2 |
 | `tests/qml/tst_operationcompletionoverlay.qml` | Test fixture; 27.2 |
 | `tests/qml/tst_sharedformcontrols.qml` | Test fixture; 27.2 |
+| `tests/qml/tst_mqttpublishingdialog.qml` | MQTT category draft, cancel and save behavior (21) |
 | `tests/qml/tst_wateramountmodeselector.qml` | Production water amount mode pointer/state test; add-recipe-water-ratios 3.2 |
 | `tests/qml/tst_mcpconfirmdialog.qml` | Production confirmation pointer/ID test; 24.3 / 27.2 |
 | `tests/qml/McpConfirmationTheme.qml` | Minimal confirmation presentation dependency fixture; 24.3 / 27.2 |
@@ -800,6 +803,7 @@ The following files are explicitly tracked outside the app presentation denomina
 | `tests/qml/McpConfirmationTranslationManager.qml` | Minimal confirmation presentation dependency fixture; 24.3 / 27.2 |
 | `tests/qml/McpConfirmationWebDebugLogger.qml` | Minimal confirmation presentation dependency fixture; 24.3 / 27.2 |
 | `tests/qml/McpConfirmationGlobalSupportService.qml` | Network-free crash/confirmation request and reply fixture; 24.2 / 24.3 / 27.2 |
+| `tests/qml/McpConfirmationMachineControlService.qml` | Shared dialog fixture for AppShell machine state (21) |
 | `tests/qml/McpConfirmationKeyboard.qml` | Isolated shared-dialog keyboard boundary fixture; 24.2 / 24.3 / 27.2 |
 | `tests/qml/tst_subsystemlogview.qml` | Production log-view behavior test; 27.2 |
 | `tests/qml/localfiletransfer/ImportService.qml` | Local transfer test fixture; 27.2 |

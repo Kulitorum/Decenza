@@ -6,10 +6,15 @@ class MqttServicePolicyTest final : public QObject
 {
     Q_OBJECT
 private slots:
-    void initTestCase() { QTest::failOnWarning(); }
+    void init() { QTest::failOnWarning(); }
 
     void rejectsUnknownPreferences()
     {
+        QVERIFY(MqttServicePolicy::validPreferenceValue("mqttCategories", QStringLiteral("coffee,brews")));
+        QVERIFY(MqttServicePolicy::validPreferenceValue("mqttCategories", QStringLiteral("")));
+        QVERIFY(!MqttServicePolicy::validPreferenceValue("mqttCategories", QStringLiteral("coffee,coffee")));
+        QVERIFY(!MqttServicePolicy::validPreferenceValue("mqttCategories", QStringLiteral("arbitrary")));
+        QVERIFY(!MqttServicePolicy::validPreferenceValue("mqttCategories", 1));
         QVERIFY(!MqttServicePolicy::supportedPreference(QStringLiteral("mqttPasswordConfigured")));
         QVERIFY(!MqttServicePolicy::validPreferenceValue(QStringLiteral("arbitrary"), true));
     }
@@ -25,6 +30,13 @@ private slots:
         QVERIFY(MqttServicePolicy::validPreferenceValue(QStringLiteral("mqttPublishInterval"), 5000));
         QVERIFY(!MqttServicePolicy::validPreferenceValue(QStringLiteral("mqttPublishInterval"), 750));
         QVERIFY(!MqttServicePolicy::validPreferenceValue(QStringLiteral("mqttPassword"), 15));
+    }
+
+    void validatesBaseTopic()
+    {
+        QVERIFY(MqttServicePolicy::validPreferenceValue("mqttBaseTopic", QStringLiteral("home/de1")));
+        for (const auto& topic : {QStringLiteral("a/+"), QStringLiteral("a/#"), QStringLiteral("a\0b")})
+            QVERIFY(!MqttServicePolicy::validPreferenceValue("mqttBaseTopic", topic));
     }
 
     void enforcesStringLimitsAndClientId()

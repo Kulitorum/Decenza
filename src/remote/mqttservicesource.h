@@ -24,7 +24,6 @@ private:
     QVariantMap capture() const;
     void finish(const QString& requestId, const QString& operation, bool success,
                 const QVariantMap& result = {}, const QString& reason = {});
-    bool setPreference(const QVariantMap& arguments, QString* reason);
 
     Settings& m_settings;
     MqttClient& m_client;

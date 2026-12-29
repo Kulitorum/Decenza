@@ -1,16 +1,21 @@
 #include "core/diagnosticlogging.h"
 #include "mqttclient.h"
+#include <QRegularExpression>
+#include "remote/mqttpublishing.h"
 
 #include <QDateTime>
 #include "../ble/de1device.h"
+#include "ble/scaledeviceproxy.h"
 #include "../machine/machinestate.h"
 #include "../core/settings.h"
 #include "../core/settings_brew.h"
+#include "../core/settings_dye.h"
 #include "../core/settings_mqtt.h"
 #include "../controllers/maincontroller.h"
 #include "version.h"
 
 #include <QtMqtt/qmqttclient.h>
+#include <QtMqtt/qmqttmessage.h>
 #include <QtMqtt/qmqttsubscription.h>
 #include <QtMqtt/qmqtttopicfilter.h>
 #include <QtMqtt/qmqtttopicname.h>
@@ -18,6 +23,7 @@
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QMetaEnum>
+#include <QUuid>
 #include <QNetworkInformation>
 #include <QTcpSocket>
 #if QT_CONFIG(ssl)
@@ -32,7 +38,26 @@
 #include "localnetworkaccess.h"
 
 namespace {
+constexpr auto kTareCommand = "scale/tare";
+constexpr auto kFeedbackCommand = "feedback/set";
 constexpr auto kHomeAssistantStatusTopic = "homeassistant/status";
+
+struct CoffeeField {
+    const char* key;
+    const char* name;
+    QString (SettingsDye::*read)() const;
+    void (SettingsDye::*changed)();
+};
+
+constexpr CoffeeField coffeeFields[] = {
+    {"bean", "Bean", &SettingsDye::dyeBeanType, &SettingsDye::dyeBeanTypeChanged},
+    {"roaster", "Roaster", &SettingsDye::dyeBeanBrand, &SettingsDye::dyeBeanBrandChanged},
+    {"roast_date", "Roast Date", &SettingsDye::dyeRoastDate, &SettingsDye::dyeRoastDateChanged},
+    {"roast_level", "Roast Level", &SettingsDye::dyeRoastLevel, &SettingsDye::dyeRoastLevelChanged},
+    {"grinder_brand", "Grinder Brand", &SettingsDye::dyeGrinderBrand, &SettingsDye::dyeGrinderBrandChanged},
+    {"grinder_model", "Grinder Model", &SettingsDye::dyeGrinderModel, &SettingsDye::dyeGrinderModelChanged},
+    {"grinder_setting", "Grinder Setting", &SettingsDye::dyeGrinderSetting, &SettingsDye::dyeGrinderSettingChanged},
+};
 }
 
 MqttClient::MqttClient(DE1Device* device, MachineState* machineState,
@@ -44,6 +69,13 @@ MqttClient::MqttClient(DE1Device* device, MachineState* machineState,
     , m_settings(settings)
     , m_settingsMqtt(settingsMqtt)
 {
+    if (m_settings) {
+        auto* dye = m_settings->dye();
+        for (const auto& field : coffeeFields)
+            connect(dye, field.changed, this, &MqttClient::publishCoffee);
+        connect(dye, &SettingsDye::dyeBeanWeightChanged, this, &MqttClient::publishCoffee);
+    }
+    loadCategories();
     m_client = new QMqttClient(this);
     m_client->setKeepAlive(60);
     m_client->setCleanSession(true);
@@ -65,6 +97,23 @@ MqttClient::MqttClient(DE1Device* device, MachineState* machineState,
 
     if (m_settingsMqtt) {
         m_settingsMqtt->ensureMqttIdentity();
+        m_quietIdle = m_settingsMqtt->mqttQuietIdle();
+        connect(m_settingsMqtt, &SettingsMqtt::mqttQuietIdleChanged, this, [this] {
+            m_quietIdle = m_settingsMqtt->mqttQuietIdle();
+            m_idleReadings.clear();
+        });
+        connect(m_settingsMqtt, &SettingsMqtt::mqttCategoriesChanged, this, [this] {
+            loadCategories();
+            if (!m_sessionUp)
+                return;
+            clearExcludedState();
+            if (discoveryActive())
+                publishHomeAssistantDiscovery();
+            republishAll();
+        });
+        // Changing write permissions starts a clean session with the new subscriptions.
+        connect(m_settingsMqtt, &SettingsMqtt::mqttAllowTareChanged, this, &MqttClient::onSettingsChanged);
+        connect(m_settingsMqtt, &SettingsMqtt::mqttAllowFeedbackChanged, this, &MqttClient::onSettingsChanged);
         connect(m_settingsMqtt, &SettingsMqtt::mqttEnabledChanged, this, &MqttClient::onSettingsChanged);
         connect(m_settingsMqtt, &SettingsMqtt::mqttBrokerHostChanged, this, &MqttClient::onSettingsChanged);
         connect(m_settingsMqtt, &SettingsMqtt::mqttBrokerPortChanged, this, &MqttClient::onSettingsChanged);
@@ -163,7 +212,7 @@ void MqttClient::newDeviceId()
         return;
     m_settingsMqtt->regenerateMqttDeviceId();
     DIAG_INFO(NETWORK, "MqttClient") << "New Home Assistant device ID:" << m_settingsMqtt->mqttDeviceId();
-    if (m_sessionUp && m_settingsMqtt->mqttHomeAssistantDiscovery()) {
+    if (discoveryActive()) {
         publishHomeAssistantDiscovery();
         republishAll();
     }
@@ -206,7 +255,7 @@ QString MqttClient::describeCaCertificate(const QString& pem) const
     return SettingsMqtt::describeCaCertificate(pem);
 }
 
-void MqttClient::connectToBroker()
+bool MqttClient::connectToBroker()
 {
     // A user-requested disconnect describes only the connection it ended. Cleared
     // unconditionally so no path can strand it.
@@ -216,21 +265,21 @@ void MqttClient::connectToBroker()
     if (!m_settingsMqtt) {
         m_status = "Error: No settings";
         emit statusChanged();
-        return;
+        return false;
     }
 
     const QString host = m_settingsMqtt->mqttBrokerHost().trimmed();
     if (host.isEmpty()) {
         m_status = "Error: No broker host configured";
         emit statusChanged();
-        return;
+        return false;
     }
     // A wildcard makes every topic invalid (qmqtttopicname.cpp:100-108): publishes fail
     // and subscriptions never exist, so nothing would ever say why.
     if (!QMqttTopicName(topicPath(QStringLiteral("state"))).isValid()) {
         m_status = "Error: the base topic cannot contain + or #";
         emit statusChanged();
-        return;
+        return false;
     }
     LocalNetworkAccess::request(LocalNetworkAccess::Feature::Mqtt);
     m_attemptHost = host;
@@ -251,11 +300,12 @@ void MqttClient::connectToBroker()
         });
         connect(thread, &QThread::finished, thread, &QThread::deleteLater);
         thread->start();
-        return;
+        return true;
     }
 #endif
 
     connectWithHost(host);
+    return true;
 }
 
 void MqttClient::onMdnsResolved(quint64 generation, const QString& host, const QString& resolved)
@@ -264,7 +314,7 @@ void MqttClient::onMdnsResolved(quint64 generation, const QString& host, const Q
     // Disconnect, another broker, or a flapping AP whose answer would overwrite
     // "Waiting for network..." and dial a dead interface.
     if (generation != m_attemptGeneration || m_networkDown || !m_settingsMqtt
-        || !m_settingsMqtt->mqttEnabled() || host != m_settingsMqtt->mqttBrokerHost().trimmed()) {
+        || host != m_settingsMqtt->mqttBrokerHost().trimmed()) {
         DIAG_DEBUG(NETWORK, "MqttClient") << "mDNS answer for" << host << "is stale - not connecting";
         return;
     }
@@ -527,13 +577,15 @@ void MqttClient::onSessionUp()
 
     // "Connected" waits for the subscription acknowledgements (updateVerifiedState()).
     setupSubscriptions();
+    refreshTare(true, false);
+    clearExcludedState();
 
     publishAvailability(true);
 
     if (m_settingsMqtt && m_settingsMqtt->mqttHomeAssistantDiscovery()) {
         publishHomeAssistantDiscovery();
     } else if (m_settingsMqtt && !m_settingsMqtt->mqttPublishedDiscoveryComponents().isEmpty()) {
-        // Discovery was turned off while we were not connected.
+        // The previous session used manual discovery or discovery was disabled offline.
         retractDiscovery();
     }
 
@@ -581,7 +633,14 @@ void MqttClient::onSessionDown()
 // The session's own state; status and any retry are the caller's.
 void MqttClient::endSession()
 {
+    m_manualDiscovery = false;
     m_sessionUp = false;
+    m_targets.clear();
+    m_recentRequests.clear();
+    m_pendingRequest.clear();
+    m_tareToken.clear();
+    m_readingBrews = m_brewsDirty = false;
+    m_pendingLinks.clear();
     const bool wasConnected = m_connected;
     m_connected = false;
     m_requiredSubscriptions.clear();
@@ -708,12 +767,25 @@ void MqttClient::setupSubscriptions()
 
     // Required: a broker account that may not read these looks connected while every
     // Home Assistant command silently goes nowhere.
-    for (const QString& sub : {QStringLiteral("command"), QStringLiteral("profile/set"),
-                               QStringLiteral("profile/select"), QStringLiteral("recipe/select")}) {
+    QStringList topics{"command", "profile/set", "profile/select", "recipe/select"};
+    if (m_settingsMqtt && m_settingsMqtt->mqttAllowTare())
+        topics << kTareCommand;
+    if (m_settingsMqtt && m_settingsMqtt->mqttAllowFeedback())
+        topics << kFeedbackCommand;
+    for (const QString& sub : topics) {
         QMqttSubscription* subscription = m_client->subscribe(QMqttTopicFilter(topicPath(sub)), 1);
         if (!subscription) {
+            m_refusedSubscription = topicPath(sub);
             DIAG_WARN(NETWORK, "MqttClient") << "Failed to subscribe to" << topicPath(sub);
             continue;
+        }
+        if (sub == kTareCommand || sub == kFeedbackCommand) {
+            // Only the subscription signal carries DUP and RETAIN (Qt 6.12.1
+            // qmqttconnection.cpp:1817-1837). The client signal fires first.
+            connect(subscription, &QMqttSubscription::messageReceived, this,
+                    [this, sub](const QMqttMessage& msg) {
+                handleWrite(sub, msg.payload(), msg.retain(), msg.duplicate());
+            });
         }
         m_requiredSubscriptions.append(subscription);
         m_sessionSubscriptions.append(subscription);
@@ -781,12 +853,14 @@ void MqttClient::updateVerifiedState()
 
 void MqttClient::onMessageReceived(const QByteArray& message, const QString& topic)
 {
+    // Never put tasting notes or command tokens in the application log.
+    if (topic == topicPath(kTareCommand) || topic == topicPath(kFeedbackCommand))
+        return;
     const QString payload = QString::fromUtf8(message);
     DIAG_DEBUG(NETWORK, "MqttClient") << "Received message on" << topic << ":" << payload;
 
     if (topic == QLatin1String(kHomeAssistantStatusTopic)) {
-        if (payload.trimmed() == QLatin1String("online") && m_settingsMqtt
-            && m_settingsMqtt->mqttHomeAssistantDiscovery()) {
+        if (payload.trimmed() == QLatin1String("online") && discoveryActive()) {
             DIAG_INFO(NETWORK, "MqttClient") << "Home Assistant came online - re-announcing discovery and state";
             publishHomeAssistantDiscovery();
             republishAll();
@@ -836,6 +910,52 @@ bool MqttClient::stopAllowedInCurrentPhase() const
     }
 }
 
+bool MqttClient::tareAllowed() const
+{
+    using Phase = MachineState::Phase;
+    return m_sessionUp && m_settingsMqtt && m_settingsMqtt->mqttAllowTare()
+        && m_device && m_device->isConnected() && !m_device->simulationMode()
+        && m_device->state() == DE1::State::Idle && m_machineState
+        && (m_machineState->phase() == Phase::Ready || m_machineState->phase() == Phase::Idle)
+        && m_scaleProxy && m_scaleProxy->realScaleConnected() && !m_scaleProxy->isSimulated()
+        && !m_scaleProxy->simulationMode() && m_machineState->scale() == m_scaleProxy->target();
+}
+
+void MqttClient::publishTareToken()
+{
+    if (m_settingsMqtt && m_settingsMqtt->mqttAllowTare())
+        publishAvailabilityInput(QStringLiteral("scale/tare_token"),
+                                 m_tareToken.isEmpty() ? QStringLiteral("None") : m_tareToken);
+}
+
+void MqttClient::refreshTare(bool rotate, bool announce)
+{
+    const bool allowed = tareAllowed();
+    if (allowed == !m_tareToken.isEmpty() && !(allowed && rotate))
+        return;
+    m_tareToken = allowed ? QUuid::createUuid().toString(QUuid::WithoutBraces) : QString();
+    if (announce && m_sessionUp) {
+        publishTareToken();
+        if (discoveryActive())
+            publishHomeAssistantDiscovery();
+    }
+}
+
+void MqttClient::handleWrite(const QString& suffix, const QByteArray& payload, bool retained, bool duplicate)
+{
+    if (!m_sessionUp || retained || duplicate)
+        return;
+    if (suffix == kFeedbackCommand && m_settingsMqtt && m_settingsMqtt->mqttAllowFeedback())
+        return handleFeedback(payload);
+    if (suffix == kTareCommand && !m_tareToken.isEmpty() && payload == m_tareToken.toUtf8()
+        && tareAllowed()) {
+        // Consume before dispatch. A queued press cannot follow a scale swap or a reconnect.
+        m_tareToken.clear();
+        m_machineState->tareScale();
+        refreshTare(true);
+    }
+}
+
 void MqttClient::handleCommand(const QString& command)
 {
     if (command == "wake") {
@@ -878,8 +998,8 @@ void MqttClient::setCurrentProfile(const QString& profile)
         m_currentProfile = profile;
         emit currentProfileChanged();
 
-        if (m_sessionUp && profile != m_lastPublishedProfile) {
-            publish(topicPath("profile"), profile, true);
+        if (m_sessionUp && m_selectedTopics.contains("profile") && profile != m_lastPublishedProfile) {
+            publishStateValue("profile", profile);
             m_lastPublishedProfile = profile;
             DIAG_DEBUG(NETWORK, "MqttClient") << "Published profile change:" << profile;
         }
@@ -891,8 +1011,8 @@ void MqttClient::setCurrentProfileFilename(const QString& filename)
     if (m_currentProfileFilename != filename) {
         m_currentProfileFilename = filename;
 
-        if (m_sessionUp && !filename.isEmpty()) {
-            publish(topicPath("profile_filename"), filename, true);
+        if (m_sessionUp && m_selectedTopics.contains("profile_filename") && !filename.isEmpty()) {
+            publishStateValue("profile_filename", filename);
             DIAG_DEBUG(NETWORK, "MqttClient") << "Published profile filename change:" << filename;
         }
     }
@@ -908,7 +1028,7 @@ void MqttClient::setRecipeTitles(const QStringList& titles)
     if (titles == m_recipeTitles)
         return;
     m_recipeTitles = titles;
-    if (m_sessionUp && m_settingsMqtt && m_settingsMqtt->mqttHomeAssistantDiscovery())
+    if (discoveryActive())
         publishHomeAssistantDiscovery();
 }
 
@@ -924,7 +1044,7 @@ void MqttClient::publishActiveRecipe()
 {
     // "None" is how an MQTT select is told it has no current option; an empty or
     // unknown value would be logged by Home Assistant as an invalid option.
-    publish(topicPath("recipe"), m_activeRecipe.isEmpty() ? QStringLiteral("None") : m_activeRecipe, true);
+    publishStateValue("recipe", m_activeRecipe.isEmpty() ? QStringLiteral("None") : m_activeRecipe);
 }
 
 void MqttClient::setProfileTitles(const QStringList& titles)
@@ -932,7 +1052,7 @@ void MqttClient::setProfileTitles(const QStringList& titles)
     if (titles == m_profileTitles)
         return;
     m_profileTitles = titles;
-    if (!m_sessionUp || !m_settingsMqtt || !m_settingsMqtt->mqttHomeAssistantDiscovery())
+    if (!discoveryActive())
         return;
     // The select's options are the profile list. Re-announcing the whole set also
     // retracts the select if the list just became empty.
@@ -1017,6 +1137,9 @@ void MqttClient::onNetworkReachabilityChanged(bool reachable)
 
 void MqttClient::onSettingsChanged()
 {
+    // Invalidate pending Android lookups even when disabling MQTT before a socket exists.
+    ++m_attemptGeneration;
+    loadCategories();
     m_useMqtt31 = false;   // a different broker (or TLS endpoint) gets 3.1.1 first again
     m_dropLogged = false;  // a reconfigured connection is a new one, not a recovery
 
@@ -1038,6 +1161,7 @@ void MqttClient::onSettingsChanged()
 
 void MqttClient::onDiscoverySettingChanged()
 {
+    m_manualDiscovery = false;
     if (!m_sessionUp || !m_settingsMqtt)
         return;   // reconciled on the next connect (onSessionUp)
     if (m_settingsMqtt->mqttHomeAssistantDiscovery()) {
@@ -1054,9 +1178,46 @@ QString MqttClient::topicPath(const QString& subtopic) const
     return baseTopic + "/" + subtopic;
 }
 
-void MqttClient::publish(const QString& topic, const QString& payload, bool retain)
+void MqttClient::loadCategories()
 {
-    publishRaw(topic, payload, retain && m_settingsMqtt && m_settingsMqtt->mqttRetainMessages(), 0);
+    const auto selected = m_settingsMqtt ? m_settingsMqtt->mqttCategories().split(',')
+                                         : MqttPublishing::keys(true);
+    m_selectedTopics.clear();
+    for (const auto& category : MqttPublishing::categories()) {
+        if (selected.contains(QLatin1String(category.key)))
+            m_selectedTopics.unite(QSet<QString>(category.topics.begin(), category.topics.end()));
+    }
+    m_targets.clear();
+    if (m_settingsMqtt && m_settingsMqtt->mqttAllowFeedback()
+        && (m_selectedTopics.contains("last_shot") || m_selectedTopics.contains("recent_brews")))
+        m_selectedTopics.insert("feedback/targets");
+    if (!m_selectedTopics.contains("event/visualizer"))
+        m_pendingLinks.clear();
+}
+
+void MqttClient::clearExcludedState()
+{
+    // Revoke the previous list before asynchronously reading a narrower selection.
+    publishRaw(topicPath("feedback/targets"), {}, true, 1);
+    if (m_settingsMqtt && !m_settingsMqtt->mqttAllowTare())
+        publishRaw(topicPath("scale/tare_token"), {}, true, 1);
+    // Repeat on connection to cover offline edits and interrupted cleanup. Each
+    // publisher owns its base topic. Never send empty commands or fake events.
+    for (const auto& category : MqttPublishing::categories()) {
+        for (const auto& suffix : category.topics) {
+            if (suffix.startsWith("event/"))
+                continue;
+            const bool stripLinks = suffix == "recent_brews" && !m_selectedTopics.contains("event/visualizer");
+            if (stripLinks || !m_selectedTopics.contains(suffix))
+                publishRaw(topicPath(suffix), {}, true, 1);
+        }
+    }
+}
+
+void MqttClient::publishStateValue(const QString& suffix, const QString& payload)
+{
+    if (m_selectedTopics.contains(suffix))
+        publishRaw(topicPath(suffix), payload, m_settingsMqtt && m_settingsMqtt->mqttRetainMessages(), 0);
 }
 
 void MqttClient::publishRaw(const QString& topic, const QString& payload, bool retain, quint8 qos)
@@ -1084,13 +1245,18 @@ void MqttClient::publishAvailabilityInput(const QString& subtopic, const QString
 
 void MqttClient::publishAvailability(bool online)
 {
-    publishAvailabilityInput(QStringLiteral("availability"), online ? "online" : "offline");
+    // The settings can already point to the next broker or base topic during teardown.
+    if (!online && !m_client->willTopic().isEmpty())
+        publishRaw(m_client->willTopic(), QStringLiteral("offline"), true, 1);
+    else
+        publishAvailabilityInput(QStringLiteral("availability"), online ? "online" : "offline");
 }
 
 void MqttClient::republishAll()
 {
     // Forget what was sent so the full state goes out again (the broker or Home
     // Assistant may have lost it).
+    m_idleReadings.clear();
     m_lastPublishedState.clear();
     m_lastPublishedPhase.clear();
     m_lastPublishedSubstate.clear();
@@ -1105,27 +1271,33 @@ void MqttClient::republishAll()
     m_lastPublishedScaleConnected = m_scaleConnected;
     publishState();
     publishActiveRecipe();
+    publishTareToken();
     onPublishTimerTick();
     onWaterLevelChanged();
 
-    if (m_haveLastShot)
-        publishLastShot();
-    else
-        emit lastShotRequested();
+    m_dashboard.clear();
+    publishBatteries();
+    publishCoffee();
+    refreshBrews();
 }
 
 void MqttClient::onPhaseChanged()
 {
+    refreshTare();
+    m_idleReadings.clear();
     publishState();
 }
 
 void MqttClient::onDE1StateChanged()
 {
+    refreshTare();
     publishState();
 }
 
 void MqttClient::onDE1ConnectedChanged()
 {
+    refreshTare();
+    m_idleReadings.clear();
     if (!m_sessionUp) return;
 
     bool connected = m_device && m_device->isConnected();
@@ -1136,20 +1308,32 @@ void MqttClient::onWaterLevelChanged()
 {
     if (!m_sessionUp || !m_device) return;
 
-    publish(topicPath("water_level"), QString::number(static_cast<int>(m_device->waterLevel())), true);
-    publish(topicPath("water_level_ml"), QString::number(m_device->waterLevelMl()), true);
+    publishStateValue("water_level", QString::number(static_cast<int>(m_device->waterLevel())));
+    publishStateValue("water_level_ml", QString::number(m_device->waterLevelMl()));
 }
 
-void MqttClient::onScaleConnectedChanged(bool connected)
+void MqttClient::bindScale(ScaleDeviceProxy& proxy)
 {
-    m_scaleConnected = connected;
-    if (!m_sessionUp) return;
-
-    if (connected != m_lastPublishedScaleConnected) {
-        publishAvailabilityInput(QStringLiteral("scale_connected"), connected ? "true" : "false");
-        m_lastPublishedScaleConnected = connected;
-        DIAG_DEBUG(NETWORK, "MqttClient") << "Published scale connected:" << connected;
-    }
+    m_scaleProxy = &proxy;
+    // Re-read the active target even for queued updates from a replaced scale.
+    const auto refresh = [this, &proxy] {
+        m_scaleConnected = proxy.realScaleConnected();
+        m_scalePercent = m_scaleConnected && !proxy.isSimulated() ? proxy.batteryLevel() : -1;
+        publishBatteries();
+        if (m_sessionUp && m_scaleConnected != m_lastPublishedScaleConnected) {
+            publishAvailabilityInput(QStringLiteral("scale_connected"), m_scaleConnected ? "true" : "false");
+            m_lastPublishedScaleConnected = m_scaleConnected;
+        }
+    };
+    connect(&proxy, &ScaleDeviceProxy::connectedChanged, this, [this, refresh] {
+        m_idleReadings.remove("weight");
+        refreshTare(true);
+        refresh();
+    });
+    connect(&proxy, &ScaleDeviceProxy::simulationModeChanged, this, [this] { refreshTare(); });
+    connect(&proxy, &ScaleDeviceProxy::batteryLevelChanged, this, refresh);
+    refreshTare(true);
+    refresh();
 }
 
 void MqttClient::onSteamSettingsChanged()
@@ -1166,22 +1350,22 @@ void MqttClient::publishState()
     QString phase = m_machineState ? m_machineState->phaseString() : "Unknown";
 
     if (state != m_lastPublishedState) {
-        publish(topicPath("state"), state, true);
+        publishStateValue("state", state);
         m_lastPublishedState = state;
     }
 
     if (phase != m_lastPublishedPhase) {
-        publish(topicPath("phase"), phase, true);
+        publishStateValue("phase", phase);
         m_lastPublishedPhase = phase;
     }
 
     if (!m_currentProfile.isEmpty() && m_currentProfile != m_lastPublishedProfile) {
-        publish(topicPath("profile"), m_currentProfile, true);
+        publishStateValue("profile", m_currentProfile);
         m_lastPublishedProfile = m_currentProfile;
     }
 
     if (!m_currentProfileFilename.isEmpty()) {
-        publish(topicPath("profile_filename"), m_currentProfileFilename, true);
+        publishStateValue("profile_filename", m_currentProfileFilename);
     }
 
     // Steam mode reports what the MACHINE is doing: Ready/Steaming are On whatever we
@@ -1198,13 +1382,13 @@ void MqttClient::publishState()
         steamMode = policy->resolve().on ? "On" : "Off";
     }
     if (steamMode != m_lastPublishedSteamMode) {
-        publish(topicPath("steam_mode"), steamMode, true);
-        publish(topicPath("steam_state"), steamMode != "Off" ? "true" : "false", true);
+        publishStateValue("steam_mode", steamMode);
+        publishStateValue("steam_state", steamMode != "Off" ? "true" : "false");
         m_lastPublishedSteamMode = steamMode;
     }
 
     if (substate != m_lastPublishedSubstate) {
-        publish(topicPath("substate"), substate, true);
+        publishStateValue("substate", substate);
         m_lastPublishedSubstate = substate;
     }
 }
@@ -1213,24 +1397,43 @@ void MqttClient::onPublishTimerTick()
 {
     if (!m_sessionUp) return;
 
+    using Phase = MachineState::Phase;
+    const auto phase = m_machineState ? m_machineState->phase() : Phase::Disconnected;
+    const bool quiet = m_quietIdle && (phase == Phase::Ready || phase == Phase::Idle || phase == Phase::Sleep);
+    const auto reading = [this, quiet](const QString& topic, const QString& value) {
+        if (quiet) {
+            const auto previous = m_idleReadings.constFind(topic);
+            if (previous != m_idleReadings.cend()) {
+                if (*previous == value)
+                    return;
+                // Compare against the last publication so gradual changes accumulate.
+                if (topic == "weight" && qAbs(qRound(previous->toDouble() * 10)
+                                              - qRound(value.toDouble() * 10)) < 5)
+                    return;
+            }
+            m_idleReadings.insert(topic, value);
+        }
+        publishStateValue(topic, value);
+    };
+
     if (m_device) {
-        publish(topicPath("temperature/head"), QString::number(m_device->temperature(), 'f', 1), true);
-        publish(topicPath("temperature/mix"), QString::number(m_device->mixTemperature(), 'f', 1), true);
-        publish(topicPath("temperature/steam"), QString::number(m_device->steamTemperature(), 'f', 1), true);
-        publish(topicPath("pressure"), QString::number(m_device->pressure(), 'f', 2), true);
-        publish(topicPath("flow"), QString::number(m_device->flow(), 'f', 2), true);
+        reading("temperature/head", QString::number(m_device->temperature(), 'f', 1));
+        reading("temperature/mix", QString::number(m_device->mixTemperature(), 'f', 1));
+        reading("temperature/steam", QString::number(m_device->steamTemperature(), 'f', 1));
+        reading("pressure", QString::number(m_device->pressure(), 'f', 2));
+        reading("flow", QString::number(m_device->flow(), 'f', 2));
     }
 
     if (m_machineState) {
-        publish(topicPath("weight"), QString::number(m_machineState->scaleWeight(), 'f', 1), true);
-        publish(topicPath("shot_time"), QString::number(m_machineState->shotTime(), 'f', 1), true);
-        publish(topicPath("target_weight"), QString::number(m_machineState->targetWeight(), 'f', 1), true);
+        reading("weight", QString::number(m_machineState->scaleWeight(), 'f', 1));
+        reading("shot_time", QString::number(m_machineState->shotTime(), 'f', 1));
+        reading("target_weight", QString::number(m_machineState->targetWeight(), 'f', 1));
     }
 
     if (m_mainController && m_mainController->shotHistory()) {
         int count = m_mainController->shotHistory()->totalShots();
         if (count != m_lastPublishedEspressoCount) {
-            publish(topicPath("espresso_count"), QString::number(count), true);
+            publishStateValue("espresso_count", QString::number(count));
             m_lastPublishedEspressoCount = count;
         }
     }
@@ -1240,6 +1443,8 @@ void MqttClient::onPublishTimerTick()
 
 void MqttClient::publishShotEvent(const QString& eventType, const QJsonObject& detail)
 {
+    if (!m_selectedTopics.contains("event/shot"))
+        return;
     QJsonObject event = detail;
     event["event_type"] = eventType;
     // Events are moments, not state: never retained, whatever the retain setting.
@@ -1298,20 +1503,212 @@ QJsonObject MqttClient::lastShotSummary(const LastShot& shot)
     return summary;
 }
 
-void MqttClient::setLastShot(const LastShot& shot)
+static QString compactJson(const QJsonObject& object)
 {
-    m_lastShot = shot;
-    m_haveLastShot = true;
-    publishLastShot();
+    return QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact));
 }
 
-void MqttClient::publishLastShot()
+void MqttClient::publishTargets(const BrewSnapshot& snapshot)
 {
-    // Retained regardless of the retain setting: it is the one value that cannot be
-    // re-derived from live telemetry after a broker or Home Assistant restart.
-    publishRaw(topicPath("last_shot"),
-               QString::fromUtf8(QJsonDocument(lastShotSummary(m_lastShot)).toJson(QJsonDocument::Compact)),
-               true, 0);
+    QHash<QString, FeedbackTarget> next;
+    QJsonArray shots;
+    for (const auto& row : snapshot.brews) {
+        if (!m_selectedTopics.contains("recent_brews") && row.id != snapshot.latest.id)
+            continue;
+        const auto& uuid = row.feedback.uuid;
+        if (uuid.isEmpty() || row.feedback.fingerprint.isEmpty())
+            continue;
+        auto target = m_targets.value(uuid);
+        if (target.id != row.id || target.guard != row.feedback)
+            target = {row.id, row.feedback, QUuid::createUuid().toString(QUuid::WithoutBraces)};
+        next.insert(uuid, target);
+        shots.append(QJsonObject{{"shot_id", QString::number(row.id)}, {"shot_uuid", uuid},
+                                 {"revision", target.revision}});
+    }
+    m_targets.swap(next);
+    publishDashboard("feedback/targets", compactJson({{"shots", shots}}));
+}
+
+void MqttClient::feedbackResult(const QString& id, const QString& status)
+{
+    publishRaw(topicPath("feedback/result"), compactJson({{"request_id", id}, {"status", status}}), false, 1);
+}
+
+void MqttClient::handleFeedback(const QByteArray& payload)
+{
+    if (!m_selectedTopics.contains("feedback/targets") || payload.size() > 8192)
+        return;
+    auto object = QJsonDocument::fromJson(payload).object();
+    const QString id = object.take("request_id").toString();
+    static const QRegularExpression validId(QStringLiteral("\\A[A-Za-z0-9_-]{1,64}\\z"));
+    if (!validId.match(id).hasMatch())
+        return;
+    if (m_recentRequests.contains(id))
+        return feedbackResult(id, "duplicate");
+    const auto target = m_targets.value(object.take("shot_uuid").toString());
+    const auto revision = object.take("revision").toString();
+    QVariantMap changes;
+    if (object.contains("enjoyment")) {
+        const int rating = object.take("enjoyment").toInt(-1);
+        if (rating < 0 || rating > 100)
+            return feedbackResult(id, "invalid");
+        changes.insert("enjoyment", rating);
+    }
+    if (object.contains("notes")) {
+        const auto notes = object.take("notes");
+        if (!notes.isString() || notes.toString().toUtf8().size() > 1024)
+            return feedbackResult(id, "invalid");
+        changes.insert("espressoNotes", notes.toString());
+    }
+    if (!object.isEmpty() || changes.isEmpty())
+        return feedbackResult(id, "invalid");
+    if (revision.isEmpty() || target.revision != revision)
+        return feedbackResult(id, "stale");
+    if (!m_pendingRequest.isEmpty())
+        return feedbackResult(id, "busy");
+
+    m_recentRequests.append(id);
+    if (m_recentRequests.size() > 128)
+        m_recentRequests.removeFirst();
+    m_pendingExternalId = id;
+    m_pendingRequest = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    emit feedbackRequested(m_pendingRequest, target.id, changes, target.guard);
+}
+
+void MqttClient::onFeedbackFinished(const QString& request, qint64 shotId, bool saved, const QString& reason)
+{
+    if (!m_sessionUp || request.isEmpty() || request != m_pendingRequest)
+        return;
+    m_pendingRequest.clear();
+    m_targets.removeIf([shotId](QHash<QString, FeedbackTarget>::iterator it) { return it.value().id == shotId; });
+    feedbackResult(m_pendingExternalId, saved ? "saved" : reason == "stale" ? "stale" : "failed");
+    refreshBrews();
+}
+
+void MqttClient::publishDashboard(const QString& topic, const QString& payload)
+{
+    if (!m_sessionUp || !m_selectedTopics.contains(topic) || m_dashboard.value(topic) == payload)
+        return;
+    m_dashboard.insert(topic, payload);
+    // last_shot is the existing always-retained summary. Keep optional links separate.
+    if (topic == QLatin1String("last_shot"))
+        publishRaw(topicPath(topic), payload, true, 0);
+    else
+        publishStateValue(topic, payload);
+}
+
+void MqttClient::publishCoffee()
+{
+    if (!m_sessionUp || !m_settings || !m_selectedTopics.contains("coffee"))
+        return;
+    const auto* dye = m_settings->dye();
+    QJsonObject coffee;
+    for (const auto& field : coffeeFields) {
+        const QString value = (dye->*field.read)();
+        if (!value.trimmed().isEmpty())
+            coffee.insert(QString::fromLatin1(field.key), value);
+    }
+    if (dye->dyeBeanWeight() > 0)
+        coffee["dose_g"] = dye->dyeBeanWeight();
+    publishDashboard("coffee", compactJson(coffee));
+}
+
+void MqttClient::setTabletBattery(int percent, int charging)
+{
+    m_tabletPercent = percent;
+    m_tabletCharging = charging;
+    publishBatteries();
+}
+
+void MqttClient::publishBatteries()
+{
+    auto percent = [](int level) {
+        return level >= 0 && level <= 100 ? QString::number(level) : QStringLiteral("None");
+    };
+    publishDashboard("tablet/battery", percent(m_tabletPercent));
+    publishDashboard("tablet/charging", m_tabletCharging < 0 ? "None" : m_tabletCharging ? "true" : "false");
+    publishDashboard("scale/battery", percent(m_scalePercent));
+}
+
+void MqttClient::refreshBrews()
+{
+    if (!m_sessionUp || (!m_selectedTopics.contains("last_shot") && !m_selectedTopics.contains("recent_brews")
+                         && !m_selectedTopics.contains("last_shot_visualizer")))
+        return;
+    if (m_readingBrews) {
+        m_brewsDirty = true;
+        return;
+    }
+    m_readingBrews = true;
+    emit brewSnapshotRequested(++m_brewRequest, m_selectedTopics.contains("feedback/targets"));
+}
+
+void MqttClient::onVisualizerLinkChanged(qint64 shotId, const QString& url)
+{
+    if (!m_sessionUp || !m_selectedTopics.contains("event/visualizer"))
+        return;
+    if (url.isEmpty())
+        m_pendingLinks.remove(shotId);
+    else
+        m_pendingLinks.insert(shotId, url);
+    refreshBrews();
+}
+
+static QJsonObject brewLink(const BrewSummary& shot)
+{
+    QJsonObject result;
+    if (!shot.id)
+        return result;
+    result["shot_id"] = QString::number(shot.id);
+    // Imported history may contain arbitrary URLs. Require an exact shot permalink.
+    const QString prefix = QStringLiteral("https://visualizer.coffee/shots/");
+    const QUuid uuid(shot.visualizerUrl.mid(prefix.size()));
+    if (!uuid.isNull() && shot.visualizerUrl == prefix + uuid.toString(QUuid::WithoutBraces))
+        result["visualizer_url"] = shot.visualizerUrl;
+    return result;
+}
+
+void MqttClient::acceptBrewSnapshot(quint64 request, bool success, const BrewSnapshot& snapshot)
+{
+    if (!m_readingBrews || request != m_brewRequest)
+        return;
+    m_readingBrews = false;
+    if (m_brewsDirty) {
+        m_brewsDirty = false;
+        refreshBrews();
+        return;
+    }
+    if (!success)
+        return;
+
+    if (m_selectedTopics.contains("feedback/targets"))
+        publishTargets(snapshot);
+    publishDashboard("last_shot", compactJson(lastShotSummary(snapshot.latest)));
+    const bool links = m_selectedTopics.contains("last_shot_visualizer");
+    if (links)
+        publishDashboard("last_shot_visualizer", compactJson(brewLink(snapshot.latest)));
+    if (!m_selectedTopics.contains("recent_brews") && m_pendingLinks.isEmpty())
+        return;
+    QJsonArray shots;
+    for (const auto& row : snapshot.brews) {
+        QJsonObject entry = lastShotSummary(row);
+        entry.remove("finished_at");
+        entry["started_at"] = QDateTime::fromSecsSinceEpoch(row.startEpochSec).toUTC().toString(Qt::ISODate);
+        if (!row.beverageType.isEmpty())
+            entry["beverage_type"] = row.beverageType;
+        if (row.enjoyment > 0)
+            entry["enjoyment"] = row.enjoyment;
+        QJsonObject link = links ? brewLink(row) : QJsonObject{{"shot_id", QString::number(row.id)}};
+        for (auto it = link.constBegin(); it != link.constEnd(); ++it)
+            entry.insert(it.key(), it.value());
+        shots.append(entry);
+        if (link.contains("visualizer_url") && m_pendingLinks.value(row.id) == row.visualizerUrl) {
+            link["event_type"] = "visualizer_linked";
+            publishRaw(topicPath("event/visualizer"), compactJson(link), false, 0);
+        }
+    }
+    m_pendingLinks.clear();
+    publishDashboard("recent_brews", compactJson({{"shots", shots}}));
 }
 
 // ===== Home Assistant discovery =====
@@ -1321,11 +1718,18 @@ void MqttClient::publishLastShot()
 // entity at homeassistant/<component>/de1_<object>/config; those move over once
 // (publishHomeAssistantDiscovery()) by Home Assistant's documented migrate_discovery steps.
 
+bool MqttClient::discoveryActive() const
+{
+    return m_sessionUp && m_settingsMqtt && (m_manualDiscovery || m_settingsMqtt->mqttHomeAssistantDiscovery());
+}
+
 void MqttClient::publishDiscovery()
 {
-    if (m_sessionUp) {
-        publishHomeAssistantDiscovery();
-    }
+    if (!m_sessionUp || !m_settingsMqtt)
+        return;
+    // Keep controls and options fresh for this connection without changing the saved preference.
+    m_manualDiscovery = !m_settingsMqtt->mqttHomeAssistantDiscovery();
+    publishHomeAssistantDiscovery();
 }
 
 QJsonObject MqttClient::buildDeviceInfo() const
@@ -1383,8 +1787,15 @@ QList<MqttClient::DiscoveryEntry> MqttClient::discoveryEntries() const
     // objectId is the component key in the device message; uniqueSuffix is the unique_id
     // tail. Both are frozen as shipped: unique_id is how Home Assistant matches an
     // existing entity.
-    auto add = [&e](const QString& component, const QString& objectId, const QString& uniqueSuffix,
+    auto add = [this, &base, &e](const QString& component, const QString& objectId, const QString& uniqueSuffix,
                     Source source, QJsonObject config) {
+        // The connection inputs always feed availability, even when their
+        // standalone sensors are hidden. Stop has no state or publishing group.
+        QString topic = config.value("state_topic").toString().mid(base.size() + 1);
+        if (topic == "connected" || topic == "scale_connected")
+            topic = "state";
+        if (!topic.isEmpty() && !m_selectedTopics.contains(topic))
+            return;
         config["unique_id"] = uniqueSuffix;   // completed with the device ID in componentConfig()
         e.append({component, objectId, config, source});
     };
@@ -1475,6 +1886,37 @@ QList<MqttClient::DiscoveryEntry> MqttClient::discoveryEntries() const
              {"icon", "mdi:clipboard-list-outline"}});
     }
 
+    const QJsonObject battery{{"device_class", "battery"}, {"unit_of_measurement", "%"},
+                              {"entity_category", "diagnostic"}};
+    sensor("tablet_battery", "tablet_battery", Source::App, "DE1 Tablet Battery", "tablet/battery", battery);
+    sensor("scale_battery", "scale_battery", Source::Scale, "DE1 Scale Battery", "scale/battery", battery);
+    add("binary_sensor", "tablet_charging", "tablet_charging", Source::App,
+        {{"name", "DE1 Tablet Charging"}, {"state_topic", base + "/tablet/charging"},
+         {"device_class", "battery_charging"}, {"entity_category", "diagnostic"},
+         {"payload_on", "true"}, {"payload_off", "false"}});
+
+    auto coffeeSensor = [&](const QString& key, const QString& label, QJsonObject extra = {}) {
+        extra["value_template"] = QStringLiteral("{{ value_json.get('%1', 'None') }}").arg(key);
+        const QString id = QStringLiteral("coffee_") + key;
+        sensor(id, id, Source::App, QStringLiteral("DE1 ") + label, "coffee", extra);
+    };
+    for (const auto& field : coffeeFields)
+        coffeeSensor(QString::fromLatin1(field.key), QString::fromLatin1(field.name));
+    coffeeSensor("dose_g", "Dose", {{"device_class", "weight"}, {"unit_of_measurement", "g"}});
+
+    sensor("feedback_targets", "feedback_targets", Source::App, "DE1 Feedback Targets", "feedback/targets",
+           {{"value_template", "{{ value_json.shots | length }}"},
+            {"json_attributes_topic", base + "/feedback/targets"}});
+    sensor("recent_brews", "recent_brews", Source::App, "DE1 Recent Brews", "recent_brews",
+           {{"value_template", "{{ value_json.shots | length }}"},
+            {"json_attributes_topic", base + "/recent_brews"}});
+    sensor("last_shot_visualizer", "last_shot_visualizer", Source::App,
+           "DE1 Last Shot Visualizer", "last_shot_visualizer",
+           {{"value_template", "{{ value_json.get('visualizer_url', 'None') }}"}});
+    add("event", "visualizer_linked", "visualizer_linked", Source::App,
+        {{"name", "DE1 Visualizer Linked"}, {"state_topic", base + "/event/visualizer"},
+         {"event_types", QJsonArray{"visualizer_linked"}}});
+
     auto lastShot = [&](const QString& key, const QString& name, QJsonObject extra) {
         extra["name"] = name;
         extra["state_topic"] = base + "/last_shot";
@@ -1495,6 +1937,11 @@ QList<MqttClient::DiscoveryEntry> MqttClient::discoveryEntries() const
         {{"name", "DE1 Shot"}, {"state_topic", base + "/event/shot"},
          {"event_types", QJsonArray{"started", "finished", "aborted"}}, {"icon", "mdi:coffee-to-go"}});
 
+    if (m_settingsMqtt && m_settingsMqtt->mqttAllowTare())
+        add("button", "tare", "tare", Source::Scale,
+            {{"name", "DE1 Tare Scale"}, {"command_topic", topicPath(kTareCommand)},
+             {"payload_press", m_tareToken.isEmpty() ? QStringLiteral("None") : m_tareToken},
+             {"icon", "mdi:scale-balance"}});
     add("button", "stop", "stop", Source::Machine,
         {{"name", "DE1 Stop"}, {"command_topic", base + "/command"}, {"payload_press", "stop"},
          {"icon", "mdi:stop-circle"}});
@@ -1521,6 +1968,12 @@ QJsonObject MqttClient::componentConfig(const DiscoveryEntry& entry) const
             QJsonObject{{"topic", base + "/availability"}},
             QJsonObject{{"topic", deviceTopic}, {"payload_available", "true"}, {"payload_not_available", "false"}},
         };
+        if (entry.objectId == "tare") {
+            auto availability = config["availability"].toArray();
+            availability.append(QJsonObject{{"topic", topicPath("scale/tare_token")},
+                {"value_template", "{{ 'offline' if value == 'None' else 'online' }}"}});
+            config["availability"] = availability;
+        }
         config["availability_mode"] = "all";
     }
     return config;
@@ -1571,6 +2024,10 @@ void MqttClient::publishHomeAssistantDiscovery()
 
     QStringList components;
     const QJsonObject payload = deviceDiscoveryPayload(&components);
+    // A non-retained replacement alone leaves old options and entities on the
+    // broker. Clear that copy once when moving to non-retained discovery.
+    if (!m_settingsMqtt->mqttRetainMessages() && m_settingsMqtt->mqttDiscoveryWasRetained())
+        publishRaw(deviceDiscoveryTopic(), {}, true, 1);
     publishRaw(deviceDiscoveryTopic(), QString::fromUtf8(QJsonDocument(payload).toJson(QJsonDocument::Compact)),
                m_settingsMqtt->mqttRetainMessages(), 1);
     m_settingsMqtt->setMqttPublishedDiscoveryComponents(components);

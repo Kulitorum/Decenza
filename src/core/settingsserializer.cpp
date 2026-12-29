@@ -376,6 +376,9 @@ QJsonObject SettingsSerializer::exportToJson(Settings* settings, bool includeSen
     }
     mqtt["baseTopic"] = mqttSettings->mqttBaseTopic();
     mqtt["publishInterval"] = mqttSettings->mqttPublishInterval();
+    // Remote write permissions are local grants. Restoring a backup must not grant them.
+    mqtt["quietIdle"] = mqttSettings->mqttQuietIdle();
+    mqtt["categories"] = mqttSettings->mqttCategories();
     mqtt["retainMessages"] = mqttSettings->mqttRetainMessages();
     mqtt["homeAssistantDiscovery"] = mqttSettings->mqttHomeAssistantDiscovery();
     // Not the client ID: it is the broker's session key and must stay unique to each
@@ -875,7 +878,7 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
         auto* mqttSettings = settings->mqtt();
 
         // A restore without the password must not send the stored one to another broker or
-        // in the clear — the rule the settings page and MCP apply. With a password, the
+        // in the clear. This guard is specific to backup imports. With a password, the
         // credentials go first: every setter below reconnects at once.
         QStringList keptBrokerKeys;
         const bool bringsPassword = mqtt.contains("password") && !excludeKeys.contains("mqttPassword");
@@ -907,6 +910,8 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
             mqttSettings->setMqttUsername(mqtt["username"].toString());
         if (mqtt.contains("baseTopic")) mqttSettings->setMqttBaseTopic(mqtt["baseTopic"].toString());
         if (mqtt.contains("publishInterval")) mqttSettings->setMqttPublishInterval(mqtt["publishInterval"].toInt());
+        if (mqtt["quietIdle"].isBool()) mqttSettings->setMqttQuietIdle(mqtt["quietIdle"].toBool());
+        if (mqtt["categories"].isString()) mqttSettings->setMqttCategories(mqtt["categories"].toString());
         if (mqtt.contains("retainMessages")) mqttSettings->setMqttRetainMessages(mqtt["retainMessages"].toBool());
         if (mqtt.contains("homeAssistantDiscovery")) mqttSettings->setMqttHomeAssistantDiscovery(mqtt["homeAssistantDiscovery"].toBool());
         // A backup from before the device ID carries only the client ID, which is what built

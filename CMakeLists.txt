@@ -943,6 +943,7 @@ set(SOURCES
     src/remote/maintenanceservicesource.cpp
     src/remote/mqttservicesource.h
     src/remote/mqttservicesource.cpp
+    src/remote/mqttservicepolicy.cpp
     src/remote/backupservicesource.h
     src/remote/backupservicesource.cpp
     src/remote/datamigrationservicesource.h
@@ -985,6 +986,7 @@ set(SOURCES
     src/remote/systemlogservicesource.cpp
     src/remote/settingsconnectionsservicesource.h
     src/remote/settingsconnectionsservicesource.cpp
+    src/remote/mqttpublishing.h
     src/remote/servicevalue.h
     src/remote/qmlvariant.h
     src/remote/historyservicesource.h
@@ -1292,6 +1294,7 @@ set(HEADERS
     src/ai/portaltailanalyzer.h
     src/ai/shotanalysis.h
     src/ai/shotsummarizer.h
+    src/history/brewsummary.h
     src/history/shothistory_types.h
     src/history/shothistorystorage.h
     src/history/upgradefloor.h
@@ -1983,6 +1986,8 @@ set(QML_FILES
     qml/components/GraphPreferenceToggleCard.qml
     qml/components/GraphOptionsButton.qml
     qml/components/GraphOptionsDialog.qml
+    qml/components/MqttPublishingDialog.qml
+    qml/components/MqttSettingsRequests.qml
     qml/components/GraphOptionToggleCard.qml
     qml/components/GraphOptionHeader.qml
     qml/components/GraphRightAxisLabels.qml

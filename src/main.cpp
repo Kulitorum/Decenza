@@ -1116,11 +1116,7 @@ int main(int argc, char *argv[])
     useActiveScale();
     QObject::connect(&scaleProxy, &ScaleDeviceProxy::weightChanged,
                      &mainController, &MainController::onScaleWeightChanged);
-    QObject::connect(&scaleProxy, &ScaleDeviceProxy::connectedChanged, &mainController,
-                     [&mainController, &scaleProxy]() {
-                         mainController.mqttClient()->onScaleConnectedChanged(
-                             scaleProxy.realScaleConnected());
-                     });
+    mainController.mqttClient()->bindScale(scaleProxy);
 
     QObject::connect(&timingController, &ShotTimingController::weightSampleReady,
                      &shotDataModel, qOverload<double, double, double>(&ShotDataModel::addWeightSample));
@@ -1573,6 +1569,12 @@ int main(int argc, char *argv[])
     batteryManager.setSettings(&settings);
 
     mainController.shotServer()->setBatteryManager(&batteryManager);
+    const auto publishTablet = [&mainController, &batteryManager] {
+        mainController.mqttClient()->setTabletBattery(batteryManager.measuredPercent(),
+                                                      batteryManager.measuredCharging());
+    };
+    QObject::connect(&batteryManager, &BatteryManager::measurementsChanged, &mainController, publishTablet);
+    publishTablet();
 
     MemoryMonitor memoryMonitor;
 
