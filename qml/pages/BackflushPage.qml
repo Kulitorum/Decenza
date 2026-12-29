@@ -200,21 +200,21 @@ ProcedurePage {
         },
         AccessibleButton {
             Layout.fillWidth: true
-            visible: MachineControlService.appCanStart && !page.running && !run.finished
-            primary: true
-            enabled: run.canRun
-            text: TranslationManager.translate("backflush.run", "Run cleaning")
-            accessibleName: text
-            onClicked: run.start()
-        },
-        AccessibleButton {
-            Layout.fillWidth: true
             visible: MachineControlService.appCanStart && !page.running && page.runsDone > 0
             primary: run.finished && !page.lastFlushDone
             enabled: run.canFlush
             text: TranslationManager.translate("backflush.flush", "Flush")
             accessibleName: text
             onClicked: run.flush()
+        },
+        AccessibleButton {
+            Layout.fillWidth: true
+            visible: MachineControlService.appCanStart && !page.running && !run.finished
+            primary: true
+            enabled: run.canRun
+            text: TranslationManager.translate("backflush.run", "Run cleaning")
+            accessibleName: text
+            onClicked: run.start()
         },
         AccessibleButton {
             Layout.fillWidth: true

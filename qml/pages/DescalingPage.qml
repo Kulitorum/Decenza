@@ -216,8 +216,9 @@ ProcedurePage {
         },
         AccessibleButton {
             Layout.fillWidth: true
-            visible: descalingPage.rinsing
-            enabled: descalingPage.held && request.operation !== "startDescale"
+            // Stop turns the heater back on, for the rinse.
+            visible: descalingPage.rinsing && descalingPage.held
+            enabled: request.operation !== "startDescale"
             text: TranslationManager.translate("descaling.button.runAgain", "Run Again")
             accessibleName: TranslationManager.translate("descaling.button.runAgain.accessible", "Run descale cycle again")
             onClicked: descalingPage.start()
