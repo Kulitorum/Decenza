@@ -3401,8 +3401,8 @@ Item {
                             Text {
                                 Layout.fillWidth: true
                                 text: TranslationManager.translate(
-                                    "settings.bluetooth.keepScaleOnDesc",
-                                    "Turn off to power down and disconnect the scale when the DE1 sleeps. Recommended for battery-only scales; reconnects automatically when the DE1 wakes.")
+                                    "settings.bluetooth.keepScaleOnHint",
+                                    "On: only the scale's display turns off, and it comes back when the DE1 wakes. Best for a scale on USB power. Off: the scale powers down and disconnects, to save its battery.")
                                 color: Theme.textSecondaryColor
                                 font.pixelSize: Theme.captionFont.pixelSize
                                 wrapMode: Text.WordWrap
