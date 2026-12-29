@@ -6,6 +6,10 @@ the private device and account guidance. This checklist grants no permissions.
 
 ## Android and iOS
 
+- [ ] Check [Home Screen widget freshness](../CLAUDE_MD/WIDGET_SNAPSHOT.md#verification)
+  on Android and iOS at the smallest supported size and after resizing.
+- [ ] Compare Steam and Clock in the library and on the idle page on native
+  and Wasm. Change size and zone color and verify saved gesture overrides.
 - [ ] Android file picker (#2314, #2316). A saved log has content. A failed
   save leaves no empty document. iOS picker behavior remains unverified.
 - [ ] Custom widget (#2475). Select a PNG, save it and drag the widget to

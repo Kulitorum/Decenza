@@ -1,25 +1,5 @@
 # Documentation audit follow-ups
 
-The four open tasks each need a separate PR. Check it off and link the merged PR when the verification below passes.
-
-## Android release metadata
-
-- [ ] Protect published notes, assets and build numbers in [release.yml](../../.github/workflows/release.yml).
-
-The Android job treats a failed notes read as an empty body and can overwrite the description. Exhausting counter push retries only warns. A retry from an older run can replace the APK and regress the counter.
-
-Fail on a failed read or exhausted push. Verify the tag still resolves to the run commit and the build has not been superseded before replacing assets or writing metadata. Protect concurrent updates to `main`.
-
-Verify with mocked release and Git operations. Cover empty notes, preserved existing notes, a failed read, a moved tag, a newer counter, a concurrent update and rejected pushes. Failed reads must leave notes intact and stale runs must leave newer releases untouched.
-
-## Advisor and MCP tasting feedback
-
-- [ ] Share the [advisor’s feedback builder](../../src/ai/shotsummarizer.cpp) with [dialing context](../../src/mcp/mcptools_dialing.cpp).
-
-The MCP response builds its own flags, omits taste axes and misses extraction yield without TDS. Derive both structured blocks from the same shot summary while preserving each surface’s other fields. Avoid a second analysis pass.
-
-Compare the actual MCP response with the advisor payload for the same stored shot. Cover taps alone, extraction yield alone, notes, scores and absent feedback. Assert the expected fields as well as equality. No provider call is needed.
-
 ## Emoji asset replacement
 
 - [ ] Make [emoji regeneration](../../scripts/download_emoji.py) preserve the installed set on failure.
@@ -28,18 +8,9 @@ Keep curated experiments separate from shipping assets. Stage the full download 
 
 Use temporary fixtures for failed downloads, duplicate names, truncated archives and interrupted replacement. Verify a nonzero exit and unchanged originals on failure, and matching SVGs and resource entries on success.
 
-## Compiled layout tiles
-
-- [ ] Remove the separate type list in [LayoutItemDelegate](../../qml/components/layout/LayoutItemDelegate.qml).
-
-Use the result of [LayoutActions.compiledTile](../../qml/components/layout/LayoutActions.qml) for both renderer selection and data binding. Preserve compact rendering, fallback behavior, zone styling and stored gesture overrides.
-
-Verify a supported tile and an unsupported type in the library and idle page. Check compact and large sizes, changes after loading, and gesture overrides on native and Wasm. A new compiled type should need only one definition.
-
 ## Prior review decisions
 
-These items had no reproducible field failure at review. They are historical
-context if matching evidence arrives, outside the four changes above.
+Revisit these items if a field failure can be reproduced.
 
 - WiFi scale. Reusing a driver after cancelling Add WiFi Scale might retain
   a deferred save handler and save a different device under the cancelled ID.
