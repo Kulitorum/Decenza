@@ -116,11 +116,34 @@ private slots:
         QVERIFY(!MaintenanceOperationPolicy::supported(QStringLiteral("releaseTransport")));
     }
 
+    void backflushDue_data()
+    {
+        QTest::addColumn<int>("shots");
+        QTest::addColumn<int>("reminderShots");
+        QTest::addColumn<bool>("answered");
+        QTest::addColumn<bool>("due");
+        QTest::newRow("never") << 500 << 0 << false << false;
+        QTest::newRow("one shot short") << 79 << 80 << false << false;
+        QTest::newRow("reached") << 80 << 80 << false << true;
+        QTest::newRow("reached, but answered") << 81 << 80 << true << false;
+    }
+
+    void backflushDue()
+    {
+        QFETCH(int, shots);
+        QFETCH(int, reminderShots);
+        QFETCH(bool, answered);
+        QTEST(MaintenanceOperationPolicy::backflushDue(shots, reminderShots, answered), "due");
+    }
+
     void operationsAreExplicitlyAllowlisted()
     {
         QVERIFY(MaintenanceOperationPolicy::supported(QStringLiteral("startDescale")));
         QVERIFY(MaintenanceOperationPolicy::supported(QStringLiteral("startTransport")));
         QVERIFY(MaintenanceOperationPolicy::supported(QStringLiteral("setHeadless")));
+        for (const char* operation : {"beginStandIn", "runStandIn", "stopStandIn", "flush",
+                                      "finishStandIn", "answerBackflushReminder"})
+            QVERIFY2(MaintenanceOperationPolicy::supported(QLatin1String(operation)), operation);
         QVERIFY(!MaintenanceOperationPolicy::supported(QStringLiteral("setProperty")));
         QVERIFY(!MaintenanceOperationPolicy::supported(QStringLiteral("writeMMR")));
     }

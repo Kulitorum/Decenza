@@ -16,15 +16,16 @@ MachineProcedurePage {
     property bool startedHere: false
 
     running: machine.running === true
-    heading: {
-        switch (task) {
-        case "firstSensor": return TranslationManager.translate("scaleCalibration.first.title", "Step 2 of 3: one sensor")
-        case "otherSensor": return TranslationManager.translate("scaleCalibration.other.title", "Step 3 of 3: the other sensor")
-        case "saved": return TranslationManager.translate("scaleCalibration.saved.title", "The calibration is saved")
-        default: return TranslationManager.translate("scaleCalibration.zero.title", "Step 1 of 3: the empty scale")
-        }
-    }
+    steps: [
+        TranslationManager.translate("scaleCalibration.step.empty", "The empty scale"),
+        TranslationManager.translate("scaleCalibration.step.first", "One sensor"),
+        TranslationManager.translate("scaleCalibration.step.other", "The other sensor")
+    ]
+    step: ({firstSensor: 1, otherSensor: 2, saved: 3})[task] ?? 0
+    icon: step === steps.length ? "✅" : "⚖"
+    heading: steps[step] ?? TranslationManager.translate("scaleCalibration.saved.title", "The calibration is saved")
     instructions: {
+        if (running) return ""
         switch (task) {
         case "firstSensor": return TranslationManager.translate("scaleCalibration.first.text",
             "Put a weight you know exactly on one of the two sensors, with nothing on the other. It does not matter which one. Enter the weight and press Start.")
@@ -51,7 +52,7 @@ MachineProcedurePage {
             parts.push(TranslationManager.translate("scaleCalibration.secondsLeft", "%1 seconds left.").arg(machine.secondsLeft))
         return parts.join(" ")
     }
-    problem: {
+    machineProblem: {
         switch (machine.problem ?? "") {
         case "": return ""
         case "refused": return TranslationManager.translate("scaleCalibration.problem.refused",

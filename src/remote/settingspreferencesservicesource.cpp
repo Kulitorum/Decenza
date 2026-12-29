@@ -150,8 +150,9 @@ NativeSettingsPreferencesSource::NativeSettingsPreferencesSource(Settings& setti
             [changed] { changed(QStringLiteral("graph")); });
 
     auto* hardware = m_settings.hardware();
-    connect(hardware, &SettingsHardware::steamTwoTapStopChanged, this,
-            [changed] { changed(QStringLiteral("hardware")); });
+    for (auto signal : {&SettingsHardware::steamTwoTapStopChanged, &SettingsHardware::shotsSinceCleaningChanged,
+                        &SettingsHardware::backflushReminderShotsChanged})
+        connect(hardware, signal, this, [changed] { changed(QStringLiteral("hardware")); });
 
     auto* brew = m_settings.brew();
     connect(brew, &SettingsBrew::keepWarmWhenIdleChanged, this,
@@ -453,6 +454,8 @@ QVariantMap NativeSettingsPreferencesSource::capturePreferences() const
         {QStringLiteral("graph.priorShot"), m_settings.graph()->priorShot()},
         {QStringLiteral("graph.flowMultiplier"), m_settings.graph()->flowMultiplier()},
         {QStringLiteral("hardware.steamTwoTapStop"), hardware->steamTwoTapStop()},
+        {QStringLiteral("hardware.shotsSinceCleaning"), hardware->shotsSinceCleaning()},
+        {QStringLiteral("hardware.backflushReminderShots"), hardware->backflushReminderShots()},
         {QStringLiteral("brew.keepWarmWhenIdle"), brew->keepWarmWhenIdle()},
         {QStringLiteral("brew.letRecipeDecide"), brew->letRecipeDecide()},
         {QStringLiteral("brew.steamAutoFlushSeconds"), brew->steamAutoFlushSeconds()},
@@ -737,6 +740,20 @@ bool NativeSettingsPreferencesSource::validateAndApply(const QString& domain,
                 return false;
             }
             m_settings.hardware()->setSteamTwoTapStop(boolValue);
+            return true;
+        }
+        if (name == QLatin1String("shotsSinceCleaning")) {
+            // Only cleaning lowers it, so a person can start it again but not set it.
+            if (!ServiceValue::boundedInteger(value, 0, 0, &intValue)) { *reason = QStringLiteral("invalidValue"); return false; }
+            m_settings.hardware()->setShotsSinceCleaning(0);
+            return true;
+        }
+        if (name == QLatin1String("backflushReminderShots")) {
+            if (!ServiceValue::boundedInteger(value, 0, SettingsHardware::MaxBackflushReminderShots, &intValue)) {
+                *reason = QStringLiteral("invalidValue");
+                return false;
+            }
+            m_settings.hardware()->setBackflushReminderShots(intValue);
             return true;
         }
     } else if (domain == QLatin1String("brew")) {

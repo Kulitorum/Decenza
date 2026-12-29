@@ -358,15 +358,6 @@ T.Page {
                             AppShell.sensorCalibrationRequested(sensor)
                         })
                     }
-                    var machineTab = item as SettingsMachineTab
-                    if (machineTab) {
-                        machineTab.openDescaling.connect(function() {
-                            AppShell.descalingRequested()
-                        })
-                        machineTab.openTransport.connect(function() {
-                            AppShell.transportRequested()
-                        })
-                    }
                 }
             }
         }

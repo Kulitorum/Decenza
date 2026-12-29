@@ -16,7 +16,7 @@ Item {
     property int maxLines: 2
     property bool exposePlainText: false
 
-    property string profileName: ProfileService.currentProfileSummary.name || ""
+    property string profileName: ProfileService.currentProfileSummary.machineName || ""
     property double profileTemp: ProfileManager.profileTargetTemperature
     readonly property double brewTemp: Settings.brew.hasTemperatureOverride ? Settings.brew.temperatureOverride : profileTemp
     property string roasterBrand: RecipeContext.preferences.dyeBeanBrand || ""
@@ -38,7 +38,7 @@ Item {
     property int grindRpm: RecipeContext.preferences.dyeGrinderRpm || 0
     property bool rpmCapable: RecipeContext.preferences.grinderRpmCapable === true
     property string beverageType: ProfileService.currentProfileSummary.beverageType || ""
-    property bool isCleaning: ProfileService.currentProfileSummary.isMaintenance === true
+    property bool isCleaning: ProfileService.currentProfileSummary.machineIsMaintenance === true
     property string recipeName: {
         const id = RecipeService.activeRecipeId
         const rows = RecipeService.recipes

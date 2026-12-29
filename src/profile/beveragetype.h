@@ -27,6 +27,10 @@ inline bool isMaintenance(const QString& beverageType) {
         || t == QLatin1String("calibrate");
 }
 
+inline bool isCleaning(const QString& beverageType) {
+    return normalized(beverageType) == QLatin1String("cleaning");
+}
+
 // A dialed ratio carries only between profiles of one group: an espresso 1:2
 // cut a tea steep short (#1941) and means nothing for filter. Unknown and empty
 // types are espresso, the profile JSON default. Post-stop settling also uses it:

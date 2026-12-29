@@ -168,6 +168,8 @@ NativeMachineControlServiceSource::NativeMachineControlServiceSource(
     connect(&m_machineState, &MachineState::phaseChanged, this, [this] {
         const int currentPhase = static_cast<int>(m_machineState.phase());
         setPhase(currentPhase);
+        if (m_machineState.phase() == MachineState::Phase::EspressoPreheating)
+            setCurrentFrameIndex(-1);  // not the last step of the shot before
         publishPresentationEvent(QStringLiteral("phaseChanged"),
                                  {{QStringLiteral("phase"), currentPhase}});
     });

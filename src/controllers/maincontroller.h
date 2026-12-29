@@ -260,6 +260,8 @@ public:
     QString yieldPersistTarget() const;
     bool temperatureIsRealOverride() const;
     bool yieldIsRealOverride() const;
+    // The machine is ready, and this app rather than the group head may start it.
+    bool canStartHomeOperation() const;
     qint64 selectedRecipeId() const { return m_recipeSelection.selected(); }
     ShotImporter* shotImporter() const { return m_shotImporter; }
     ProfileConverter* profileConverter() const { return m_profileConverter; }
@@ -516,6 +518,8 @@ signals:
     // ShotHistoryStorage::saveShot(): both are doubles, so a transposed call
     // compiles and looks plausible. (#1658)
     void shotPersisted(qint64 shotId, double durationSec, double yieldG);
+    // A cleaning profile ran to its last step, from the Backflush page or from Profiles.
+    void cleaningRunFinished();
 
     // The saved scale is not connected.
     void shotAbortedNoScale();
@@ -771,7 +775,6 @@ private:
     quint64 m_seenBrewLoadGeneration = 0;
     // No-op when no recipe is active or activation is applying.
     void stampActiveRecipe(const QString& field, const QVariant& value);
-    bool canStartHomeOperation() const;
     bool dispatchHomeRecipeStart(const QString& requestId, qint64 recipeId,
                                  const QString& expectedContextId);
     void finishHomeRecipeStart(bool success, const QString& reason = {});

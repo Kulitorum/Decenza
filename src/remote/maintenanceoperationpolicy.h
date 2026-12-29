@@ -64,7 +64,19 @@ public:
             || operation == QLatin1String("startTransport")
             || operation == QLatin1String("finishTransport")
             || operation == QLatin1String("stopTransport")
-            || operation == QLatin1String("setHeadless");
+            || operation == QLatin1String("setHeadless")
+            || operation == QLatin1String("beginStandIn")
+            || operation == QLatin1String("runStandIn")
+            || operation == QLatin1String("stopStandIn")
+            || operation == QLatin1String("flush")
+            || operation == QLatin1String("finishStandIn")
+            || operation == QLatin1String("answerBackflushReminder");
+    }
+
+    // `answered` holds from Run now or Later until the machine next wakes or reconnects.
+    static bool backflushDue(int shots, int reminderShots, bool answered)
+    {
+        return reminderShots > 0 && shots >= reminderShots && !answered;
     }
 
     static bool startAllowed(bool simulation, bool connected, int phase,

@@ -1709,6 +1709,7 @@ set(QML_FILES
     qml/pages/ProfileSelectorPage.qml
     qml/pages/DescalingPage.qml
     qml/pages/TransportPage.qml
+    qml/pages/BackflushPage.qml
     qml/pages/ScreensaverPage.qml
     qml/pages/FlushPage.qml
     qml/pages/VisualizerBrowserPage.qml
@@ -1916,7 +1917,9 @@ set(QML_FILES
     qml/components/ConversationOverlay.qml
     qml/components/ConversationArchiveDialog.qml
     qml/components/NextShotStrip.qml
+    qml/components/HomeReminderDialog.qml
     qml/components/NextShotReminderDialog.qml
+    qml/components/BackflushReminderDialog.qml
     qml/components/ValueText.js
     qml/components/Tr.qml
     qml/components/ProfileEditorSection.qml
@@ -1965,9 +1968,14 @@ set(QML_FILES
     qml/components/PreferenceWrite.qml
     qml/components/MachineFeatureWrite.qml
     qml/components/MachineProcedurePage.qml
+    qml/components/ProcedurePage.qml
+    qml/components/MaintenanceRequest.qml
+    qml/components/StandInRun.qml
     qml/components/PistonPurgeStatus.qml
     qml/components/CupWarmerCard.qml
     qml/components/LightsCard.qml
+    qml/components/SteamHealthCard.qml
+    qml/components/SteamDriftRow.qml
     qml/components/GraphLegend.qml
     qml/components/GraphFlowScaleCard.qml
     qml/components/GraphStepEndingsCard.qml

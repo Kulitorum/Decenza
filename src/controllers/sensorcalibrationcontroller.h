@@ -15,7 +15,7 @@ class TranslationManager;
 // the profile, compare the screen against your external gauge, enter the gauge
 // reading, repeat until they agree.
 //
-// The machine's half of the correction is the loaded profile's DECLARED FINAL
+// The machine's half of the correction is the test profile's DECLARED FINAL
 // FRAME — not a live measurement, and not a per-profile scalar:
 //
 //   - A scalar goes stale. de1app sends ::settings(espresso_pressure)
@@ -26,7 +26,7 @@ class TranslationManager;
 //   - Measuring the hold from live samples needs a window search, which picked
 //     the profile's 20 s 7 bar lead-in over its 60 s 9 bar hold.
 //
-// A correction is only computed while that sensor's own test profile is loaded,
+// A correction is only computed while that sensor's own test profile is on the machine,
 // so the declared hold is the number the user is actually watching.
 
 class SensorCalibrationController : public QObject {
@@ -79,12 +79,10 @@ public:
     // id must fail visibly, not silently calibrate pressure.
     static const SensorSpec* specFor(Sensor sensor);
 
-    // The facts this class needs about the loaded profile. A PULL provider
-    // rather than a ProfileManager pointer, so the test binary can construct one
-    // without linking the profile resources.
-    //
-    // `filename` is the profile's FILENAME (ProfileManager::baseProfileName),
-    // never the display name, which decorates itself once the profile is edited.
+    // The facts this class needs about the test profile standing in on the machine
+    // (ProfileManager::standIn), empty when there is none. A PULL provider rather than a
+    // ProfileManager pointer, so the test binary can construct one without linking the
+    // profile resources.
     struct ProfileContext {
         QString filename;
         double holdPressure = 0.0;
@@ -97,7 +95,7 @@ public:
 
     // Installed once by main(); the closure must not outlive what it captures.
     void setProfileContextProvider(std::function<ProfileContext()> provider);
-    // Call when the active profile changes, so QML re-reads the accessors below.
+    // Call when the test profile goes on or comes off, so QML re-reads the accessors below.
     void noteProfileChanged();
 
     // ---- Table accessors, for QML ----
@@ -120,8 +118,8 @@ public:
     Q_INVOKABLE bool isTestProfileActive(int sensor) const;
 
     // The final frame's pressure or temperature. NaN when this sensor's test
-    // profile is not loaded or declares nothing usable; never 0, which would
-    // read as a real reading.
+    // profile is not on the machine or declares nothing usable; never 0, which
+    // would read as a real reading.
     Q_INVOKABLE double declaredHoldValue(int sensor) const;
 
     // Empty when the reading passes, else a translated reason. One
@@ -143,7 +141,7 @@ private:
     QString tr_(const char* key, const char* fallback) const;
 
     // Takes an already-resolved context so a caller asking both "is the test
-    // profile loaded" and "what does it declare" pays one provider call, not one
+    // profile there" and "what does it declare" pays one provider call, not one
     // per question. NaN unless ctx is this sensor's test profile and usable.
     static double declaredHoldFor(const SensorSpec& spec, const ProfileContext& ctx);
 

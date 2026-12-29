@@ -25,6 +25,11 @@ destination’s `objectName` aligned with the navigation policy. A new operation
 can replace another operation or the screensaver. Completion and dismissal
 should return to the appropriate existing page, including a covered review.
 
+Keep Descaling on the stack beneath its rinse flushes and steam cycles.
+When `MaintenanceService.snapshot.standIn` identifies a procedure profile,
+show its page on every screen and suppress the espresso completion overlay.
+Other screens use `following: true` and leave the page when the run ends.
+
 Guard navigation during a transition without skipping completion handling.
 Verify both an arriving phase and a stop while the stack is busy. A browser
 leaving a page or closing its document does not own the host operation.

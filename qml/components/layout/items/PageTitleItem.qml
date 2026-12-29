@@ -52,7 +52,8 @@ LayoutWidgetItem {
                 text: TranslationManager.translate("pageTitle.subStateSeparator", "- ") + DE1Device.subStateString
                 color: Theme.textSecondaryColor
                 font: Theme.bodyFont
-                visible: MachineState.isFlowing
+                // The descale steps have only code names; the page shows them in words.
+                visible: MachineState.isFlowing && MachineState.phase !== MachineState.Phase.Descaling
                 Accessible.ignored: true
             }
         }

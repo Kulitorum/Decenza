@@ -1333,7 +1333,7 @@ int main(int argc, char *argv[])
                          // double frame-advances on frames with both a weight exit and a
                          // firmware pressure/flow exit.
                          QVector<FrameExitCondition> frameExitConditions;
-                         const Profile& profile = mainController.profileManager()->currentProfile();
+                         const Profile& profile = mainController.profileManager()->shotProfile();
                          int preinfuseFrameCount = profile.preinfuseFrameCount();
                          {
                              const auto& steps = profile.steps();
@@ -1680,23 +1680,21 @@ int main(int argc, char *argv[])
     // LIFETIME note in contextsingletons_qml.h).
     SensorCalibrationController sensorCalibration(&de1Device, &translationManager);
     {
-        // The wizard needs the loaded profile's FILENAME (baseProfileName —
-        // currentProfileName decorates itself once edited) and its final frame's
-        // declared holds, which the user is watching when reading their gauge.
+        // Its final frame's declared holds are what the user compares with their gauge.
         ProfileManager* pm = mainController.profileManager();
         sensorCalibration.setProfileContextProvider(
             [pm]() -> SensorCalibrationController::ProfileContext {
                 SensorCalibrationController::ProfileContext ctx;
                 if (!pm) return ctx;
-                ctx.filename = pm->baseProfileName();
-                const QList<ProfileFrame>& steps = pm->currentProfile().steps();
+                ctx.filename = pm->standIn();
+                const QList<ProfileFrame>& steps = pm->machineProfile().steps();
                 if (!steps.isEmpty()) {
                     ctx.holdPressure = steps.last().pressure;
                     ctx.holdTemperature = steps.last().temperature;
                 }
                 return ctx;
             });
-        QObject::connect(pm, &ProfileManager::currentProfileChanged,
+        QObject::connect(pm, &ProfileManager::standInChanged,
                          &sensorCalibration, &SensorCalibrationController::noteProfileChanged);
     }
 
@@ -1945,7 +1943,7 @@ int main(int argc, char *argv[])
     QObject::connect(&mainController, &MainController::communitySuggestionApplied,
                      &beanUiServiceSource, &NativeBeanUiServiceSource::completeCommunitySuggestion);
     NativeMaintenanceServiceSource maintenanceServiceSource(mainController, de1Device,
-        machineState, *mainController.profileManager());
+        machineState, *mainController.profileManager(), *settings.hardware());
     NativeShotUploadServiceSource shotUploadServiceSource(settings, *mainController.visualizer(),
         *mainController.decentAccount(), *mainController.visualizerImporter(), *mainController.shotUploads());
     NativeMqttServiceSource mqttServiceSource(settings, *mainController.mqttClient(), *server);
@@ -3346,11 +3344,11 @@ int main(int argc, char *argv[])
         // Guarded: `de1Simulator` lives in a unique_ptr declared AFTER `engine`,
         // while `pm`/`settings` are declared before it, so without a context
         // object these fire into freed stack during QML teardown.
-        QObject::connect(pm, &ProfileManager::currentProfileChanged, handlerScope.get(),
-                         [&de1Simulator, pm]() {
-            de1Simulator.setProfile(pm->currentProfileObject());
-        });
-        de1Simulator.setProfile(pm->currentProfileObject());
+        for (auto signal : {&ProfileManager::currentProfileChanged, &ProfileManager::standInChanged}) {
+            QObject::connect(pm, signal, handlerScope.get(),
+                             [&de1Simulator, pm] { de1Simulator.setProfile(pm->machineProfile()); });
+        }
+        de1Simulator.setProfile(pm->machineProfile());
 
         // Dose affects puck resistance simulation
         QObject::connect(settings.dye(), &SettingsDye::dyeBeanWeightChanged, handlerScope.get(),
