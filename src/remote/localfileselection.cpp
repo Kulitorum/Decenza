@@ -495,7 +495,11 @@ void LocalFileSelection::openSelectedFile(const QString& selectionId, int fileIn
         return;
     }
     const SelectedFile& selected = it->at(fileIndex);
-    const QUrl selectedUrl = selected.wasmRegistered
+    // A picker URL must retain its scheme when reopened for chunked upload.
+    const QUrl selectedUrl = selected.wasmRegistered || isBrowserPath(selected.path)
+#ifdef Q_OS_ANDROID
+        || selected.path.startsWith(QStringLiteral("content://"))
+#endif
         ? QUrl(selected.path) : QUrl::fromLocalFile(selected.path);
     openFileWithLimit(readerId, selectedUrl, selected.size);
 }

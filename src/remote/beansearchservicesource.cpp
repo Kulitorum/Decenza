@@ -221,14 +221,25 @@ void NativeBeanSearchServiceSource::publish(BeanSearchQuery* job, const QString&
     }
     QHash<QString, QString> linkStates;
     QStringList newProbes;
+    // A link cannot reorder rows across tiers or distinguish rows that
+    // share the same URL. Still use any verdict already cached.
+    QHash<int, QSet<QString>> tierLinks;
+    for (const auto& value : merged) {
+        const auto row = value.toMap();
+        const auto url = UnifiedBeanSearchModel::rowLink(row);
+        if (!url.isEmpty())
+            tierLinks[row.value("tier").toInt()].insert(url);
+    }
     for (const QVariant& value : merged) {
-        const QString link = UnifiedBeanSearchModel::rowLink(value.toMap());
+        const auto row = value.toMap();
+        const QString link = UnifiedBeanSearchModel::rowLink(row);
         if (link.isEmpty())
             continue;
         const QString state = m_links->linkState(link);
         linkStates.insert(link, state);
         const QUrl parsed(link);
-        if (state == QLatin1String("unknown") && parsed.isValid()
+        if (tierLinks.value(row.value("tier").toInt()).size() > 1
+            && state == QLatin1String("unknown") && parsed.isValid()
             && (parsed.scheme() == QLatin1String("http") || parsed.scheme() == QLatin1String("https"))
             && !job->attemptedLinks.contains(link)) {
             // An unknown answer is terminal for this query too. Rebuilding

@@ -6,6 +6,8 @@
 #include "airequestshape.h"
 #include "../core/translationmanager.h"
 #include <QJsonDocument>
+#include <QFile>
+#include <QDate>
 #include <algorithm>
 #include <QJsonObject>
 #include <QJsonArray>
@@ -112,15 +114,17 @@ QJsonObject AIProvider::userMessage(const QString& text)
     return {{"role", QStringLiteral("user")}, {"content", text}};
 }
 
-bool AIProvider::beginAnalysis(TruncationPolicy policy)
+bool AIProvider::beginAnalysis(TruncationPolicy policy, RetryPolicy retry)
 {
     if (!isConfigured()) {
         emit analysisFailed(notConfiguredMessage());
         return false;
     }
     setStatus(Status::Busy);
+    m_retryPolicy = retry;
     m_retryCount = 0;
     ++m_reqGen;
+    m_usedWebSearch = false;
     m_truncationPolicy = policy;
     return true;
 }
@@ -135,13 +139,18 @@ QString AIProvider::apiErrorMessage(const QJsonObject& root)
 void AIProvider::postAnalysis(const QNetworkRequest& request, const QJsonObject& body,
                               const ReplyParser& parse)
 {
-    m_retryFn = [this, request, body, parse]() { postAnalysis(request, body, parse); };
+    // Photo uploads require a new user action to resend. Do not retain a retry copy.
+    if (m_retryPolicy == RetryPolicy::TransientErrors)
+        m_retryFn = [this, request, body, parse]() { postAnalysis(request, body, parse); };
+    else
+        m_retryFn = {};
 
     QNetworkReply* reply = m_networkManager->post(request, QJsonDocument(body).toJson());
     connect(reply, &QNetworkReply::finished, this, [this, reply, parse]() {
         reply->deleteLater();
         if (tryScheduleRetry(reply))
             return;
+        m_retryFn = {};  // Release photo payloads before delivering completion.
         setStatus(Status::Ready);
 
         const QByteArray bytes = reply->readAll();
@@ -333,6 +342,45 @@ QString AIProvider::costHintFor(const QString& modelId) const
     return {};
 }
 
+AIProvider::ScanQuote AIProvider::scanQuote() const
+{
+    if (!supportsImages()) return {};
+    // Short-context USD per million input/output tokens, shared with replay.py.
+    static const auto rates = [] {
+        QFile file(QStringLiteral(":/ai/model_rates.json"));
+        if (!file.open(QIODevice::ReadOnly)) return QJsonObject{};
+        return QJsonDocument::fromJson(file.readAll()).object();
+    }();
+    ScanQuote best;
+    for (const auto& option : availableModels()) {
+        const auto rate = rates.value(option.id).toArray();
+        if (rate.size() != 2 || rate[0].toDouble() <= 0 || rate[1].toDouble() <= 0) continue;
+        // Google lists a half-price introductory period through December 2026.
+        const double factor = option.id == "gemini-3.8-flash" && QDate::currentDate() < QDate(2027, 1, 1)
+            ? 0.5 : 1.0;
+        // Observed single-image input and output. Include a cold 5-minute
+        // Claude prompt cache write (1.25x), excluding optional search fees.
+        const bool flash = option.id == "gemini-3.8-flash";
+        const auto estimate = [&](int photos) {
+            const bool haiku = option.id == "claude-haiku-5-5";
+            const double input = haiku ? 3339 * 1.25 + 3224 * photos
+                                       : 300 + (flash ? 1063 : 1500) * photos;
+            const int output = haiku ? 100 : flash ? 50 : 400;
+            return factor * (input * rate[0].toDouble() + output * rate[1].toDouble()) / 1e6;
+        };
+        if (best.model.isEmpty() || estimate(1) < best.onePhotoUsd) {
+            // Upper estimate includes one paid search and its token budget,
+            // including Claude cache writes. Free quotas and actual usage vary.
+            const bool google = id() == "gemini";
+            const double searchInput = google ? 500 : id() == "anthropic" ? 16000 : 8000;
+            const double search = (google ? 0.014 : 0.010)
+                + factor * (searchInput * rate[0].toDouble() + 600 * rate[1].toDouble()) / 1e6;
+            best = {option.id, option.displayName, estimate(1), estimate(2), search};
+        }
+    }
+    return best;
+}
+
 QString AIProvider::defaultCatalogModel() const
 {
     const QList<ModelOption> models = availableModels();
@@ -398,16 +446,18 @@ QNetworkRequest OpenAIProvider::request(const QString& path, int timeoutMs) cons
     return AIRequestShape::openAIRequest(m_baseUrl, m_apiKey, path, timeoutMs);
 }
 
-void OpenAIProvider::sendChat(const QJsonArray& messages)
+void OpenAIProvider::sendChat(const QJsonArray& messages, const QString& scanModel)
 {
+    const auto& model = scanModel.isEmpty() ? m_model : scanModel;
     QJsonObject requestBody;
-    requestBody["model"] = m_model;
+    requestBody["model"] = model;
     requestBody["messages"] = messages;
     // gpt-5-family reasoning models REJECT max_tokens on chat/completions
     // ("Unsupported parameter"): HTTP 400 on gpt-5.4/gpt-5.4-mini, July 2026.
     requestBody["max_completion_tokens"] = MAX_OUTPUT_TOKENS;
     // Advisor settings use Terra low and Luna medium, separate from translation.
-    AIRequestShape::setOpenAIAdvisorReasoning(requestBody, m_model);
+    if (scanModel.isEmpty()) AIRequestShape::setOpenAIAdvisorReasoning(requestBody, model);
+    else AIRequestShape::minimizeOpenAIReasoning(requestBody, model);
 
     postAnalysis(request(QStringLiteral("/v1/chat/completions"), ANALYSIS_TIMEOUT_MS), requestBody,
                  [this](const QJsonObject& root) { onChatReply(root); });
@@ -425,16 +475,38 @@ void OpenAIProvider::analyzeConversation(const QString& systemPrompt, const QJso
     sendChat(buildOpenAIMessages(systemPrompt, messages));
 }
 
-void OpenAIProvider::analyzeUrl(const QString& systemPrompt, const QString& userPrompt)
+void OpenAIProvider::extract(const QString& systemPrompt, const QString& userPrompt, const QString& model)
 {
     if (!beginAnalysis(TruncationPolicy::Fail)) return;
+    sendChat(buildOpenAIMessages(systemPrompt, QJsonArray{userMessage(userPrompt)}), model);
+}
 
+void OpenAIProvider::extractImages(const QString& prompt, const QList<QByteArray>& jpeg, const QString& instruction)
+{
+    if (!beginAnalysis(TruncationPolicy::Fail, RetryPolicy::Never)) return;
+    QJsonArray parts;
+    for (const auto& image : jpeg)
+        parts.append(QJsonObject{{"type", "input_image"}, {"image_url",
+            QStringLiteral("data:image/jpeg;base64,") + QString::fromLatin1(image.toBase64())}});
+    parts.append(QJsonObject{{"type", "input_text"}, {"text", instruction}});
+    const QJsonObject message{{"role", "user"}, {"content", parts}};
+    sendWebRequest(prompt, QJsonArray{message}, scanQuote().model);
+}
+
+void OpenAIProvider::analyzeUrl(const QString& systemPrompt, const QString& userPrompt, const QString& model)
+{
+    if (!beginAnalysis(TruncationPolicy::Fail)) return;
+    sendWebRequest(systemPrompt, userPrompt, model);
+}
+
+void OpenAIProvider::sendWebRequest(const QString& systemPrompt, const QJsonValue& input, const QString& model)
+{
     // web_search lives on the Responses API; its open_page action retrieves
     // the URL named in the user prompt (add-recipe-wizard-tea).
     QJsonObject requestBody;
-    requestBody["model"] = m_model;
+    requestBody["model"] = model.isEmpty() ? m_model : model;
     requestBody["instructions"] = systemPrompt;
-    requestBody["input"] = userPrompt;
+    requestBody["input"] = input;
     QJsonObject searchTool;
     searchTool["type"] = QString("web_search");
     requestBody["tools"] = QJsonArray{searchTool};
@@ -451,11 +523,11 @@ void OpenAIProvider::analyzeUrl(const QString& systemPrompt, const QString& user
                  [this](const QJsonObject& root) { onResponsesReply(root); });
 }
 
-void OpenAIProvider::searchWeb(const QString& systemPrompt, const QString& userPrompt)
+void OpenAIProvider::searchWeb(const QString& systemPrompt, const QString& userPrompt, const QString& model)
 {
     // OpenAI's one `web_search` tool both searches and opens a page, so this
     // is analyzeUrl's request.
-    analyzeUrl(systemPrompt, userPrompt);
+    analyzeUrl(systemPrompt, userPrompt, model);
 }
 
 void OpenAIProvider::onResponsesReply(const QJsonObject& root)
@@ -467,8 +539,10 @@ void OpenAIProvider::onResponsesReply(const QJsonObject& root)
     QString refusal;
     QStringList partTypes;
     const QJsonArray output = root["output"].toArray();
+    int searchCalls = 0;
     for (const QJsonValue& itemVal : output) {
         const QJsonObject item = itemVal.toObject();
+        if (item["type"] == "web_search_call") ++searchCalls;
         if (item["type"].toString() != QLatin1String("message"))
             continue;
         const QJsonArray content = item["content"].toArray();
@@ -482,6 +556,8 @@ void OpenAIProvider::onResponsesReply(const QJsonObject& root)
                 refusal = part["refusal"].toString();
         }
     }
+    m_usedWebSearch = searchCalls > 0;
+    PROVIDER_DEBUG("AIProvider") << "OpenAI web search calls:" << searchCalls;
 
     // Gate on completion, not on one reason. `incomplete_details.reason` is
     // also "content_filter", and status can be "failed"/"cancelled" — anything
@@ -597,15 +673,16 @@ QNetworkRequest AnthropicProvider::request(int timeoutMs) const
 }
 
 QJsonObject AnthropicProvider::requestBody(const QString& systemPrompt, const QJsonArray& messages,
-                                           bool advisorThinking) const
+                                           bool advisorThinking, const QString& scanModel) const
 {
+    const auto& model = scanModel.isEmpty() ? m_model : scanModel;
     QJsonObject body;
-    body["model"] = m_model;
+    body["model"] = model;
     body["max_tokens"] = MAX_OUTPUT_TOKENS;
     if (advisorThinking)
-        setAnthropicAdvisorThinking(body, m_model);
+        setAnthropicAdvisorThinking(body, model);
     else
-        minimizeAnthropicThinking(body, m_model);
+        minimizeAnthropicThinking(body, model);
     body["system"] = buildCachedSystemPrompt(systemPrompt);
     body["messages"] = messages;
     return body;
@@ -627,17 +704,36 @@ void AnthropicProvider::analyze(const QString& systemPrompt, const QString& user
     sendRequest(requestBody(systemPrompt, QJsonArray{userMessage(userPrompt)}, true));
 }
 
-void AnthropicProvider::extract(const QString& systemPrompt, const QString& userPrompt)
+void AnthropicProvider::extract(const QString& systemPrompt, const QString& userPrompt, const QString& model)
 {
     if (!beginAnalysis(TruncationPolicy::Fail)) return;
-    sendRequest(requestBody(systemPrompt, QJsonArray{userMessage(userPrompt)}, false));
+    sendRequest(requestBody(systemPrompt, QJsonArray{userMessage(userPrompt)}, false, model));
 }
 
-void AnthropicProvider::analyzeUrl(const QString& systemPrompt, const QString& userPrompt)
+static QJsonArray anthropicSearchTools(int limit)
+{
+    return QJsonArray{QJsonObject{{"type", "web_search_20250305"}, {"name", "web_search"}, {"max_uses", limit}}};
+}
+
+void AnthropicProvider::extractImages(const QString& prompt, const QList<QByteArray>& jpeg, const QString& instruction)
+{
+    if (!beginAnalysis(TruncationPolicy::Fail, RetryPolicy::Never)) return;
+    QJsonArray parts;
+    for (const auto& image : jpeg)
+        parts.append(QJsonObject{{"type", "image"}, {"source", QJsonObject{
+            {"type", "base64"}, {"media_type", "image/jpeg"}, {"data", QString::fromLatin1(image.toBase64())}}}});
+    parts.append(QJsonObject{{"type", "text"}, {"text", instruction}});
+    const QJsonObject message{{"role", "user"}, {"content", parts}};
+    auto body = requestBody(prompt, QJsonArray{message}, false, scanQuote().model);
+    body["tools"] = anthropicSearchTools(1);
+    sendRequest(body);
+}
+
+void AnthropicProvider::analyzeUrl(const QString& systemPrompt, const QString& userPrompt, const QString& model)
 {
     if (!beginAnalysis(TruncationPolicy::Fail)) return;
 
-    QJsonObject body = requestBody(systemPrompt, QJsonArray{userMessage(userPrompt)}, false);
+    QJsonObject body = requestBody(systemPrompt, QJsonArray{userMessage(userPrompt)}, false, model);
     // max_uses 2 allows one retry; max_content_tokens bounds the cost of a
     // huge page (fetched content is billed as input tokens).
     QJsonObject fetchTool;
@@ -652,18 +748,12 @@ void AnthropicProvider::analyzeUrl(const QString& systemPrompt, const QString& u
     sendRequest(body, QByteArrayLiteral("web-fetch-2025-09-10"));
 }
 
-void AnthropicProvider::searchWeb(const QString& systemPrompt, const QString& userPrompt)
+void AnthropicProvider::searchWeb(const QString& systemPrompt, const QString& userPrompt, const QString& model)
 {
     if (!beginAnalysis(TruncationPolicy::Fail)) return;
 
-    QJsonObject body = requestBody(systemPrompt, QJsonArray{userMessage(userPrompt)}, false);
-    // web_search, NOT web_fetch, which requires the URL to appear in the message.
-    QJsonObject searchTool;
-    searchTool["type"] = QString("web_search_20250305");
-    searchTool["name"] = QString("web_search");
-    searchTool["max_uses"] = 3;
-    body["tools"] = QJsonArray{searchTool};
-
+    QJsonObject body = requestBody(systemPrompt, QJsonArray{userMessage(userPrompt)}, false, model);
+    body["tools"] = anthropicSearchTools(model.isEmpty() ? 3 : 1);
     sendRequest(body);
 }
 
@@ -727,6 +817,14 @@ QJsonArray AnthropicProvider::buildCachedSystemPrompt(const QString& systemPromp
 
 void AnthropicProvider::onAnalysisReply(const QJsonObject& root)
 {
+    const auto usage = root["usage"].toObject();
+    const int searches = usage["server_tool_use"].toObject()["web_search_requests"].toInt();
+    m_usedWebSearch = searches > 0;
+    PROVIDER_DEBUG("AIProvider") << "Anthropic usage — input:" << usage["input_tokens"].toInt()
+        << "output:" << usage["output_tokens"].toInt()
+        << "cache writes:" << usage["cache_creation_input_tokens"].toInt()
+        << "cache reads:" << usage["cache_read_input_tokens"].toInt()
+        << "searches:" << searches;
     // Read stop_reason BEFORE any content gate, or the truncation branch is
     // unreachable for a reply that stopped with nothing to show.
     const QString stopReason = root["stop_reason"].toString();
@@ -831,10 +929,11 @@ QNetworkRequest GeminiProvider::request(int timeoutMs) const
     return AIRequestShape::geminiRequest(m_baseUrl, m_apiKey, m_model, timeoutMs);
 }
 
-void GeminiProvider::sendRequest(QJsonObject requestBody)
+void GeminiProvider::sendRequest(QJsonObject requestBody, const QString& scanModel)
 {
-    requestBody["generationConfig"] = AIRequestShape::geminiGenerationConfig(m_model);
-    postAnalysis(request(ANALYSIS_TIMEOUT_MS), requestBody,
+    const auto& model = scanModel.isEmpty() ? m_model : scanModel;
+    requestBody["generationConfig"] = AIRequestShape::geminiGenerationConfig(model);
+    postAnalysis(AIRequestShape::geminiRequest(m_baseUrl, m_apiKey, model, ANALYSIS_TIMEOUT_MS), requestBody,
                  [this](const QJsonObject& root) { onAnalysisReply(root); });
 }
 
@@ -852,7 +951,33 @@ void GeminiProvider::analyze(const QString& systemPrompt, const QString& userPro
     sendRequest(oneShotBody(systemPrompt, userPrompt));
 }
 
-void GeminiProvider::analyzeUrl(const QString& systemPrompt, const QString& userPrompt)
+void GeminiProvider::extract(const QString& systemPrompt, const QString& userPrompt, const QString& model)
+{
+    if (!beginAnalysis(TruncationPolicy::Fail)) return;
+    sendRequest(oneShotBody(systemPrompt, userPrompt), model);
+}
+
+static QJsonArray geminiSearchTools()
+{
+    return QJsonArray{QJsonObject{{"google_search", QJsonObject{}}}};
+}
+
+void GeminiProvider::extractImages(const QString& prompt, const QList<QByteArray>& jpeg, const QString& instruction)
+{
+    if (!beginAnalysis(TruncationPolicy::Fail, RetryPolicy::Never)) return;
+    QJsonArray parts;
+    for (const auto& image : jpeg)
+        parts.append(QJsonObject{{"inline_data", QJsonObject{
+            {"mime_type", "image/jpeg"}, {"data", QString::fromLatin1(image.toBase64())}}}});
+    parts.append(QJsonObject{{"text", instruction}});
+    const QJsonObject message{{"role", "user"}, {"parts", parts}};
+    auto body = oneShotBody(prompt, QString());
+    body["contents"] = QJsonArray{message};
+    body["tools"] = geminiSearchTools();
+    sendRequest(body, scanQuote().model);
+}
+
+void GeminiProvider::analyzeUrl(const QString& systemPrompt, const QString& userPrompt, const QString& model)
 {
     if (!beginAnalysis(TruncationPolicy::Fail)) return;
 
@@ -861,20 +986,16 @@ void GeminiProvider::analyzeUrl(const QString& systemPrompt, const QString& user
     urlContextTool["url_context"] = QJsonObject{};
     body["tools"] = QJsonArray{urlContextTool};
 
-    sendRequest(body);
+    sendRequest(body, model);
 }
 
-void GeminiProvider::searchWeb(const QString& systemPrompt, const QString& userPrompt)
+void GeminiProvider::searchWeb(const QString& systemPrompt, const QString& userPrompt, const QString& model)
 {
     if (!beginAnalysis(TruncationPolicy::Fail)) return;
 
     QJsonObject body = oneShotBody(systemPrompt, userPrompt);
-    // google_search, NOT url_context: see AIProvider::supportsWebSearch().
-    QJsonObject searchTool;
-    searchTool["google_search"] = QJsonObject{};
-    body["tools"] = QJsonArray{searchTool};
-
-    sendRequest(body);
+    body["tools"] = geminiSearchTools();
+    sendRequest(body, model);
 }
 
 void GeminiProvider::analyzeConversation(const QString& systemPrompt, const QJsonArray& messages)
@@ -902,12 +1023,15 @@ void GeminiProvider::analyzeConversation(const QString& systemPrompt, const QJso
 void GeminiProvider::onAnalysisReply(const QJsonObject& root)
 {
     const QJsonObject usage = root["usageMetadata"].toObject();
+    const QJsonArray candidates = root["candidates"].toArray();
+    const auto queries = candidates.at(0).toObject()["groundingMetadata"].toObject()["webSearchQueries"].toArray();
+    m_usedWebSearch = !queries.isEmpty();
     PROVIDER_DEBUG("AIProvider") << "Gemini usage — prompt:" << usage["promptTokenCount"].toInt()
             << "thoughts:" << usage["thoughtsTokenCount"].toInt()
             << "output:" << usage["candidatesTokenCount"].toInt()
-            << "total:" << usage["totalTokenCount"].toInt();
+            << "total:" << usage["totalTokenCount"].toInt()
+            << "web queries:" << queries.size();
 
-    QJsonArray candidates = root["candidates"].toArray();
     if (candidates.isEmpty()) {
         // A prompt-level block returns promptFeedback.blockReason and no
         // candidates; that reason IS the explanation.

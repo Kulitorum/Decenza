@@ -51,7 +51,7 @@
     <key>NSBluetoothPeripheralUsageDescription</key>
     <string>This app uses Bluetooth to connect to your DE1 espresso machine and scales.</string>
     <key>NSCameraUsageDescription</key>
-    <string>This app does not use the camera.</string>
+    <string>Photograph a coffee bag to read its label.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>This app does not use the microphone.</string>
     <key>NSPhotoLibraryUsageDescription</key>

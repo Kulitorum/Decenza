@@ -3,9 +3,12 @@
 #include "core/beanimagekey.h"
 #include "core/communityhelpers.h"
 #include "core/pagefetchfailure.h"
+#include "core/producturl.h"
+#include <algorithm>
 #include "network/beanbase_blob.h"
 #include <QRemoteObjectNode>
 #include <QUrl>
+#include <QFile>
 #include <utility>
 namespace { constexpr qsizetype kMaximumPending = 128; }
 BeanUiService::BeanUiService(QRemoteObjectNode* node, QObject* parent) : RemoteService(parent) { setNode(node); }
@@ -18,6 +21,27 @@ QString BeanUiService::selectedProvider() const { return ready() ? m_state->capa
 bool BeanUiService::communityApiAvailable() const { return ready() && m_state->capabilities().value("communityApiAvailable").toBool(); }
 bool BeanUiService::currentProviderSupportsWebSearch() const { return ready() && m_state->capabilities().value("webSearch").toBool(); }
 bool BeanUiService::supportsProductPageSearch() const { return ready() && m_state->capabilities().value("search").toBool(); }
+bool BeanUiService::canScan() const { return !scanQuote().isEmpty(); }
+QVariantMap BeanUiService::scanQuote() const {
+    return ready() ? m_state->capabilities().value("scanQuote").toMap() : QVariantMap{};
+}
+QString BeanUiService::newCapturePath() {
+    if (!m_captures) m_captures = std::make_unique<QTemporaryDir>();
+    if (!m_captures->isValid()) return {};
+    const auto path = m_captures->filePath(ServiceOperation::newId() + ".jpg");
+    m_capturePaths.insert(path);
+    return path;
+}
+void BeanUiService::releaseCapture(const QUrl& photo) {
+    const auto path = photo.toLocalFile();
+    if (m_capturePaths.remove(path)) QFile::remove(path);
+}
+void BeanUiService::saveScanFallback(const QString& key, const QString& transferId) {
+    send("scanFallback", {{"key", key}, {"transferId", transferId}}, key);
+}
+QString BeanUiService::scanBag(const QString& transferId, const QString& kind, const QString& provider, const QString& model, const QString& revision) {
+    return send("scan", {{"transferId", transferId}, {"kind", kind}, {"provider", provider}, {"model", model}, {"revision", revision}}, transferId);
+}
 bool BeanUiService::supportsUrlExtraction() const { return ready() && m_state->capabilities().value("extractUrl").toBool(); }
 void BeanUiService::setNode(QRemoteObjectNode* node) {
     if (!RemoteServiceReplica::replace(this, node, m_node, m_state, m_nodeDestroyed,
@@ -99,13 +123,13 @@ void BeanUiService::finish(const QString& id, const QString& operation, const QV
     } else if (operation == "page") {
         if (reason.isEmpty()) emit pageTextReady(pending.token, values.value("text").toString(), id);
         else emit pageTextFailed(pending.token, reason, id);
-    } else if (operation == "extract" || operation == "extractUrl") {
+    } else if (operation == "scan" || operation == "extract" || operation == "extractUrl") {
         if (reason.isEmpty()) emit bagDetailsExtracted(id, pending.token, values);
         else emit bagDetailsExtractionFailed(id, pending.token, reason);
     } else if (operation == "findPage") {
-        if (reason.isEmpty()) emit productPageFound(pending.token, values.value("url").toString());
+        if (reason.isEmpty()) emit productPageFound(pending.token, values.value("url").toString(), values.value("fields").toMap());
         else emit productPageSearchFailed(pending.token, reason);
-    } else if (operation == "importImage") {
+    } else if (operation == "importImage" || operation == "scanFallback") {
         emit bagImageImported(pending.token);
     } else if (!reason.isEmpty()) emit operationFailed(reason);
 }
@@ -117,10 +141,11 @@ void BeanUiService::deliverFailure(const QString& id, const Pending& pending, co
     else if (pending.operation == "researchBean") emit beanResearchFailed(pending.token, reason);
     else if (pending.operation == "applyCommunity") emit communitySuggestionApplied(pending.token, false, {}, false);
     else if (pending.operation == "search") emit searchFailed(pending.token, reason);
+    else if (pending.operation == "probeLink") emit linkStateResolved(pending.token, QStringLiteral("unknown"));
     else if (pending.operation == "page") emit pageTextFailed(pending.token, reason, id);
-    else if (pending.operation == "extract" || pending.operation == "extractUrl") emit bagDetailsExtractionFailed(id, pending.token, reason);
+    else if (pending.operation == "scan" || pending.operation == "extract" || pending.operation == "extractUrl") emit bagDetailsExtractionFailed(id, pending.token, reason);
     else if (pending.operation == "findPage") emit productPageSearchFailed(pending.token, reason);
-    else if (pending.operation == "importImage") emit bagImageImportFailed(pending.token, reason);
+    else if (pending.operation == "importImage" || pending.operation == "scanFallback") emit bagImageImportFailed(pending.token, reason);
     else emit operationFailed(reason);
 }
 void BeanUiService::failPending() {
@@ -135,6 +160,88 @@ void BeanUiService::failPending() {
         }, Qt::QueuedConnection);
     }
 }
+QVariantMap BeanUiService::rankScanMatches(const QVariantList& entries, const QString& roaster,
+                                           const QString& coffee, const QVariantMap& label) const
+{
+    auto normalize = [](const QString& text) { return text.simplified().toCaseFolded(); };
+    auto title = [](QString text) {
+        if (text.endsWith(" light roast") || text.endsWith(" medium roast") || text.endsWith(" dark roast"))
+            text.chop(6);
+        return text;
+    };
+    const QString brand = normalize(roaster);
+    const QString name = normalize(coffee);
+    const QString printedOrigin = normalize(label.value("origin").toString());
+    struct Match { QVariantMap entry; int score; QString url; };
+    QList<Match> matches;
+    bool hasLink = false;
+    for (const QVariant& value : entries) {
+        const QVariantMap entry = value.toMap();
+        const QString candidate = normalize(entry.value("roastName").toString());
+        const QString catalogBrand = normalize(entry.value("roasterName").toString());
+        const QString origin = normalize(entry.value("origin").toString());
+        // A usable URL cannot compensate for a contradictory label.
+        if (BeanBaseBlob::namesConflict(printedOrigin, origin)) {
+            matches.append({entry, 0, {}});
+            continue;
+        }
+        const bool loneCandidate = entries.size() == 1;
+        const bool sameRoaster = !brand.isEmpty() && (catalogBrand == brand
+            || (loneCandidate && (catalogBrand == brand + " coffee roasters"
+                               || brand == catalogBrand + " coffee roasters")));
+        bool sameCoffee = !name.isEmpty() && title(candidate) == title(name);
+        // A lone catalog title may append an origin, e.g. "Candy Crush - Colombia".
+        // Require a complete descriptor, never just a shared name prefix.
+        if (loneCandidate && sameRoaster && !sameCoffee && !name.isEmpty() && !origin.isEmpty()) {
+            for (const auto* separator : {" - ", " – ", " — ", " | "}) {
+                if (candidate == name + QString::fromUtf8(separator) + origin) {
+                    sameCoffee = true;
+                    break;
+                }
+            }
+        }
+        int score = (sameRoaster ? 2 : 0) + (sameCoffee ? 1 : 0);
+        QString url;
+        if (sameRoaster && sameCoffee) {
+            url = ProductUrl::validatedHttps(entry.value("link").toString());
+            if (entry.value("linkDead").toBool() || linkState(url) == "none")
+                url.clear();
+            // Prefer a usable catalog URL to buying a search. Never probe to break a tie.
+            if (!url.isEmpty()) {
+                hasLink = true;
+                score += 8;
+            }
+            if (candidate == name) ++score;
+            for (const auto key : {"origin", "process", "tastingNotes"}) {
+                const QString printed = normalize(label.value(key).toString());
+                if (!printed.isEmpty() && printed == normalize(entry.value(key).toString()))
+                    score += 2;
+            }
+        }
+        matches.append({entry, score, url});
+    }
+    std::stable_sort(matches.begin(), matches.end(),
+                     [](const Match& a, const Match& b) { return a.score > b.score; });
+    QVariantList ranked;
+    for (const auto& match : matches) ranked.append(match.entry);
+    QVariantMap result{{"entries", ranked}, {"hasLink", hasLink}};
+    if (matches.isEmpty() || matches.first().score < 3
+        || (matches.size() > 1 && matches.first().score == matches.at(1).score))
+        return result;
+
+    // A review draft has no canonical id or snapshot until the user chooses Link.
+    const auto& best = matches.first();
+    QVariantMap defaults;
+    for (const QString& key : BeanBaseBlob::editableKeys()) {
+        if (key != "roastName" && key != "roasterName" && key != "link" && best.entry.contains(key))
+            defaults.insert(key, best.entry.value(key));
+    }
+    if (!best.url.isEmpty()) defaults.insert("link", best.url);
+    result.insert("defaults", defaults);
+    result.insert("best", best.entry);
+    return result;
+}
+
 void BeanUiService::search(const QString& query) {
     if (!m_searchId.isEmpty()) { if (ready()) m_state->cancel(m_searchId); m_pending.remove(m_searchId); }
     m_searchId = send("search", {{"query",query}}, query);
@@ -160,7 +267,7 @@ QString BeanUiService::storedBagPhoto(qint64 bagId, const QString& canonicalId) 
 void BeanUiService::refreshBagImage(const QString& key,const QString& name,const QString& url) { if (!key.isEmpty()) send("refreshImage",{{"key",key},{"name",name},{"url",url}}); }
 void BeanUiService::replaceBagImageFromUrl(const QString& key,const QString& url) { if (!key.isEmpty()) send("replaceImage",{{"key",key},{"url",url}}); }
 QString BeanUiService::linkState(const QString& url) const { return m_links.value(url,QStringLiteral("unknown")); }
-void BeanUiService::probeLinkState(const QString& url) { send("probeLink",{{"url",url}}); }
+void BeanUiService::probeLinkState(const QString& url) { send("probeLink",{{"url",url}},url); }
 QString BeanUiService::beanValuesOnly(const QString& blob) const { return BeanBaseBlob::valuesOnly(blob); }
 QString BeanUiService::mergeEditorDetails(const QString& blob,const QVariantMap& details,const QString& roaster,const QString& coffee,const QString& roast) const { return BeanBaseBlob::mergeEditorDetails(blob,details,roaster,coffee,roast); }
 QString BeanUiService::revertToCanonical(const QString& blob) const { return BeanBaseBlob::revertToCanonical(blob); }
@@ -185,7 +292,12 @@ void BeanUiService::abandonPageOperation(const QString& id) {
 void BeanUiService::abandonDiagnosticOperation(const QString& id) { abandonPageOperation(id); }
 QString BeanUiService::extractCoffeeBagDetails(const QString& token,const QString& text,const QString& kind,const QString& operationId) { return send("extract",{{"text",text},{"kind",kind},{"operationId",operationId}},token); }
 QString BeanUiService::extractCoffeeBagDetailsFromUrl(const QString& token,const QString& url,const QString& kind,const QString& operationId) { return send("extractUrl",{{"url",url},{"kind",kind},{"operationId",operationId}},token); }
-QString BeanUiService::findProductPage(const QString& token,const QString& roaster,const QString& coffee,const QString& kind,qint64 bagId) { return send("findPage",{{"roaster",roaster},{"coffee",coffee},{"kind",kind},{"bagId",bagId}},token); }
+QString BeanUiService::findProductPage(const QString& token, const QString& roaster, const QString& coffee,
+                                        const QString& kind, qint64 bagId, const QString& roastDate,
+                                        const QString& revision) {
+    return send("findPage", {{"roaster", roaster}, {"coffee", coffee}, {"kind", kind},
+                             {"bagId", bagId}, {"roastDate", roastDate}, {"revision", revision}}, token);
+}
 void BeanUiService::logProductPageSearchDeclined(const QString& reason) { send("searchDeclined",{{"reason",reason}}); }
 void BeanUiService::refreshVisualizerBag(qint64 bagId) { send("refreshVisualizer",{{"bagId",bagId}}); }
 void BeanUiService::inspectBagLinks(qint64 bagId) { send("inspectBagLinks", {{"bagId", bagId}}); }

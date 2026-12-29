@@ -12,6 +12,27 @@ Verify the intended cases ran. New targets can require a test model refresh.
 Capture failures and logs before a rerun overwrites them. Check the JUnit results
 in `<build>/test-results`. A passing retry alone cannot explain the failure.
 
+### Product page comparison
+
+The optional `liveProductPageSequence` case in `tst_beanbaseclient` uses the production
+product GET, redirect policy, size limit, HTML reader and image link parser.
+To run it through Qt Creator MCP, place a local `decenza-page-test.json` next to
+the built `tst_beanbaseclient` executable, then run that named test. The case
+consumes the file once before making requests. Without the file it skips.
+
+```json
+{"url":"https://shop.metropoliscoffee.com/products/french-roast-blend","count":10,"contains":"French Roast Blend","protocol":"app"}
+```
+
+Use a public HTTPS product link without credentials, a query or a fragment.
+Count defaults to one and is capped at ten. The optional `contains` text is
+matched case-insensitively. The default `app` mode keeps the shipping settings.
+Use `negotiate` for a separate comparison with HTTP/2 negotiation enabled.
+Each GET uses a fresh page cache and the same connection pool. No AI, archive,
+image download, inventory write or running Decenza instance is involved.
+Look for `PageSequence` in the Qt test output. The sequence stops on any failure
+or Retry-After. Respect that delay before starting another sequence.
+
 ### Sanitizers
 
 In single-config desktop Debug builds ASan is automatic and non-MSVC UBSan

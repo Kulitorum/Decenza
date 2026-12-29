@@ -12,6 +12,7 @@ DecenzaDialog {
     id: root
 
     // A parse failure renders an empty body.
+    property bool isTea: false
     property string beanBaseJson: ""
     readonly property var bean: {
         if (!beanBaseJson || beanBaseJson.length === 0) return ({})
@@ -79,7 +80,9 @@ DecenzaDialog {
         // Accessible.* must attach to an Item, which a Popup is not.
         Accessible.role: Accessible.Dialog
         Accessible.name: {
-            var title = TranslationManager.translate("beanbase.details.title", "Bean details")
+            var title = root.isTea
+                ? TranslationManager.translate("changebeans.form.teaDetails", "Tea details")
+                : TranslationManager.translate("beanbase.details.title", "Bean details")
             var parts = [root.fieldOrEmpty("roastName"), root.fieldOrEmpty("roasterName")]
                 .filter(function(p) { return p.length > 0 })
             return parts.length > 0 ? title + ": " + parts.join(", ") : title
@@ -176,6 +179,27 @@ DecenzaDialog {
 
                 AttrLabel { text: TranslationManager.translate("beanbase.details.region", "Region"); visible: root.fieldOrEmpty("region").length > 0 }
                 AttrValue { text: root.fieldOrEmpty("region"); visible: root.fieldOrEmpty("region").length > 0 }
+
+                AttrLabel { text: TranslationManager.translate("changebeans.details.teaType", "Type"); visible: root.isTea && root.fieldOrEmpty("teaType").length > 0 }
+                AttrValue { text: root.fieldOrEmpty("teaType"); visible: root.isTea && text.length > 0 }
+
+                AttrLabel { text: TranslationManager.translate("changebeans.details.garden", "Garden"); visible: root.isTea && root.fieldOrEmpty("garden").length > 0 }
+                AttrValue { text: root.fieldOrEmpty("garden"); visible: root.isTea && text.length > 0 }
+
+                AttrLabel { text: TranslationManager.translate("changebeans.details.cultivar", "Cultivar"); visible: root.isTea && root.fieldOrEmpty("cultivar").length > 0 }
+                AttrValue { text: root.fieldOrEmpty("cultivar"); visible: root.isTea && text.length > 0 }
+
+                AttrLabel { text: TranslationManager.translate("beanbase.details.harvest", "Harvest"); visible: root.isTea && root.fieldOrEmpty("flush").length > 0 }
+                AttrValue { text: root.fieldOrEmpty("flush"); visible: root.isTea && text.length > 0 }
+
+                AttrLabel { text: TranslationManager.translate("changebeans.details.brewTemp", "Brew temp (°C)"); visible: root.isTea && root.fieldOrEmpty("brewTempC").length > 0 }
+                AttrValue { text: root.fieldOrEmpty("brewTempC"); visible: root.isTea && text.length > 0 }
+
+                AttrLabel { text: TranslationManager.translate("changebeans.details.leafRatio", "Leaf (g/100ml)"); visible: root.isTea && root.fieldOrEmpty("leafGramsPer100Ml").length > 0 }
+                AttrValue { text: root.fieldOrEmpty("leafGramsPer100Ml"); visible: root.isTea && text.length > 0 }
+
+                AttrLabel { text: TranslationManager.translate("changebeans.details.steepTime", "Steep time"); visible: root.isTea && root.fieldOrEmpty("steepTime").length > 0 }
+                AttrValue { text: root.fieldOrEmpty("steepTime"); visible: root.isTea && text.length > 0 }
 
                 AttrLabel { text: TranslationManager.translate("beanbase.details.farm", "Farm"); visible: root.fieldOrEmpty("farm").length > 0 }
                 AttrValue { text: root.fieldOrEmpty("farm"); visible: root.fieldOrEmpty("farm").length > 0 }
@@ -274,7 +298,11 @@ DecenzaDialog {
 
                     Text {
                         Layout.fillWidth: true
-                        text: root.linkIsDead
+                        text: root.isTea
+                            ? (root.linkIsDead
+                                ? TranslationManager.translate("beanbase.details.teaPageGone", "Vendor’s page no longer responds")
+                                : TranslationManager.translate("beanbase.details.viewTea", "View at vendor"))
+                            : root.linkIsDead
                             ? TranslationManager.translate("beanbase.details.pageGone",
                                 "Roaster's page no longer responds")
                             : TranslationManager.translate("beanbase.details.viewAtRoaster", "View at roaster")
@@ -294,7 +322,9 @@ DecenzaDialog {
 
                 AccessibleMouseArea {
                     anchors.fill: parent
-                    accessibleName: TranslationManager.translate("beaninfo.beanbase.openUrlAccessible", "View bean at roaster website. Opens web browser")
+                    accessibleName: root.isTea
+                        ? TranslationManager.translate("beanbase.details.teaLink", "View tea on the vendor’s website. Opens web browser")
+                        : TranslationManager.translate("beaninfo.beanbase.openUrlAccessible", "View bean at roaster website. Opens web browser")
                     accessibleItem: productLink
                     onAccessibleClicked: Qt.openUrlExternally(root.fieldOrEmpty("link"))
                 }

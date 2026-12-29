@@ -302,6 +302,23 @@ if(NOT IOS)
     FetchContent_MakeAvailable(mdns_lib)
 endif()
 
+# Decode labels only on the host. Keep dependency options local to this scope.
+function(decenza_add_barcode_reader)
+    set(BUILD_SHARED_LIBS OFF)
+    set(ZXING_EXAMPLES OFF)
+    set(ZXING_WRITERS OFF CACHE STRING "Only decode barcodes")
+    FetchContent_Declare(zxing
+        GIT_REPOSITORY https://github.com/zxing-cpp/zxing-cpp.git
+        GIT_TAG d6068bcebeb8fd9f0d35a99b00d202be86a14dbe # v2.3.0
+        GIT_SUBMODULES "")
+    FetchContent_MakeAvailable(zxing)
+    set_property(TARGET ZXing PROPERTY SYSTEM TRUE)
+    # HybridBinarizer.cpp writes label-derived threshold maps to the working
+    # directory in debug mode. Keep camera data out of logs and app bundles.
+    target_compile_definitions(ZXing PRIVATE NDEBUG)
+endfunction()
+decenza_add_barcode_reader()
+
 # Address Sanitizer - auto-enabled for single-config Debug builds (Makefiles, Ninja),
 # or manually via -DENABLE_ASAN=ON. Multi-config generators (Visual Studio, Xcode)
 # don't set CMAKE_BUILD_TYPE at configure time, so auto-enable is skipped to avoid
@@ -925,6 +942,7 @@ set(SOURCES
     src/remote/beanuiservicesource.h
     src/remote/completedtransfer.h
     src/remote/beanuiservicesource.cpp
+    src/core/baglabel.cpp
     src/remote/comparisonservicesource.h
     src/remote/comparisonservicesource.cpp
     src/remote/conversationsessionsource.h
@@ -1492,6 +1510,7 @@ target_link_libraries(Decenza PRIVATE
     Qt6::Bluetooth
     Qt6::Graphs
     Qt6::Svg
+    ZXing::ZXing
     Qt6::Multimedia
     Qt6::TextToSpeech
     Qt6::Network
@@ -1864,6 +1883,7 @@ set(QML_FILES
     qml/components/BeanBaseDetailsRow.qml
     qml/components/BeanSummary.qml
     qml/components/LinkBeanBaseDialog.qml
+    qml/components/BagScanner.qml
     qml/components/ChangeBeansDialog.qml
     qml/components/CardTapArea.qml
     qml/components/AddLabel.qml

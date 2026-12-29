@@ -1,4 +1,5 @@
 #include <QtTest>
+#include "helpers/qmlfunction.h"
 
 #include <QQmlEngine>
 #include <QFile>
@@ -57,22 +58,6 @@ private:
             .arg(value, 12, 16, QLatin1Char('0'));
     }
 
-    static QString sourceFunction(const QString& source, const QString& name)
-    {
-        const QString needle = QStringLiteral("function ") + name + QLatin1Char('(');
-        const qsizetype start = source.indexOf(needle);
-        if (start < 0 || source.indexOf(needle, start + 1) >= 0)
-            return {};
-        int depth = 0;
-        for (qsizetype i = source.indexOf(QLatin1Char('{'), start); i >= 0 && i < source.size(); ++i) {
-            if (source[i] == QLatin1Char('{'))
-                ++depth;
-            else if (source[i] == QLatin1Char('}') && --depth == 0)
-                return source.mid(start, i - start + 1);
-        }
-        return {};
-    }
-
     static QString sourceBody(const QString& source, const QString& marker)
     {
         const qsizetype start = source.indexOf(marker);
@@ -96,7 +81,7 @@ private slots:
         QJSEngine engine;
         for (const auto& name : {"clonePersistedShot", "refreshShotOutcome", "completeShotOutcome", "onShotWaterResultUpdated",
                                  "onShotPulledFromVisualizer", "mergePulledChanges", "beanDetails", "saveEditedShot", "undoLastChange", "_asField", "_stored"}) {
-            const auto loaded = engine.evaluate(sourceFunction(source, QLatin1String(name)));
+            const auto loaded = engine.evaluate(QmlTestSource::function(source, QLatin1String(name)));
             QVERIFY2(!loaded.isError(), qPrintable(loaded.toString()));
         }
         const auto fieldSpecs = source.indexOf(QStringLiteral("readonly property var _fieldSpecs:"));
@@ -195,7 +180,7 @@ private slots:
         QJSEngine engine;
         for (const auto& name : {"txt", "inputLabel", "unitLabel", "signed", "inputDelta",
                                  "waterForShot", "waterAmountText", "waterTemperatureText"}) {
-            const auto loaded = engine.evaluate(sourceFunction(source, QLatin1String(name)));
+            const auto loaded = engine.evaluate(QmlTestSource::function(source, QLatin1String(name)));
             QVERIFY2(!loaded.isError(), qPrintable(loaded.toString()));
         }
         auto result = engine.evaluate(QStringLiteral(R"JS(
@@ -229,10 +214,10 @@ private slots:
         QJSEngine engine;
         QFile values(QStringLiteral(DECENZA_SOURCE_DIR "/qml/components/ValueText.js"));
         QVERIFY(values.open(QIODevice::ReadOnly | QIODevice::Text));
-        engine.evaluate(sourceFunction(QString::fromUtf8(values.readAll()), QStringLiteral("oneDecimal"))
+        engine.evaluate(QmlTestSource::function(QString::fromUtf8(values.readAll()), QStringLiteral("oneDecimal"))
                         + QStringLiteral("\nvar ValueText={oneDecimal:oneDecimal};"));
-        engine.evaluate(sourceFunction(source, QStringLiteral("carryForwardValue")));
-        engine.evaluate(sourceFunction(source, QStringLiteral("carryForwardSummary")));
+        engine.evaluate(QmlTestSource::function(source, QStringLiteral("carryForwardValue")));
+        engine.evaluate(QmlTestSource::function(source, QStringLiteral("carryForwardSummary")));
         const auto result = engine.evaluate(QStringLiteral(R"JS(
             var TranslationManager={translate:function(key,fallback){return fallback;}};
             var _carryProposal={
@@ -255,7 +240,7 @@ private slots:
         QJSEngine engine;
         for (const QString& name : {QStringLiteral("requestReviewLeave"), QStringLiteral("_continueReviewLeave"),
                                     QStringLiteral("_finishReviewLeave"), QStringLiteral("_abandonCarryForward")}) {
-            const auto loaded = engine.evaluate(sourceFunction(source, name));
+            const auto loaded = engine.evaluate(QmlTestSource::function(source, name));
             QVERIFY2(!loaded.isError(), qPrintable(loaded.toString()));
         }
         auto result = engine.evaluate(QStringLiteral(R"JS(
@@ -294,7 +279,7 @@ private slots:
         // carry-forward edits from the interrupted review.
         const qsizetype carryConnections = source.indexOf(QStringLiteral("function onCarryForwardInvalidated("));
         const qsizetype actionHandler = source.indexOf(QStringLiteral("function onActionCompleted("), carryConnections);
-        const auto stateHandler = sourceFunction(source.mid(carryConnections, actionHandler - carryConnections),
+        const auto stateHandler = QmlTestSource::function(source.mid(carryConnections, actionHandler - carryConnections),
                                                   QStringLiteral("onStateChanged"));
         QVERIFY(!stateHandler.isEmpty());
         engine.evaluate(stateHandler);
@@ -310,7 +295,7 @@ private slots:
         QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
         const QString source = QString::fromUtf8(file.readAll());
         QJSEngine engine;
-        engine.evaluate(sourceFunction(source, QStringLiteral("onCanonicalDetails")));
+        engine.evaluate(QmlTestSource::function(source, QStringLiteral("onCanonicalDetails")));
         auto result = engine.evaluate(QStringLiteral(R"JS(
             var original=JSON.stringify({id:"bean",source:"visualizer"});
             var saves=0;
@@ -764,7 +749,7 @@ private slots:
         for (const QString& name : {QStringLiteral("onRefractometerReading"),
                                     QStringLiteral("onRefractometerAverageProgress"),
                                     QStringLiteral("onRefractometerMeasurementComplete")}) {
-            const QString function = sourceFunction(source, name);
+            const QString function = QmlTestSource::function(source, name);
             QVERIFY2(!function.isEmpty(), qPrintable(name));
             const QJSValue loaded = engine.evaluate(function);
             QVERIFY2(!loaded.isError(), qPrintable(loaded.toString()));
@@ -869,7 +854,7 @@ private slots:
         QVERIFY2(file.open(QIODevice::ReadOnly | QIODevice::Text), qPrintable(file.errorString()));
         const QString source = QString::fromUtf8(file.readAll());
         const QString use = sourceBody(source, QStringLiteral("readonly property string _refractometerUse:"));
-        const QString update = sourceFunction(source, QStringLiteral("_updateRefractometerHunt"));
+        const QString update = QmlTestSource::function(source, QStringLiteral("_updateRefractometerHunt"));
         QVERIFY(!use.isEmpty() && !update.isEmpty());
         QJSEngine engine;
         const QJSValue result = engine.evaluate(QStringLiteral("(function(name) {"
@@ -895,7 +880,7 @@ private slots:
     {
         QFile picker(QStringLiteral(DECENZA_SOURCE_DIR "/qml/components/ChangeBeansDialog.qml"));
         QVERIFY(picker.open(QIODevice::ReadOnly | QIODevice::Text));
-        const QString selection = sourceFunction(QString::fromUtf8(picker.readAll()),
+        const QString selection = QmlTestSource::function(QString::fromUtf8(picker.readAll()),
                                                  QStringLiteral("applySelection"));
         QVERIFY(!selection.isEmpty());
         QJSEngine engine;
@@ -922,7 +907,7 @@ private slots:
 
         QFile review(QStringLiteral(DECENZA_SOURCE_DIR "/qml/pages/PostShotReviewPage.qml"));
         QVERIFY(review.open(QIODevice::ReadOnly | QIODevice::Text));
-        const QString save = sourceFunction(QString::fromUtf8(review.readAll()), QStringLiteral("saveEditedShot"));
+        const QString save = QmlTestSource::function(QString::fromUtf8(review.readAll()), QStringLiteral("saveEditedShot"));
         QVERIFY(!save.isEmpty());
         QVERIFY(!save.contains(QStringLiteral("applyShotBaseline")));
         QVERIFY(!save.contains(QStringLiteral("runStickySync")));
@@ -933,30 +918,38 @@ private slots:
         QFile picker(QStringLiteral(DECENZA_SOURCE_DIR "/qml/components/ChangeBeansDialog.qml"));
         QVERIFY(picker.open(QIODevice::ReadOnly | QIODevice::Text));
         const QString source = QString::fromUtf8(picker.readAll());
-        const QString handler = sourceFunction(source, QStringLiteral("onBagCreated"));
-        const QString select = sourceFunction(source, QStringLiteral("selectCreatedBag"));
+        const QString handler = QmlTestSource::function(source, QStringLiteral("onBagCreated"));
+        const QString select = QmlTestSource::function(source, QStringLiteral("selectCreatedBag"));
         QVERIFY(!select.isEmpty());
         QVERIFY(!handler.isEmpty());
         QJSEngine engine;
-        auto result = engine.evaluate(handler + select + QStringLiteral(R"JS(
+        const auto afterPhoto = QmlTestSource::function(source, QStringLiteral("continueAfterPhoto"));
+        QVERIFY(!afterPhoto.isEmpty());
+        auto result = engine.evaluate(handler + afterPhoto + select + QStringLiteral(R"JS(
             var selections = 0, closed = 0, recipeActions = 0;
-            var root = {selectCreatedBag:selectCreatedBag, _awaitingCreate:true, _extractedImageUrl:"", fBeanBaseId:"",
+            var BeanUiService = {bagImageKey:function(id, canonical) {return canonical || "bag-" + id;}};
+            var fallbackUpload = {start:function(){return true;}};
+            var root = {continueAfterPhoto:continueAfterPhoto, selectCreatedBag:selectCreatedBag, _awaitingCreate:true, _extractedImageUrl:"", fBeanBaseId:"",
                         fLink:"", fFreeze:false, _suggestionsShown:true, context:"postShot",
                         applySelection:function() {++selections;}, close:function(){++closed;}};
             var BagService = {activeBagId:1};
             var newBagSuggestions = {pendingAction:"apply", runPending:function(){++recipeActions;}};
             onBagCreated(42, {coffeeName:"Coffee", openedBags:[{id:1}]});
-            JSON.stringify([selections, closed, recipeActions]);
+            root._awaitingCreate = true;
+            root.fromScan = true;
+            root.fBeanBaseId = "rejected-match";
+            onBagCreated(43, {beanBaseId:""});
+            JSON.stringify([selections, closed, recipeActions, fallbackUpload.key]);
         )JS"));
         QVERIFY2(!result.isError(), qPrintable(result.toString()));
-        QCOMPARE(result.toString(), QStringLiteral("[1,0,0]"));
+        QCOMPARE(result.toString(), QStringLiteral(R"([1,0,0,"bag-43"])"));
     }
 
     void reviewBagWriteCarriesTheUploadLease()
     {
         QFile picker(QStringLiteral(DECENZA_SOURCE_DIR "/qml/components/ChangeBeansDialog.qml"));
         QVERIFY(picker.open(QIODevice::ReadOnly | QIODevice::Text));
-        const QString function = sourceFunction(QString::fromUtf8(picker.readAll()), QStringLiteral("updateShotSnapshot"));
+        const QString function = QmlTestSource::function(QString::fromUtf8(picker.readAll()), QStringLiteral("updateShotSnapshot"));
         QVERIFY(!function.isEmpty());
         QJSEngine engine;
         auto result = engine.evaluate(function + QStringLiteral(R"JS(
@@ -980,7 +973,7 @@ private slots:
         const auto source = QString::fromUtf8(file.readAll());
         QJSEngine engine;
         for (const auto& name : {"uploadNow", "finishMetadata", "_flushUpload"}) {
-            const auto loaded = engine.evaluate(sourceFunction(source, QLatin1String(name)));
+            const auto loaded = engine.evaluate(QmlTestSource::function(source, QLatin1String(name)));
             QVERIFY2(!loaded.isError(), qPrintable(loaded.toString()));
         }
         const auto result = engine.evaluate(QStringLiteral(R"JS(
@@ -1009,7 +1002,7 @@ private slots:
     {
         QFile file(QStringLiteral(DECENZA_SOURCE_DIR "/qml/pages/PostShotReviewPage.qml"));
         QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
-        auto fn = sourceFunction(QString::fromUtf8(file.readAll()), QStringLiteral("_sendShotMetadata"));
+        auto fn = QmlTestSource::function(QString::fromUtf8(file.readAll()), QStringLiteral("_sendShotMetadata"));
         QVERIFY(!fn.isEmpty());
         fn.replace(QStringLiteral("): bool"), QStringLiteral(")"));
         QJSEngine engine;
@@ -1037,7 +1030,7 @@ private slots:
         QVERIFY(review.open(QIODevice::ReadOnly | QIODevice::Text));
         const QString source = QString::fromUtf8(review.readAll());
         QJSEngine engine;
-        auto result = engine.evaluate(sourceFunction(source, QStringLiteral("captureCarryForwardState"))
+        auto result = engine.evaluate(QmlTestSource::function(source, QStringLiteral("captureCarryForwardState"))
             + QStringLiteral(R"JS(
                 var editShotData = {bagId: 5}, beanBaseLinked = true, activeBeanBase = {id: 42};
                 var dose = 18, grind = "10";
@@ -1132,8 +1125,8 @@ private slots:
             + sourceBody(source, QStringLiteral("Component.onCompleted:"))
             + QStringLiteral("\nfunction bagChanged() ")
             + sourceBody(source, QStringLiteral("onEditShotDataChanged:"))
-            + sourceFunction(source, QStringLiteral("_completeShotLoad"))
-            + sourceFunction(source, QStringLiteral("onPageReady"));
+            + QmlTestSource::function(source, QStringLiteral("_completeShotLoad"))
+            + QmlTestSource::function(source, QStringLiteral("onPageReady"));
         const auto loaded = engine.evaluate(handlers);
         QVERIFY2(!loaded.isError(), qPrintable(loaded.toString()));
         const auto result = engine.evaluate(QStringLiteral(R"JS(
@@ -1202,7 +1195,7 @@ private slots:
                                     QStringLiteral("refreshShotOutcome"),
                                     QStringLiteral("captureCarryForwardState"),
                                     QStringLiteral("onOperationCompleted")}) {
-            const QString function = sourceFunction(source, name);
+            const QString function = QmlTestSource::function(source, name);
             QVERIFY2(!function.isEmpty(), qPrintable(name));
             const QJSValue loaded = engine.evaluate(function);
             QVERIFY2(!loaded.isError(), qPrintable(loaded.toString()));
@@ -1315,9 +1308,10 @@ private slots:
         QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
         const QString source = QString::fromUtf8(file.readAll());
         QJSEngine engine;
-        for (const QString& name : {QStringLiteral("prefillAndSearch"), QStringLiteral("onSearchResults"),
+        for (const QString& name : {QStringLiteral("showScanMatches"), QStringLiteral("openScanReview"),
+                                    QStringLiteral("prefillAndSearch"), QStringLiteral("onSearchResults"),
                                     QStringLiteral("onSearchFailed")}) {
-            const QString function = sourceFunction(source, name);
+            const QString function = QmlTestSource::function(source, name);
             QVERIFY2(!function.isEmpty(), qPrintable(name));
             const auto loaded = engine.evaluate(function);
             QVERIFY2(!loaded.isError(), qPrintable(loaded.toString()));
@@ -1328,24 +1322,33 @@ private slots:
             var root = this, linked = false, visible = true, searchState = 'idle';
             var _pendingQuery = '', _openOnResult = false, _accessibilityMode = false;
             var results = [], errorToken = '', searchInput = {activeFocus:false};
+            var reviewingScan = false;
+            var resultsDialog = {opens:0, visible:false, open:function() { ++this.opens; this.visible = true; },
+                                 close:function() { this.visible = false; }};
             var resultsPopup = {opens:0, open:function() {++this.opens;}, close:function() {}};
             var _setInputText = function() {};
             var BeanUiService = {search:function() {}};
             function visibilityChanged() %1
+            showScanMatches([]); openScanReview();
+            showScanMatches([{id:'a'}, {id:'b'}]); openScanReview();
             prefillAndSearch('Original coffee');
             onSearchResults('foreign query', [{id:'foreign'}]);
             visible = false; visibilityChanged();
             onSearchResults('Original coffee', [{id:'cancelled'}]);
             onSearchFailed('Original coffee', 'failed');
+            openScanReview();
             var opensWhileHidden = resultsPopup.opens;
             var stateWhileHidden = searchState;
             visible = true; prefillAndSearch('New coffee');
             onSearchResults('Original coffee', [{id:'superseded'}]);
             onSearchResults('New coffee', [{id:'current'}]);
-            ({hiddenOpens:opensWhileHidden,hiddenState:stateWhileHidden,opens:resultsPopup.opens,
+            ({reviews:resultsDialog.opens,reviewVisible:resultsDialog.visible,
+              hiddenOpens:opensWhileHidden,hiddenState:stateWhileHidden,opens:resultsPopup.opens,
               selected:results[0].id,error:errorToken})
         )JS").arg(hidden));
         QVERIFY2(!result.isError(), qPrintable(result.toString()));
+        QCOMPARE(result.property("reviews").toInt(), 1);
+        QVERIFY(!result.property("reviewVisible").toBool());
         QCOMPARE(result.property(QStringLiteral("hiddenOpens")).toInt(), 0);
         QCOMPARE(result.property(QStringLiteral("hiddenState")).toString(), QStringLiteral("idle"));
         QCOMPARE(result.property(QStringLiteral("opens")).toInt(), 1);

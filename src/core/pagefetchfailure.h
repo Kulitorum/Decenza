@@ -14,6 +14,7 @@ inline constexpr QLatin1StringView kBlocked{"blocked"};
 // A delisted page whose archived copy could not be looked up: the archive did
 // not answer, even after retries. Worth trying again later.
 inline constexpr QLatin1StringView kArchiveUnavailable{"archiveUnavailable"};
+inline constexpr QLatin1StringView kArchiveEmpty{"archiveEmpty"};
 
 inline bool providerFetchMayRead(const QString& code)
 {

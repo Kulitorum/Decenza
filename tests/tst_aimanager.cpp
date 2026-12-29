@@ -8,6 +8,9 @@
 // renderer rather than being rewritten to assert the same invariant twice.
 
 #include <QtTest>
+#include "core/baglabel.h"
+#include <QImage>
+#include <QColorSpace>
 #include "core/appsettings.h"
 #include "core/dbutils.h"
 #include <QVariant>
@@ -32,6 +35,7 @@
 #include <QUuid>
 
 #include "ai/aimanager.h"
+#include "network/beanbase_blob.h"
 #include "ai/aiprovider.h"
 #include "helpers/diagnosticcapture.h"
 #include "mcp/mcpagentdocs.h"
@@ -152,17 +156,28 @@ public:
     bool isConfigured() const override { return true; }
     bool supportsUrlAnalysis() const override { return true; }
     bool supportsWebSearch() const override { return true; }
+    void reportSearch(bool used) { m_usedWebSearch = used; }
     int extracts = 0;
+    QList<QByteArray> photos;
+    bool supportsImages() const override { return true; }
+    QList<ModelOption> availableModels() const override { return {{"gpt-6-luna", "Luna"}}; }
+    QString photoInstruction;
+    void extractImages(const QString& system, const QList<QByteArray>& images, const QString& instruction) override {
+        photoInstruction = instruction;
+        systemPrompt = system;
+        ++calls;
+        photos = images;
+    }
     void analyze(const QString&, const QString&) override { ++calls; }
-    void extract(const QString&, const QString&) override { ++extracts; }
-    void analyzeUrl(const QString& s, const QString& u) override { analyze(s, u); }
+    void extract(const QString&, const QString&, const QString&) override { ++extracts; }
+    void analyzeUrl(const QString& s, const QString& u, const QString&) override { analyze(s, u); }
     void analyzeConversation(const QString& system, const QJsonArray& sent) override
     {
         ++calls;
         systemPrompt = system;
         messages = sent;
     }
-    void searchWeb(const QString& s, const QString& u) override { analyze(s, u); }
+    void searchWeb(const QString& s, const QString& u, const QString&) override { analyze(s, u); }
     void testConnection() override {}
 protected:
     QString notConfiguredMessage() const override { return {}; }
@@ -956,6 +971,146 @@ private slots:
         QVERIFY(AIManager::parseProductPageUrl("{\"url\":\"https://\"}").isEmpty());
     }
 
+    void labelOnlyFieldsStayOutOfProductPages()
+    {
+        const QString reply = R"({"coffee":"Blend","roaster":"Test","origin":"Peru",
+            "weightGrams":250,"roastDate":"2025-07-01","upc":"036000291452",
+            "productUrl":"https://example.org/coffee","imageUrl":"https://example.org/label.jpg"})";
+        const auto page = AIManager::parseBagExtraction(reply);
+        QVERIFY(!page.contains("roastDate"));
+        QVERIFY(!page.contains("coffee"));
+        const auto label = AIManager::parseBagExtraction(reply, nullptr, "coffee");
+        QCOMPARE(label.value("roastDate").toString(), QString("2025-07-01"));
+        QCOMPARE(label.value("weightGrams").toString(), QString("250"));
+        QCOMPARE(label.value("upc").toString(), QString("036000291452"));
+        QCOMPARE(label.value("origin"), page.value("origin"));
+        QVERIFY(!label.contains("imageUrl"));
+        const QString longUrl = "https://example.org/" + QString(300, 'x');
+        const auto parsed = AIManager::parseBagExtraction(
+            QStringLiteral(R"({"productUrl":"%1","teaType":"green"})").arg(longUrl), nullptr, "coffee");
+        QCOMPARE(parsed.value("productUrl").toString(), longUrl);
+        QVERIFY(!parsed.contains("teaType"));
+        QCOMPARE(AIManager::parseBagExtraction(R"({"weightOz":12})", nullptr, "coffee")
+                     .value("weightGrams").toString(), "340");
+        QVERIFY(AIManager::parseBagExtraction(R"({"weightOz":12})").isEmpty());
+        QVERIFY(AIManager::parseBagExtraction(
+            R"({"roastDate":"03/04/25","weightGrams":-1,"productUrl":"file:///tmp/foo","upc":"unknown"})",
+            nullptr, "coffee").isEmpty());
+    }
+
+    void reportedExtractionFailureIsDistinctFromMalformedJson()
+    {
+        bool reported = false;
+        bool ok = true;
+        AIManager::parseBagExtraction(R"({"error":"Product page could not be accessed."})", &ok, {}, &reported);
+        QVERIFY(!ok && reported);
+        AIManager::parseBagExtraction("invalid", &ok, {}, &reported);
+        QVERIFY(!ok && !reported);
+    }
+
+    void missingRoasterIsASeparateWebSuggestion()
+    {
+        const auto label = AIManager::parseBagExtraction("{\"coffee\":\"Candy Crush\",\"origin\":\"Colombia\","
+            "\"web\":{\"roaster\":\"Example\",\"url\":\"https://example.org/candy\",\"roastDate\":\"2020-04-06\","
+            "\"tastingNotes\":\"strawberry\",\"imageUrl\":\"https://example.org/other.jpg\"}}", nullptr, "coffee");
+        QCOMPARE(label.value("suggestedRoaster").toString(), "Example");
+        QCOMPARE(label.value("suggestedUrl").toString(), "https://example.org/candy");
+        QVERIFY(!label.contains("roaster"));
+        QVERIFY(!label.contains("roastDate"));
+        QVERIFY(!label.contains("tastingNotes"));
+        QCOMPARE(label.value("webFields").toMap().size(), 1);
+        QCOMPARE(label.value("webFields").toMap().value("tastingNotes").toString(), "strawberry");
+        const auto bad = AIManager::parseBagExtraction(
+            "{\"coffee\":\"Blend\",\"web\":{\"roaster\":\"Unknown\",\"url\":\"file:///foo\"}}", nullptr, "coffee");
+        QVERIFY(!bad.contains("suggestedUrl"));
+        QVERIFY(!bad.contains("webFields"));
+    }
+
+    void webIdentificationFillsOnlyMissingNames()
+    {
+        const auto coffee = AIManager::parseBagExtraction(
+            R"({"roaster":"Printed","web":{"roaster":"Other","coffee":"Candy Crush","url":"https://example.org/candy"}})",
+            nullptr, "coffee");
+        QCOMPARE(coffee.value("roaster").toString(), "Printed");
+        QVERIFY(!coffee.contains("suggestedRoaster"));
+        QVERIFY(!coffee.contains("suggestedCoffee"));
+        QVERIFY(!coffee.contains("suggestedUrl"));
+        QVERIFY(!coffee.contains("coffee"));
+        const auto consistent = AIManager::parseBagExtraction(
+            R"({"roaster":"Printed","web":{"roaster":"printed","coffee":"Candy Crush"}})", nullptr, "coffee");
+        QCOMPARE(consistent.value("suggestedCoffee").toString(), "Candy Crush");
+        const auto tea = AIManager::parseBagExtraction(
+            "{\"brand\":\"Printed\",\"tea\":\"Spring\",\"web\":{\"tea\":\"Winter\",\"url\":\"https://example.org/w\",\"garden\":\"X\"}}",
+            nullptr, "tea");
+        QVERIFY(!tea.contains("suggestedUrl"));
+        QVERIFY(!tea.contains("webFields"));
+        const auto both = AIManager::parseBagExtraction(
+            R"({"web":{"roaster":"Example","coffee":"Candy Crush","url":"https://example.org/candy"}})",
+            nullptr, "coffee");
+        QCOMPARE(both.value("suggestedRoaster").toString(), "Example");
+        QCOMPARE(both.value("suggestedCoffee").toString(), "Candy Crush");
+        const auto noPage = AIManager::parseBagExtraction(
+            R"({"coffee":"Candy Crush","web":{"roaster":"Example","producer":"Unverified"}})", nullptr, "coffee");
+        QCOMPARE(noPage.value("suggestedRoaster").toString(), "Example");
+        QVERIFY(!noPage.contains("suggestedUrl"));
+        QVERIFY(!noPage.contains("webFields"));
+        const auto incomplete = AIManager::parseBagExtraction(
+            R"({"origin":"Colombia","web":{"roaster":"Example","url":"https://example.org/candy"}})",
+            nullptr, "coffee");
+        QVERIFY(!incomplete.contains("suggestedUrl"));
+        const auto printed = AIManager::parseBagExtraction(
+            R"({"roaster":"A","coffee":"B","web":{"coffee":"C","url":"https://example.org/candy"}})",
+            nullptr, "coffee");
+        QVERIFY(!printed.contains("suggestedUrl"));
+        const auto grouped = AIManager::parseBagExtraction(
+            R"({"coffee":"Candy Crush","roaster":"DAK","web":{"origin":"Colombia","roastDate":"2020-01-01"}})",
+            nullptr, "coffee");
+        QCOMPARE(grouped.value("webFields").toMap().value("origin").toString(), "Colombia");
+        QVERIFY(!grouped.value("webFields").toMap().contains("roastDate"));
+    }
+
+    void readBagWebsiteQr()
+    {
+        // Fixed matrix from qml/components/qrcode.js for https://example.org/a.
+        const quint32 rows[] = {
+            0x1fde87f, 0x104e941, 0x1751c5d, 0x1747e5d, 0x1744c5d,
+            0x1053c41, 0x1fd557f, 0x7700, 0x1465525, 0x1216aeb,
+            0x4e829d, 0x1212528, 0x579361, 0x195363, 0x1965fcd,
+            0x5075b8, 0x1fccdf2, 0x1c911, 0x1fd6151, 0x1040b12,
+            0x174bbf1, 0x1749096, 0x1755fbb, 0x10477f0, 0x1fd0d49
+        };
+        QImage qr(264, 264, QImage::Format_Grayscale8);
+        qr.fill(Qt::white);
+        for (int y = 0; y < 200; ++y)
+            for (int x = 0; x < 200; ++x)
+                if (rows[y / 8] & (1u << (24 - x / 8))) qr.scanLine(y + 32)[32 + x] = 0;
+        QTemporaryDir dir;
+        const auto path = dir.filePath("qr.png");
+        QVERIFY(qr.save(path));
+        QCOMPARE(BagLabel::read({path}).codes.value("qrUrl").toString(), QString("https://example.org/a"));
+    }
+
+    void readPrintedUpc()
+    {
+        // UPC-A 036000291452, including guard bars and quiet zones.
+        const QByteArray bits = "101" "0001101" "0111101" "0101111" "0001101" "0001101" "0001101"
+                                "01010" "1101100" "1110100" "1100110" "1011100" "1001110" "1101100" "101";
+        QTemporaryDir dir;
+        const auto path = dir.filePath("label.png");
+        QImage bars(480, 240, QImage::Format_Grayscale8);
+        bars.fill(Qt::white);
+        for (int y = 20; y < 220; ++y)
+            for (int x = 0; x < 380; ++x)
+                if (bits.at(x / 4) == '1') bars.scanLine(y)[50 + x] = 0;
+        QVERIFY(bars.save(path));
+        const auto label = BagLabel::read({path});
+        QCOMPARE(label.codes.value("barcode").toString(), QString("036000291452"));
+        QCOMPARE(label.photos.size(), 1);
+        QVERIFY(!QImage::fromData(label.photos.first(), "JPEG").isNull());
+        QVERIFY(BagLabel::read({path, path, path}).photos.isEmpty());
+        QVERIFY(BagLabel::read({path, dir.filePath("missing.jpg")}).photos.isEmpty());
+    }
+
     void parseBagExtractionHandlesFencesWhitelistAndGarbage()
     {
         bool ok = false;
@@ -1244,6 +1399,137 @@ private slots:
         QCOMPARE(provider->calls, 1);
     }
 
+    void scanTransferLifecycle()
+    {
+        DiagnosticCapture logs;
+        QNetworkAccessManager nam;
+        Settings settings;
+        AiSettingsGuard guard(&settings);
+        settings.ai()->setAiProvider("openai");
+        AIManager mgr(&nam, &settings);
+        auto fake = std::make_unique<DiagnosticTestProvider>();
+        auto* provider = fake.get();
+        connect(provider, &AIProvider::analysisComplete, &mgr, &AIManager::onAnalysisComplete);
+        mgr.m_openaiProvider = std::move(fake);
+        BeanBaseClient beans(&nam);
+        NativeBeanUiServiceSource source(beans, mgr, settings, nullptr, nullptr);
+        QSignalSpy results(&source, &BeanUiStateSource::result);
+        std::unique_ptr<QTemporaryDir> upload;
+        source.setTakeTransfer([&](const QString&, const QString& kind) {
+            return kind == "bagLabels" ? std::move(upload) : nullptr;
+        });
+        auto quote = [&] { return source.capabilities().value("scanQuote").toMap(); };
+        auto args = [&]() -> QVariantMap {
+            return {{"transferId", "test"}, {"kind", "coffee"}, {"provider", "openai"}, {"model", quote()["model"]},
+                    {"revision", quote()["revision"]}};
+        };
+        const auto prepare = [&] {
+            upload = std::make_unique<QTemporaryDir>();
+            QImage photo(120, 120, QImage::Format_ARGB32);
+            photo.setColorSpace(QColorSpace::DisplayP3);
+            photo.fill(Qt::red);
+            QVERIFY(photo.save(upload->filePath("0_front.png")));
+            photo.fill(Qt::blue);
+            QVERIFY(photo.save(upload->filePath("1_back.png")));
+        };
+        const auto previous = args();
+        prepare();
+        source.invoke("first", "scan", previous);
+        prepare();
+        source.invoke("second", "scan", previous);
+        QVERIFY(!upload);
+        QCOMPARE(results.takeFirst().last().toString(), "busy");
+        emit mgr.configurationChanged();
+        QTRY_COMPARE(results.size(), 1);
+        QCOMPARE(results.takeFirst().last().toString(), "configurationChanged");
+        QVariantMap search{{"roaster","Paradise"}, {"coffee","Kona"}, {"kind","coffee"},
+                           {"bagId", 0}, {"roastDate", "2024-12-03"}, {"revision", previous["revision"]}};
+        source.invoke("changed", "findPage", search);
+        QCOMPARE(results.takeFirst().last().toString(), "configurationChanged");
+        prepare();
+        source.invoke("cancelled", "scan", args());
+        source.cancel("cancelled");
+        QTRY_VERIFY(!source.m_preparingLabel);
+        QCOMPARE(provider->calls, 0);
+        prepare();
+        source.invoke("retry", "scan", args());
+        QTRY_COMPARE(provider->photos.size(), 2);
+        QCOMPARE(provider->calls, 1);
+        QVERIFY(QImage::fromData(provider->photos.first()).pixelColor(0,0).red() > 240);
+        QVERIFY(QImage::fromData(provider->photos.last()).pixelColor(0,0).blue() > 240);
+        const QString reply = R"({"coffee":"Kona","roaster":"Paradise","web":{"farm":"Example"}})";
+        emit provider->analysisComplete(reply);
+        const auto first = results.takeFirst();
+        QCOMPARE(first.first().toString(), "retry");
+        QVERIFY(!first.at(2).toMap().contains("webFields"));
+        prepare();
+        source.invoke("searched", "scan", args());
+        QTRY_COMPARE(provider->calls, 2);
+        provider->reportSearch(true);
+        emit provider->analysisComplete(reply);
+        const auto searched = results.takeFirst().at(2).toMap();
+        QVERIFY(searched.value("searched").toBool());
+        QCOMPARE(searched.value("webFields").toMap().value("farm").toString(), "Example");
+        prepare();
+        auto tea = args();
+        tea["kind"] = "tea";
+        source.invoke("tea", "scan", tea);
+        QTRY_COMPARE(provider->calls, 3);
+        QVERIFY(provider->systemPrompt.contains("teaType"));
+        QVERIFY(provider->systemPrompt.contains("even if both names are printed"));
+        provider->reportSearch(true);
+        QVERIFY(provider->systemPrompt.contains("distinctive subtitle"));
+        QVERIFY(provider->photoInstruction.contains("Search the web now"));
+        emit provider->analysisComplete(R"({"brand":"Blue Willow Tea","tea":"Black Honey Bug Bite Oolong","weightOz":2,)"
+            R"("flush":"2021","region":"Taitung","origin":"Taiwan",)"
+            R"("teaType":"oolong","brewTempC":75,"roastDate":"2024-12-03","farm":"wrong",)"
+            R"("web":{"url":"https://example.org/tea","flush":"2026","brewTempC":90,)"
+            R"("steepTime":"2 min","leafGramsPer100Ml":1.5,"roastLevel":"Light"}})");
+        const auto fields = results.takeFirst().at(2).toMap();
+        QCOMPARE(fields.value("roaster").toString(), "Blue Willow Tea");
+        QCOMPARE(fields.value("coffee").toString(), "Black Honey Bug Bite Oolong");
+        QVERIFY(!fields.contains("suggestedCoffee"));
+        QCOMPARE(fields.value("weightGrams").toString(), "57");
+        QCOMPARE(fields.value("suggestedUrl").toString(), "https://example.org/tea");
+        QVERIFY(!fields.contains("roastDate") && !fields.contains("farm"));
+        const auto web = fields.value("webFields").toMap();
+        QVERIFY(!web.contains("roastLevel"));
+        const auto printed = BeanBaseBlob::applyExtraction({}, fields);
+        const auto filled = BeanBaseBlob::applyExtraction(printed.blob, web, printed.applied);
+        QCOMPARE(printed.applied.value("brewTempC").toString(), "75");
+        QVERIFY(!filled.applied.contains("brewTempC"));
+        QCOMPARE(printed.applied.value("flush").toString(), "2021");
+        QVERIFY(!filled.applied.contains("flush"));
+        QCOMPARE(filled.applied.value("leafGramsPer100Ml").toString(), "1.5");
+        QCOMPARE(filled.applied.value("steepTime").toString(), "2 min");
+
+        // Discard web-only claims before recording the diagnostic verdict.
+        provider->reportSearch(false);
+        prepare();
+        source.invoke("webOnly", "scan", args());
+        QTRY_COMPARE(provider->calls, 4);
+        emit provider->analysisComplete("{\"web\":{\"roaster\":\"Foo\",\"coffee\":\"Bar\",\"url\":\"https://example.org\"}}");
+        QCOMPARE(results.takeFirst().last().toString(), "unreadable");
+        QVERIFY(logs.terminals().last().contains("outcome=failed"));
+        search["revision"] = quote()["revision"];
+        source.invoke("invented", "findPage", search);
+        emit provider->analysisComplete("{\"url\":\"https://example.org\",\"origin\":\"Peru\"}");
+        QCOMPARE(results.takeFirst().last().toString(), "searchNotRun");
+        source.invoke("noSearch", "findPage", search);
+        emit provider->analysisComplete("{}");
+        QCOMPARE(results.takeFirst().last().toString(), "searchNotRun");
+        provider->reportSearch(true);
+        source.invoke("date", "findPage", search);
+        QVERIFY(mgr.m_lastUserPrompt.contains("2024-12-03"));
+        emit provider->analysisComplete("invalid");
+        QCOMPARE(results.takeFirst().last().toString(), "unreadable");
+        search["roastDate"] = "";
+        source.invoke("undated", "findPage", search);
+        QVERIFY(!mgr.m_lastUserPrompt.contains("Roasted on"));
+        emit provider->analysisComplete("{}");
+        QCOMPARE(results.takeFirst().last().toString(), "notFound");
+    }
+
     void beanEditorAbandonmentRetiresHeldExtractionChildren()
     {
         ExtractionPageNetwork nam;
@@ -1278,14 +1564,16 @@ private slots:
         QCOMPARE(results.size(), 1); // The retired child cannot complete a new editor.
 
         // Empty/script-rendered pages lose their fetch diagnostic before Stage 2.
-        source.invoke("page-spa", "page", {{"url", url}, {"bagId", qint64(42)}});
+        // A different page, since the original is still cached.
+        const QString spa = url + "/spa";
+        source.invoke("page-spa", "page", {{"url", spa}, {"bagId", qint64(42)}});
         QCOMPARE(nam.pages.size(), 2);
         QTest::ignoreMessage(QtWarningMsg,
             QRegularExpression("terminal outcome=failed reason=emptyPage_noProviderContinuation"));
         nam.pages.last()->complete("<html><body><script>render()</script></body></html>");
         QTRY_COMPARE(results.size(), 2);
         QCOMPARE(results.last().at(3).toString(), QStringLiteral("emptyPage"));
-        source.invoke("extract-spa", "extractUrl", {{"url", url},
+        source.invoke("extract-spa", "extractUrl", {{"url", spa},
             {"kind", "coffee"}, {"operationId", "page-spa"}});
         QCOMPARE(provider->calls, 1);
         source.cancel("page-spa");
@@ -1455,13 +1743,23 @@ private slots:
         QVERIFY(terminal.startsWith("[AI][Operation]"));
         QVERIFY(terminal.contains("shotId=1080 provider=openai model=model-at-dispatch"));
         settings.ai()->setAiProvider("openai");
+        QSignalSpy found(&mgr, &AIManager::productPageFound);
+        provider->reportSearch(true);
         const auto searchId = mgr.findProductPage("search", "roaster", "coffee", "coffee", 42);
         mgr.abandonDiagnosticOperation(searchId);
         QCOMPARE(logs.terminals().size(), 3);
         QVERIFY(logs.terminals().last().contains("bagId=42"));
         QVERIFY(logs.terminals().last().contains("outcome=superseded"));
         QVERIFY(mgr.isAnalyzing()); // logging never cancels the actual request
-        emit provider->analysisComplete("{\"url\":\"https://roaster.example/bag\"}");
+        emit provider->analysisComplete("{\"url\":\"https://roaster.example/bag\",\"roastLevel\":\"Dark\","
+                                         "\"tastingNotes\":[\"molasses\",\"smoke\"],\"roastDate\":\"2020-04-06\",\"imageUrl\":\"https://other.example/photo\"}");
+        QCOMPARE(found.size(), 1);
+        QCOMPARE(found.first()[1].toString(), "https://roaster.example/bag");
+        const QVariantMap details = found.first()[2].toMap();
+        QCOMPARE(details.size(), 2);
+        QCOMPARE(details.value("roastLevel").toString(), "Dark");
+        QCOMPARE(details.value("tastingNotes").toString(), "molasses, smoke");
+        QCOMPARE(provider->extracts, 0);
         QCOMPARE(logs.terminals().size(), 3);
         QCOMPARE(provider->calls, 2);
         mgr.analyze("system", "user");

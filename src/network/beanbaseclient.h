@@ -5,6 +5,8 @@
 #include <QObject>
 #include <QString>
 #include <QHash>
+#include <QCache>
+#include <QDeadlineTimer>
 #include <QPointer>
 #include <QSet>
 #include <QTimer>
@@ -110,7 +112,7 @@ public:
     // will not request (not http(s), or no host), as "unknown". At most
     // kMaxLinkProbesInFlight run at once, the rest queue. An empty URL gets no
     // answer.
-    Q_INVOKABLE void probeLinkState(const QString& url);
+    Q_INVOKABLE void probeLinkState(const QString& url, bool forDetails = false);
     // For a superseded result set.
     Q_INVOKABLE void cancelQueuedLinkProbes();
 
@@ -207,7 +209,7 @@ public:
     // ("invalidImage", "writeFailed", "invalidRequest"); keepAlive is held until then.
     void storeBagImageFile(const QString& key, const QString& filePath,
                            std::shared_ptr<void> keepAlive,
-                           std::function<void(const QString&)> done);
+                           std::function<void(const QString&)> done, bool fallback = false);
 
     // Parses {data:[…]} into entries: {id, visualizerCanonicalId,
     // source:"visualizer", roasterName (from canonical_roaster_name), roastName
@@ -296,9 +298,38 @@ private:
     // through the archive. `archiveFallback` is false on the retry, which is
     // what bounds the recursion at one extra fetch.
     void requestPageText(const QString& fetchUrl, const QString& reportUrl, bool archiveFallback,
-                         bool originBlocked, const AIOperationLog::Ptr& operation);
+                         bool originBlocked, const AIOperationLog::Ptr& operation,
+                         const QString& snapshot = {});
     void answerLinkStateLater(const QString& url);
-    void startLinkStateProbe(const QString& url, bool useGet);
+    void startLinkStateProbe(const QString& url);
+    struct ProductTransfer;
+    QHash<QString, std::shared_ptr<ProductTransfer>> m_productTransfers;
+    std::shared_ptr<ProductTransfer> productTransfer(const QString& url, bool statusOnly = false);
+    struct ProductPage {
+        QByteArray html;
+        QString text;
+        const QString& readableText() {
+            if (!html.isEmpty()) {
+                text = extractPageText(html);
+                html.clear();
+            }
+            return text;
+        }
+        QString image;
+        QString source;
+        QDeadlineTimer expires{120000};
+        QString snapshot{};
+        bool originGone = false;
+    };
+    // Charge at least 1 MiB per page, at most eight entries or 8 MiB of HTML.
+    QCache<QString, ProductPage> m_recentPages{8 * 1024 * 1024};
+    QCache<QString, QDeadlineTimer> m_retryAfter{64};
+    bool rateLimited(const QString& url) const;
+    void rememberRateLimit(const QString& url, QNetworkReply* reply);
+    void requestArchivedText(const QString& reportUrl, const QString& pageError, bool blocked,
+                             const AIOperationLog::Ptr& operation);
+    QSet<QString> m_detailProbes;
+    ProductPage* recentPage(const QString& url) const;
     void finishLinkStateProbe(const QString& url, const QString& state);
     void writeBagImage(const QString& key, const QByteArray& bytes);
     static bool writeBagImageFile(const QByteArray& bytes, const QString& dir, const QString& path, bool evict);
@@ -309,6 +340,7 @@ private:
                           const QString& fallbackImageUrl = QString());
     QString imageCacheDir() const;
     QString keptPhotoDir() const;
+    QString scanPhotoDir() const { return keptPhotoDir() + QStringLiteral("/scans"); }
     QString keptPhotoPath(const QString& key) const;
 
     QNetworkAccessManager* m_networkManager = nullptr;  // Non-owning

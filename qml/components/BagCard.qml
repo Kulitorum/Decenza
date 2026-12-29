@@ -53,7 +53,10 @@ Rectangle {
     // asks again for the same key (the service came back, the card was selected).
     property string _inspectedKey: ""
     function inspectLinks(force) {
-        if (!(bag && bag.id > 0 && BeanUiService.ready) || (!force && imageKey === _inspectedKey))
+        // Scrolling past an inactive card must not launch a validation GET.
+        // Its thumbnail can still resolve a missing photo. Selection checks the
+        // link and reuses any pending or recent photo request.
+        if (!selected || !(bag && bag.id > 0 && BeanUiService.ready) || (!force && imageKey === _inspectedKey))
             return
         _inspectedKey = imageKey
         BeanUiService.inspectBagLinks(bag.id)
@@ -124,6 +127,7 @@ Rectangle {
         id: beanDetailsLoader
         sourceComponent: Component {
             BeanBaseDetailsPopup {
+                isTea: card.isTea
                 beanBaseJson: (card.bag && card.bag.beanBaseData) || ""
                 imageKey: card.imageKey
             }
@@ -327,7 +331,9 @@ Rectangle {
             ActionButton {
                 primary: card.finishedCard
                 text: TranslationManager.translate("bagcard.restock", "Restock")
-                accessibleName: TranslationManager.translate("bagcard.accessible.restock", "Restock: add a new bag of this coffee")
+                accessibleName: card.isTea
+                    ? TranslationManager.translate("bagcard.accessible.restockTea", "Restock this tea")
+                    : TranslationManager.translate("bagcard.accessible.restock", "Restock: add a new bag of this coffee")
                 onClicked: card.restockRequested(card.bag)
             }
 
@@ -398,7 +404,9 @@ Rectangle {
                         width: Theme.scaled(36)
                         height: Theme.scaled(36)
                         icon.source: "qrc:/icons/info.svg"
-                        accessibleName: TranslationManager.translate("bagcard.accessible.details", "Show all bean details")
+                        accessibleName: card.isTea
+                            ? TranslationManager.translate("bagcard.accessible.teaDetails", "Show all tea details")
+                            : TranslationManager.translate("bagcard.accessible.details", "Show all bean details")
                         onClicked: (beanDetailsLoader.ensure() as BeanBaseDetailsPopup)?.open()
                     }
                 }

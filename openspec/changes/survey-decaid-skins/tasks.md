@@ -18,7 +18,7 @@ A recommendation's task is done when its Status in [survey.md](survey.md) is eit
 - [ ] 2.6 "Brew this one without the scale"; verify its Status is recorded
 - [ ] 2.7 Look around without waking the machine: needs the maintainers' agreement to change the shared-sleep decision; verify the agreement or refusal and its Status are recorded
 - [x] 2.8 Backflush reminder and guide, or the reminder alone; verify its Status is recorded
-- [ ] 2.9 Fill in a bag from a photo of its label; verify its Status is recorded
+- [x] 2.9 Fill in a bag from a photo of its label; verify its Status is recorded
 - [ ] 2.10 Set several wake days at once; verify its Status is recorded
 - [ ] 2.11 "Load best" in Auto-Favorites; verify its Status is recorded
 

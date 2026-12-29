@@ -34,7 +34,7 @@ Size: S is a small change, M a normal feature, L a large one. Status is **Open**
 | 6 | "Brew this one without the scale" | WorkFlow | S-M | Open |
 | 7 | Look around without waking the machine | Beanie, WorkFlow | S-M | Open |
 | 8 | Backflush reminder and guide | Beanie, NSX, Nova | M | [guide-backflush](../guide-backflush/proposal.md) |
-| 9 | Fill in a bag from a photo of its label | Beanie, WorkFlow | M-L | Open |
+| 9 | Fill in a bag from a photo of its label | Beanie, WorkFlow | M-L | [scan-coffee-bag](../scan-coffee-bag/proposal.md) |
 | 10 | Set several wake days at once | Passione | S | Open |
 | 11 | "Load best" in Auto-Favorites | Passione | S | Open |
 

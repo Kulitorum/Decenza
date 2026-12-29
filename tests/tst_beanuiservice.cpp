@@ -1,4 +1,5 @@
 #include <QtTest>
+#include "helpers/qmlfunction.h"
 #include <QFile>
 #include <QJSEngine>
 #include <QRemoteObjectHost>
@@ -9,6 +10,7 @@
 #include <memory>
 
 #include "core/beanimagekey.h"
+#include "network/beanbase_blob.h"
 #include "remote/beanuiservice_qml.h"
 #include "remote/beanuiservicesource.h"
 
@@ -101,7 +103,13 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(source.calls.size(), 1, 5000);
         QCOMPARE(source.calls.first().operation, QStringLiteral("findPage"));
 
+        QSignalSpy probes(service, &BeanUiService::linkStateResolved);
+        service->probeLinkState("https://example.org/coffee");
+        QTRY_COMPARE(source.calls.size(), 2);
         service->setNode(nullptr);
+        QTRY_COMPARE(probes.size(), 1);
+        QCOMPARE(probes.first().at(0).toString(), "https://example.org/coffee");
+        QCOMPARE(probes.first().at(1).toString(), "unknown");
         QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 1, 5000);
         QCOMPARE(failed.first().at(0).toString(), QStringLiteral("ui-token"));
         QVERIFY(failed.first().at(1).toString().contains(QStringLiteral("Connection lost")));
@@ -177,31 +185,126 @@ private slots:
         QCOMPARE(extracted.size(), 1);
     }
 
+    void scanStartsOnceAfterTheFinalPhoto()
+    {
+        QFile file(QStringLiteral(DECENZA_SOURCE_DIR "/qml/components/BagScanner.qml"));
+        QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
+        const auto source = QString::fromUtf8(file.readAll());
+        QJSEngine engine;
+        for (const auto name : {"usePhoto", "finishPhoto", "rememberModel", "readLabel", "captured"}) {
+            QString function = QmlTestSource::function(source, QString::fromLatin1(name));
+            QVERIFY(!function.isEmpty());
+            // The standalone JS engine does not accept QML type annotations.
+            function.replace("photo: url", "photo").replace("): void", ")");
+            const auto loaded = engine.evaluate(function);
+            QVERIFY2(!loaded.isError(), qPrintable(loaded.toString()));
+        }
+        const auto fixture = engine.evaluate(QStringLiteral(R"JS(
+            var BeanUiService = {releaseCapture: function() {}, selectedProvider: "test",
+                scanQuote: {model: "test", revision: "1"}};
+            var front = "", back = "", second = false, ready = true, visible = true, capturing = false;
+            var sent = [], error = "", upload = {start: function(files) { sent.push(files); return true; }};
+            function failed(reason) { error = reason; }
+            Object.defineProperty(this, "hasFront", {get: function() { return !!front; }});
+            Object.defineProperty(this, "hasBack", {get: function() { return !!back; }});
+            var waitForBack = false;
+            rememberModel(); finishPhoto("file");
+            waitForBack = true; rememberModel(); finishPhoto("front");
+        )JS"));
+        QVERIFY2(!fixture.isError(), qPrintable(fixture.toString()));
+        QCOMPARE(engine.evaluate("sent.length").toInt(), 1);
+        QCOMPARE(engine.evaluate("sent[0][0]").toString(), "file");
+        QVERIFY(engine.evaluate("second").toBool());
+        engine.evaluate("waitForBack = false; capturing = true; captured('back'); captured('late')");
+        QCOMPARE(engine.evaluate("sent.length").toInt(), 2);
+        QCOMPARE(engine.evaluate("sent[1].join(',')").toString(), "front,back");
+        engine.evaluate("rememberModel(); BeanUiService.scanQuote.revision = '2'; finishPhoto('new')");
+        QCOMPARE(engine.evaluate("error").toString(), "configurationChanged");
+        QCOMPARE(engine.evaluate("sent.length").toInt(), 2);
+    }
+
+    void scanAcceptsOnlyCorroboratedOriginSuffix()
+    {
+        QQmlEngine engine;
+        auto* service = BeanUiServiceForeign::create(&engine, &engine);
+        QVariantMap candy{{"roasterName", "Dak Coffee Roasters"}, {"roastName", "Candy Crush - Colombia"},
+                          {"origin", "Colombia"}, {"link", "https://www.dakcoffeeroasters.com/shop/coffee/candy-crush"}};
+        auto rank = [&](const QVariantList& entries, const QString& origin) {
+            return service->rankScanMatches(entries, "DAK Coffee Roasters", "CANDY CRUSH", {{"origin", origin}});
+        };
+        const auto result = rank({candy}, "");
+        QCOMPARE(result.value("best").toMap(), candy);
+        QCOMPARE(result.value("defaults").toMap().value("link"), candy.value("link"));
+        QVERIFY(result.value("hasLink").toBool());
+        QVERIFY(rank({candy}, "Colombia").contains("best"));
+        QVERIFY(service->rankScanMatches({candy}, "DAK", "Candy Crush", {{"origin", "Colombia"}}).contains("best"));
+        QVERIFY(!service->rankScanMatches({candy}, "DA", "Candy Crush", {}).contains("best"));
+        QVERIFY(!rank({candy}, "Peru").contains("best"));
+        auto other = candy;
+        other["roasterName"] = "Other";
+        QVERIFY(!rank({other}, "").contains("best"));
+        QVERIFY(!rank({candy, other}, "").contains("best"));
+        candy["roastName"] = "Candy Crush - Decaf";
+        QVERIFY(!rank({candy}, "").contains("best"));
+    }
+
+    void scanRankingRequiresAnUnambiguousIdentity()
+    {
+        QQmlEngine engine;
+        auto* service = BeanUiServiceForeign::create(&engine, &engine);
+        const QString roaster = "Paradise", coffee = "Kona Classic Medium";
+        QVariantMap kona{{"roasterName", roaster}, {"roastName", coffee + " Roast"},
+                         {"id", "a"}, {"link", "https://example.org/kona"}, {"origin", "Hawaii"}};
+        auto other = kona;
+        other["roasterName"] = "Other";
+        auto rank = [&](const QVariantList& entries) {
+            return service->rankScanMatches(entries, roaster, coffee, {{"origin", "Hawaii"}});
+        };
+        QVERIFY(!rank({other}).value("hasLink").toBool());
+        auto dead = kona;
+        dead["linkDead"] = true;
+        QVERIFY(!rank({dead}).value("hasLink").toBool());
+        auto alternate = kona;
+        alternate["id"] = "b";
+        const auto tied = rank({other, alternate, kona});
+        QVERIFY(tied.value("hasLink").toBool());
+        QVERIFY(!tied.contains("best"));
+        alternate["origin"] = "Other";
+        QVERIFY(!rank({alternate}).contains("best"));
+        auto unlinked = kona;
+        unlinked.remove("link");
+        const auto disputed = rank({alternate, unlinked});
+        QCOMPARE(disputed.value("best").toMap(), unlinked);
+        QVERIFY(!disputed.value("hasLink").toBool());
+        QCOMPARE(disputed.value("entries").toList().size(), 2);
+        const auto ranked = rank({other, alternate, kona});
+        QCOMPARE(ranked.value("entries").toList().first().toMap(), kona);
+        QCOMPARE(ranked.value("best").toMap(), kona);
+        const auto defaults = ranked.value("defaults").toMap();
+        QVERIFY(!defaults.contains("id"));
+        QVERIFY(!defaults.contains("roastName"));
+        QCOMPARE(defaults.value("link"), kona.value("link"));
+    }
+
     void sharedBeanEditorRejectsRetiredPageAndExtractionReplies()
     {
         QFile file(QStringLiteral(DECENZA_SOURCE_DIR "/qml/components/ChangeBeansDialog.qml"));
         QVERIFY2(file.open(QIODevice::ReadOnly | QIODevice::Text), qPrintable(file.errorString()));
         const QString source = QString::fromUtf8(file.readAll());
-        const auto extract = [&source](const QString& name) {
-            const QString needle = QStringLiteral("function ") + name + QLatin1Char('(');
-            const qsizetype start = source.indexOf(needle);
-            if (start < 0 || source.indexOf(needle, start + 1) >= 0) return QString();
-            int depth = 0;
-            for (qsizetype i = source.indexOf(QLatin1Char('{'), start); i >= 0 && i < source.size(); ++i) {
-                if (source[i] == QLatin1Char('{')) ++depth;
-                else if (source[i] == QLatin1Char('}') && --depth == 0)
-                    return source.mid(start, i - start + 1);
-            }
-            return QString();
-        };
+
         QQmlEngine engine;
         auto* transforms = BeanUiServiceForeign::create(&engine, &engine);
         engine.globalObject().setProperty(QStringLiteral("BlobTransforms"), engine.newQObject(transforms));
         for (const QString& name : {QStringLiteral("startPageExtraction"), QStringLiteral("abandonInfoExtraction"),
-                 QStringLiteral("resetForm"), QStringLiteral("onPageTextReady"), QStringLiteral("onPageTextFailed"),
+                 QStringLiteral("clearScan"), QStringLiteral("resetForm"), QStringLiteral("onPageTextReady"), QStringLiteral("onPageTextFailed"),
                  QStringLiteral("onBagDetailsExtracted"), QStringLiteral("onBagDetailsExtractionFailed"),
-                 QStringLiteral("blockedEverywhere")}) {
-            const QString function = extract(name);
+                 QStringLiteral("applyPageDetails"), QStringLiteral("useSuggestedPage"),
+                 QStringLiteral("selectCatalogEntry"), QStringLiteral("setCatalogDetails"), QStringLiteral("invalidatePage"),
+                 QStringLiteral("searchAfterScan"), QStringLiteral("maybeFindProductPage"),
+                 QStringLiteral("syncDetailFieldsFromBlob"), QStringLiteral("discardScanMatch"),
+                 QStringLiteral("applyScan"), QStringLiteral("offerWebPage"), QStringLiteral("acceptOrDropSuggestion"),
+                 QStringLiteral("infoErrorText"), QStringLiteral("detailFieldLabel"), QStringLiteral("blockedEverywhere")}) {
+            const QString function = QmlTestSource::function(source, name);
             QVERIFY2(!function.isEmpty(), qPrintable(name));
             const auto loaded = engine.evaluate(function);
             QVERIFY2(!loaded.isError(), qPrintable(loaded.toString()));
@@ -234,20 +337,27 @@ private slots:
             var _infoOperationId = '', _extractionRequestId = '', _fetchUrl = '', _pageFailure = '';
             var blockedEverywhereText = 'blocked everywhere';
             var _pageSearchOperationId = '', _awaitingCreate = false;
+            var scanFront = '', scanWeight = '', scanCodes = '', labelValues = {};
+            var scanner = {close: function() {}};
+            var editLinkBar = {reviews: 0, showScanMatches: function(entries) { this.results = entries; },
+                openScanReview: function() { ++this.reviews; }};
             var finishBagPicker = {close: function() {}};
             var fetchingInfo = false, infoStatus = '', _extractionCorrections = [];
-            var fBeanBaseId = '', fBeanBaseData = '', fRoastLevel = '';
+            var fBeanBaseId = '', fBeanBaseData = '', fRoastLevel = '', fLink = '';
             var EquipmentService = {activePackageId: -1};
             var AccessibilityManager = {enabled: false};
             var TranslationManager = {translate: function(key, fallback) { return fallback; }};
             String.prototype.arg = function(value) { return this.replace(/%[1-9]/, String(value)); };
-            function syncDetailFieldsFromBlob() {
-                ['Origin','Region','Farm','Producer','Variety','Elevation','Process','Harvest',
-                 'TastingNotes','TeaType','Garden','Cultivar','Flush','BrewTempC','LeafRatio',
-                 'SteepTime'].forEach(function(key) { root['f' + key] = ''; });
-            }
-            function infoErrorText(error) { return error; }
+            Object.defineProperty(root, 'formBeanBase', {get:function(){return JSON.parse(fBeanBaseData || '{}');}});
             var BeanUiService = {
+                revertToCanonical: function(blob) { return BlobTransforms.revertToCanonical(blob); },
+                rankScanMatches: function(entries, roaster, coffee, label) {
+                    return BlobTransforms.rankScanMatches(entries, roaster, coffee, label);
+                },
+                releaseCapture: function() {},
+                mergeEditorDetails: function(blob, edits, roaster, coffee, roast) {
+                    return BlobTransforms.mergeEditorDetails(blob, edits, roaster, coffee, roast);
+                },
                 pages: [], extracts: [], abandoned: [], images: [], nextId: 0,
                 abandonPageOperation: function(id) { if (id) this.abandoned.push(id); },
                 abandonDiagnosticOperation: function() {},
@@ -264,7 +374,7 @@ private slots:
                     this.extracts.push({id: id, pageId: pageId, kind: kind, stage: 2}); return id;
                 },
                 supportsUrlExtraction: function() { return true; },
-                providerFetchMayRead: function(error) { return error === 'emptyPage' || error === 'blocked'; },
+                providerFetchMayRead: function(error) { return BlobTransforms.providerFetchMayRead(error); },
                 applyExtraction: function(blob, fields, current) {
                     return BlobTransforms.applyExtraction(blob, fields, current);
                 },
@@ -320,7 +430,7 @@ private slots:
         QVERIFY(value("fetchingInfo").toBool());
         QVERIFY2(run("onBagDetailsExtractionFailed(_extractionRequestId, url, 'notConfigured');"), qPrintable(error));
         QVERIFY(!value("fetchingInfo").toBool());
-        QCOMPARE(value("infoStatus").toString(), QStringLiteral("notConfigured"));
+        QCOMPARE(value("infoStatus").toString(), QStringLiteral("No AI provider configured"));
         QVERIFY2(run("startPageExtraction(url); onPageTextReady(url, 'tea page', _infoOperationId);"
             "var replacedChild = _extractionRequestId; var replacedPage = _infoOperationId;"
             "resetForm(); onBagDetailsExtracted(replacedChild, url, {garden:'Stale garden'});"), qPrintable(error));
@@ -349,10 +459,151 @@ private slots:
         QCOMPARE(value("infoStatus").toString(), QStringLiteral("blocked everywhere"));
         QVERIFY2(run("startPageExtraction(url); onPageTextFailed(url, 'blocked', _infoOperationId);"
             "onBagDetailsExtractionFailed(_extractionRequestId, url, 'busy');"), qPrintable(error));
-        QCOMPARE(value("infoStatus").toString(), QStringLiteral("busy"));
+        QCOMPARE(value("infoStatus").toString(), QStringLiteral("The AI is busy — try again in a moment"));
         QVERIFY2(run("startPageExtraction(url); onPageTextFailed(url, 'emptyPage', _infoOperationId);"
             "onBagDetailsExtractionFailed(_extractionRequestId, url, 'provider says 403');"), qPrintable(error));
         QCOMPARE(value("infoStatus").toString(), QStringLiteral("provider says 403"));
+
+        QVERIFY2(run("startPageExtraction(url); onPageTextFailed(url, 'archiveUnavailable', _infoOperationId);"),
+                 qPrintable(error));
+        QCOMPARE(value("infoStatus").toString(), QStringLiteral(
+            "The product page was not found. The Internet Archive is temporarily unavailable. Try again later."));
+        QVERIFY(!value("fetchingInfo").toBool());
+
+        const int beforeArchive = value("BeanUiService.extracts.length").toInt();
+        QVERIFY2(run("startPageExtraction(url); onPageTextFailed(url, 'archiveEmpty', _infoOperationId);"),
+                 qPrintable(error));
+        QCOMPARE(value("infoStatus").toString(), QStringLiteral(
+            "The product page was not found. The archived copy has too little readable text to extract details."));
+        QCOMPARE(value("BeanUiService.extracts.length").toInt(), beforeArchive);
+
+        // A printed value stays protected even when identical to Bean Base.
+        QVERIFY2(run("resetForm(); labelValues = {origin:'Kenya'}; fOrigin = 'Kenya';"
+            "fBeanBaseData = JSON.stringify({canonical:{origin:'Kenya'}});"
+            "startPageExtraction(url); onPageTextReady(url, 'text', _infoOperationId);"
+            "onBagDetailsExtracted(_extractionRequestId, url, {origin:'Peru', farm:'New'});"), qPrintable(error));
+        QCOMPARE(value("fOrigin").toString(), QStringLiteral("Kenya"));
+        QCOMPARE(value("fFarm").toString(), QStringLiteral("New"));
+
+        // A successful fallback can return useful information without changing any field.
+        QVERIFY2(run("resetForm(); labelValues = {degree:'Dark', tastingNotes:'smoke'};"
+            "fRoastLevel = 'Dark'; fTastingNotes = 'smoke'; startPageExtraction(url);"
+            "onPageTextFailed(url, 'blocked', _infoOperationId);"
+            "onBagDetailsExtracted(_extractionRequestId, url, {roastLevel:'Dark', tastingNotes:'molasses',"
+            "imageUrl:'https://image.example/coffee'});"), qPrintable(error));
+        QCOMPARE(value("fTastingNotes").toString(), QStringLiteral("smoke"));
+        QCOMPARE(value("infoStatus").toString(), QStringLiteral(
+            "Page read. Kept existing details.\nOn the page: Tasting notes — molasses\nFound a product photo link."));
+
+        // One search can supply the URL and details. Acceptance must not buy a second read.
+        QVERIFY2(run("resetForm(); var visible = true, fromScan = true, linkIsUsable = false;"
+            "var canFindProductPage = true, searches = 0;"
+            "var WebDebugLogger = {info:function(){}};"
+            "fRoaster = ''; fCoffee = 'Kona Classic Medium'; _scanQuery = 'kona classic medium';"
+            "searchAfterScan(_scanQuery, []);"
+            "function startProductPageSearch() { searches++; }"), qPrintable(error));
+        QCOMPARE(value("editLinkBar.reviews").toInt(), 0);
+        QVERIFY2(run("fCoffee = 'Candy Crush'; _scanQuery = 'candy crush';"
+            "var candy = [{roastName:fCoffee, roasterName:'A'}, {roastName:fCoffee, roasterName:'B'}];"
+            "searchAfterScan('Candy Crush', candy); searchAfterScan('Candy Crush', candy);"), qPrintable(error));
+        QCOMPARE(value("editLinkBar.reviews").toInt(), 1);
+        QCOMPARE(value("editLinkBar.results.length").toInt(), 2);
+        QCOMPARE(value("searches").toInt(), 0);
+        QVERIFY(value("fRoaster").toString().isEmpty());
+        QVERIFY2(run("fRoaster = 'DAK'; fCoffee = 'Candy Crush';"
+            "labelValues = {origin:'Colombia', tastingNotes:'Strawberry Lollipop, Bubble Gum'};"
+            "_scanQuery = (fRoaster + ' ' + fCoffee).toLowerCase();"
+            "searchAfterScan(_scanQuery, [{roasterName:'Dak Coffee Roasters', roastName:'Candy Crush - Colombia',"
+            "origin:'Colombia', link:url, tastingNotes:'Gelato'}]);"
+            "var draft = JSON.parse(fBeanBaseData);"), qPrintable(error));
+        QCOMPARE(value("editLinkBar.reviews").toInt(), 1);
+        QCOMPARE(value("searches").toInt(), 0);
+        QCOMPARE(value("draft.link").toString(), value("url").toString());
+        QCOMPARE(value("draft.tastingNotes").toString(), value("labelValues.tastingNotes").toString());
+        QCOMPARE(value("scanBest.roastName").toString(), "Candy Crush - Colombia");
+        QVERIFY2(run("resetForm();"), qPrintable(error));
+        QVERIFY2(run(
+            "BeanUiService.linkState = function() { return 'live'; };"
+            "fRoaster = 'Metropolis'; fCoffee = 'French Roast'; _scanQuery = 'metropolis french roast';"
+            "searchAfterScan(_scanQuery, [{roasterName:fRoaster, roastName:fCoffee, link:url}]);"), qPrintable(error));
+        QVERIFY2(run("resetForm(); fRoaster = 'Paradise Coffee Roasters'; fCoffee = 'Kona Classic Medium';"
+            "var kona = {id:'kona', process:'Washed', roasterName:fRoaster, roastName:fCoffee + ' Roast', link:url};"
+            "_scanQuery = (fRoaster + ' ' + fCoffee).toLowerCase(); searchAfterScan(_scanQuery, [kona]);"), qPrintable(error));
+        QCOMPARE(value("editLinkBar.reviews").toInt(), 1);
+        QCOMPARE(value("scanBest.id").toString(), QStringLiteral("kona"));
+        QVERIFY(value("fBeanBaseId").toString().isEmpty());
+        QCOMPARE(value("JSON.parse(fBeanBaseData).link").toString(), value("url").toString());
+        QCOMPARE(value("fProcess").toString(), "Washed");
+        QVERIFY2(run("applyPageDetails({process:'Natural'});"), qPrintable(error));
+        QCOMPARE(value("fProcess").toString(), "Natural");
+        QVERIFY(value("fBeanBaseId").toString().isEmpty());
+        QVERIFY2(run("scanEdits.link = fLink = ''; _suggestedUrl = url + '/replacement';"
+            "_explicitSearch = true; _suggestedFields = {origin:'USA'};"
+            "useSuggestedPage(); selectCatalogEntry(kona);"), qPrintable(error));
+        QCOMPARE(value("fLink").toString(), value("url + '/replacement'").toString());
+        QCOMPARE(value("JSON.parse(fBeanBaseData).link").toString(), value("fLink").toString());
+        QCOMPARE(value("fProcess").toString(), "Natural");
+        QCOMPARE(value("fCoffee").toString(), QStringLiteral("Kona Classic Medium Roast"));
+        QCOMPARE(value("fBeanBaseId").toString(), QStringLiteral("kona"));
+        QVERIFY(!BeanBaseBlob::canonicalIdentityConflicts(value("fBeanBaseData").toString(),
+            {value("fRoaster").toString(), value("fCoffee").toString()}));
+        QCOMPARE(value("searches").toInt(), 0);
+        QVERIFY2(run("resetForm(); fRoaster = 'Metropolis'; fCoffee = 'French Roast'; fLink = '';"
+            "_scanQuery = 'metropolis french roast'; searchAfterScan(_scanQuery, []);"
+            "searchAfterScan('metropolis french roast', []);"), qPrintable(error));
+        QCOMPARE(value("searches").toInt(), 1);
+        const int pagesBefore = value("BeanUiService.pages.length").toInt();
+        QVERIFY2(run("_suggestedUrl = url; _explicitSearch = true; _suggestedFields = {roastLevel:'Dark',"
+            "tastingNotes:'molasses'}; fTastingNotes = 'smoke'; labelValues = {tastingNotes:'smoke'};"
+            "useSuggestedPage();"), qPrintable(error));
+        QCOMPARE(value("fRoastLevel").toString(), QStringLiteral("Dark"));
+        QCOMPARE(value("fTastingNotes").toString(), QStringLiteral("smoke"));
+        QCOMPARE(value("fLink").toString(), value("url").toString());
+        QCOMPARE(value("BeanUiService.pages.length").toInt(), pagesBefore);
+
+        QVERIFY2(run("resetForm(); fromScan = true; labelValues = {origin:'Peru'};"
+            "scanEdits = {farm:'', producer:'My edit'}; scanWebValues = {region:'North'};"
+            "setCatalogDetails({farm:'A',link:'https://a.example',process:'Washed'});"
+            "fLink = 'https://a.example'; fProcess = 'Washed';"
+            "setCatalogDetails({farm:'B',link:'https://b.example',origin:'Other',process:'Natural'});"
+            "var merged = JSON.parse(fBeanBaseData);"), qPrintable(error));
+        QCOMPARE(value("merged.link").toString(), "https://b.example");
+        QCOMPARE(value("merged.process").toString(), "Natural");
+        QCOMPARE(value("merged.origin").toString(), "Peru");
+        QCOMPARE(value("merged.producer").toString(), "My edit");
+        QCOMPARE(value("merged.region").toString(), "North");
+        QVERIFY(value("merged.farm").isUndefined());
+        QVERIFY2(run("setCatalogDetails({}); startPageExtraction(url); var before = BeanUiService.extracts.length;"
+            "var pending = _infoOperationId; _extractedImageUrl = 'old'; invalidatePage();"
+            "onPageTextReady(url, 'old text', pending);"), qPrintable(error));
+        QCOMPARE(value("JSON.parse(fBeanBaseData).origin").toString(), "Peru");
+        QCOMPARE(value("BeanUiService.extracts.length").toInt(), value("before").toInt());
+        QVERIFY(value("_extractedImageUrl").toString().isEmpty());
+
+        // No catalog or second search on tea scans. Neither is available in this fixture.
+        QVERIFY2(run("var isTea = true, pageIdentity = 'Example/Sencha'; bagKind = 'tea';"
+            "function openManualEntry(name) { resetForm(); formMode = 'create'; fCoffee = name; }"
+            "BeanUiService.linkState = function() { return 'live'; };"
+            "applyScan({roaster:'Example',coffee:'Sencha',teaType:'green',brewTempC:75,"
+            "suggestedUrl:url,webFields:{brewTempC:90,steepTime:'1 min'}},'front.jpg','rev');"), qPrintable(error));
+        QCOMPARE(value("fTeaType").toString(), "green");
+        QCOMPARE(value("fBrewTempC").toString(), "75");
+        QCOMPARE(value("fSteepTime").toString(), "1 min");
+        QCOMPARE(value("_suggestedUrl").toString(), value("url").toString());
+        QVERIFY(value("fLink").toString().isEmpty());
+        QVERIFY(value("_pageSearchDone").toBool());
+        QCOMPARE(value("searches").toInt(), 1);
+
+        QVERIFY2(run("scanEdits = {garden:'My garden'}; discardScanMatch(true); fRoaster = 'Correct';"), qPrintable(error));
+        QCOMPARE(value("fBrewTempC").toString(), "75");
+        QCOMPARE(value("fGarden").toString(), "My garden");
+        QVERIFY(value("fSteepTime").toString().isEmpty());
+        QVERIFY2(run("resetForm(); isTea = false; bagKind = 'coffee'; fRoaster = 'Wrong'; fCoffee = 'Bean';"
+            "scanWebValues = {process:'Natural'}; labelValues = {region:'East'};"
+            "scanEdits = {farm:'My farm'}; selectCatalogEntry(kona);"), qPrintable(error));
+        QCOMPARE(value("fProcess").toString(), "Washed");
+        QCOMPARE(value("fRegion").toString(), "East");
+        QCOMPARE(value("fFarm").toString(), "My farm");
 
         // #2323: a bag not yet saved sent -1, which the service refuses.
         QVERIFY2(run("resetForm(); formMode = 'create'; editBagId = -1; startPageExtraction(url);"), qPrintable(error));
@@ -527,18 +778,7 @@ private slots:
         QFile file(QStringLiteral(DECENZA_SOURCE_DIR "/qml/components/CommunitySuggestionsCard.qml"));
         QVERIFY2(file.open(QIODevice::ReadOnly | QIODevice::Text), qPrintable(file.errorString()));
         const QString source = QString::fromUtf8(file.readAll());
-        const auto extract = [&source](const QString& name) {
-            const QString needle = QStringLiteral("function ") + name + QLatin1Char('(');
-            const qsizetype start = source.indexOf(needle);
-            if (start < 0 || source.indexOf(needle, start + 1) >= 0) return QString();
-            int depth = 0;
-            for (qsizetype i = source.indexOf(QLatin1Char('{'), start); i >= 0 && i < source.size(); ++i) {
-                if (source[i] == QLatin1Char('{')) ++depth;
-                else if (source[i] == QLatin1Char('}') && --depth == 0)
-                    return source.mid(start, i - start + 1);
-            }
-            return QString();
-        };
+
         QJSEngine engine;
         // Execute shipping functions, including Connections handlers. Only their
         // service boundaries and QML property values are supplied by the fixture.
@@ -550,7 +790,7 @@ private slots:
                  QStringLiteral("togglePending"), QStringLiteral("runPending"),
                  QStringLiteral("_suggestion"), QStringLiteral("_confirmApply"),
                  QStringLiteral("onCommunityProfileReady"), QStringLiteral("onCommunityProfileFailed")}) {
-            const QString function = extract(name);
+            const QString function = QmlTestSource::function(source, name);
             QVERIFY2(!function.isEmpty(), qPrintable(name));
             const QJSValue loaded = engine.evaluate(function);
             QVERIFY2(!loaded.isError(), qPrintable(loaded.toString()));

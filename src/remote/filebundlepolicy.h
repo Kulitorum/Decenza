@@ -24,6 +24,7 @@ inline constexpr int IdleTimeoutMs = 5 * 60 * 1000;
 
 inline int maximumUploadFiles(const QString& kind)
 {
+    if (kind == QLatin1String("bagLabels")) return 2;
     if (kind == QLatin1String("shotZip") || kind == QLatin1String("database")
         || kind == QLatin1String("languageJson") || kind == QLatin1String("apkFile")
         || kind == QLatin1String("backupArchive") || kind == QLatin1String("personalMediaFile")
@@ -41,7 +42,7 @@ inline qint64 maximumUploadFileBytes(const QString& kind)
     // Preserve the existing server's APK-upload allowance.
     if (kind == QLatin1String("apkFile")) return MaximumApkBytes;
     if (kind == QLatin1String("personalMediaFile")) return MaximumPersonalMediaBytes;
-    if (kind == QLatin1String("bagPhoto")) return MaximumBagPhotoBytes;
+    if (kind == QLatin1String("bagPhoto") || kind == QLatin1String("bagLabels")) return MaximumBagPhotoBytes;
     if (kind == QLatin1String("widgetImage")) return MaximumWidgetImageBytes;
     if (kind == QLatin1String("backupArchive")) return MaximumBackupBytes;
     return maximumUploadFiles(kind) > 0 ? 64 * 1024 * 1024 : 0;
@@ -75,7 +76,7 @@ inline bool validUploadFilename(const QString& kind, const QString& name)
         return PersonalMediaPreparation::acceptsSuffix(suffix);
     if (kind == QLatin1String("backupArchive"))
         return suffix == QLatin1String("zip") || suffix == QLatin1String("dcbackup");
-    if (kind == QLatin1String("bagPhoto"))
+    if (kind == QLatin1String("bagPhoto") || kind == QLatin1String("bagLabels"))
         return suffix == QLatin1String("jpg") || suffix == QLatin1String("jpeg")
             || suffix == QLatin1String("png") || suffix == QLatin1String("webp");
     if (kind == QLatin1String("widgetImage"))

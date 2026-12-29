@@ -379,6 +379,7 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/components/BackgroundSurface.qml` | 26 | native + Wasm | presentation; `AISettingsPage.qml` (16/24) |
 | `qml/components/BackflushReminderDialog.qml` | 14 / 19 | native + Wasm | presentation; `IdlePage.qml` (14) |
 | `qml/components/BagCard.qml` | 26 | native + Wasm | presentation; `BeanInfoPage.qml` (26.2) |
+| `qml/components/BagScanner.qml` | 26 | native + Wasm | presentation; `ChangeBeansDialog.qml` (26.2) |
 | `qml/components/BagLifecycleLabels.qml` | 26 | native + Wasm | state/style/interaction producer; `BeanInfoPage.qml` (26.2) |
 | `qml/components/BagName.js` | 26 | native + Wasm | policy/data producer; `RecipeWizardPage.qml` (26.2) |
 | `qml/components/BatteryLevelIndicator.qml` | 26 | native + Wasm | presentation; `SettingsConnectionsTab.qml` scale and refractometer rows, `HeaderPillButton.qml` |

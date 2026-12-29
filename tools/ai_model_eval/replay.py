@@ -47,11 +47,8 @@ RESULTS = os.path.join(HERE, "runs")        # gitignored
 # https://ai.google.dev/gemini-api/docs/pricing (checked 2026-10-05; Haiku 5.5
 # on 2026-10-07, whose rates apply to prompts up to 100K tokens).
 PRICES = {
-    "gpt-6.2-sol":   (2.00, 10.00),
     "gpt-6.1-sol":   (2.00, 10.00),
-    "gpt-6.1-terra": (1.00, 5.00),
     "gpt-6-sol":     (2.00, 10.00),
-    "gpt-6-luna":    (0.10, 0.50),
     "gpt-5.6-sol":   (4.00, 20.00),
     "gpt-5.6-terra": (2.00, 12.00),
     "gpt-5.6-luna":  (0.20, 1.20),
@@ -59,18 +56,18 @@ PRICES = {
     "gpt-5.4-mini":  (0.75, 4.50),
     "gpt-5.4-nano":  (0.20, 1.25),
     "claude-opus-5-5":   (4.00, 20.00),
-    "claude-sonnet-5-6": (2.00, 10.00),
     "claude-sonnet-5-5": (2.00, 10.00),
     "claude-sonnet-5":   (2.00, 10.00),
-    "claude-haiku-5-5":  (0.10, 0.50),
     "claude-haiku-4-5":  (1.00, 5.00),
-    "gemini-3.8-flash":      (1.50, 7.50),   # from 2027-01-01; half that before
-    "gemini-helium":         (1.50, 7.50),
     "gemini-3.5-flash":      (1.50, 9.00),
     "gemini-3.5-flash-lite": (0.30, 2.50),
     "gemini-3.1-flash-lite": (0.25, 1.50),
     "gemini-2.5-flash":      (0.30, 2.50),
 }
+
+# Current catalog standard rates are shared with the label scanner.
+with open(os.path.join(HERE, "../../resources/ai/model_rates.json"), encoding="utf-8") as rates:
+    PRICES.update(json.load(rates))
 
 # The thinking knob the app sends per model (src/ai/airequestshape.h). Used
 # unless model@effort pins one.
