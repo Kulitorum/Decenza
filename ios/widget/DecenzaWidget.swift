@@ -24,9 +24,7 @@ struct MachineStatusProvider: TimelineProvider {
         let entry = MachineStatusEntry(
             date: Date(),
             display: WidgetDisplay.from(MachineStatusSnapshot.load()))
-        // The app pushes WidgetCenter reloads on state changes while
-        // connected; this fixed fallback only bounds staleness when the
-        // app isn't running to push.
+        // The app writes snapshots without requesting a WidgetKit reload.
         let next = Calendar.current.date(byAdding: .minute, value: 15,
                                          to: Date()) ?? Date()
         completion(Timeline(entries: [entry], policy: .after(next)))

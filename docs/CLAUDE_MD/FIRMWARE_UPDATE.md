@@ -15,6 +15,8 @@ board marker alone cannot verify the payload. Device-side verification is separa
 
 **Use [`buildChunk`](../../src/ble/protocol/firmwarepackets.h) for A006.**
 Reversing the address bytes activated the pumps during a real flash.
+If the protocol is unclear, compare [Decaid’s uploader](https://github.com/decentespresso/decaid/blob/c32f64fbad8da4f4f61ce562fd6e6ed7ff2cf3f1/lib/src/models/device/impl/de1/unified_de1/unified_de1.firmware.dart#L410-L435)
+with Decenza’s implementation and tests. Erase and retry handling differ.
 
 Follow [the transfer scenarios](../../openspec/specs/firmware-update/spec.md#requirement-three-phase-firmware-flash-procedure)
 when changing [FirmwareUpdater](../../src/controllers/firmwareupdater.cpp).
@@ -26,16 +28,21 @@ during flashing and resume them on every terminal path.
 
 Use [the verification criteria](../../openspec/specs/firmware-update/spec.md#scenario-verify-response-decides-correctness)
 only during verification. Erase replies echo the request’s `FirstError`.
-Check abandoned writes and late replies. A late verdict can resolve a timed-out
+Check late replies. A late verdict can resolve a timed-out
 attempt until a new attempt starts.
 
 For recovery, capture the phase, selected image, last acknowledged offset,
 A009 fields, disconnect reason and reported build after reconnect. A full
 progress bar alone cannot confirm the running firmware.
 
-**Open recovery check.** The Firmware tab offers Retry, but `isFlashing`
-clears on failure. Verify the [required guards and retry banner](../../openspec/specs/firmware-update/spec.md#requirement-failure-recovery)
-across failure and restart before relying on them.
+### Recovery checks
+
+- The Firmware tab offers Retry, but `isFlashing` clears on failure. Verify
+  the [required guards and retry banner](../../openspec/specs/firmware-update/spec.md#requirement-failure-recovery)
+  across failure and restart.
+- [ ] Simulate an abandoned erase or chunk write while notifications continue.
+  `onFirmwareWriteAbandoned` handles only Sleep and verify. Check whether
+  upload starts without erase confirmation or stalls waiting for a missing acknowledgement.
 
 ## Simulator behaviour
 

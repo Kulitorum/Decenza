@@ -77,8 +77,9 @@ registration and subscription behavior in [mcpresources.cpp](../../src/mcp/mcpre
 
 Use `supportedProtocolVersions` and its modern and legacy subsets. Request
 metadata `params._meta["io.modelcontextprotocol/protocolVersion"]` distinguishes
-modern calls. Without it the server takes the legacy path. A version header
-alone does not select the modern path.
+modern calls. Without it, ambiguous calls default to legacy even with a
+version header. Without a live legacy session, modern-only methods still
+require modern metadata. See `McpServer::isModernRequest`.
 
 | Legacy | Modern |
 |---|---|

@@ -8,7 +8,7 @@ Usage:
     python scripts/download_emoji.py noto          # Google Noto Emoji
     python scripts/download_emoji.py fluentui      # Microsoft Fluent UI Emoji (flat)
 
-Default: the ~750 emoji the app's own content references.
+Default: replaces the shipped set with a subset. Use a disposable checkout.
 --all: the COMPLETE upstream set (~4,000), which is what ships.
 Outputs to resources/emoji/ and generates resources/emoji.qrc.
 """
@@ -318,11 +318,7 @@ def download_full_set(source, emoji_dir: str) -> list[str]:
                 staged[fname] = f.read()
                 written.append(fname)
 
-    # "Not zero" is far too weak a check. If upstream restructures, or extractfile() returns
-    # None for most members, a handful of files would regenerate emoji.qrc with a handful of
-    # entries — and EmojiAssets would then find a non-empty set, keep quiet, and strip ~4,000
-    # emoji as if each were individually unbundled. tst_emojiassets asserts > 4000; the
-    # generator should refuse to produce something that test would reject.
+    # Catch large upstream layout changes. tst_emojiassets checks the stricter shipping minimum.
     MIN_EXPECTED = 3000
     if len(written) < MIN_EXPECTED:
         print(f"ERROR: only {len(written)} SVGs found under '{source.archive_svg_dir}' "
@@ -332,7 +328,7 @@ def download_full_set(source, emoji_dir: str) -> list[str]:
     if skipped:
         print(f"  note: skipped {skipped} unreadable member(s)")
 
-    # Only now is it safe to replace what is already committed.
+    # Replacement is not atomic. A write failure can leave a partial set.
     for f in os.listdir(emoji_dir):
         if f.endswith(".svg"):
             os.remove(os.path.join(emoji_dir, f))
@@ -407,8 +403,7 @@ def main():
         print(f"Total size: {total_size / 1024 / 1024:.2f} MB")
         return
 
-    # Curated path: safe to clear first, since each emoji is fetched individually and a
-    # partial result is reported rather than silently accepted.
+    # Curated downloads clear the installed set even if some requests fail.
     for f in os.listdir(EMOJI_DIR):
         if f.endswith(".svg"):
             os.remove(os.path.join(EMOJI_DIR, f))

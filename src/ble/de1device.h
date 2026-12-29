@@ -396,9 +396,7 @@ public slots:
     void writeFWMapRequest(uint8_t fwToErase, uint8_t fwToMap,
                            std::array<uint8_t, 3> firstError = {0, 0, 0});
 
-    // Stream one 16-byte firmware chunk to A006 (WRITE_TO_MMR) with opcode
-    // 0x10 and a 24-bit little-endian address. Caller paces (de1app uses
-    // ~1 ms between chunks). A non-16-byte payload is silently dropped.
+    // DE1::Firmware::buildChunk defines the A006 layout and rejects invalid payload sizes.
     void writeFirmwareChunk(uint32_t address, const QByteArray& payload16);
 
     // Subscribe to FW_MAP_REQUEST notifications, on demand at the start of an

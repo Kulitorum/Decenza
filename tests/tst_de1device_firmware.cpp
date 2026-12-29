@@ -6,19 +6,6 @@
 #include "ble/protocol/de1characteristics.h"
 #include "mocks/MockTransport.h"
 
-// Tests for the firmware-update surface on DE1Device (task §3).
-//
-// Three write methods + one signal + on-demand A009 subscribe:
-//   - writeFWMapRequest(fwToErase, fwToMap, firstError) → A009
-//   - writeFirmwareChunk(address, payload16)            → A006 (opcode 0x10)
-//   - subscribeFirmwareNotifications()                  → subscribe(A009)
-//   - fwMapResponse signal                              ← parsed A009 notify
-//
-// Firmware chunk writes MUST NOT populate the MMR dedupe cache
-// (m_lastMMRValues) — doing so would both pollute the cache with ~28,000
-// unique addresses and risk colliding with real MMR registers. The friend-
-// class access below lets the test verify this invariant directly.
-
 class tst_DE1DeviceFirmware : public QObject {
     Q_OBJECT
 
@@ -76,7 +63,7 @@ private slots:
 
         const QByteArray sent = f.transport.writes.first().second;
         QCOMPARE(sent.size(), qsizetype(20));
-        QCOMPARE(uint8_t(sent[0]), uint8_t(16));            // length (matches 0x10 incidentally)
+        QCOMPARE(uint8_t(sent[0]), uint8_t(16));            // Payload length
         QCOMPARE(uint8_t(sent[1]), uint8_t(0x12));          // addr BE high
         QCOMPARE(uint8_t(sent[2]), uint8_t(0x34));          // addr BE mid
         QCOMPARE(uint8_t(sent[3]), uint8_t(0x56));          // addr BE low

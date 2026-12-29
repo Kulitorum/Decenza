@@ -107,7 +107,7 @@ public:
     QString availableVersionLabel() const { return m_availableVersionLabel; }
     QString availableChannelLabel() const { return m_availableChannelLabel; }
     QString availableReleaseNotes() const { return m_availableReleaseNotes; }
-    int installedVersion() const;  // logs [firmware] getter call so we can verify QML reads it
+    int installedVersion() const;
     // Acknowledged packets, 0..1; preparation and verify are not a share of it.
     double progress() const { return m_progress; }
     // -1 until ACKs establish a rate, and outside Uploading.

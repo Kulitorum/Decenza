@@ -16,7 +16,7 @@ Between thresholds the previous charging decision holds. The DE1 re-enables the 
 
 ## Diagnosing a mismatch
 
-A command records intent. The operating system reports whether the tablet is receiving power. Each sample reflects the **previous** port command. After five consecutive unexpected observations the manager raises a mismatch alert. Resume checks count too.
+Each OS sample reflects the **previous** port command. While charging remains requested, five consecutive samples showing discharge or no power connection trigger an alert. Resume checks count.
 
 Check the machine’s sleep state, heater activity, cable and BLE logs. A missing power supply can also mean the BLE write silently failed. Compare the [battery widget](../qml/components/layout/items/BatteryLevelItem.qml) with the tablet’s own power status.
 

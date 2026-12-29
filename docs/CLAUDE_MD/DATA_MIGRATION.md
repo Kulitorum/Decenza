@@ -40,12 +40,16 @@ Backup restore accepts `.zip` and `.dcbackup` archives. Legacy standalone `.db` 
 - **Replace All**: Downloads a full backup and runs the existing replace restore. A confirmation warns that current data will be replaced; cancellation is unavailable once restore begins.
 - **Individual**: Import only specific data types (Settings, Profiles, Shots, Media, AI Conversations buttons)
 
-### Coverage parity (finish-recipes-first-class)
-Coverage on both paths (LAN device-to-device and `.dcbackup` full archive):
-- **SAW learning** (`saw/*` keys) rides `SettingsSerializer` (`sawLearningExport`/`sawLearningImport`), so it lands in the LAN settings **and** the archive `settings.json`. Portable across devices — deliberately NOT excluded like the machine-specific flow calibration.
-- **Extra settings** (shot-map location, accessibility, language): the LAN client now fetches `/api/backup/extra-settings` (chained after the settings import), matching what the archive already bundled.
-- **Customized translations** for the selected language travel with settings. Older backups and source devices do not contain them; other languages can be transferred with the Language page's file export and import.
-- **Flow calibration** and **mqttPassword** remain intentionally excluded on import (machine/broker specific).
+### Settings transfer
+
+LAN imports preserve local **flow calibration**, including Replace All.
+[Restoring settings from a `.dcbackup` file](../../src/core/fullbackuprestore.cpp)
+imports the saved calibration when present. Both paths skip `mqttPassword`.
+
+Both transfer stop-at-weight learning (`saw/*`), shot-map location,
+accessibility and language settings. Older sources may lack custom translations.
+Only the selected language travels with settings. Use the Language page to
+transfer other translations.
 
 ### What rides inside "Shots"
 
