@@ -85,8 +85,8 @@ public slots:
     // Mirrors DE1::State::SkipToNext. No-op outside espresso (Preinfusion/Pouring).
     void skipFrame();
 
-    // 0 means "heater off" (Off preset / steamDisabled). No thermal ramp: snaps
-    // m_steamTemp to target (or to ambient ~25C when target is 0).
+    // 0 means "heater off" (Off preset / steamDisabled) and cools over a minute or so.
+    // Any other target is reached at once.
     void setTargetSteamTemp(double targetC);
 
 signals:

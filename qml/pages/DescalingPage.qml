@@ -13,7 +13,7 @@ ProcedurePage {
     // Decent requires the steam heater off and the boiler at or below 60 °C before every
     // descale (Decent Espresso Machine Manual, 2.2 The DE1 Software, 5. Maintenance &
     // Cleaning), so opening the page turns the heater off: the earliest moment of intent.
-    readonly property real steamSafeTempC: 60
+    readonly property real steamSafeTempC: host.descaleMaxSteamC
     readonly property real steamTemperatureC: host.steamTemperature ?? 0
     readonly property bool steamTooHotToDescale: steamTemperatureC > steamSafeTempC
 

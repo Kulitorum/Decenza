@@ -150,6 +150,7 @@ QVariantMap NativeMaintenanceServiceSource::capture() const
         {QStringLiteral("simulationMode"), m_device.simulationMode()},
         {QStringLiteral("isHeadless"), m_device.isHeadless()},
         {QStringLiteral("steamTemperature"), m_device.steamTemperature()},
+        {QStringLiteral("descaleMaxSteamC"), DescaleMaxSteamC},
         {QStringLiteral("steamCoolMinutes"), m_steamCooldown.minutesLeft()},
         {QStringLiteral("subState"), m_device.subStateInt()},
         {QStringLiteral("descaleProgress"), m_device.descaleProgress()},

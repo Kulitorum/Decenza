@@ -1,5 +1,7 @@
 #include "maintenanceservice.h"
 
+#include "maintenanceoperationpolicy.h"
+
 #include <QJSEngine>
 #include <QQmlEngine>
 #include <QMetaObject>
@@ -40,7 +42,7 @@ QVariantMap MaintenanceService::snapshot() const
         {QStringLiteral("canStartFromApp"), false},
         {QStringLiteral("connected"), false}, {QStringLiteral("simulationMode"), false},
         {QStringLiteral("isHeadless"), false}, {QStringLiteral("steamTemperature"), 0.0},
-        {QStringLiteral("steamCoolMinutes"), 0},
+        {QStringLiteral("descaleMaxSteamC"), DescaleMaxSteamC}, {QStringLiteral("steamCoolMinutes"), 0},
         {QStringLiteral("subState"), 0}, {QStringLiteral("descaleProgress"), 0.0},
         {QStringLiteral("descaleStepIndex"), 0}, {QStringLiteral("descaleStepCount"), 0},
         {QStringLiteral("descaleSecondsRemaining"), 0},
