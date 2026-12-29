@@ -313,6 +313,9 @@ function(decenza_add_barcode_reader)
         GIT_SUBMODULES "")
     FetchContent_MakeAvailable(zxing)
     set_property(TARGET ZXing PROPERTY SYSTEM TRUE)
+    # ZXing 2.3 uses unsigned char for UTF-8 in C++17. NDK 30's libc++
+    # requires the standard char8_t specialization for string_view.
+    target_compile_features(ZXing PRIVATE cxx_std_20)
     # HybridBinarizer.cpp writes label-derived threshold maps to the working
     # directory in debug mode. Keep camera data out of logs and app bundles.
     target_compile_definitions(ZXing PRIVATE NDEBUG)

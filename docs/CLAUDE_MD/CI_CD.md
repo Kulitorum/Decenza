@@ -84,12 +84,12 @@ Set the display version in `project(Decenza VERSION …)` in `CMakeLists.txt`. L
    gh release list --limit 5
    git log <previous-tag>..<verified-sha> --oneline
    ```
-2. Include changes users will notice or benefit from. Omit routine diagnostics, refactoring, developer tooling and implementation details unless they have a meaningful user-facing impact. Include a direct APK link for browsers that cannot display Assets, `https://github.com/Kulitorum/Decenza/releases/download/vX.Y.Z/Decenza_X.Y.Z.apk`. Android distribution uses sideloaded APKs.
-3. Prepare and save the notes locally. Before publishing, check the remote tag. Stop if the lookup fails. For an annotated tag compare its peeled commit (`^{}`), otherwise compare the direct SHA. Stop on a mismatch.
+2. Lead with the biggest changes users can try now. Keep user-visible fixes, grouping related symptoms into short bullets below the highlights. Put hardware preparation near the end, stating what remains untested. Keep upgrade instructions and a direct APK link for browsers that cannot display Assets, `https://github.com/Kulitorum/Decenza/releases/download/vX.Y.Z/Decenza_X.Y.Z.apk`. Omit routine internal changes.
+3. Save the notes locally and check the remote tag. Stop if the lookup fails. For an annotated tag compare its peeled commit (`^{}`), otherwise compare the direct SHA. Stop on an unexpected mismatch.
    ```bash
    git ls-remote origin 'refs/tags/vX.Y.Z' 'refs/tags/vX.Y.Z^{}'
    ```
-4. If the tag is absent, use `--target <verified-sha>` to create it. For an existing verified tag without a release, **replace** that option with `--verify-tag`. The following example creates a beta with a new tag.
+4. **Publish the notes on GitHub before the build starts.** For an [existing release](#existing-releases), complete the notes and tag steps below before continuing to step 5. For a new release, supply the notes when creating it. If the tag is absent, use `--target <verified-sha>` to create it. For an existing verified tag without a release, **replace** that option with `--verify-tag`.
    ```bash
    gh release create vX.Y.Z --target <verified-sha> --title "Decenza vX.Y.Z" --prerelease --notes-file <notes-file>
    gh release view vX.Y.Z --json tagName,isDraft,isPrerelease,url
@@ -102,9 +102,18 @@ Set the display version in `project(Decenza VERSION …)` in `CMakeLists.txt`. L
 
 ### Existing releases
 
-Preserve the build line when editing notes with `gh release edit vX.Y.Z --notes-file <notes-file>`. Before retrying a failed publishing job, confirm the run SHA still matches the remote tag as above and no newer build has superseded its number. Retry only failed jobs and repeat the publication checks.
+When reusing a prerelease version, moving the tag starts the build. Publish the notes first so users can see what’s coming before any new download appears. The Android publisher updates the build number automatically, so the person or AI preparing the release need not wait for the build to edit the notes.
 
-Replacing a tag requires an explicit decision. Confirm the old and proposed SHAs, release visibility, notes and version code before changing it.
+1. Confirm the current tag SHA, proposed SHA, release visibility, notes and version code. Get explicit approval to replace the tag.
+2. Copy the published `Build:` line unchanged into the revised notes. Identify features that require the upcoming build.
+3. Update the release and read it back. Verify the notes, current build line and prerelease visibility. If the edit or verification fails, stop before moving the tag or dispatching a build.
+   ```bash
+   gh release edit vX.Y.Z --notes-file <notes-file>
+   gh release view vX.Y.Z --json tagName,isDraft,isPrerelease,body
+   ```
+4. Recheck the remote tag and move it only if it still matches the approved old SHA. Continue with the publication checks in steps 5–6 above.
+
+Before retrying a failed publishing job, confirm the run SHA still matches the remote tag and no newer build has superseded its number. Retry only failed jobs and repeat the publication checks.
 
 ### Auto-Update System
 
