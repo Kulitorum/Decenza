@@ -703,6 +703,11 @@ QJsonObject AIManager::nextShotSetup(const QString& conversationKey, qint64 reci
     return AdvisorNextShot::setupFor(*m_profileManager, *m_settings, {{}, conversationKey, recipeId});
 }
 
+QJsonObject AIManager::buildDialingContextForShot(const ShotProjection& shotData) const
+{
+    return m_summarizer->buildDialingContext(m_summarizer->summarizeFromHistory(shotData));
+}
+
 QString AIManager::buildShotAnalysisProseForShot(const QVariant& shotVariant)
 {
     const ShotProjection shotData = coerceShot(shotVariant);

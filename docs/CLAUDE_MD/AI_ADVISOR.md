@@ -9,8 +9,9 @@ experiments. Check request shape and provider support before changing models.
 
 ## Shared components
 
-[ShotSummarizer](../../src/ai/shotsummarizer.cpp) provides the prompt and shot
-summary. [DialingBlocks](../../src/ai/dialing_blocks.cpp) assembles history,
+[ShotSummarizer](../../src/ai/shotsummarizer.cpp) builds the prompt. Its `buildDialingContext`
+provides the bean, tasting feedback and shot analysis for both Advisor and MCP.
+[DialingBlocks](../../src/ai/dialing_blocks.cpp) assembles history,
 grinder context and related measurements. Use the [shared detector results](../SHOT_REVIEW.md)
 and [packaged reference](../../resources/ai/espresso_dial_in_reference.md).
 
@@ -30,8 +31,7 @@ and [packaged reference](../../resources/ai/espresso_dial_in_reference.md).
 The in-app chat carries prior turns and can include the live next-shot setup.
 [MCP dialing](../../src/mcp/mcptools_dialing.cpp) returns context for an external
 client that manages its own conversation. Use `get_next_shot` for current setup.
-Full knowledge and grinder calibration are separately requested. The structured
-tasting fields still differ. See [the tracked fix](../plans/2026-12-28-audit-follow-ups.md#advisor-and-mcp-tasting-feedback).
+Full knowledge and grinder calibration are separately requested.
 
 ## Taste intake
 

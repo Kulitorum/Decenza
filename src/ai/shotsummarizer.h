@@ -152,8 +152,9 @@ public:
     // `dialInSessions`, `bestRecentShot`, `sawPrediction` and `grinderContext`.
     QJsonObject buildUserPromptObject(const ShotSummary& summary) const;
 
-    // Prose only, so `dialing` action=context can ship it without
-    // double-shipping the structured blocks.
+    // Fields shared by the advisor and MCP dialing context.
+    QJsonObject buildDialingContext(const ShotSummary& summary) const;
+
     QString buildShotAnalysisProse(const ShotSummary& summary) const;
 
     static QString systemPrompt(const QString& beverageType = "espresso");

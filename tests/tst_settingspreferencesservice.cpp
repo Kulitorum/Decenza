@@ -14,6 +14,10 @@
 #include <limits>
 #include <memory>
 
+#include "ai/aimanager.h"
+#include "core/dbutils.h"
+#include "history/shotprojection.h"
+#include "history/shothistorystorage.h"
 #include "core/settings.h"
 #include "core/settings_ai.h"
 #include "core/settings_app.h"
@@ -406,6 +410,68 @@ private:
 
 private slots:
     void init() { QTest::failOnWarning(); }
+
+    void dialingFeedback_data()
+    {
+        QTest::addColumn<bool>("taps");
+        QTest::addColumn<double>("ey");
+        QTest::addColumn<QString>("notes");
+        QTest::addColumn<int>("score");
+        QTest::newRow("taps") << true << 0.0 << QString() << 0;
+        QTest::newRow("yield without TDS") << false << 19.5 << QString() << 0;
+        QTest::newRow("notes") << false << 0.0 << QString("sweet") << 0;
+        QTest::newRow("score") << false << 0.0 << QString() << 85;
+        QTest::newRow("none") << false << 0.0 << QString() << 0;
+    }
+
+    void dialingFeedback()
+    {
+        QFETCH(bool, taps);
+        QFETCH(double, ey);
+        QFETCH(QString, notes);
+        QFETCH(int, score);
+        McpTestFixture f;
+        ShotHistoryStorage history;
+        QVERIFY(history.initialize(f.tempDir.filePath("shots.db")));
+        QNetworkAccessManager network;
+        AIManager manager(&network, &f.settings);
+        McpServices services;
+        services.aiManager = &manager;
+        services.shotHistory = &history;
+        services.profileManager = &f.profileManager;
+        services.settings = &f.settings;
+        registerDialingTools(&f.registry, services);
+
+        ShotRecord record;
+        record.summary.uuid = QUuid::createUuid().toString();
+        record.summary.timestamp = 1765300000;
+        record.summary.profileName = "Test espresso";
+        record.summary.beverageType = "espresso";
+        record.summary.enjoyment = score;
+        record.espressoNotes = notes;
+        record.drinkEy = ey;
+        record.pressure.append(QPointF(0, 6));
+        QJsonObject expected{{"hasTasteAxis", taps}, {"hasRefractometer", ey > 0},
+                             {"hasNotes", !notes.isEmpty()}, {"hasEnjoymentScore", score > 0}};
+        if (taps) {
+            expected["tasteBalance"] = record.tasteBalance = "sour";
+            expected["tasteBody"] = record.tasteBody = "thin";
+        }
+        const qint64 id = history.importShotRecord(record);
+        QVERIFY(id > 0);
+        ShotProjection shot;
+        QVERIFY(withTempDb(history.databasePath(), "feedback", [&](QSqlDatabase& db) {
+            shot = ShotHistoryStorage::convertShotRecord(ShotHistoryStorage::loadShotRecordStatic(db, id));
+        }));
+        QVERIFY(shot.isValid());
+        const auto advisor = manager.buildUserPromptObjectForShot(shot);
+        const auto mcp = f.callAsyncTool("dialing", {{"action", "context"}, {"shotId", id}});
+        QCOMPARE(mcp["shotId"].toInteger(), id);
+        QCOMPARE(mcp["tastingFeedback"].toObject(), expected);
+        for (const auto key : {"tastingFeedback", "shotAnalysis", "currentBean"})
+            QCOMPARE(mcp[key], advisor[key]);
+        QVERIFY(mcp["profile"].toObject().contains("loadedProfileFilename"));
+    }
 
     // With no temperature of its own, the next shot brews at the profile's, and a change to something
     // else must send that rather than the empty override.

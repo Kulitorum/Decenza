@@ -224,7 +224,7 @@ ShotSummary ShotSummarizer::summarizeFromHistory(const ShotProjection& shotData)
     summary.drinkTds = shotData.drinkTdsPct;
     summary.drinkEy = shotData.drinkEyPct;
     summary.enjoymentScore = shotData.enjoyment0to100;
-    summary.tastingNotes = shotData.espressoNotes;
+    summary.tastingNotes = shotData.espressoNotes.trimmed();
     summary.tasteBalance = shotData.tasteBalance;
     summary.tasteBody = shotData.tasteBody;
 
@@ -321,11 +321,6 @@ ShotSummary ShotSummarizer::summarizeFromHistory(const ShotProjection& shotData)
     return summary;
 }
 
-static QJsonObject buildCurrentBeanBlock(const ShotSummary& summary)
-{
-    return DialingBlocks::buildCurrentBeanBlock(summary.beanInputs);
-}
-
 static QJsonObject buildCurrentProfileBlock(const ShotSummary& summary)
 {
     QJsonObject profile;
@@ -343,8 +338,6 @@ static QJsonObject buildCurrentProfileBlock(const ShotSummary& summary)
 
 static QJsonObject buildTastingFeedbackBlock(const ShotSummary& summary)
 {
-    // Only structural booleans: the framing is taught once in the system
-    // prompt. Mirrors dialing action=context's tastingFeedback shape.
     QJsonObject tf;
     tf["hasEnjoymentScore"] = summary.enjoymentScore > 0;
     tf["hasNotes"] = !summary.tastingNotes.isEmpty();
@@ -564,17 +557,19 @@ static QJsonObject buildShotBlock(const ShotSummary& summary)
     return shot;
 }
 
+QJsonObject ShotSummarizer::buildDialingContext(const ShotSummary& summary) const
+{
+    return {{"currentBean", DialingBlocks::buildCurrentBeanBlock(summary.beanInputs)},
+            {"tastingFeedback", buildTastingFeedbackBlock(summary)},
+            {"shotAnalysis", buildShotAnalysisProse(summary)}};
+}
+
 QJsonObject ShotSummarizer::buildUserPromptObject(const ShotSummary& summary) const
 {
-    // The system prompt's `currentBean.*`, `profile.*`, `tastingFeedback.*`
-    // references land on these fields.
-    QJsonObject payload;
-    payload["currentBean"] = buildCurrentBeanBlock(summary);
+    QJsonObject payload = buildDialingContext(summary);
     payload["profile"] = buildCurrentProfileBlock(summary);
-    payload["tastingFeedback"] = buildTastingFeedbackBlock(summary);
     const QJsonObject shot = buildShotBlock(summary);
     if (!shot.isEmpty()) payload["shot"] = shot;
-    payload["shotAnalysis"] = buildShotAnalysisProse(summary);
     return payload;
 }
 
