@@ -73,7 +73,7 @@ Review the [outstanding beta checks](../plans/2026-12-29-device-checks.md) when 
 
 ### Version and notes
 
-Set the display version in `project(Decenza VERSION …)` in `CMakeLists.txt`. Local builds use `versioncode.txt` unchanged. Tag jobs derive the same next build number. Android updates the release notes and attempts to commit the number to `main`. CMake generates `version.h`, `android/AndroidManifest.xml` and `installer/version.iss` from templates.
+Set the display version in `project(Decenza VERSION …)` in `CMakeLists.txt`. Local builds use `versioncode.txt` unchanged. Tag jobs derive the same next build number. The [Android publisher](../../scripts/publish_android.py) reserves the number on `main` before uploading the APK, then updates the release notes. A failed upload can leave a reserved number. CMake generates `version.h`, `android/AndroidManifest.xml` and `installer/version.iss` from templates.
 
 1. Verify that `origin` and the GitHub CLI both target `Kulitorum/Decenza`. Fetch and inspect the intended release commit without changing your working tree. Confirm its SHA matches the fetched `origin/main`, check its display version and review the changes since the previous release. Stop on a discrepancy.
    ```bash
@@ -98,11 +98,11 @@ Set the display version in `project(Decenza VERSION …)` in `CMakeLists.txt`. L
    by tag, commit SHA and intended platforms. A branch test on the same SHA does not count.
    If no release run started, dispatch on the verified tag with `platforms=all`.
    Verify each asset and the iOS upload to App Store Connect for [TestFlight](../IOS_TESTFLIGHT_SETUP.md).
-6. After Android publication, compare the published notes with the saved copy and verify the `Build:` line against the built APK and freshly fetched `origin/main:versioncode.txt`. A green job can still lose notes or fail to push the counter. Resolve discrepancies before another release. See [release safeguards](../plans/2026-12-28-audit-follow-ups.md#android-release-metadata).
+6. After Android publication, compare the published notes with the saved copy and verify the `Build:` line against the built APK and freshly fetched `origin/main:versioncode.txt`. Resolve discrepancies before another release.
 
 ### Existing releases
 
-Preserve the build line when editing notes with `gh release edit vX.Y.Z --notes-file <notes-file>`. Before retrying a failed publishing job, confirm the run SHA still matches the remote tag as above and no newer build has superseded its number. A stale retry can overwrite a newer asset or lower the counter. Retry only failed jobs and repeat the publication checks.
+Preserve the build line when editing notes with `gh release edit vX.Y.Z --notes-file <notes-file>`. Before retrying a failed publishing job, confirm the run SHA still matches the remote tag as above and no newer build has superseded its number. Retry only failed jobs and repeat the publication checks.
 
 Replacing a tag requires an explicit decision. Confirm the old and proposed SHAs, release visibility, notes and version code before changing it.
 

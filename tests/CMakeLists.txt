@@ -2089,6 +2089,9 @@ target_compile_definitions(tst_kb_schema PRIVATE
 add_test(NAME test_source_duplication
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/check_test_source_duplication.py")
 
+add_test(NAME android_publication
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_publish_android.py")
+
 # --- failonwarning_lint: guard that every QTEST_*MAIN test file arms
 # QTest::failOnWarning() (see tests/lint_failonwarning.cmake and the Handling
 # Warnings section of docs/CLAUDE_MD/TESTING.md). A pure cmake -P check — no
