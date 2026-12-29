@@ -410,7 +410,16 @@ Item {
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: firmwareTab.fw ? firmwareTab.fw.errorMessage : ""
+                        text: {
+                            const reason = firmwareTab.fw?.errorMessage ?? ""
+                            switch (reason) {
+                            case "eraseWriteFailed":
+                                return TranslationManager.translate("firmware.tab.eraseWriteFailed", "Could not send the firmware erase request.")
+                            case "chunkWriteFailed":
+                                return TranslationManager.translate("firmware.tab.chunkWriteFailed", "Could not send a firmware block.")
+                            default: return reason
+                            }
+                        }
                         color: Theme.textColor
                         font.pixelSize: Theme.scaled(12)
                         wrapMode: Text.Wrap

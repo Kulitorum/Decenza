@@ -116,6 +116,7 @@ private slots:
     void everyGestureHandlerCanActuallyFire();
     void compiledSleepTileFollowsItsOptions();
     void layoutTileFollowsModelAndSize();
+    void libraryPreviewUsesCatalogForReadouts();
     void sharedPresetDraftUsesCapturedRevisionAndExplicitReload();
     void vesselEditorKeepsSubmittedValuesAndFixedOnlyContexts();
     void recipeWaterEditorPreservesLegacyValuesAndConvertsTea();
@@ -1213,6 +1214,29 @@ void TestCustomWidgetHtml::clearColorLeavesOtherRunsAlone()
     QVERIFY2(!segments.at(0).toMap().contains(QStringLiteral("color")), "first run should be Default");
     QCOMPARE(segments.at(1).toMap().value(QStringLiteral("color")).toString(),
              QStringLiteral("#00ff00"));
+}
+
+void TestCustomWidgetHtml::libraryPreviewUsesCatalogForReadouts()
+{
+    const auto source = readSource(SrcPath::kLibraryItemCard);
+    const auto binding = liftFunction(source, "readonly property var previewModelData:");
+    QVERIFY(!binding.isEmpty());
+    QJSEngine js;
+    js.globalObject().setProperty("names", js.toScriptValue(SettingsNetwork::widgetChipNames()));
+    const auto preview = js.evaluate(QStringLiteral(R"JS(
+        var Theme = {}, TranslationManager = { translate: (key, fallback) => fallback };
+        var LayoutService = { widgetChipNames: () => names };
+        var LayoutActions = { compiledTile: %1 };
+        var card = { getItemDisplayName: %2 };
+        (function(entryItemData) %3)
+    )JS").arg(liftFunction(readSource(SrcPath::kLayoutActions), "function compiledTile("),
+              liftFunction(source, "function getItemDisplayName("), binding.mid(binding.indexOf('{'))));
+    QVERIFY2(preview.isCallable(), qPrintable(preview.toString()));
+    const auto content = [&](const QString& type) {
+        return preview.call({js.toScriptValue(QVariantMap{{"type", type}})}).property("content").toString();
+    };
+    QCOMPARE(content("clock"), "Time");
+    QCOMPARE(content("steam"), "Steam");
 }
 
 void TestCustomWidgetHtml::layoutTileFollowsModelAndSize()

@@ -1207,12 +1207,14 @@ add_decenza_test(tst_blecontrollererror
     tst_blecontrollererror.cpp
 )
 
-# --- tst_serialstall: the USB serial stall decision. Header-only predicate, so
-#     no QSerialPort link and no platform guard — which is why it was split out
-#     of SerialTransport in the first place (that class needs a real port). ---
+# USB serial diagnostics and write completion without opening a port.
 add_decenza_test(tst_serialstall
     tst_serialstall.cpp
 )
+if(NOT ANDROID AND NOT IOS)
+    target_sources(tst_serialstall PRIVATE ${CMAKE_SOURCE_DIR}/src/usb/serialtransport.cpp)
+    target_link_libraries(tst_serialstall PRIVATE Qt6::SerialPort)
+endif()
 
 # --- tst_bletransporterror: the #1658 contract itself — a controller error
 #     raises no modal, and the teardown family still feeds de1LinkFault ---

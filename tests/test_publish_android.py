@@ -30,7 +30,8 @@ class AndroidPublication(unittest.TestCase):
         if args[:2] == ("git", "ls-remote"):
             if self.ref.startswith("refs/heads/"):
                 return f"{self.commit}\t{self.ref}\n"
-            return f"tag-object\t{self.ref}\n{self.commit}\t{self.ref}^{{}}\n"
+            refs = {self.ref: "tag-object", self.ref + "^{}": self.commit}
+            return "".join(f"{refs[ref]}\t{ref}\n" for ref in args[4:] if ref in refs)
         if args[:3] == ("gh", "release", "view"):
             if self.notes is None:
                 raise subprocess.CalledProcessError(1, args)

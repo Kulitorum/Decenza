@@ -8,7 +8,6 @@
 #include "../ai/dialing_blocks.h"
 #include "../ai/shotsummarizer.h"
 #include "../controllers/profilemanager.h"
-#include "../core/settings.h"
 #include "../core/yieldspec.h"
 #include "../machine/machinestate.h"
 #include "../profile/profile.h"
@@ -72,7 +71,7 @@ QJsonObject profileBlock(const ShotProjection& shot, const ProfileManager& profi
 
 void answerContext(const McpServices& services, const QJsonObject& args, const McpRespond& respond)
 {
-    const int historyLimit = args["historyLimit"].toInt(5);
+    const int historyLimit = args["historyLimit"].toInt(DialingBlocks::kDialInHistoryLimit);
     mcpWithStoredShot(services.shotHistory, args["shotId"].toInteger(), respond,
         [=](QSqlDatabase& db, const ShotProjection& shot) {
             // Grinder calibration has its own action (#1164), and an MCP client already holds its own
@@ -85,17 +84,9 @@ void answerContext(const McpServices& services, const QJsonObject& args, const M
             o["currentDateTime"] = mcpLocalTime(QDateTime::currentDateTime());
             o["shotId"] = shot.id;
             o["profile"] = profileBlock(shot, *services.profileManager);
-            if (!blocks.dialInSessions.isEmpty())
-                o["dialInSessions"] = blocks.dialInSessions;
+            services.aiManager->enrichUserPromptObject(o, shot, blocks);
             if (const QString knowledge = knowledgeFor(shot, args["includeFullKnowledge"].toBool()); !knowledge.isEmpty())
                 o["profileKnowledge"] = knowledge;
-            for (const auto& [name, block] : {std::pair{"noDialInHistory", blocks.noDialInHistory},
-                                              std::pair{"bestRecentShot", blocks.bestRecentShot},
-                                              std::pair{"grinderContext", blocks.grinderContext},
-                                              std::pair{"sawPrediction", DialingBlocks::buildSawPredictionBlock(
-                                                  services.settings, services.profileManager, shot)}})
-                if (!block.isEmpty())
-                    o[QLatin1String(name)] = block;
             respond(o);
         });
 }
@@ -256,7 +247,8 @@ void registerDialingTools(McpToolRegistry* registry, const McpServices& services
             {"shotId", QJsonObject{{"type", "integer"},
                 {"description", "context, grinder_calibration: the newest shot when left out"}}},
             {"historyLimit", QJsonObject{{"type", "integer"}, {"minimum", 1}, {"maximum", 20},
-                {"description", "context: how many earlier shots on the profile, 5 by default"}}},
+                {"default", DialingBlocks::kDialInHistoryLimit},
+                {"description", "context: how many earlier shots on the profile"}}},
             {"includeFullKnowledge", QJsonObject{{"type", "boolean"},
                 {"description", "context: add the dial-in prompt, reference tables and profile catalog (~18 KB)"}}},
             {"doseG", QJsonObject{{"type", "number"}, {"minimum", 1}, {"maximum", 50}}},

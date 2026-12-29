@@ -29,6 +29,6 @@ small versus expanded layouts. A disconnected widget must not imply a live
 temperature. Check last-shot updates only after persistence and ensure a
 pending write cannot undo the final disconnected state on shutdown.
 
-On the next widget refresh after the app exits, check the
-[stale warning](../../openspec/specs/home-screen-widget/spec.md#scenario-stale-snapshot)
-in both sizes. Missing or invalid timestamps also need a warning.
+After a clean exit, expect Disconnected. For a connected snapshot with an old,
+missing or invalid timestamp, check the [stale warning](../../openspec/specs/home-screen-widget/spec.md#scenario-stale-snapshot)
+on the next refresh in both sizes.

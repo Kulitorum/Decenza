@@ -763,8 +763,7 @@ void FirmwareUpdater::onFirmwareWriteAbandoned(const QBluetoothUuid& uuid,
         // Normal MMR writes are blocked until failWith releases the flash guard.
         if (m_state == State::Uploading)
             flashTransport()->discardQueued({DE1::Characteristic::WRITE_TO_MMR});
-        failWith(erase ? QStringLiteral("Could not send firmware erase request to DE1")
-                       : QStringLiteral("Could not send firmware chunk to DE1"), true);
+        failWith(erase ? QStringLiteral("eraseWriteFailed") : QStringLiteral("chunkWriteFailed"), true);
         return;
     }
     if (m_state == State::Verifying && uuid == DE1::Characteristic::FW_MAP_REQUEST &&

@@ -560,12 +560,13 @@ private slots:
         // Notifications are still arriving, so a disconnect cannot rescue the transfer.
         emit f.transport.dataReceived(FW_MAP_REQUEST, QByteArray::fromHex("00000101000000"));
         QTest::ignoreMessage(QtWarningMsg,
-            QRegularExpression(R"(\[DE1\]\[Firmware\].* FAIL phase=\s*(Erasing|Uploading).*reason=\s*Could not send firmware)"));
+            QRegularExpression(R"(\[DE1\]\[Firmware\].* FAIL phase=\s*(Erasing|Uploading).*reason=\s*(erase|chunk)WriteFailed)"));
         if (chunk)
             emit f.transport.writeAbandoned(WRITE_TO_MMR, f.transport.writesFor(WRITE_TO_MMR).first());
         else
             emit f.transport.writeAbandoned(FW_MAP_REQUEST, erase);
         QCOMPARE(f.updater.state(), FirmwareUpdater::State::Failed);
+        QCOMPARE(f.updater.errorMessage(), chunk ? QStringLiteral("chunkWriteFailed") : QStringLiteral("eraseWriteFailed"));
         QVERIFY(f.updater.retryAvailable());
         QVERIFY(!f.device.firmwareFlashInProgress());
         QVERIFY(!f.updater.m_chunkPumpTimer.isActive());
@@ -646,10 +647,13 @@ private slots:
         f.updater.startUpdate();
         QTRY_COMPARE(f.updater.state(), FirmwareUpdater::State::Erasing);
 
-        emit f.transport.dataReceived(DE1::Characteristic::FW_MAP_REQUEST,
-                                      QByteArray::fromHex("00000101000000"));
-        QTest::qWait(100);
+        const auto uuid = DE1::Characteristic::FW_MAP_REQUEST;
+        const auto erase = DE1::Firmware::buildFWMapRequest(1, 1);
+        emit f.transport.writeComplete(uuid, erase);
+        emit f.transport.dataReceived(uuid, erase);
         QCOMPARE(f.updater.state(), FirmwareUpdater::State::Erasing);
+        emit f.transport.dataReceived(uuid, DE1::Firmware::buildFWMapRequest(0, 1));
+        QTRY_COMPARE(f.updater.state(), FirmwareUpdater::State::Uploading);
     }
 
     void disconnectDuringUpload_failsRetryable() {

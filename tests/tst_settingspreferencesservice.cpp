@@ -413,20 +413,23 @@ private slots:
 
     void dialingFeedback_data()
     {
-        QTest::addColumn<bool>("taps");
+        QTest::addColumn<QString>("balance");
+        QTest::addColumn<QString>("body");
         QTest::addColumn<double>("ey");
         QTest::addColumn<QString>("notes");
         QTest::addColumn<int>("score");
-        QTest::newRow("taps") << true << 0.0 << QString() << 0;
-        QTest::newRow("yield without TDS") << false << 19.5 << QString() << 0;
-        QTest::newRow("notes") << false << 0.0 << QString("sweet") << 0;
-        QTest::newRow("score") << false << 0.0 << QString() << 85;
-        QTest::newRow("none") << false << 0.0 << QString() << 0;
+        QTest::newRow("balance") << QString("sour") << QString() << 0.0 << QString() << 0;
+        QTest::newRow("body") << QString() << QString("thin") << 0.0 << QString() << 0;
+        QTest::newRow("yield without TDS") << QString() << QString() << 19.5 << QString() << 0;
+        QTest::newRow("notes") << QString() << QString() << 0.0 << QString("sweet") << 0;
+        QTest::newRow("score") << QString() << QString() << 0.0 << QString() << 85;
+        QTest::newRow("none") << QString() << QString() << 0.0 << QString() << 0;
     }
 
     void dialingFeedback()
     {
-        QFETCH(bool, taps);
+        QFETCH(QString, balance);
+        QFETCH(QString, body);
         QFETCH(double, ey);
         QFETCH(QString, notes);
         QFETCH(int, score);
@@ -435,6 +438,7 @@ private slots:
         QVERIFY(history.initialize(f.tempDir.filePath("shots.db")));
         QNetworkAccessManager network;
         AIManager manager(&network, &f.settings);
+        manager.setProfileManager(&f.profileManager);
         McpServices services;
         services.aiManager = &manager;
         services.shotHistory = &history;
@@ -446,17 +450,19 @@ private slots:
         record.summary.uuid = QUuid::createUuid().toString();
         record.summary.timestamp = 1765300000;
         record.summary.profileName = "Test espresso";
+        record.profileKbId = "d-flow";
         record.summary.beverageType = "espresso";
         record.summary.enjoyment = score;
         record.espressoNotes = notes;
         record.drinkEy = ey;
         record.pressure.append(QPointF(0, 6));
-        QJsonObject expected{{"hasTasteAxis", taps}, {"hasRefractometer", ey > 0},
-                             {"hasNotes", !notes.isEmpty()}, {"hasEnjoymentScore", score > 0}};
-        if (taps) {
-            expected["tasteBalance"] = record.tasteBalance = "sour";
-            expected["tasteBody"] = record.tasteBody = "thin";
-        }
+        record.tasteBalance = balance;
+        record.tasteBody = body;
+        QJsonObject expected{{"hasTasteAxis", !balance.isEmpty() || !body.isEmpty()},
+                             {"hasRefractometer", ey > 0}, {"hasNotes", !notes.isEmpty()},
+                             {"hasEnjoymentScore", score > 0}};
+        if (!balance.isEmpty()) expected["tasteBalance"] = balance;
+        if (!body.isEmpty()) expected["tasteBody"] = body;
         const qint64 id = history.importShotRecord(record);
         QVERIFY(id > 0);
         ShotProjection shot;
@@ -471,6 +477,9 @@ private slots:
         for (const auto key : {"tastingFeedback", "shotAnalysis", "currentBean"})
             QCOMPARE(mcp[key], advisor[key]);
         QVERIFY(mcp["profile"].toObject().contains("loadedProfileFilename"));
+        QCOMPARE(mcp["noDialInHistory"].toObject()["matchedShotCount"].toInt(-1), 0);
+        QVERIFY(!mcp.contains("grinderCalibration"));
+        QVERIFY(!mcp.contains("recentAdvice"));
     }
 
     // With no temperature of its own, the next shot brews at the profile's, and a change to something

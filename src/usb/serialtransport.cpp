@@ -55,19 +55,18 @@ SerialTransport::~SerialTransport()
 
 void SerialTransport::write(const QBluetoothUuid& uuid, const QByteArray& data)
 {
-    // Log-only: errorOccurred on a DE1Transport raises a MODAL (BLEManager::onDe1Error
-    // → main.qml's bleErrorDialog), and neither failure is user-actionable: a write
-    // to a closed port is handled by the reconnect path, and an unmapped UUID is our
-    // own table's bug — the unreportable-diagnostic failure of #1586. (#1658)
-    if (!m_connected) {
+    // Notify the writer without raising a connection error dialog (#1658).
+    if (!isConnected()) {
         SERIAL_WARN(QStringLiteral("Serial port not open — dropping write to %1")
                         .arg(uuid.toString()));
+        emit writeAbandoned(uuid, data);
         return;
     }
 
     char letter = uuidToLetter(uuid);
     if (letter == '\0') {
         SERIAL_WARN(QStringLiteral("Unknown UUID for serial write: %1").arg(uuid.toString()));
+        emit writeAbandoned(uuid, data);
         return;
     }
 
@@ -84,7 +83,11 @@ void SerialTransport::write(const QBluetoothUuid& uuid, const QByteArray& data)
     }
 
     QString command = QStringLiteral("<%1>%2\n").arg(QChar(letter), bytesToHexString(data));
-    writeRaw(command.toLatin1());
+    if (!sendCommand(command)) {
+        emit writeAbandoned(uuid, data);
+        emit queueDrained();
+        return;
+    }
 
     emit queueDrained();
 
@@ -123,7 +126,7 @@ void SerialTransport::subscribe(const QBluetoothUuid& uuid)
     }
 
     QString command = QStringLiteral("<+%1>\n").arg(QChar(letter));
-    writeRaw(command.toLatin1());
+    if (!sendCommand(command)) return;
     m_subscribed.insert(letter);
 
     SERIAL_LOG(QStringLiteral("Subscribe %1 (UUID %2)").arg(QChar(letter), uuid.toString()));
@@ -248,8 +251,8 @@ void SerialTransport::open()
     char versionLetter = uuidToLetter(DE1::Characteristic::VERSION);
     if (versionLetter != '\0') {
         QString cmd = QStringLiteral("<%1>\n").arg(QChar(versionLetter));
-        writeRaw(cmd.toLatin1());
-        SERIAL_LOG(QStringLiteral("Requested version (<%1>)").arg(QChar(versionLetter)));
+        if (sendCommand(cmd))
+            SERIAL_LOG(QStringLiteral("Requested version (<%1>)").arg(QChar(versionLetter)));
     }
 }
 
@@ -307,17 +310,21 @@ void SerialTransport::onErrorOccurred(QSerialPort::SerialPortError error)
 
 #endif // Q_OS_ANDROID
 
-void SerialTransport::writeRaw(const QByteArray& data)
+bool SerialTransport::sendCommand(const QString& command)
+{
+    const QByteArray bytes = command.toLatin1();
+    const qint64 written = writeRaw(bytes);
+    if (written == bytes.size()) return true;
+    SERIAL_WARN(QStringLiteral("USB write incomplete (%1 of %2 bytes)").arg(written).arg(bytes.size()));
+    return false;
+}
+
+qint64 SerialTransport::writeRaw(const QByteArray& data)
 {
 #ifdef Q_OS_ANDROID
-    int written = androidUsbSerial.write(data);
-    if (written < 0) {
-        SERIAL_WARN(QStringLiteral("Android USB write failed"));
-    }
+    return androidUsbSerial.write(data);
 #else
-    if (m_port && m_port->isOpen()) {
-        m_port->write(data);
-    }
+    return m_port && m_port->isOpen() ? m_port->write(data) : -1;
 #endif
 }
 

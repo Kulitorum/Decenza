@@ -2,35 +2,56 @@
 
 #include "usb/serialstall.h"
 
-// The USB serial stall detector's decision, pinned.
-//
-// This exists because the thing being tested is an ABSENCE in the failure case
-// and a single line in the success case, which is the shape nothing notices when
-// it breaks. A USB DE1 whose port opens and whose subscribes are written but
-// which never notifies produces "Port opened", maybe "Machine info", then
-// silence: no WARN, and no disconnect, because the port never closed. Before this
-// detector the only evidence of that state was the per-frame RX line — ~600 DEBUG
-// lines a shot — which was deleted for volume. If the replacement regresses, the
-// symptom is that a broken machine looks like a healthy one, and no test failing
-// is exactly what a reader would take as proof it still works.
-//
-// The detector is tested rather than SerialTransport because the transport is
-// not reachable: open() needs a real port, write() early-returns unless
-// m_connected, and the production threshold is a minute. See serialstall.h.
-//
-// This class replaced a free `shouldWarn(bool, bool, qint64, qint64)` function
-// whose four parameters were mutually convertible — every argument transposed
-// still compiled, and swapping the two durations turned it into a detector that
-// warns on the first write instead of never warning at all. Encapsulating the
-// state as SerialStall::Detector removed the call site that could get the order
-// wrong, and made the arm/disarm/noteInbound lifecycle testable for the first
-// time — the free function's tests could only ever pass four loose values in,
-// never exercise open/close/resume as a sequence.
+#if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
+#include "usb/serialtransport.h"
+#include "ble/protocol/de1characteristics.h"
+#include "ble/protocol/firmwarepackets.h"
+
+class TestSerialPort final : public SerialTransport {
+public:
+    TestSerialPort() : SerialTransport(QString()) {}
+    bool isConnected() const override { return true; }
+    qint64 writeRaw(const QByteArray& bytes) override {
+        return result < 0 ? -1 : bytes.size() - result;
+    }
+    int result = 0;
+};
+#endif
+
 class tst_SerialStall : public QObject {
     Q_OBJECT
 
 private slots:
     void init() { QTest::failOnWarning(); }
+
+#if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
+    void writeCompletion_data() {
+        QTest::addColumn<int>("missingBytes");
+        QTest::newRow("accepted") << 0;
+        QTest::newRow("short") << 1;
+        QTest::newRow("error") << -1;
+    }
+
+    void writeCompletion() {
+        QFETCH(int, missingBytes);
+        TestSerialPort port;
+        port.result = missingBytes;
+        QSignalSpy done(&port, &DE1Transport::writeComplete);
+        QSignalSpy lost(&port, &DE1Transport::writeAbandoned);
+        QSignalSpy drained(&port, &DE1Transport::queueDrained);
+        const auto uuid = DE1::Characteristic::WRITE_TO_MMR;
+        const auto chunk = DE1::Firmware::buildChunk(0, QByteArray(16, 'x'));
+        if (missingBytes)
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression(R"(\[DE1\]\[Serial\].*USB write incomplete)"));
+        port.write(uuid, chunk);
+        QCOMPARE(done.size(), missingBytes ? 0 : 1);
+        QCOMPARE(lost.size(), missingBytes ? 1 : 0);
+        QCOMPARE(drained.size(), 1);
+        const auto& args = missingBytes ? lost.first() : done.first();
+        QCOMPARE(args.at(0).value<QBluetoothUuid>(), uuid);
+        QCOMPARE(args.at(1).toByteArray(), chunk);
+    }
+#endif
 
     void warnsOnlyPastTheThreshold_data() {
         QTest::addColumn<qint64>("elapsedMs");

@@ -63,7 +63,8 @@ private slots:
 private:
     void processLine(const QString& line);
     void processBuffer();
-    void writeRaw(const QByteArray& data);
+    [[nodiscard]] bool sendCommand(const QString& command);
+    virtual qint64 writeRaw(const QByteArray& data);
 
     static char uuidToLetter(const QBluetoothUuid& uuid);
     static QBluetoothUuid letterToUuid(char letter);

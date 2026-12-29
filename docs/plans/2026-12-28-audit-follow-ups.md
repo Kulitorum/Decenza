@@ -24,6 +24,12 @@ Revisit these items if a field failure can be reproduced.
 
 ## Separate pending work
 
+- [ ] Check [widget write ordering](../../src/widget/machinestatussnapshot.cpp) during a
+  live disconnect. Delay an older connected write and verify it cannot replace
+  the disconnected snapshot. Shutdown already waits for outstanding writes.
+- [ ] Preserve the previous APK if a replacement upload fails. The GitHub CLI
+  deletes it first with `--clobber`. Test a failed upload without publishing.
+
 The [Pocket remote access change](../../openspec/changes/pocket-tailscale-remote/tasks.md)
 was paused on December 8 pending the Pocket maintainer’s response on
 [Decenza #2324](https://github.com/Kulitorum/Decenza/pull/2324) and
