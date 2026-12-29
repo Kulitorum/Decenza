@@ -16,7 +16,7 @@ The idle page renders the user's layout through the same QML components on nativ
 
 - Automatic sizing uses compact items in top and bottom bars, `statusBar` and `lowerMidBar`. Explicit `compact` or `large` overrides the automatic choice.
 - [LayoutBarZone](../qml/components/layout/LayoutBarZone.qml) and [LayoutCenterZone](../qml/components/layout/LayoutCenterZone.qml) handle spacing and alignment. Center sizing accounts for auto-sized items, spacers and zone scale.
-- Large built-in action tiles can render as [CustomItem](../qml/components/layout/items/CustomItem.qml) via `LayoutActions.compiledTile()`. Derive support for new tile types from that function. [Consolidating the existing dispatch](plans/2026-12-28-audit-follow-ups.md#compiled-layout-tiles) is pending. Check compact and large rendering when changing an action widget.
+- Large built-in action tiles can render as [CustomItem](../qml/components/layout/items/CustomItem.qml) via [LayoutActions.compiledTile()](../qml/components/layout/LayoutActions.qml). Return `null` to use the dedicated widget. Check compact and large rendering when changing an action widget.
 - When positioning a popup relative to its width, avoid deriving that width from children whose size depends on the popup position. See [QML Gotchas](CLAUDE_MD/QML_GOTCHAS.md) for binding and text pitfalls.
 
 ## Adding widgets

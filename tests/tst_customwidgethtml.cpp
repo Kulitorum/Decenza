@@ -115,6 +115,7 @@ private slots:
     void everyGestureCapableTypeRoutesThroughTheSharedHelper();
     void everyGestureHandlerCanActuallyFire();
     void compiledSleepTileFollowsItsOptions();
+    void layoutTileFollowsModelAndSize();
     void sharedPresetDraftUsesCapturedRevisionAndExplicitReload();
     void vesselEditorKeepsSubmittedValuesAndFixedOnlyContexts();
     void recipeWaterEditorPreservesLegacyValuesAndConvertsTea();
@@ -1212,6 +1213,61 @@ void TestCustomWidgetHtml::clearColorLeavesOtherRunsAlone()
     QVERIFY2(!segments.at(0).toMap().contains(QStringLiteral("color")), "first run should be Default");
     QCOMPARE(segments.at(1).toMap().value(QStringLiteral("color")).toString(),
              QStringLiteral("#00ff00"));
+}
+
+void TestCustomWidgetHtml::layoutTileFollowsModelAndSize()
+{
+    // Run the real delegate and tile factory with small stand-ins for the loaded views.
+    QTemporaryDir dir;
+    QVERIFY(QDir(dir.path()).mkpath("Decenza/items"));
+    const auto write = [&](const QString& name, const QByteArray& bytes) {
+        QFile file(dir.filePath("Decenza/" + name));
+        return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+    };
+    QVERIFY(write("qmldir", "module Decenza\nLayoutWidgetItem 1.0 LayoutWidgetItem.qml\n"
+                 "PortalStatusIndicator 1.0 PortalStatusIndicator.qml\n"
+                 "singleton LayoutActions 1.0 LayoutActions.qml\nsingleton Theme 1.0 Theme.qml\n"
+                 "singleton TranslationManager 1.0 TranslationManager.qml\nsingleton LayoutService 1.0 LayoutService.qml\n"));
+    QVERIFY(write("LayoutActions.qml", readSource(SrcPath::kLayoutActions).toUtf8()));
+    QVERIFY(write("LayoutWidgetItem.qml", readSource("/qml/components/layout/LayoutWidgetItem.qml").toUtf8()));
+    QVERIFY(write("PortalStatusIndicator.qml", "import QtQuick\nItem {}"));
+    const QByteArray singleton = "pragma Singleton\nimport QtQuick\nQtObject { ";
+    QVERIFY(write("Theme.qml", singleton + "property color textColor; property color actionTileColor: 'red' }"));
+    QVERIFY(write("TranslationManager.qml", singleton + "function translate(k, f) { return f } }"));
+    QVERIFY(write("LayoutService.qml", singleton + "function gestureReservedActionForType(t) { return 'reserved' } }"));
+    for (const QByteArray name : {"Custom", "Steam", "Clock"})
+        QVERIFY(write("items/" + QString::fromUtf8(name) + "Item.qml",
+                      "import Decenza\nLayoutWidgetItem { objectName: '" + name + "' }"));
+
+    QQmlEngine engine;
+    engine.addImportPath(dir.path());
+    QQmlComponent component(&engine);
+    component.setData(readSource(SrcPath::kItemDelegate).toUtf8(),
+                      QUrl::fromLocalFile(dir.filePath("Decenza/LayoutItemDelegate.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const QVariantMap custom{{"type", "custom"}, {"content", "original"}};
+    std::unique_ptr<QObject> root(component.createWithInitialProperties(
+        {{"zoneName", "centerTop"}, {"modelData", custom}}));
+    QVERIFY2(root, qPrintable(component.errorString()));
+    auto view = engine.newQObject(root.get());
+    const auto widget = [&] { return view.property("widget"); };
+    const auto data = [&] { return widget().property("modelData"); };
+    QCOMPARE(widget().property("objectName").toString(), "Custom");
+    // Custom and compiled tiles use the same Loader URL, so onLoaded need not fire.
+    root->setProperty("modelData", QVariantMap{{"type", "steam"}, {"longPressAction", "none"}});
+    QCOMPARE(data().property("action").toString(), "togglePreset:steam");
+    QCOMPARE(data().property("longPressAction").toString(), "none");
+    QCOMPARE(data().property("doubleclickAction").toString(), "reserved");
+    root->setProperty("zoneFillOverride", QColor(Qt::blue));
+    QCOMPARE(data().property("backgroundColor").toVariant().value<QColor>(), QColor(Qt::blue));
+    root->setProperty("itemSize", "compact");
+    QCOMPARE(widget().property("objectName").toString(), "Steam");
+    QVERIFY(data().property("action").isUndefined());
+    root->setProperty("itemSize", "large");
+    QCOMPARE(widget().property("objectName").toString(), "Custom");
+    root->setProperty("modelData", QVariantMap{{"type", "clock"}});
+    QCOMPARE(widget().property("objectName").toString(), "Clock");
+    QCOMPARE(data().property("type").toString(), "clock");
 }
 
 // Runs the shipping LayoutActions.compiledTile() — the centre-zone Sleep tile — against the
