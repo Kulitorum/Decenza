@@ -868,6 +868,13 @@ DecenzaDialog {
     BagScanner {
         id: scanner
         bagKind: root.bagKind
+        onSettingsRequested: {
+            root.close()
+            AppShell.aiSettingsRequested()
+        }
+        onManualEntryRequested: {
+            if (root.mode === "search") root.openManualEntry(searchField.field.text)
+        }
         onScanned: (fields, frontPhoto, revision) => root.applyScan(fields, frontPhoto, revision)
     }
 

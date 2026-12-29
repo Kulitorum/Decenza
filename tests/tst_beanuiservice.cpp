@@ -37,6 +37,19 @@ public:
     }
 };
 
+static void loadScannerFunctions(QJSEngine& engine, const QString& source,
+                                 std::initializer_list<const char*> names)
+{
+    for (const auto name : names) {
+        auto function = QmlTestSource::function(source, QString::fromLatin1(name));
+        QVERIFY(!function.isEmpty());
+        // The standalone JS engine does not accept QML type annotations.
+        function.replace("photo: url", "photo").replace("): void", ")");
+        const auto loaded = engine.evaluate(function);
+        QVERIFY2(!loaded.isError(), qPrintable(loaded.toString()));
+    }
+}
+
 class tst_BeanUiService final : public QObject
 {
     Q_OBJECT
@@ -185,20 +198,97 @@ private slots:
         QCOMPARE(extracted.size(), 1);
     }
 
+    void scanRequiresAiBeforeCameraOrPicker()
+    {
+        QFile file(QStringLiteral(DECENZA_SOURCE_DIR "/qml/components/BagScanner.qml"));
+        QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
+        const auto source = QString::fromUtf8(file.readAll());
+        QJSEngine engine;
+        loadScannerFunctions(engine, source, {"showCamera", "choosePhoto", "captured"});
+        // Read the production bindings so a missing capability check fails the test.
+        for (const auto name : {"showSetup", "ready", "busy"}) {
+            const auto prefix = QStringLiteral("readonly property bool %1: ").arg(name);
+            const auto start = source.indexOf(prefix);
+            QVERIFY(start >= 0);
+            const auto expression = source.mid(start + prefix.size()).section('\n', 0, 0);
+            const auto getter = QStringLiteral("Object.defineProperty(this, '%1', {get:function(){return %2;}})")
+                                    .arg(name).arg(expression);
+            QVERIFY(!engine.evaluate(getter).isError());
+        }
+        const auto changed = QmlTestSource::handler(source, "onShowSetupChanged");
+        QVERIFY(!changed.isEmpty());
+        QVERIFY(!engine.evaluate("function changeSetup() " + changed).isError());
+        const auto setup = engine.evaluate(QStringLiteral(R"JS(
+            var released = [], visible = true, capturing = false, cameraOpen = false;
+            var BeanUiService = {canScan:false, releaseCapture:function(url){ released.push(url); }};
+            var ImportService = {ready:true}, upload = {busy:false}, requestId = "";
+            var requests = 0, picks = 0;
+            var Qt = {platform:{os:"android"}, PermissionStatus:{Granted:1, Denied:2}};
+            var permission = {status:0, request:function(){ ++requests; }};
+            var picker = {open:function(){ ++picks; }, close:function(){}};
+            function rememberModel() {}
+            showCamera(); choosePhoto();
+            permission.status = 1; showCamera();
+            Qt.platform.os = "wasm"; showCamera();
+        )JS"));
+        QVERIFY2(!setup.isError(), qPrintable(setup.toString()));
+        for (const auto step : {
+                 "!cameraOpen && requests === 0 && picks === 0",
+                 "BeanUiService.canScan = true; changeSetup(); showCamera(); cameraOpen",
+                 "capturing = true; busy",
+                 "BeanUiService.canScan = false; changeSetup(); showSetup && !cameraOpen",
+                 "BeanUiService.canScan = true; changeSetup(); !busy && ready",
+                 "captured('late'); released.join() === 'late'",
+                 "choosePhoto(); !cameraOpen && picks === 1"}) {
+            const auto result = engine.evaluate(QString::fromLatin1(step));
+            QVERIFY2(!result.isError(), qPrintable(result.toString()));
+            QVERIFY2(result.isBool() && result.toBool(), step);
+        }
+    }
+
+    void scannerSetupActions()
+    {
+        QFile scanner(QStringLiteral(DECENZA_SOURCE_DIR "/qml/components/BagScanner.qml"));
+        QFile editor(QStringLiteral(DECENZA_SOURCE_DIR "/qml/components/ChangeBeansDialog.qml"));
+        QVERIFY(scanner.open(QIODevice::ReadOnly | QIODevice::Text));
+        QVERIFY(editor.open(QIODevice::ReadOnly | QIODevice::Text));
+        const auto scanSource = QString::fromUtf8(scanner.readAll());
+        const auto editorSource = QString::fromUtf8(editor.readAll());
+        QJSEngine engine;
+        const auto setup = engine.evaluate(QStringLiteral(R"JS(
+            var actions = [], searchField = {field:{text:"Kona"}};
+            var root = {mode:"search", close:function(){ actions.push("editor"); },
+                        openManualEntry:function(text){ actions.push(text); }};
+            var AppShell = {aiSettingsRequested:function(){ actions.push("settings"); }};
+            var scanner = {close:function(){ actions.push("scanner"); }};
+        )JS"));
+        QVERIFY2(!setup.isError(), qPrintable(setup.toString()));
+        for (const auto& name : {QStringLiteral("SettingsRequested"), QStringLiteral("ManualEntryRequested")}) {
+            const auto handler = QmlTestSource::handler(editorSource, "on" + name);
+            QVERIFY(!handler.isEmpty());
+            const auto signalName = name.front().toLower() + name.mid(1);
+            QVERIFY(!engine.evaluate("scanner." + signalName + " = function() " + handler).isError());
+        }
+        // Replay each button click through its parent handler in the same order as QML.
+        const auto click = [&](const QString& key) {
+            const auto button = QmlTestSource::block(scanSource, "TranslationManager.translate(\"" + key + "\"");
+            const auto handler = QmlTestSource::handler(button, "onClicked");
+            if (handler.isEmpty()) return QString();
+            return engine.evaluate("actions = []; " + handler + "; actions.join()").toString();
+        };
+        QCOMPARE(click("scan.openSettings"), "scanner,editor,settings");
+        QCOMPARE(click("changebeans.enterManually"), "scanner,Kona");
+        engine.evaluate("root.mode = 'form'");
+        QCOMPARE(click("changebeans.enterManually"), "scanner");
+    }
+
     void scanStartsOnceAfterTheFinalPhoto()
     {
         QFile file(QStringLiteral(DECENZA_SOURCE_DIR "/qml/components/BagScanner.qml"));
         QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
         const auto source = QString::fromUtf8(file.readAll());
         QJSEngine engine;
-        for (const auto name : {"usePhoto", "finishPhoto", "rememberModel", "readLabel", "captured"}) {
-            QString function = QmlTestSource::function(source, QString::fromLatin1(name));
-            QVERIFY(!function.isEmpty());
-            // The standalone JS engine does not accept QML type annotations.
-            function.replace("photo: url", "photo").replace("): void", ")");
-            const auto loaded = engine.evaluate(function);
-            QVERIFY2(!loaded.isError(), qPrintable(loaded.toString()));
-        }
+        loadScannerFunctions(engine, source, {"usePhoto", "finishPhoto", "rememberModel", "readLabel", "captured"});
         const auto fixture = engine.evaluate(QStringLiteral(R"JS(
             var BeanUiService = {releaseCapture: function() {}, selectedProvider: "test",
                 scanQuote: {model: "test", revision: "1"}};
@@ -310,18 +400,9 @@ private slots:
             QVERIFY2(!loaded.isError(), qPrintable(loaded.toString()));
         }
         // Execute the shipping close handler as well as form replacement.
-        const qsizetype closed = source.indexOf(QStringLiteral("\n    onClosed: {"));
-        QVERIFY(closed >= 0);
-        const qsizetype closeStart = source.indexOf(QLatin1Char('{'), closed);
-        qsizetype closeEnd = -1;
-        int depth = 0;
-        for (qsizetype i = closeStart; i < source.size(); ++i) {
-            if (source[i] == QLatin1Char('{')) ++depth;
-            else if (source[i] == QLatin1Char('}') && --depth == 0) { closeEnd = i; break; }
-        }
-        QVERIFY(closeEnd > closeStart);
-        const auto closeHandler = engine.evaluate(QStringLiteral("function closeDialog() ")
-            + source.mid(closeStart, closeEnd - closeStart + 1));
+        const auto closeBlock = QmlTestSource::handler(source, QStringLiteral("\n    onClosed"));
+        QVERIFY(!closeBlock.isEmpty());
+        const auto closeHandler = engine.evaluate(QStringLiteral("function closeDialog() ") + closeBlock);
         QVERIFY2(!closeHandler.isError(), qPrintable(closeHandler.toString()));
         // The shipping savedBagId binding, as a getter on the fixture's root.
         const QString bindingNeedle = QStringLiteral("readonly property int savedBagId: ");
