@@ -158,6 +158,28 @@ DecenzaDialog {
     // route. A suggestion until accepted: a model's guess in `link` would be read
     // as fact by the photo chain, the extraction and every later shot snapshot.
     property string _suggestedUrl: ""
+    property var _suggestedFields: ({})
+    property string _scanQuery: ""
+    property string _searchIdentity: ""
+    readonly property string pageIdentity: JSON.stringify([fRoaster.trim(), fCoffee.trim(), fLink.trim(), fRoastDate])
+    onPageIdentityChanged: invalidatePage()
+    function invalidatePage() {
+        if (fetchingInfo) {
+            abandonInfoExtraction()
+            fetchingInfo = false
+            infoStatus = ""
+        }
+        _extractedImageUrl = ""
+        if (_searchIdentity && _searchIdentity !== pageIdentity) {
+            _searchIdentity = ""
+            _pageSearchToken = ""
+            _searchingForPage = false
+            _pendingSuggestion = ""
+            _suggestedUrl = ""
+            _suggestedFields = ({})
+            _explicitSearch = false
+        }
+    }
     property bool _searchingForPage: false
     // One search per dialog session; the durable "never again for this bag"
     // fact is `linkDead` on the bag's blob.
@@ -202,6 +224,8 @@ DecenzaDialog {
     // strings (Qt transport errors, provider errors) pass through verbatim.
     function infoErrorText(error) {
         switch (error) {
+        case "configurationChanged":
+            return TranslationManager.translate("scan.configurationChanged", "AI settings changed. Try again.")
         case "urlFetchUnsupported":
             return TranslationManager.translate("changebeans.form.getInfo.urlFetchUnsupported",
                 "This page needs the AI to fetch it, which the configured provider can't do")
@@ -216,9 +240,15 @@ DecenzaDialog {
             return TranslationManager.translate("changebeans.form.getInfo.emptyPage", "The page returned no readable text")
         case "blocked":
             return TranslationManager.translate("changebeans.form.getInfo.blocked", "The shop's website refused the request. Try again later")
+        case "archiveEmpty":
+            return TranslationManager.translate("changebeans.form.getInfo.archiveEmpty",
+                "The product page was not found. The archived copy has too little readable text to extract details.")
+        case "extractionError":
+            return TranslationManager.translate("changebeans.form.getInfo.extractionError",
+                "The AI reported it couldn't extract the details.")
         case "archiveUnavailable":
             return TranslationManager.translate("changebeans.form.getInfo.archiveUnavailable",
-                "The page is gone from the shop's website, and its saved copy couldn't be reached. Try again later")
+                "The product page was not found. The Internet Archive is temporarily unavailable. Try again later.")
         case "busy":
             return TranslationManager.translate("changebeans.form.getInfo.busy", "The AI is busy — try again in a moment")
         case "notConfigured":
@@ -403,11 +433,7 @@ DecenzaDialog {
             if (fRoaster.length > 0 && entry.roasterName
                 && entry.roasterName.toLowerCase() !== fRoaster.toLowerCase())
                 continue
-            fBeanBaseId = String(entry.id || "")
-            fBeanBaseData = JSON.stringify(entry)
-            syncDetailFieldsFromBlob()
-            if (entry.roasterName) fRoaster = entry.roasterName
-            fLinkDirty = true
+            selectCatalogEntry(entry)
             BeanUiService.fetchCanonicalDetails(entry)
             return
         }
@@ -480,12 +506,14 @@ DecenzaDialog {
         if (root.fRoaster.trim().length === 0 || root.fCoffee.trim().length === 0) {
             root.noteSearchDeclined("identity incomplete")
             if (explicit_)
-                root.findPageStatus = TranslationManager.translate(
-                    "changebeans.form.findPage.needIdentity",
-                    "Enter the roaster and coffee first")
+                root.findPageStatus = root.isTea
+                    ? TranslationManager.translate("changebeans.form.needTea", "Enter the brand and tea name first")
+                    : TranslationManager.translate("changebeans.form.findPage.needIdentity", "Enter the roaster and coffee first")
             return
         }
         root._explicitSearch = explicit_
+        root._searchIdentity = root.pageIdentity
+        root._suggestedFields = ({})
         root._searchingForPage = true
         root.findPageStatus = ""
         root._pageSearchSeq++
@@ -493,7 +521,8 @@ DecenzaDialog {
         // from is discarded even when the next bag is the same coffee.
         root._pageSearchToken = "findpage:" + root.editBagId + ":" + root._pageSearchSeq
         root._pageSearchOperationId = BeanUiService.findProductPage(
-            root._pageSearchToken, root.fRoaster.trim(), root.fCoffee.trim(), root.bagKind, root.savedBagId)
+            root._pageSearchToken, root.fRoaster.trim(), root.fCoffee.trim(), root.bagKind, root.savedBagId,
+            root.fRoastDate, !explicit_ && root.fromScan ? root.scanRevision : "")
     }
 
     // Entered directly (the bag has a URL) or after a search found one.
@@ -546,6 +575,192 @@ DecenzaDialog {
         case "steepTime": return TranslationManager.translate("beanbase.details.steepTime", "Steep time")
         }
         return key
+    }
+
+    function applyPageDetails(fields) {
+        var current = {
+            "origin": root.fOrigin, "region": root.fRegion,
+            "farm": root.fFarm, "producer": root.fProducer,
+            "variety": root.fVariety, "elevation": root.fElevation,
+            "process": root.fProcess, "harvest": root.fHarvest,
+            "tastingNotes": root.fTastingNotes, "degree": root.fRoastLevel,
+            "teaType": root.fTeaType, "garden": root.fGarden,
+            "cultivar": root.fCultivar, "flush": root.fFlush,
+            "brewTempC": root.fBrewTempC,
+            "leafGramsPer100Ml": root.fLeafRatio,
+            "steepTime": root.fSteepTime
+        }
+        const page = Object.assign({}, fields)
+        for (const key in Object.assign({}, root.labelValues, root.scanEdits))
+            delete page[key === "degree" ? "roastLevel" : key]
+        var outcome = BeanUiService.applyExtraction(
+            root.fBeanBaseData, page, current)
+        var written = outcome.applied || ({})
+        if (root.fromScan)
+            root.scanWebValues = Object.assign({}, root.scanWebValues, written)
+        var setters = {
+            "origin": function(v) { root.fOrigin = v },
+            "region": function(v) { root.fRegion = v },
+            "farm": function(v) { root.fFarm = v },
+            "producer": function(v) { root.fProducer = v },
+            "variety": function(v) { root.fVariety = v },
+            "elevation": function(v) { root.fElevation = v },
+            "process": function(v) { root.fProcess = v },
+            "harvest": function(v) { root.fHarvest = v },
+            "tastingNotes": function(v) { root.fTastingNotes = v },
+            "degree": function(v) { root.fRoastLevel = v },
+            "teaType": function(v) { root.fTeaType = v },
+            "garden": function(v) { root.fGarden = v },
+            "cultivar": function(v) { root.fCultivar = v },
+            "flush": function(v) { root.fFlush = v },
+            "brewTempC": function(v) { root.fBrewTempC = v },
+            "leafGramsPer100Ml": function(v) { root.fLeafRatio = v },
+            "steepTime": function(v) { root.fSteepTime = v }
+        }
+        var applied = 0
+        for (let key in written) {
+            if (setters[key]) {
+                setters[key](String(written[key]))
+                applied++
+            }
+        }
+        root._extractionCorrections = outcome.corrections || []
+        // The model's image URL (SPA pages have no og:image).
+        // Create mode stashes it until the row id exists.
+        // replaceBagImageFromUrl, not cacheBagImageFromUrl: a
+        // cached photo of the OLD page must not win.
+        let imgKey = BeanUiService.bagImageKey(root.savedBagId, root.fBeanBaseId)
+        if (fields["imageUrl"]) {
+            if (imgKey.length > 0)
+                BeanUiService.replaceBagImageFromUrl(imgKey, String(fields["imageUrl"]))
+            else
+                root._extractedImageUrl = String(fields["imageUrl"])
+        } else if (imgKey.length > 0 && root._pageFailure !== "blocked") {
+            // Retries a photo an earlier attempt missed; a
+            // failed refresh keeps the current photo.
+            BeanUiService.refreshBagImage(imgKey, root.fCoffee.trim(), root._fetchUrl)
+        }
+        root.detailsExpanded = true
+        // Name each correction's field, old and new value: a
+        // count alone hides that something shown has changed.
+        var corrected = root._extractionCorrections.length
+        if (corrected > 0) {
+            let names = []
+            for (let c = 0; c < root._extractionCorrections.length; ++c) {
+                let corr = root._extractionCorrections[c]
+                names.push(root.detailFieldLabel(corr.field)
+                           + " " + corr.from + " \u2192 " + corr.to)
+            }
+            let justFilled = applied - corrected
+            root.infoStatus = justFilled > 0
+                ? TranslationManager.translate(
+                    "changebeans.form.getInfo.corrected",
+                    "%1 field(s) filled, %2 corrected from the page: %3")
+                    .arg(justFilled).arg(corrected).arg(names.join(", "))
+                : TranslationManager.translate(
+                    "changebeans.form.getInfo.correctedOnly",
+                    "%1 field(s) corrected from the page: %2")
+                    .arg(corrected).arg(names.join(", "))
+        } else {
+            root.infoStatus = applied > 0
+                ? TranslationManager.translate("changebeans.form.getInfo.applied",
+                      "%1 field(s) filled from the page").arg(applied)
+                : root.blockedEverywhere("") && Object.keys(fields).length === 0
+                ? root.blockedEverywhereText
+                : Object.keys(fields).length > 0
+                ? TranslationManager.translate("changebeans.form.getInfo.kept",
+                      "Page read. Kept existing details.")
+                : TranslationManager.translate("changebeans.form.getInfo.nothing",
+                      "Nothing new found on the page")
+        }
+        const differences = []
+        for (const key in root.labelValues) {
+            const incoming = fields[key === "degree" ? "roastLevel" : key]
+            if (incoming && String(incoming).trim().toLowerCase() !== String(current[key]).trim().toLowerCase())
+                differences.push(root.detailFieldLabel(key) + " — " + incoming)
+        }
+        if (differences.length)
+            root.infoStatus += "\n" + TranslationManager.translate("changebeans.form.getInfo.pageDiffers",
+                "On the page: %1").arg(differences.join(", "))
+        if (fields.imageUrl)
+            root.infoStatus += "\n" + TranslationManager.translate("changebeans.form.getInfo.photoLink",
+                "Found a product photo link.")
+        if (typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled)
+            AccessibilityManager.announce(root.infoStatus)
+    }
+
+    function searchAfterScan(query, entries) {
+        if (!root.visible || !root.fromScan || !root._scanQuery || query.toLowerCase() !== root._scanQuery)
+            return
+        root._scanQuery = ""
+        if (root._awaitingCreate || root.fBeanBaseId || root.fLink.trim()
+                || query.toLowerCase() !== (root.fRoaster + " " + root.fCoffee).trim().toLowerCase())
+            return
+        const ranked = BeanUiService.rankScanMatches(entries, root.fRoaster, root.fCoffee, root.labelValues)
+        editLinkBar.showScanMatches(ranked.entries)
+        const review = !ranked.best && ranked.entries.length > 0
+        WebDebugLogger.info("BeanBase", "ChangeBeansDialog",
+            "Scan matches=" + ranked.entries.length + " roasterKnown=" + !!root.fRoaster.trim()
+            + " coffeeKnown=" + !!root.fCoffee.trim() + " webRoaster=" + !!root.webRoaster
+            + " webCoffee=" + !!root.webCoffee + " best=" + !!ranked.best
+            + " catalogUrl=" + ranked.hasLink + " openReview=" + review)
+        if (review) editLinkBar.openScanReview()
+        if (!root.fRoaster.trim() || !root.fCoffee.trim() || root.fetchingInfo || root._searchingForPage)
+            return
+        if (ranked.best) {
+            root.scanBest = ranked.best
+            const defaults = ranked.defaults
+            // Keep a printed or previously accepted URL ahead of catalog defaults.
+            if (root._suggestedUrl || root._pendingSuggestion) delete defaults.link
+            root.setCatalogDetails(defaults)
+        }
+        if (ranked.hasLink || root._suggestedUrl || root._pendingSuggestion
+                || root.scanEdits.link !== undefined) return
+        root.maybeFindProductPage()
+    }
+
+    function offerWebPage(url, fields) {
+        _searchIdentity = pageIdentity
+        _suggestedFields = fields || ({})
+        _pendingSuggestion = String(url)
+        const known = BeanUiService.linkState(_pendingSuggestion)
+        if (known !== "unknown")
+            acceptOrDropSuggestion(known)
+        else
+            BeanUiService.probeLinkState(_pendingSuggestion)
+    }
+
+    component DismissPageButton: AccessibleButton {
+        text: TranslationManager.translate("common.button.dismiss", "Dismiss")
+        accessibleName: TranslationManager.translate(
+            "changebeans.form.findPage.dismiss.accessible",
+            "Dismiss the suggested product page")
+        onClicked: {
+            root._suggestedUrl = ""
+            root._suggestedFields = ({})
+            root._searchIdentity = ""
+            root._explicitSearch = false
+        }
+    }
+
+    function useSuggestedPage() {
+        var accepted = root._suggestedUrl
+        const details = root._suggestedFields
+        const explicitSearch = root._explicitSearch
+        root._searchIdentity = ""
+        root._explicitSearch = false
+        root._suggestedFields = ({})
+        root.fLink = accepted
+        if (root.fromScan) root.scanEdits.link = accepted
+        root.fLinkDirty = true
+        root._suggestedUrl = ""
+        if (Object.keys(details).length > 0) {
+            root._fetchUrl = accepted.trim()
+            root._pageFailure = ""
+            root.applyPageDetails(details)
+        } else if (explicitSearch) {
+            root.startPageExtraction(accepted.trim())
+        }
     }
 
     function acceptOrDropSuggestion(state) {
@@ -602,7 +817,117 @@ DecenzaDialog {
         return ""
     }
 
+    property url scanFront
+    property string scanWeight: ""
+    property string scanCodes: ""
+    property string webRoaster: ""
+    property string webCoffee: ""
+    property var labelValues: ({})
+    property var scanEdits: ({})
+    property var scanWebValues: ({})
+    property var scanBest: null
+
+    function discardScanMatch() {
+        _scanQuery = ""
+        if (editLinkBar.reviewingScan) editLinkBar.showScanMatches([])
+        if (!scanBest) return
+        scanBest = null
+        setCatalogDetails({})
+    }
+    property string scanRevision: ""
+    readonly property bool fromScan: scanFront.toString().length > 0
+
+    function clearScan() {
+        BeanUiService.releaseCapture(scanFront)
+        scanFront = ""
+        scanWeight = ""
+        scanCodes = ""
+        webRoaster = ""
+        webCoffee = ""
+        labelValues = ({})
+        scanEdits = ({})
+        scanWebValues = ({})
+        scanBest = null
+        scanRevision = ""
+    }
+
+    BagScanner {
+        id: scanner
+        bagKind: root.bagKind
+        onScanned: (fields, frontPhoto, revision) => root.applyScan(fields, frontPhoto, revision)
+    }
+
+    function applyScan(fields, frontPhoto, revision) {
+        root.openManualEntry(fields.coffee || fields.suggestedCoffee || "")
+        root.webCoffee = fields.suggestedCoffee || ""
+        root.scanRevision = revision
+        root.scanFront = frontPhoto
+        root.webRoaster = fields.suggestedRoaster || ""
+        root.fRoaster = fields.roaster || root.webRoaster
+        root.fRoastDate = fields.roastDate || ""
+        root.scanWeight = fields.weightGrams || ""
+        const outcome = BeanUiService.applyExtraction("", fields, ({}))
+        root.labelValues = outcome.applied
+        const enriched = BeanUiService.applyExtraction(outcome.blob, fields.webFields || {}, outcome.applied)
+        root.scanWebValues = enriched.applied
+        root.fBeanBaseData = enriched.blob
+        root.syncDetailFieldsFromBlob()
+        root.fRoastLevel = outcome.applied.degree || enriched.applied.degree || ""
+        root.detailsExpanded = true
+        if (fields.barcode || fields.upc)
+            root.scanCodes = TranslationManager.translate("scan.codes", "Barcode %1 · AI digits %2")
+                .arg(fields.barcode || "—").arg(fields.upc || "—")
+        // A web identification without a vendor URL already used the scan's search.
+        root._pageSearchDone = root.isTea || !!fields.searched || !!root.webRoaster || !!root.webCoffee
+        root._suggestedUrl = fields.qrUrl || fields.productUrl || ""
+        if (fields.suggestedUrl && !root._suggestedUrl) {
+            root._pageSearchDone = true
+            root.offerWebPage(fields.suggestedUrl, fields.webFields)
+        } else if (root._suggestedUrl) {
+            root._pageSearchDone = true
+            root._searchIdentity = root.pageIdentity
+        }
+        if (!root.isTea && (root.fRoaster.trim() || root.fCoffee.trim())) {
+            const query = (root.fRoaster + " " + root.fCoffee).trim()
+            editLinkBar.prefill(query)
+            editLinkBar.showScanMatches([])
+            if (query.length >= 2) {
+                root._scanQuery = query.toLowerCase()
+                BeanUiService.search(query)
+            }
+        }
+    }
+
+    // Link only after confirmation. Capture the catalog snapshot before
+    // overlaying printed values and any corrections made in the form.
+    function selectCatalogEntry(entry) {
+        // An explicit pick confirms the displayed identity, just like manual
+        // entry. Storage rejects a link whose snapshot names another coffee.
+        fBeanBaseId = String(entry.id || "")
+        if (fromScan) {
+            scanBest = null
+            webRoaster = ""
+            webCoffee = ""
+        }
+        if (entry.roasterName) fRoaster = entry.roasterName
+        if (entry.roastName) fCoffee = entry.roastName
+        setCatalogDetails(entry)
+        fLinkDirty = true
+    }
+
+    function setCatalogDetails(entry) {
+        let data = JSON.stringify(entry)
+        if (fromScan) {
+            const edits = Object.assign({}, scanWebValues, labelValues, scanEdits)
+            fRoastLevel = edits.degree ?? entry.degree ?? ""
+            data = BeanUiService.mergeEditorDetails(data, edits, fRoaster, fCoffee, fRoastLevel)
+        }
+        fBeanBaseData = data
+        syncDetailFieldsFromBlob()
+    }
+
     function resetForm() {
+        clearScan()
         abandonInfoExtraction()
         fRoaster = ""; fCoffee = ""; fRoastDate = ""; fRoastLevel = ""
         fBeanBaseId = ""; fBeanBaseData = ""
@@ -619,6 +944,9 @@ DecenzaDialog {
         _extractedImageUrl = ""
         _extractionCorrections = []
         _suggestedUrl = ""
+        _suggestedFields = ({})
+        _scanQuery = ""
+        _searchIdentity = ""
         _pendingSuggestion = ""
         findPageStatus = ""
         _pageSearchToken = ""
@@ -894,8 +1222,9 @@ DecenzaDialog {
             field.commit()
         errorMessage = ""
         if (fRoaster.trim().length === 0 && fCoffee.trim().length === 0) {
-            errorMessage = TranslationManager.translate(
-                "changebeans.form.identityRequired", "Enter a roaster or coffee name")
+            errorMessage = root.isTea
+                ? TranslationManager.translate("changebeans.form.teaRequired", "Enter a brand or tea name")
+                : TranslationManager.translate("changebeans.form.identityRequired", "Enter a roaster or coffee name")
             return
         }
         // Create mode does this in onBagCreated, once the bag is known new, not reused.
@@ -950,6 +1279,8 @@ DecenzaDialog {
             // Written in every freeze state: the plan matters most while frozen.
             "storageHint": fStorageHint
         }
+        if (fromScan && ValueText.typedNumber(scanWeight) > 0)
+            fields.startWeightG = ValueText.typedNumber(scanWeight)
         // kind is immutable after creation.
         if (formMode !== "edit")
             fields["kind"] = bagKind
@@ -1022,6 +1353,50 @@ DecenzaDialog {
         }
     }
 
+    function continueAfterPhoto(bagId, bag) {
+        if (bag.openedBags?.length && root.context !== "postShot" && root.context !== "historicalShot") {
+            root._awaitingCreate = true
+            finishBagPicker.newBag = bag
+            finishBagPicker.chosen = -1
+            finishBagPicker.open()
+            return
+        }
+        root.selectCreatedBag(bagId, bag)
+    }
+
+    LocalFileTransfer {
+        id: fallbackUpload
+        property var savedBag: null
+        property var savedId
+        property string key: ""
+        onFinished: function(success, result, reason) {
+            if (!success) { complete(false); return }
+            BeanUiService.saveScanFallback(key, result.transferId)
+        }
+        function complete(success) {
+            if (!savedBag) return
+            const bag = savedBag
+            savedBag = null
+            key = ""
+            root._awaitingCreate = false
+            if (!success) {
+                reusedBagToast.parent = root.parent
+                reusedBagToast.show(TranslationManager.translate("scan.photoFailed",
+                    "Bag saved. Could not keep the front photo."))
+            }
+            root.continueAfterPhoto(savedId, bag)
+        }
+    }
+    Connections {
+        target: BeanUiService
+        function onBagImageImported(key) {
+            if (key === fallbackUpload.key) fallbackUpload.complete(true)
+        }
+        function onBagImageImportFailed(key, reason) {
+            if (key === fallbackUpload.key) fallbackUpload.complete(false)
+        }
+    }
+
     Connections {
         target: BagService
         function onBagCreated(bagId, bag) {
@@ -1037,16 +1412,19 @@ DecenzaDialog {
             // on the canonical id when set (extract-then-pick: the card reads the
             // canonical id). A reused bag keeps its own photo.
             const reused = bag.reused === true
+            // Storage may have rejected a near-match and removed its canonical ID.
+            const savedCanonical = String(bag.beanBaseId ?? "")
+            const savedKey = BeanUiService.bagImageKey(bagId, savedCanonical)
             if (!reused && root._extractedImageUrl.length > 0)
                 BeanUiService.replaceBagImageFromUrl(
-                    BeanUiService.bagImageKey(bagId, root.fBeanBaseId),
+                    savedKey,
                     root._extractedImageUrl)
-            else if (!reused && root.fBeanBaseId.length === 0 && root.fLink.trim().length > 0)
+            else if (!reused && savedCanonical.length === 0 && root.fLink.trim().length > 0)
                 BeanUiService.ensureBagImage(
-                    BeanUiService.bagImageKey(bagId, ""), root.fCoffee.trim(), root.fLink.trim())
+                    savedKey, root.fCoffee.trim(), root.fLink.trim())
             else if (!reused && root.fLink.trim().length > 0 && root.fLink.trim() !== root._openedLink)
                 BeanUiService.refreshBagImage(
-                    BeanUiService.bagImageKey(bagId, root.fBeanBaseId), root.fCoffee.trim(), root.fLink.trim())
+                    savedKey, root.fCoffee.trim(), root.fLink.trim())
             if (reused) {
                 const reusedMessage = TranslationManager.translate("changebeans.form.reusedBag",
                     "You already have this roast, so its bag was reopened. Use Edit to change its details.")
@@ -1057,14 +1435,16 @@ DecenzaDialog {
                 reusedBagToast.show(reusedMessage)
                 AccessibilityManager.announce(reusedMessage)
             }
-            if (bag.openedBags?.length && root.context !== "postShot" && root.context !== "historicalShot") {
+            if (!reused && root.fromScan) {
                 root._awaitingCreate = true
-                finishBagPicker.newBag = bag
-                finishBagPicker.chosen = -1
-                finishBagPicker.open()
+                fallbackUpload.savedBag = bag
+                fallbackUpload.savedId = bagId
+                fallbackUpload.key = savedKey
+                if (!fallbackUpload.start([root.scanFront], "bagPhoto", ({})))
+                    fallbackUpload.complete(false)
                 return
             }
-            root.selectCreatedBag(bagId, bag)
+            root.continueAfterPhoto(bagId, bag)
         }
 
         function onOperationCompleted(requestId, operation, bagId, success, result, reason) {
@@ -1127,6 +1507,7 @@ DecenzaDialog {
     // One instance for every result's info button, re-pointed at the tapped row.
     BeanBaseDetailsPopup {
         id: canonicalPreviewPopup
+        isTea: root.isTea
     }
 
     StatusToast { id: reusedBagToast }
@@ -1151,6 +1532,8 @@ DecenzaDialog {
             searchField.field.forceActiveFocus()
         else if (fRoaster.length === 0 && fCoffee.length === 0)
             roasterInput.forceActiveFocus()
+        else if (isTea)
+            teaHarvestField.textField.forceActiveFocus()
         else
             roastDateField.textField.forceActiveFocus()
 
@@ -1162,8 +1545,13 @@ DecenzaDialog {
     }
 
     onClosed: {
+        scanner.close()
+        clearScan()
         BeanUiService.abandonDiagnosticOperation(root._pageSearchOperationId)
         root._pageSearchOperationId = ""
+        root._pageSearchToken = ""
+        root._pendingSuggestion = ""
+        root._scanQuery = ""
         abandonInfoExtraction()
         _awaitingCreate = false
         finishBagPicker.newBag = null
@@ -1189,7 +1577,7 @@ DecenzaDialog {
         implicitHeight: Math.min(mainColumn.implicitHeight,
                                  root.parent ? root.parent.height * 0.9 : mainColumn.implicitHeight)
         textFields: [searchField.field, roasterInput.textField, coffeeInput.textField, roastDateField.textField,
-                     doseInput, yieldInput, yieldRatioInput,
+                     teaHarvestField.textField, scanWeightInput, doseInput, yieldInput, yieldRatioInput,
                      notesInput, frozenDateField.textField, defrostDateField.textField,
                      openedDateField.textField,
                      originField.textField, regionField.textField, farmField.textField,
@@ -1280,6 +1668,53 @@ DecenzaDialog {
                 }
             }
 
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.scaled(20)
+                Layout.rightMargin: Theme.scaled(20)
+                Layout.topMargin: Theme.spacingSmall
+                visible: root.fromScan && root.mode === "form" && scanStatus.text.length > 0
+                Text {
+                    id: scanStatus
+                    Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    font: Theme.captionFont
+                    color: Theme.textColor
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
+                    text: {
+                        if (root._awaitingCreate) return TranslationManager.translate("scan.saving", "Saving bag…")
+                        if (root._scanQuery) return TranslationManager.translate("scan.lookup", "Checking Bean Base…")
+                        if (root._searchingForPage || root._pendingSuggestion)
+                            return TranslationManager.translate("scan.findPage", "Finding product page…")
+                        if (root.fetchingInfo) return root.infoStatus
+                        if (root._suggestedUrl)
+                            return root._suggestedUrl
+                        if (root.scanBest)
+                            return TranslationManager.translate("scan.best", "Best match: %1").arg(root.scanBest.roastName)
+                        return root.findPageStatus
+                    }
+                    onTextChanged: if (root.visible && root.fromScan && text && AccessibilityManager.enabled)
+                        AccessibilityManager.announce(text)
+                }
+                AccessibleButton {
+                    id: scanAction
+                    visible: !root._awaitingCreate && !root._scanQuery && !root._searchingForPage
+                        && !root._pendingSuggestion && !root.fetchingInfo && (!!root._suggestedUrl || !!root.scanBest)
+                    text: root._suggestedUrl ? TranslationManager.translate("changebeans.form.findPage.use", "Use this page")
+                         : TranslationManager.translate("scan.link", "Link")
+                    accessibleName: text + " " + scanStatus.text
+                    onClicked: {
+                        if (root._suggestedUrl) root.useSuggestedPage()
+                        else if (root.scanBest) editLinkBar.entrySelected(root.scanBest)
+                    }
+                }
+                DismissPageButton { visible: scanAction.visible && !!root._suggestedUrl }
+            }
+
             Text {
                 Layout.fillWidth: true
                 Layout.leftMargin: Theme.scaled(20)
@@ -1324,7 +1759,9 @@ DecenzaDialog {
                     SearchField {
                         id: searchField
                         Layout.fillWidth: true
-                        placeholder: TranslationManager.translate("changebeans.search.placeholder", "Search roaster or coffee")
+                        placeholder: root.isTea
+                            ? TranslationManager.translate("changebeans.teaPlaceholder", "Search brand or tea")
+                            : TranslationManager.translate("changebeans.search.placeholder", "Search roaster or coffee")
                         accessibleName: TranslationManager.translate("changebeans.search.accessible", "Search beans")
                         // The Bean Base lane debounces its own requests (BeanBaseClient::search).
                         onQueryChanged: function(query) { BeanSearchService.query = query }
@@ -1423,7 +1860,9 @@ DecenzaDialog {
                                 implicitWidth: Theme.scaled(36)
                                 implicitHeight: Theme.scaled(36)
                                 icon.source: "qrc:/icons/info.svg"
-                                accessibleName: TranslationManager.translate("changebeans.result.details", "Show all bean details")
+                                accessibleName: root.isTea
+                                    ? TranslationManager.translate("bagcard.accessible.teaDetails", "Show all tea details")
+                                    : TranslationManager.translate("changebeans.result.details", "Show all bean details")
                                 onClicked: {
                                     canonicalPreviewPopup.beanBaseJson =
                                         (resultRow.rowData && resultRow.rowData.beanBaseData) || ""
@@ -1500,45 +1939,30 @@ DecenzaDialog {
                         width: resultsList.width
                         height: Theme.scaled(60)
 
-                        Rectangle {
-                            id: manualRow
+                        RowLayout {
                             anchors.fill: parent
                             anchors.topMargin: Theme.scaled(4)
                             anchors.bottomMargin: Theme.scaled(4)
-                            radius: Theme.scaled(8)
-                            color: "transparent"
-                            border.width: 1
-                            border.color: Theme.textSecondaryColor
-                            Accessible.ignored: true
+                            spacing: Theme.scaled(8)
+                            uniformCellSizes: true
 
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: Theme.scaled(12)
-                                spacing: Theme.scaled(8)
-
-                                ColoredIcon {
-                                    source: "qrc:/icons/plus.svg"
-                                    iconWidth: Theme.scaled(16)
-                                    iconHeight: Theme.scaled(16)
-                                    iconColor: Theme.textColor
-                                    Accessible.ignored: true
-                                }
-
-                                Tr {
-                                    Layout.fillWidth: true
-                                    key: "changebeans.enterManually"
-                                    fallback: "Enter manually"
-                                    font: Theme.bodyFont
-                                    color: Theme.textColor
-                                    Accessible.ignored: true
-                                }
+                            AccessibleButton {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                visible: root.context === "inventory"
+                                text: TranslationManager.translate("scan.bag", "Scan bag")
+                                accessibleName: text
+                                onClicked: { Keyboard.commit(); scanner.open() }
                             }
-
-                            AccessibleMouseArea {
-                                anchors.fill: parent
-                                accessibleName: TranslationManager.translate("changebeans.accessible.enterManually", "Enter bean details manually")
-                                accessibleItem: manualRow
-                                onAccessibleClicked: {
+                            AccessibleButton {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                icon.source: "qrc:/icons/plus.svg"
+                                text: TranslationManager.translate("changebeans.enterManually", "Enter manually")
+                                accessibleName: root.isTea
+                                    ? TranslationManager.translate("changebeans.manualTea", "Enter tea details manually")
+                                    : TranslationManager.translate("changebeans.accessible.enterManually", "Enter bean details manually")
+                                onClicked: {
                                     Keyboard.commit()
                                     root.openManualEntry(searchField.field.text)
                                 }
@@ -1577,6 +2001,18 @@ DecenzaDialog {
 
                     Item { Layout.preferredHeight: Theme.scaled(6) }
 
+                    // First-time tea entry opens directly on the blank form.
+                    AccessibleButton {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: Theme.scaled(20)
+                        Layout.rightMargin: Theme.scaled(20)
+                        visible: root.isTea && root.context === "inventory" && root.formMode === "create"
+                            && !root.fromScan && !root.fCoffee && !root.fRoaster && !root.browserUnloadDirty
+                        text: TranslationManager.translate("scan.bag", "Scan bag")
+                        accessibleName: text
+                        onClicked: { Keyboard.commit(); scanner.open() }
+                    }
+
                     // --- Bean Base link (edit mode: saving propagates it to every
                     // shot pulled with this bag). Shown in create mode too, so a
                     // history pick is linkable without a save first.
@@ -1599,13 +2035,9 @@ DecenzaDialog {
                                 return name
                             }
 
+                            onQueryEdited: if (root.fromScan) root.discardScanMatch()
                             onEntrySelected: function(entry) {
-                                root.fBeanBaseId = String(entry.id || "")
-                                root.fBeanBaseData = JSON.stringify(entry)
-                                root.syncDetailFieldsFromBlob()
-                                if (entry.roasterName) root.fRoaster = entry.roasterName
-                                if (entry.roastName) root.fCoffee = entry.roastName
-                                root.fLinkDirty = true
+                                root.selectCatalogEntry(entry)
                                 // Merged in onCanonicalDetails.
                                 BeanUiService.fetchCanonicalDetails(entry)
                                 BeanUiService.ensureBagImage(
@@ -1613,11 +2045,11 @@ DecenzaDialog {
                             }
                             onUnlinkRequested: {
                                 root.fBeanBaseId = ""
-                                root.fBeanBaseData = ""
-                                // Unsaved detail edits clear with the blob too;
-                                // unlink keeps only the identity fields (bean-base-
-                                // search).
-                                root.syncDetailFieldsFromBlob()
+                                if (root.fromScan) root.setCatalogDetails({})
+                                else {
+                                    root.fBeanBaseData = ""
+                                    root.syncDetailFieldsFromBlob()
+                                }
                                 root.fLinkDirty = true
                             }
                         }
@@ -1654,9 +2086,10 @@ DecenzaDialog {
                                 return
                             }
                             root.fetchingInfo = false
-                            root.infoStatus = TranslationManager.translate(
-                                "changebeans.form.getInfo.pageFailed", "Couldn't read the page: %1")
-                                .arg(root.infoErrorText(error))
+                            root.infoStatus = (error === "archiveUnavailable" || error === "archiveEmpty")
+                                ? root.infoErrorText(error)
+                                : TranslationManager.translate("changebeans.form.getInfo.pageFailed",
+                                      "Couldn't read the page: %1").arg(root.infoErrorText(error))
                             if (typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled)
                                 AccessibilityManager.announce(root.infoStatus)
                         }
@@ -1664,20 +2097,17 @@ DecenzaDialog {
 
                     Connections {
                         target: BeanUiService
-                        function onProductPageFound(requestToken, url) {
+                        function onSearchResults(query, entries) {
+                            root.searchAfterScan(query, entries)
+                        }
+                        function onSearchFailed(query, status) {
+                            if (status !== "superseded") root.searchAfterScan(query, [])
+                            else if (root._scanQuery === query.toLowerCase()) root._scanQuery = ""
+                        }
+                        function onProductPageFound(requestToken, url, fields) {
                             if (requestToken !== root._pageSearchToken) return
                             root._searchingForPage = false
-                            // Probe before offering: a model can return a
-                            // plausible page that is already gone.
-                            root._pendingSuggestion = String(url)
-                            var known = BeanUiService.linkState(root._pendingSuggestion)
-                            if (known !== "unknown") {
-                                root.acceptOrDropSuggestion(known)
-                                return
-                            }
-                            // Every probe answers ("unknown" with no verdict),
-                            // so this cannot wait forever.
-                            BeanUiService.probeLinkState(root._pendingSuggestion)
+                            root.offerWebPage(url, fields)
                         }
                         function onProductPageSearchFailed(requestToken, error) {
                             if (requestToken !== root._pageSearchToken) return
@@ -1713,95 +2143,7 @@ DecenzaDialog {
                                     || requestToken !== root._fetchUrl) return
                             root._extractionRequestId = ""
                             root.fetchingInfo = false
-                            var current = {
-                                "origin": root.fOrigin, "region": root.fRegion,
-                                "farm": root.fFarm, "producer": root.fProducer,
-                                "variety": root.fVariety, "elevation": root.fElevation,
-                                "process": root.fProcess, "harvest": root.fHarvest,
-                                "tastingNotes": root.fTastingNotes, "degree": root.fRoastLevel,
-                                "teaType": root.fTeaType, "garden": root.fGarden,
-                                "cultivar": root.fCultivar, "flush": root.fFlush,
-                                "brewTempC": root.fBrewTempC,
-                                "leafGramsPer100Ml": root.fLeafRatio,
-                                "steepTime": root.fSteepTime
-                            }
-                            var outcome = BeanUiService.applyExtraction(
-                                root.fBeanBaseData, fields, current)
-                            var written = outcome.applied || ({})
-                            var setters = {
-                                "origin": function(v) { root.fOrigin = v },
-                                "region": function(v) { root.fRegion = v },
-                                "farm": function(v) { root.fFarm = v },
-                                "producer": function(v) { root.fProducer = v },
-                                "variety": function(v) { root.fVariety = v },
-                                "elevation": function(v) { root.fElevation = v },
-                                "process": function(v) { root.fProcess = v },
-                                "harvest": function(v) { root.fHarvest = v },
-                                "tastingNotes": function(v) { root.fTastingNotes = v },
-                                "degree": function(v) { root.fRoastLevel = v },
-                                "teaType": function(v) { root.fTeaType = v },
-                                "garden": function(v) { root.fGarden = v },
-                                "cultivar": function(v) { root.fCultivar = v },
-                                "flush": function(v) { root.fFlush = v },
-                                "brewTempC": function(v) { root.fBrewTempC = v },
-                                "leafGramsPer100Ml": function(v) { root.fLeafRatio = v },
-                                "steepTime": function(v) { root.fSteepTime = v }
-                            }
-                            var applied = 0
-                            for (let key in written) {
-                                if (setters[key]) {
-                                    setters[key](String(written[key]))
-                                    applied++
-                                }
-                            }
-                            root._extractionCorrections = outcome.corrections || []
-                            // The model's image URL (SPA pages have no og:image).
-                            // Create mode stashes it until the row id exists.
-                            // replaceBagImageFromUrl, not cacheBagImageFromUrl: a
-                            // cached photo of the OLD page must not win.
-                            let imgKey = BeanUiService.bagImageKey(root.savedBagId, root.fBeanBaseId)
-                            if (fields["imageUrl"]) {
-                                if (imgKey.length > 0)
-                                    BeanUiService.replaceBagImageFromUrl(imgKey, String(fields["imageUrl"]))
-                                else
-                                    root._extractedImageUrl = String(fields["imageUrl"])
-                            } else if (imgKey.length > 0 && root._pageFailure !== "blocked") {
-                                // Retries a photo an earlier attempt missed; a
-                                // failed refresh keeps the current photo.
-                                BeanUiService.refreshBagImage(imgKey, root.fCoffee.trim(), root._fetchUrl)
-                            }
-                            root.detailsExpanded = true
-                            // Name each correction's field, old and new value: a
-                            // count alone hides that something shown has changed.
-                            var corrected = root._extractionCorrections.length
-                            if (corrected > 0) {
-                                let names = []
-                                for (let c = 0; c < root._extractionCorrections.length; ++c) {
-                                    let corr = root._extractionCorrections[c]
-                                    names.push(root.detailFieldLabel(corr.field)
-                                               + " " + corr.from + " \u2192 " + corr.to)
-                                }
-                                let justFilled = applied - corrected
-                                root.infoStatus = justFilled > 0
-                                    ? TranslationManager.translate(
-                                        "changebeans.form.getInfo.corrected",
-                                        "%1 field(s) filled, %2 corrected from the page: %3")
-                                        .arg(justFilled).arg(corrected).arg(names.join(", "))
-                                    : TranslationManager.translate(
-                                        "changebeans.form.getInfo.correctedOnly",
-                                        "%1 field(s) corrected from the page: %2")
-                                        .arg(corrected).arg(names.join(", "))
-                            } else {
-                                root.infoStatus = applied > 0
-                                    ? TranslationManager.translate("changebeans.form.getInfo.applied",
-                                          "%1 field(s) filled from the page").arg(applied)
-                                    : root.blockedEverywhere("") && Object.keys(fields).length === 0
-                                    ? root.blockedEverywhereText
-                                    : TranslationManager.translate("changebeans.form.getInfo.nothing",
-                                          "Nothing new found on the page")
-                            }
-                            if (typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled)
-                                AccessibilityManager.announce(root.infoStatus)
+                            root.applyPageDetails(fields)
                         }
                         function onBagDetailsExtractionFailed(requestId, requestToken, error) {
                             if (!root.fetchingInfo || requestId !== root._extractionRequestId
@@ -1829,13 +2171,45 @@ DecenzaDialog {
                                 let blob = JSON.parse(root.fBeanBaseData)
                                 for (let key in attrs)
                                     blob[key] = attrs[key]
-                                root.fBeanBaseData = JSON.stringify(blob)
-                                root.syncDetailFieldsFromBlob()
+                                root.setCatalogDetails(blob)
                             } catch (e) {
                                 // Without the log this is indistinguishable from
                                 // an empty API result.
                                 WebDebugLogger.warn("BeanBase", "ChangeBeansDialog", ["dropping enrichment, corrupt staged blob:", e].map(String).join(" "))
                             }
+                        }
+                    }
+
+                    Text {
+                        visible: root.fromScan && text.length > 0
+                        Layout.fillWidth: true
+                        Layout.leftMargin: Theme.scaled(20)
+                        textFormat: Text.PlainText
+                        text: [root.webRoaster && root.webRoaster === root.fRoaster
+                                  ? (root.isTea ? TranslationManager.translate("scan.checkBrand", "Check the suggested tea brand.")
+                                      : TranslationManager.translate("scan.checkRoaster", "Check the roaster suggested by web search."))
+                                  : "", root.webCoffee && root.webCoffee === root.fCoffee
+                                  ? (root.isTea ? TranslationManager.translate("scan.checkTea", "Check the suggested tea name.")
+                                      : TranslationManager.translate("scan.checkCoffee", "Check the coffee name suggested by web search."))
+                                  : "", Object.keys(root.scanWebValues).length && !root.webRoaster && !root.webCoffee
+                                  ? TranslationManager.translate("scan.checkDetails", "Check the details suggested by web search.")
+                                  : "", root.scanCodes].filter(Boolean).join("\n")
+                        color: Theme.textSecondaryColor
+                        font: Theme.bodyFont
+                        wrapMode: Text.Wrap
+                    }
+                    FieldRow {
+                        visible: root.fromScan
+                        labelKey: "scan.weight"
+                        labelFallback: "Weight (g)"
+                        StyledTextField {
+                            Layout.fillWidth: true
+                            id: scanWeightInput
+                            text: root.scanWeight
+                            placeholder: TranslationManager.translate("changebeans.form.grams", "g")
+                            accessibleName: TranslationManager.translate("scan.grams", "Bag weight in grams")
+                            inputMethodHints: Qt.ImhFormattedNumbersOnly
+                            onTextEdited: root.scanWeight = text
                         }
                     }
 
@@ -1853,6 +2227,7 @@ DecenzaDialog {
                                 ? TranslationManager.translate("changebeans.form.brand.accessible", "Brand")
                                 : TranslationManager.translate("changebeans.form.roaster.accessible", "Roaster")
                             onTextEdited: function(t) {
+                                if (root.fromScan) root.discardScanMatch()
                                 root.fRoaster = t
                                 root.requestFormCanonical(t)
                             }
@@ -1876,6 +2251,7 @@ DecenzaDialog {
                                 ? TranslationManager.translate("changebeans.form.tea.accessible", "Tea name")
                                 : TranslationManager.translate("changebeans.form.coffee.accessible", "Coffee name")
                             onTextEdited: function(t) {
+                                if (root.fromScan) root.discardScanMatch()
                                 root.fCoffee = t
                                 root.requestFormCanonical(root.fRoaster.length > 0 ? root.fRoaster + " " + t : t)
                             }
@@ -1884,9 +2260,20 @@ DecenzaDialog {
                         }
                     }
 
-                    // --- Roast date: blank in create modes ---
+                    DetailField {
+                        id: teaHarvestField
+                        visible: root.isTea
+                        labelKey: "beanbase.details.harvest"; labelFallback: "Harvest"
+                        accessibleText: TranslationManager.translate("changebeans.details.flush.accessible", "Harvest or flush")
+                        value: root.fFlush
+                        detailKey: "flush"
+                        onEdited: function(t) { root.fFlush = t }
+                    }
+
+                    // Keep a previously recorded roast date editable.
                     BeanDateField {
                         id: roastDateField
+                        visible: !root.isTea || (root.formMode === "edit" && !!root._openedFields.roastDate)
                         labelKey: "changebeans.form.roastDate"
                         labelFallback: "Roasted"
                         value: root.fRoastDate
@@ -1915,7 +2302,10 @@ DecenzaDialog {
                             currentIndex: Math.max(0, model.indexOf(root.fRoastLevel))
                             displayText: root.fRoastLevel.length > 0 && currentIndex <= 0
                                 ? root.fRoastLevel : currentText
-                            onActivated: root.fRoastLevel = currentIndex > 0 ? currentText : ""
+                            onActivated: {
+                                root.fRoastLevel = currentIndex > 0 ? currentText : ""
+                                if (root.fromScan) root.scanEdits.degree = root.fRoastLevel
+                            }
                         }
                     }
 
@@ -1982,8 +2372,8 @@ DecenzaDialog {
 
                             Tr {
                                 id: trBeanDetails
-                                key: "changebeans.form.beanDetails"
-                                fallback: "Bean details"
+                                key: root.isTea ? "changebeans.form.teaDetails" : "changebeans.form.beanDetails"
+                                fallback: root.isTea ? "Tea details" : "Bean details"
                                 font: Theme.bodyFont
                                 color: Theme.textColor
                                 Accessible.ignored: true
@@ -2025,26 +2415,14 @@ DecenzaDialog {
                         Layout.fillWidth: true
                         spacing: Theme.scaled(10)
 
-                        component DetailField: FieldRow {
-                            id: detailRow
-                            property string accessibleText: ""
-                            property string value: ""
-                            property alias textField: detailInput
-                            signal edited(string text)
-                            StyledTextField {
-                                id: detailInput
-                                Layout.fillWidth: true
-                                text: detailRow.value
-                                accessibleName: detailRow.accessibleText
-                                onTextEdited: detailRow.edited(text)
-                            }
-                        }
-
                         DetailField {
                             id: urlField
                             labelKey: "changebeans.form.url"; labelFallback: "URL"
-                            accessibleText: TranslationManager.translate("changebeans.form.url.accessible", "Roaster product page URL")
+                            accessibleText: root.isTea
+                                ? TranslationManager.translate("changebeans.teaUrl", "Tea product page URL")
+                                : TranslationManager.translate("changebeans.form.url.accessible", "Roaster product page URL")
                             value: root.fLink
+                            detailKey: "link"
                             onEdited: function(t) { root.fLink = t }
                         }
 
@@ -2054,9 +2432,9 @@ DecenzaDialog {
                             Layout.rightMargin: Theme.scaled(20)
                             Layout.fillWidth: true
                             spacing: Theme.scaled(4)
-                            visible: root._searchingForPage || root._suggestedUrl.length > 0
+                            visible: !root.fromScan && (root._searchingForPage || root._suggestedUrl.length > 0
                                       || root._pendingSuggestion.length > 0
-                                      || root.findPageStatus.length > 0
+                                      || root.findPageStatus.length > 0)
 
                             Text {
                                 Layout.fillWidth: true
@@ -2120,27 +2498,9 @@ DecenzaDialog {
                                     accessibleName: TranslationManager.translate(
                                         "changebeans.form.findPage.use.accessible",
                                         "Use the product page the AI found for this bag")
-                                    onClicked: {
-                                        var accepted = root._suggestedUrl
-                                        root.fLink = accepted
-                                        root.fLinkDirty = true
-                                        root._suggestedUrl = ""
-                                        if (root._explicitSearch) {
-                                            root._explicitSearch = false
-                                            root.startPageExtraction(accepted.trim())
-                                        }
-                                    }
+                                    onClicked: root.useSuggestedPage()
                                 }
-                                AccessibleButton {
-                                    text: TranslationManager.translate("common.button.dismiss", "Dismiss")
-                                    accessibleName: TranslationManager.translate(
-                                        "changebeans.form.findPage.dismiss.accessible",
-                                        "Dismiss the suggested product page")
-                                    onClicked: {
-                                        root._suggestedUrl = ""
-                                        root._explicitSearch = false
-                                    }
-                                }
+                                DismissPageButton {}
 
                                 Item { Layout.fillWidth: true }
                             }
@@ -2215,15 +2575,20 @@ DecenzaDialog {
                             }
 
                             AccessibleButton {
-                                visible: infoRow.canGetInfo
+                                visible: infoRow.canGetInfo && !root._suggestedUrl
                                 enabled: !root.fetchingInfo && !root._searchingForPage
+                                         && !root._pendingSuggestion && !root._suggestedUrl
                                 // Without a URL it finds the page first; the label
                                 // says so, or the press reads as a no-op meanwhile.
                                 text: root.linkIsUsable
                                     ? TranslationManager.translate("changebeans.form.getInfo", "Get info from page")
                                     : TranslationManager.translate("changebeans.form.getInfo.findFirst",
                                         "Find page & get info")
-                                accessibleName: root.linkIsUsable
+                                accessibleName: root.isTea
+                                    ? (root.linkIsUsable
+                                        ? TranslationManager.translate("changebeans.form.getTeaInfo", "Fill empty tea details from the product page using AI")
+                                        : TranslationManager.translate("changebeans.form.findTeaInfo", "Use AI to find the product page and fill empty tea details"))
+                                    : root.linkIsUsable
                                     ? TranslationManager.translate("changebeans.form.getInfo.accessible",
                                         "Fetch the product page and fill empty bean detail fields using AI")
                                     : TranslationManager.translate("changebeans.form.getInfo.findFirst.accessible",
@@ -2251,6 +2616,7 @@ DecenzaDialog {
                                 Layout.fillWidth: true
                                 visible: root.infoStatus.length > 0
                                 text: root.infoStatus
+                                textFormat: Text.PlainText
                                 font: Theme.captionFont
                                 color: Theme.textSecondaryColor
                                 wrapMode: Text.Wrap
@@ -2264,6 +2630,7 @@ DecenzaDialog {
                             labelKey: "beanbase.details.origin"; labelFallback: "Origin"
                             accessibleText: TranslationManager.translate("beanbase.details.origin", "Origin")
                             value: root.fOrigin
+                            detailKey: "origin"
                             onEdited: function(t) { root.fOrigin = t }
                         }
                         DetailField {
@@ -2271,6 +2638,7 @@ DecenzaDialog {
                             labelKey: "beanbase.details.region"; labelFallback: "Region"
                             accessibleText: TranslationManager.translate("beanbase.details.region", "Region")
                             value: root.fRegion
+                            detailKey: "region"
                             onEdited: function(t) { root.fRegion = t }
                         }
                         // Tea details (add-recipe-wizard-tea). The brewing values
@@ -2280,6 +2648,7 @@ DecenzaDialog {
                             labelKey: "changebeans.details.teaType"; labelFallback: "Type"
                             accessibleText: TranslationManager.translate("changebeans.details.teaType.accessible", "Tea type, e.g. black, green, oolong")
                             value: root.fTeaType
+                            detailKey: "teaType"
                             onEdited: function(t) { root.fTeaType = t }
                         }
                         DetailField {
@@ -2287,6 +2656,7 @@ DecenzaDialog {
                             labelKey: "changebeans.details.garden"; labelFallback: "Garden"
                             accessibleText: TranslationManager.translate("changebeans.details.garden.accessible", "Estate or garden")
                             value: root.fGarden
+                            detailKey: "garden"
                             onEdited: function(t) { root.fGarden = t }
                         }
                         DetailField {
@@ -2294,20 +2664,15 @@ DecenzaDialog {
                             labelKey: "changebeans.details.cultivar"; labelFallback: "Cultivar"
                             accessibleText: TranslationManager.translate("changebeans.details.cultivar.accessible", "Cultivar")
                             value: root.fCultivar
+                            detailKey: "cultivar"
                             onEdited: function(t) { root.fCultivar = t }
-                        }
-                        DetailField {
-                            visible: root.isTea
-                            labelKey: "changebeans.details.flush"; labelFallback: "Flush"
-                            accessibleText: TranslationManager.translate("changebeans.details.flush.accessible", "Harvest or flush")
-                            value: root.fFlush
-                            onEdited: function(t) { root.fFlush = t }
                         }
                         DetailField {
                             visible: root.isTea
                             labelKey: "changebeans.details.brewTemp"; labelFallback: "Brew temp (°C)"
                             accessibleText: TranslationManager.translate("changebeans.details.brewTemp.accessible", "Vendor brew temperature in Celsius")
                             value: root.fBrewTempC
+                            detailKey: "brewTempC"
                             onEdited: function(t) { root.fBrewTempC = t }
                         }
                         DetailField {
@@ -2315,6 +2680,7 @@ DecenzaDialog {
                             labelKey: "changebeans.details.leafRatio"; labelFallback: "Leaf (g/100ml)"
                             accessibleText: TranslationManager.translate("changebeans.details.leafRatio.accessible", "Leaf grams per 100 milliliters of water")
                             value: root.fLeafRatio
+                            detailKey: "leafGramsPer100Ml"
                             onEdited: function(t) { root.fLeafRatio = t }
                         }
                         DetailField {
@@ -2322,6 +2688,7 @@ DecenzaDialog {
                             labelKey: "changebeans.details.steepTime"; labelFallback: "Steep time"
                             accessibleText: TranslationManager.translate("changebeans.details.steepTime.accessible", "Steep time, e.g. 3 to 5 minutes")
                             value: root.fSteepTime
+                            detailKey: "steepTime"
                             onEdited: function(t) { root.fSteepTime = t }
                         }
 
@@ -2331,6 +2698,7 @@ DecenzaDialog {
                             labelKey: "beanbase.details.farm"; labelFallback: "Farm"
                             accessibleText: TranslationManager.translate("beanbase.details.farm", "Farm")
                             value: root.fFarm
+                            detailKey: "farm"
                             onEdited: function(t) { root.fFarm = t }
                         }
                         DetailField {
@@ -2339,6 +2707,7 @@ DecenzaDialog {
                             labelKey: "beanbase.details.producer"; labelFallback: "Producer"
                             accessibleText: TranslationManager.translate("beanbase.details.producer", "Producer")
                             value: root.fProducer
+                            detailKey: "producer"
                             onEdited: function(t) { root.fProducer = t }
                         }
                         DetailField {
@@ -2347,6 +2716,7 @@ DecenzaDialog {
                             labelKey: "beanbase.details.variety"; labelFallback: "Variety"
                             accessibleText: TranslationManager.translate("beanbase.details.variety", "Variety")
                             value: root.fVariety
+                            detailKey: "variety"
                             onEdited: function(t) { root.fVariety = t }
                         }
                         DetailField {
@@ -2354,6 +2724,7 @@ DecenzaDialog {
                             labelKey: "beanbase.details.elevation"; labelFallback: "Elevation"
                             accessibleText: TranslationManager.translate("beanbase.details.elevation", "Elevation")
                             value: root.fElevation
+                            detailKey: "elevation"
                             onEdited: function(t) { root.fElevation = t }
                         }
                         DetailField {
@@ -2362,6 +2733,7 @@ DecenzaDialog {
                             labelKey: "beanbase.details.process"; labelFallback: "Process"
                             accessibleText: TranslationManager.translate("beanbase.details.process", "Process")
                             value: root.fProcess
+                            detailKey: "process"
                             onEdited: function(t) { root.fProcess = t }
                         }
                         DetailField {
@@ -2370,6 +2742,7 @@ DecenzaDialog {
                             labelKey: "beanbase.details.harvest"; labelFallback: "Harvest"
                             accessibleText: TranslationManager.translate("beanbase.details.harvest", "Harvest")
                             value: root.fHarvest
+                            detailKey: "harvest"
                             onEdited: function(t) { root.fHarvest = t }
                         }
                         DetailField {
@@ -2377,6 +2750,7 @@ DecenzaDialog {
                             labelKey: "beanbase.details.qualityScore"; labelFallback: "Quality score"
                             accessibleText: TranslationManager.translate("beanbase.details.qualityScore", "Quality score")
                             value: root.fQualityScore
+                            detailKey: "qualityScore"
                             onEdited: function(t) { root.fQualityScore = t }
                         }
                         DetailField {
@@ -2384,6 +2758,7 @@ DecenzaDialog {
                             labelKey: "beanbase.details.placeOfPurchase"; labelFallback: "Purchased at"
                             accessibleText: TranslationManager.translate("beanbase.details.placeOfPurchase", "Purchased at")
                             value: root.fPlaceOfPurchase
+                            detailKey: "placeOfPurchase"
                             onEdited: function(t) { root.fPlaceOfPurchase = t }
                         }
                         DetailField {
@@ -2391,6 +2766,7 @@ DecenzaDialog {
                             labelKey: "beanbase.details.tastingNotes"; labelFallback: "Tasting notes"
                             accessibleText: TranslationManager.translate("beanbase.details.tastingNotes", "Tasting notes")
                             value: root.fTastingNotes
+                            detailKey: "tastingNotes"
                             onEdited: function(t) { root.fTastingNotes = t }
                         }
                         AccessibleButton {
@@ -2587,6 +2963,25 @@ DecenzaDialog {
     }
 
     // Labelled form row: shared-width label + caller-supplied controls
+    component DetailField: FieldRow {
+        id: detailRow
+        property string accessibleText: ""
+        property string value: ""
+        property alias textField: detailInput
+        required property string detailKey
+        signal edited(string text)
+        StyledTextField {
+            id: detailInput
+            Layout.fillWidth: true
+            text: detailRow.value
+            accessibleName: detailRow.accessibleText
+            onTextEdited: {
+                if (root.fromScan) root.scanEdits[detailRow.detailKey] = text
+                detailRow.edited(text)
+            }
+        }
+    }
+
     component FieldRow: RowLayout {
         id: fieldRow
         property string labelKey: ""

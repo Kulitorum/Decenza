@@ -441,6 +441,31 @@ private slots:
         QTest::newRow("delete-source") << true;
     }
 
+    void singleLinkNeedsNoRankingProbe()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("single-link.db"));
+        withRawDb(path, "one_link", [&](QSqlDatabase& db) {
+            createSearchTables(db);
+            CoffeeBag bag;
+            bag.roasterName = QStringLiteral("One roaster");
+            bag.coffeeName = QStringLiteral("Coffee");
+            bag.beanBaseData = QStringLiteral("{\"link\":\"https://one.invalid/product\"}");
+            QVERIFY(CoffeeBagStorage::insertBagStatic(db, bag) > 0);
+        });
+        CoffeeBagStorage storage;
+        storage.initialize(path);
+        NativeBeanSearchServiceSource source(&storage, path);
+        QSignalSpy results(&source, &BeanSearchStateSimpleSource::resultsReady);
+        source.search(QUuid::createUuid().toString(QUuid::WithoutBraces), {}, {}, {});
+        QTRY_VERIFY_WITH_TIMEOUT(!results.isEmpty(), 5000);
+        QCOMPARE(results.first()[1].toList().size(), 1);
+        QVERIFY(!results.first()[2].toBool());
+        QVERIFY(results.first()[3].toBool());
+        QVERIFY(source.m_links->m_linkStateInFlight.isEmpty());
+    }
+
     void partialResultObserverCanCancelBeforeLinkProbes()
     {
         QFETCH(bool, deleteSource);
@@ -450,6 +475,12 @@ private slots:
         const QString url = QStringLiteral("https://unknown.invalid/cancelled");
         withRawDb(path, "bean_search_cancel_probe", [&](QSqlDatabase& db) {
             createSearchTables(db);
+            // Two links in the same tier are needed to trigger ranking probes.
+            CoffeeBag other;
+            other.roasterName = QStringLiteral("Other roaster");
+            other.coffeeName = QStringLiteral("Other coffee");
+            other.beanBaseData = QStringLiteral("{\"link\":\"https://other.invalid/product\"}");
+            QVERIFY(CoffeeBagStorage::insertBagStatic(db, other) > 0);
             CoffeeBag bag;
             bag.roasterName = QStringLiteral("Cancelled roaster");
             bag.coffeeName = QStringLiteral("Coffee");

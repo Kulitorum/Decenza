@@ -93,7 +93,7 @@ set(shared_qml_files
     SharedShotPlanView.qml SharedShotPlanStyle.qml SharedShotPlanFormat.js
     SharedBeanThumbnail.qml RecipeSearch.js DateUtils.js GrindSuggestionText.js ProfileStepText.js DrinkType.qml LiveAnnouncer.qml LiveOperation.qml SharedBackgroundSurface.qml
     KeyboardAwareContainer.qml SuggestionField.qml SelectionDialog.qml CardTapArea.qml BeanThumbnail.qml FavoritesRowAction.qml
-    AddLabel.qml BeanBaseDetailsPopup.qml BeanBaseSearchBar.qml ChangeBeansDialog.qml DatePickerDialog.qml
+    AddLabel.qml BeanBaseDetailsPopup.qml BeanBaseSearchBar.qml BagScanner.qml ChangeBeansDialog.qml DatePickerDialog.qml
     EquipmentInfoDialog.qml EquipmentSummary.qml FavoritesListView.qml GeniusGrindDialog.qml GrindField.qml GrindPickerDialog.qml GrindSuggestionRequest.qml
     GrindRowSource.qml GrindCalibrationSection.qml HideKeyboardButton.qml TapFocus.js KbDerivedFromLabel.qml ProfileCard.qml ProfileDialInDiffBlock.qml
     ProfileFavoritesOrderDialog.qml ProfileGraph.qml ProfileInfoButton.qml ProfileInfoDialog.qml ProfileInfoView.qml ProfileKnowledgeDialog.qml ProfilePicker.qml

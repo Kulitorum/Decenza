@@ -208,6 +208,8 @@ public:
     // Ollama/OpenRouter report "urlFetchUnsupported"). Same signals and JSON as
     // stage 1, plus imageUrl (SPA pages have no og:image). Gate calls on
     // supportsUrlExtraction().
+    void extractBagPhotos(const QString& token, const QList<QByteArray>& jpeg, const QString& kind);
+    QVariantMap bagScanQuote() const;
     Q_INVOKABLE bool supportsUrlExtraction() const;
     Q_INVOKABLE void extractCoffeeBagDetailsFromUrl(const QString& requestToken, const QString& url,
                                                     const QString& kind = QStringLiteral("coffee"),
@@ -216,7 +218,8 @@ public:
     // skipped; values are capped at 500 chars. ok=false when nothing parses OR the object had
     // content but no usable whitelisted values — distinct from an honest empty
     // object ("the page states nothing"). Static + public for tests.
-    static QVariantMap parseBagExtraction(const QString& response, bool* ok = nullptr);
+    static QVariantMap parseBagExtraction(const QString& response, bool* ok = nullptr, const QString& labelKind = {},
+                                          bool* reportedError = nullptr);
 
     // Diagnostic abandonment only; never cancels or reschedules provider work.
     Q_INVOKABLE void abandonDiagnosticOperation(const QString& id);
@@ -225,7 +228,8 @@ public:
     // productPageFound / -Failed. The result is a suggestion the caller must
     // confirm before storing (bag-detail-editing spec).
     Q_INVOKABLE QString findProductPage(const QString& requestToken, const QString& roaster,
-                                     const QString& coffee, const QString& kind, qint64 bagId = 0);
+                                     const QString& coffee, const QString& kind, qint64 bagId = 0,
+                                     const QString& roastDate = {});
     // Whether the SELECTED provider can search the web. Distinct from
     // supportsUrlExtraction(), which fetches a URL already known.
     Q_INVOKABLE bool supportsProductPageSearch() const;
@@ -234,7 +238,7 @@ public:
     Q_INVOKABLE void logProductPageSearchDeclined(const QString& reason) const;
     // The URL out of that reply's JSON, or empty when the model found none or
     // answered with something that is not an https URL. Static + public for tests.
-    static QString parseProductPageUrl(const QString& response);
+    static QString parseProductPageUrl(const QString& response, bool* empty = nullptr);
 
     // SELECTED provider only, never a substitute. Scoped by prompt to
     // productUrl's host + decentespresso.com. The advice is SHOWN, never parsed
@@ -322,7 +326,7 @@ signals:
 
     // findProductPage outcome. `url` is a SUGGESTION, not a link: it is probed
     // and confirmed by the user before anything stores it.
-    void productPageFound(const QString& requestToken, const QString& url);
+    void productPageFound(const QString& requestToken, const QString& url, const QVariantMap& fields);
     void productPageSearchFailed(const QString& requestToken, const QString& error);
     // researchBean outcome. A dedicated pair so recommendationReceived
     // listeners never see it.
@@ -357,7 +361,7 @@ private:
     AIOperationLog::Ptr requestDiagnostic(const QString& operationId, const QString& kind,
                                          bool bag, qint64 shotId = 0);
     void dispatchDiagnostic(const AIOperationLog::Ptr& operation, AIProvider* provider,
-                            const QString& stage);
+                            const QString& stage, const QString& model = {});
     AIOperationLog::Ptr m_logOperation;
     QString logPath() const;
     void logPrompt(const QString& provider, const QString& systemPrompt, const QString& userPrompt);
@@ -427,9 +431,13 @@ private:
     // is not what Continue Chat opens and does not evict another.
     QHash<QString, ConversationEntry> m_openedConversations;
     bool m_isConversationRequest = false;
+    void extractBag(const QString& requestToken, const QString& pageText, const QString& kind,
+                    const QString& operationId, const QList<QByteArray>& jpeg);
+    QString m_labelKind;  // Empty for page extraction.
     bool m_isBagExtractionRequest = false;
     QString m_bagExtractionToken;
     bool m_isProductPageSearch = false;
+    bool m_searchCoffee = false;
     QString m_productPageToken;
     bool m_isBeanResearch = false;
     QString m_beanResearchToken;

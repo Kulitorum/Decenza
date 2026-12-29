@@ -29,6 +29,7 @@ public:
                                      const QString& recipeName, bool selected);
     void cancel(QString requestId) override;
 private:
+    friend class tst_AIManager;
     void publishCapabilities();
     void finish(const QString& id, const QVariantMap& values = {}, const QString& reason = {});
     bool validateArguments(const QString& operation, const QVariantMap& arguments) const;
@@ -50,6 +51,9 @@ private:
     QNetworkAccessManager m_network;
     ServiceRequestIds m_requests;
     QHash<QString, QString> m_operations;
+    QHash<QString, QVariantMap> m_labelCodes;
+    QString m_scanRevision = ServiceOperation::newId();
+    bool m_preparingLabel = false;
     QHash<QString, QString> m_diagnostics;
     QHash<QString, QString> m_extractionPages;
     QHash<QString, QPointer<BeanBaseClient>> m_searches;

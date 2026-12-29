@@ -62,14 +62,24 @@ public:
 
     // One-shot extraction (the recipe wizard's stage-1 bag text). Not advisor
     // analysis, so thinking stays at the model's minimum here.
-    virtual void extract(const QString& systemPrompt, const QString& userPrompt) { analyze(systemPrompt, userPrompt); }
+    virtual void extract(const QString& systemPrompt, const QString& userPrompt, const QString& = {}) { analyze(systemPrompt, userPrompt); }
 
     // `messages` is an array of {role, content} objects.
     virtual void analyzeConversation(const QString& systemPrompt, const QJsonArray& messages) = 0;
 
-    // Stage-2 extraction (add-recipe-wizard-tea): analyze() with the
-    // provider's server-side fetch tool, so the PROVIDER fetches a URL named
-    // in the user prompt when the local fetch got nothing (JS-rendered shops).
+    struct ScanQuote {
+        QString model;
+        QString name;
+        double onePhotoUsd = 0;
+        double twoPhotosUsd = 0;
+        double searchUsd = 0;
+    };
+    ScanQuote scanQuote() const;
+    virtual bool supportsImages() const { return false; }
+    virtual void extractImages(const QString&, const QList<QByteArray>&, const QString&) {
+        emit analysisFailed(QStringLiteral("imagesUnsupported"));
+    }
+    // Stage-2 extraction via the provider’s URL tool for JS-rendered shops.
     virtual bool supportsUrlAnalysis() const { return false; }
 
     // Searching is NOT fetching a URL the prompt names. Anthropic's web_fetch
@@ -80,17 +90,18 @@ public:
     virtual bool supportsWebSearch() const { return false; }
     // Same contract as analyzeUrl (completes via analysisComplete/-Failed);
     // the difference is the tool attached to the request.
-    virtual void searchWeb(const QString& systemPrompt, const QString& userPrompt) {
+    virtual void searchWeb(const QString& systemPrompt, const QString& userPrompt, const QString& = {}) {
         Q_UNUSED(systemPrompt);
         Q_UNUSED(userPrompt);
         emit analysisFailed(QStringLiteral("webSearchUnsupported"));
     }
-    virtual void analyzeUrl(const QString& systemPrompt, const QString& userPrompt) {
+    virtual void analyzeUrl(const QString& systemPrompt, const QString& userPrompt, const QString& = {}) {
         Q_UNUSED(systemPrompt); Q_UNUSED(userPrompt);
         emit analysisFailed(tr_("ai.error.urlNotSupported", "URL analysis not supported by this provider"));
     }
 
     virtual void testConnection() = 0;
+    bool usedWebSearch() const { return m_usedWebSearch; }
 
 signals:
     void analysisComplete(const QString& response);
@@ -179,6 +190,7 @@ protected:
     // not a reservation: billing is on tokens produced.
     static constexpr int MAX_OUTPUT_TOKENS = AIRequestShape::kMaxOutputTokens;
 
+    bool m_usedWebSearch = false;
     QNetworkAccessManager* m_networkManager = nullptr;
 
     // The API's own error text: an object carrying `message`, or a plain
@@ -249,15 +261,18 @@ public:
     QList<ModelOption> availableModels() const override;
     QString modelHint() const override;
 
+    void extract(const QString& systemPrompt, const QString& userPrompt, const QString& = {}) override;
     void analyze(const QString& systemPrompt, const QString& userPrompt) override;
     void analyzeConversation(const QString& systemPrompt, const QJsonArray& messages) override;
     // Web search on the Responses API (chat/completions has no web tool); it
     // opens a URL from the prompt via open_page. Reasoning effort "low", the
     // lowest gpt-6.2-sol accepts and so valid across the catalog.
+    bool supportsImages() const override { return true; }
+    void extractImages(const QString& prompt, const QList<QByteArray>& jpeg, const QString& instruction) override;
     bool supportsUrlAnalysis() const override { return true; }
-    void analyzeUrl(const QString& systemPrompt, const QString& userPrompt) override;
+    void analyzeUrl(const QString& systemPrompt, const QString& userPrompt, const QString& = {}) override;
     bool supportsWebSearch() const override { return true; }
-    void searchWeb(const QString& systemPrompt, const QString& userPrompt) override;
+    void searchWeb(const QString& systemPrompt, const QString& userPrompt, const QString& = {}) override;
     void testConnection() override;
 
 protected:
@@ -266,8 +281,9 @@ protected:
 
 private:
     QNetworkRequest request(const QString& path, int timeoutMs) const;
-    void sendChat(const QJsonArray& messages);
+    void sendChat(const QJsonArray& messages, const QString& scanModel = {});
     void onChatReply(const QJsonObject& root);
+    void sendWebRequest(const QString& systemPrompt, const QJsonValue& input, const QString& model);
     void onResponsesReply(const QJsonObject& root);
 };
 
@@ -285,14 +301,16 @@ public:
     QString modelHint() const override;
 
     void analyze(const QString& systemPrompt, const QString& userPrompt) override;
-    void extract(const QString& systemPrompt, const QString& userPrompt) override;
+    void extract(const QString& systemPrompt, const QString& userPrompt, const QString& = {}) override;
     void analyzeConversation(const QString& systemPrompt, const QJsonArray& messages) override;
     // web_fetch_20250910 server tool. It requires the URL to appear in the
     // message, which the extraction prompt guarantees.
+    bool supportsImages() const override { return true; }
+    void extractImages(const QString& prompt, const QList<QByteArray>& jpeg, const QString& instruction) override;
     bool supportsUrlAnalysis() const override { return true; }
-    void analyzeUrl(const QString& systemPrompt, const QString& userPrompt) override;
+    void analyzeUrl(const QString& systemPrompt, const QString& userPrompt, const QString& = {}) override;
     bool supportsWebSearch() const override { return true; }
-    void searchWeb(const QString& systemPrompt, const QString& userPrompt) override;
+    void searchWeb(const QString& systemPrompt, const QString& userPrompt, const QString& = {}) override;
     void testConnection() override;
 
 protected:
@@ -302,7 +320,7 @@ protected:
 private:
     QNetworkRequest request(int timeoutMs) const;
     QJsonObject requestBody(const QString& systemPrompt, const QJsonArray& messages,
-                            bool advisorThinking) const;
+                            bool advisorThinking, const QString& scanModel = {}) const;
     // betaFeature sets `anthropic-beta` for a body carrying a beta tool
     // (web_fetch); empty for the GA paths.
     void sendRequest(const QJsonObject& requestBody, const QByteArray& betaFeature = {});
@@ -328,14 +346,17 @@ public:
     QList<ModelOption> availableModels() const override;
     QString modelHint() const override;
 
+    void extract(const QString& systemPrompt, const QString& userPrompt, const QString& = {}) override;
     void analyze(const QString& systemPrompt, const QString& userPrompt) override;
     void analyzeConversation(const QString& systemPrompt, const QJsonArray& messages) override;
     // Gemini url_context server tool: the API fetches URLs named in the
     // prompt during generateContent.
+    bool supportsImages() const override { return true; }
+    void extractImages(const QString& prompt, const QList<QByteArray>& jpeg, const QString& instruction) override;
     bool supportsUrlAnalysis() const override { return true; }
-    void analyzeUrl(const QString& systemPrompt, const QString& userPrompt) override;
+    void analyzeUrl(const QString& systemPrompt, const QString& userPrompt, const QString& = {}) override;
     bool supportsWebSearch() const override { return true; }
-    void searchWeb(const QString& systemPrompt, const QString& userPrompt) override;
+    void searchWeb(const QString& systemPrompt, const QString& userPrompt, const QString& = {}) override;
     void testConnection() override;
 
 protected:
@@ -345,7 +366,7 @@ protected:
 private:
     QNetworkRequest request(int timeoutMs) const;
     QJsonObject oneShotBody(const QString& systemPrompt, const QString& userPrompt) const;
-    void sendRequest(QJsonObject requestBody);
+    void sendRequest(QJsonObject requestBody, const QString& scanModel = {});
     void onAnalysisReply(const QJsonObject& root);
 };
 

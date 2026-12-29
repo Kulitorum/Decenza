@@ -5,6 +5,8 @@
 #include <QSet>
 #include <QPointer>
 #include <QUrl>
+#include <QTemporaryDir>
+#include <memory>
 class QRemoteObjectNode;
 
 // Bean editor operations use the same host services in native and Wasm.
@@ -37,7 +39,18 @@ public:
                                            const QString& canonicalId) const;
     Q_INVOKABLE QString communityRecipeName(const QString& coffee, const QString& title) const;
     Q_INVOKABLE bool supportsProductPageSearch() const;
+    Q_PROPERTY(bool canScan READ canScan NOTIFY stateChanged FINAL)
+    Q_PROPERTY(QVariantMap scanQuote READ scanQuote NOTIFY stateChanged FINAL)
+    bool canScan() const;
+    QVariantMap scanQuote() const;
+    Q_INVOKABLE QString newCapturePath();
+    Q_INVOKABLE QUrl captureUrl(const QString& path) const { return QUrl::fromLocalFile(path); }
+    Q_INVOKABLE void releaseCapture(const QUrl& photo);
+    Q_INVOKABLE void saveScanFallback(const QString& key, const QString& transferId);
+    Q_INVOKABLE QString scanBag(const QString& transferId, const QString& kind, const QString& provider, const QString& model, const QString& revision);
     Q_INVOKABLE bool supportsUrlExtraction() const;
+    Q_INVOKABLE QVariantMap rankScanMatches(const QVariantList& entries, const QString& roaster,
+                                            const QString& coffee, const QVariantMap& label) const;
     Q_INVOKABLE void search(const QString& query);
     Q_INVOKABLE void fetchCanonicalDetails(const QVariantMap& entry);
     Q_INVOKABLE QString bagImageKey(qint64 bagId, const QString& canonicalId) const;
@@ -73,7 +86,8 @@ public:
     Q_INVOKABLE QString extractCoffeeBagDetailsFromUrl(const QString& token, const QString& url,
         const QString& kind = QStringLiteral("coffee"), const QString& operationId = {});
     Q_INVOKABLE QString findProductPage(const QString& token, const QString& roaster,
-        const QString& coffee, const QString& kind, qint64 bagId = 0);
+        const QString& coffee, const QString& kind, qint64 bagId = 0,
+        const QString& roastDate = {}, const QString& revision = {});
     Q_INVOKABLE void logProductPageSearchDeclined(const QString& reason);
     Q_INVOKABLE void refreshVisualizerBag(qint64 bagId);
     // Starts host-owned recovery/validation for a stored bag. The service
@@ -99,12 +113,14 @@ signals:
     void pageTextFailed(const QString& url, const QString& reason, const QString& operationId);
     void bagDetailsExtracted(const QString& requestId, const QString& token, const QVariantMap& fields);
     void bagDetailsExtractionFailed(const QString& requestId, const QString& token, const QString& reason);
-    void productPageFound(const QString& token, const QString& url);
+    void productPageFound(const QString& token, const QString& url, const QVariantMap& fields);
     void productPageSearchFailed(const QString& token, const QString& reason);
     void bagImageImported(const QString& key);
     void bagImageImportFailed(const QString& key, const QString& reason);
     void operationFailed(const QString& reason);
 private:
+    std::unique_ptr<QTemporaryDir> m_captures;
+    QSet<QString> m_capturePaths;
     struct Pending { QString operation; QString token; QString parentRequestId; };
     friend struct BeanUiServiceForeign;
     explicit BeanUiService(QRemoteObjectNode* node, QObject* parent);

@@ -33,7 +33,7 @@ class tst_profileimportservicesource final : public QObject
 {
     Q_OBJECT
 private slots:
-    void initTestCase() { QTest::failOnWarning(); }
+    void init() { QTest::failOnWarning(); }
 
     void refreshDoesNotStartAnUnrequestedScan()
     {
@@ -256,6 +256,8 @@ private slots:
         QTest::newRow("native-backup") << QStringLiteral("backupArchive") << QStringLiteral("backup.zip") << true;
         QTest::newRow("legacy-backup") << QStringLiteral("backupArchive") << QStringLiteral("backup.dcbackup") << true;
         QTest::newRow("unsupported-database-backup") << QStringLiteral("backupArchive") << QStringLiteral("backup.db") << false;
+        QTest::newRow("label-photo") << QStringLiteral("bagLabels") << QStringLiteral("Front.JPG") << true;
+        QTest::newRow("invalid-label") << QStringLiteral("bagLabels") << QStringLiteral("Back.txt") << false;
         QTest::newRow("bag-photo") << QStringLiteral("bagPhoto") << QStringLiteral("Bag.JPG") << true;
         QTest::newRow("unsupported-bag-photo") << QStringLiteral("bagPhoto") << QStringLiteral("bag.gif") << false;
         QTest::newRow("widget-image-svg") << QStringLiteral("widgetImage") << QStringLiteral("Logo.SVG") << true;
@@ -291,9 +293,10 @@ private slots:
         begin(QStringLiteral("fractional"), 2.5);
         QVERIFY(!completed.last().at(2).toBool());
         const QVariantMap file{{QStringLiteral("name"), filename}, {QStringLiteral("size"), 2}};
-        begin(QStringLiteral("multiple"), 2, {file, file});
+        const bool labels = kind == QStringLiteral("bagLabels");
+        begin(QStringLiteral("too-many"), 2, labels ? QVariantList{file, file, file} : QVariantList{file, file});
         QVERIFY(!completed.last().at(2).toBool());
-        begin(QStringLiteral("begin"), 2);
+        begin(QStringLiteral("begin"), 2, labels ? QVariantList{file, file} : QVariantList{file});
         QVERIFY(completed.last().at(2).toBool());
         const QString ticket = completed.last().at(3).toMap().value(QStringLiteral("transferId")).toString();
         QVERIFY(!transfer.takeCompletedTransfer(ticket, kind));
@@ -301,6 +304,11 @@ private slots:
             {{QStringLiteral("transferId"), ticket}, {QStringLiteral("fileIndex"), 0},
              {QStringLiteral("offset"), 0}, {QStringLiteral("data"), QByteArrayLiteral("ok")}});
         QVERIFY(completed.last().at(2).toBool());
+        if (labels) {
+            transfer.execute(QStringLiteral("back"), QStringLiteral("appendTransferChunk"),
+                {{"transferId", ticket}, {"fileIndex", 1}, {"offset", 0}, {"data", QByteArrayLiteral("bk")}});
+            QVERIFY(completed.last().at(2).toBool());
+        }
         transfer.execute(QStringLiteral("commit"), QStringLiteral("commitTransfer"),
             {{QStringLiteral("transferId"), ticket}});
         QVERIFY(completed.last().at(2).toBool());
@@ -308,10 +316,15 @@ private slots:
         auto directory = transfer.takeCompletedTransfer(ticket, kind);
         QVERIFY(directory && directory->isValid());
         const QStringList names = QDir(directory->path()).entryList(QDir::Files);
-        QCOMPARE(names.size(), 1);
+        QCOMPARE(names.size(), labels ? 2 : 1);
         QFile uploaded(directory->filePath(names.first()));
         QVERIFY(uploaded.open(QIODevice::ReadOnly));
         QCOMPARE(uploaded.readAll(), QByteArrayLiteral("ok"));
+        if (labels) {
+            QFile back(directory->filePath(names.last()));
+            QVERIFY(back.open(QIODevice::ReadOnly));
+            QCOMPARE(back.readAll(), QByteArrayLiteral("bk"));
+        }
         QVERIFY(!transfer.takeCompletedTransfer(ticket, kind));
     }
 };

@@ -15,6 +15,7 @@
 #include <QImage>
 
 #include "network/beanbaseclient.h"
+#include "core/pagefetchfailure.h"
 #include "helpers/diagnosticcapture.h"
 #include "network/beanbase_blob.h"
 
@@ -610,6 +611,74 @@ private slots:
         QVERIFY(!QFile::exists(cacheDir.path() + "/canon-notimage"));
     }
 
+    // Qt Creator MCP can run a named test but cannot pass an environment
+    // override. Consume a one-shot plan beside this executable, never from
+    // the source tree. See docs/CLAUDE_MD/TESTING.md.
+    void liveProductPageSequence() {
+        QFile file(QCoreApplication::applicationDirPath() + "/decenza-page-test.json");
+        if (!file.exists())
+            QSKIP("No local one-shot page test requested");
+        QVERIFY(!QFileInfo(file).isSymLink());
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto plan = QJsonDocument::fromJson(file.read(8193)).object();
+        QVERIFY(file.atEnd() && file.size() <= 8192);
+        QVERIFY(file.remove());
+        const QUrl url(plan.value("url").toString(), QUrl::StrictMode);
+        QVERIFY(url.isValid() && url.scheme() == "https" && !url.host().isEmpty()
+                && url.userInfo().isEmpty() && !url.hasFragment() && !url.hasQuery());
+        const int count = plan.value("count").toInt(1);
+        QVERIFY(count >= 1 && count <= 10);
+        const auto expected = plan.value("contains").toString();
+        const auto protocol = plan.value("protocol").toString("app");
+        QVERIFY(protocol == "app" || protocol == "negotiate");
+
+        struct TestNetwork : QNetworkAccessManager {
+            bool negotiate = false;
+            QNetworkReply* last = nullptr;
+            QNetworkReply* createRequest(Operation op, const QNetworkRequest& original,
+                                         QIODevice* data) override {
+                auto request = original;
+                if (negotiate)
+                    request.setAttribute(QNetworkRequest::Http2AllowedAttribute, true);
+                last = QNetworkAccessManager::createRequest(op, request, data);
+                return last;
+            }
+        } network;
+        network.negotiate = protocol == "negotiate";
+        QElapsedTimer total;
+        total.start();
+        for (int i = 1; i <= count; ++i) {
+            // Keep the connection pool like the app, with a fresh page cache
+            // each time. Only the storefront GET, no archive, image or AI.
+            BeanBaseClient reader(&network);
+            QElapsedTimer timer;
+            timer.start();
+            reader.productTransfer(url.toString());
+            auto* reply = network.last;
+            QVERIFY(reply);
+            int status = 0;
+            bool http2 = false;
+            QByteArray retry;
+            connect(reply, &QNetworkReply::finished, &reader, [&]() {
+                status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                http2 = reply->attribute(QNetworkRequest::Http2WasUsedAttribute).toBool();
+                retry = reply->rawHeader("Retry-After").left(32);
+            });
+            QSignalSpy done(reply, &QNetworkReply::finished);
+            QVERIFY(done.wait(20000));
+            const auto* page = reader.recentPage(url.toString());
+            const bool matches = page && page->text.contains(expected, Qt::CaseInsensitive);
+            qInfo() << "PageSequence" << url.host() << i << "status" << status
+                    << "http2" << http2 << "elapsedMs" << timer.elapsed()
+                    << "textChars" << (page ? page->text.size() : 0)
+                    << "matched" << matches << "imageLink" << (page && !page->image.isEmpty())
+                    << "retryAfter" << retry;
+            QCOMPARE(status, 200);
+            QVERIFY(retry.isEmpty() && matches && page->text.size() >= 100);
+        }
+        qInfo() << "PageSequence completed" << count << "totalMs" << total.elapsed();
+    }
+
     // LIVE CHECK, skipped unless DECENZA_LIVE_ROASTERS is set: does the app
     // still find a photo and readable text on real roaster product pages?
     // Rows are year-round products, so a failure is not a coffee selling
@@ -854,22 +923,87 @@ private slots:
                                   QString("none"), 4000);
     }
 
-    // A storefront that refuses HEAD is not a dead page.
-    void linkStateRetriesWithGetWhenHeadIsRefused() {
+    void rateLimitedSuggestionSkipsRepeatPageAndPhotoRequests() {
         FakeBeanBaseServer server;
-        // Routes match on the request line, first match wins: HEAD is refused,
-        // the GET that follows is served.
-        server.respondForPathWithStatus("HEAD /no-head", "405 Method Not Allowed", "nope");
-        server.respondForPath("/no-head", "ok");
-
+        server.respondForPathWithStatus("/shop", "429 Too Many Requests", "slow down");
+        server.setExtraHeaders("Retry-After: 60\r\n");
+        server.respondForPath("/wayback/available", "{\"archived_snapshots\":{}}");
         BeanBaseClient client(&m_nam);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        client.m_imageCacheDir = dir.path();
         client.m_archiveBaseUrl = server.baseUrl();
-        QSignalSpy spy(&client, &BeanBaseClient::linkStateResolved);
-        client.probeLinkState(server.baseUrl() + "/no-head");
-        QVERIFY(spy.wait(3000));
-        QCOMPARE(spy.count(), 1);
-        QCOMPARE(spy.first().at(1).toString(), QString("live"));
-        QCOMPARE(server.requestCount(), qsizetype(2));
+        const auto url = server.baseUrl() + "/shop";
+        QSignalSpy link(&client, &BeanBaseClient::linkStateResolved);
+        client.probeLinkState(url, true);
+        QVERIFY(link.wait(3000));
+        QVERIFY(client.rateLimited(url));
+        client.ensureBagImage("bag-123", "", url);
+        QSignalSpy failed(&client, &BeanBaseClient::pageTextFailed);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("terminal outcome=failed reason=pageBlocked_noProviderContinuation"));
+        client.fetchPageText(url);
+        QVERIFY(failed.wait(3000));
+        QCOMPARE(failed.first()[1].toString(), "blocked");
+        QCOMPARE(server.requestCount(), 2);
+        QVERIFY(server.requestLines().last().startsWith("GET /wayback/available"));
+    }
+
+    void concurrentValidationAndPhotoReusePageAndResolvedUrl() {
+        FakeBeanBaseServer server;
+        server.setContentType("text/html");
+        const auto original = server.baseUrl() + "/old";
+        const auto resolved = server.baseUrl() + "/current";
+        server.redirectPath("/old", resolved);
+        server.respondForPath("/current", "<p>" + QByteArray(180, 'x') + "</p>");
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        BeanBaseClient client(&m_nam);
+        client.m_imageCacheDir = dir.path();
+        QSignalSpy link(&client, &BeanBaseClient::bagLinkResolved);
+        QSignalSpy page(&client, &BeanBaseClient::pageTextReady);
+        client.ensureBagImage("bag-7", "", original);
+        client.validateBagLink("first", original);
+        client.fetchPageText(original);
+        QTRY_COMPARE(link.count(), 1);
+        QTRY_COMPARE(page.count(), 1);
+        client.validateBagLink("second", original);
+        QTRY_COMPARE(link.count(), 2);
+        QCOMPARE(link.last()[1].toString(), resolved);
+        QCOMPARE(server.requestCount(), 2); // one GET and its redirect
+    }
+
+    void suggestionSharesOneGetWithDetailsAndImage() {
+        FakeBeanBaseServer server;
+        server.setContentType("text/html");
+        server.respondForPathWithStatus("HEAD /product", "429 Too Many Requests", "slow down");
+        server.respondForPath("/product", "<meta property='og:image' content='" +
+            server.baseUrl().toUtf8() + "/photo.png'><p>" + QByteArray(150, 'x') + "</p>");
+        server.respondForPath("/photo.png", pngBody("coffee"));
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        BeanBaseClient client(&m_nam);
+        client.m_imageCacheDir = dir.path();
+        const auto url = server.baseUrl() + "/product";
+        QList<bool> allowHttp2;
+        connect(&m_nam, &QNetworkAccessManager::finished, &client, [&](QNetworkReply* reply) {
+            allowHttp2.append(reply->request().attribute(QNetworkRequest::Http2AllowedAttribute, true).toBool());
+        });
+        QSignalSpy link(&client, &BeanBaseClient::linkStateResolved);
+        client.probeLinkState(url, true);
+        QVERIFY(link.wait(3000));
+        QCOMPARE(client.linkState(url), "live");
+        QSignalSpy page(&client, &BeanBaseClient::pageTextReady);
+        const auto id = client.fetchPageText(url);
+        QVERIFY(page.wait(3000));
+        QCOMPARE(page.first()[1].toString(), QString(150, 'x'));
+        QCOMPARE(page.first()[2].toString(), id);
+        QSignalSpy photo(&client, &BeanBaseClient::bagImageReady);
+        client.ensureBagImage("bag-123", "", url);
+        QVERIFY(photo.wait(3000));
+        QCOMPARE(server.requestCount(), 2);
+        QVERIFY(server.requestLines()[0].startsWith("GET /product "));
+        QVERIFY(server.requestLines()[1].startsWith("GET /photo.png "));
+        QCOMPARE(allowHttp2, QList<bool>({false, true}));
     }
 
     void linkStateIsCachedForTheSession() {
@@ -974,6 +1108,36 @@ private slots:
             "<script type=\"application/ld+json\">{not json</script>"
             "<script type=\"application/ld+json\">{\"@type\":\"Product\",\"image\":\"file:///etc/passwd\"}</script>"),
             QString());
+    }
+
+    void scanFallbackYieldsToUsableProductPhoto() {
+        QTemporaryDir dir;
+        BeanBaseClient client(&m_nam);
+        client.m_imageCacheDir = dir.path();
+        const auto front = dir.filePath("front.jpg");
+        QImage photo(300, 400, QImage::Format_RGB32);
+        photo.fill(Qt::blue);
+        QVERIFY(photo.save(front));
+        const QString key = "bag-12";
+        const auto product = dir.filePath(key);
+        const auto scan = dir.filePath("kept/scans/bag-12");
+        QSignalSpy ready(&client, &BeanBaseClient::bagImageReady);
+        client.storeBagImageFile(key, front, nullptr, {}, true);
+        QTRY_COMPARE(ready.size(), 1);
+        QCOMPARE(client.bagImagePath(key), scan);
+        client.writeBagImage(key, pngBody("invalid"));
+        QTRY_COMPARE(ready.size(), 2);
+        QCOMPARE(client.bagImagePath(key), scan);
+        QFile file(front);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        client.writeBagImage(key, file.readAll());
+        QTRY_COMPARE(ready.size(), 3);
+        QCOMPARE(client.bagImagePath(key), product);
+        QVERIFY(!QFile::exists(scan));
+        client.storeBagImageFile(key, front, nullptr, {}, true);
+        QTRY_COMPARE(ready.size(), 4);
+        QCOMPARE(client.bagImagePath(key), product);
+        QVERIFY(!QFile::exists(scan));
     }
 
     void storeBagImageFileScalesAndRejectsNonImages() {
@@ -1957,6 +2121,56 @@ private slots:
     // No capture names the PAGE's error. An archive that never answers, after
     // its retries, says to try again later. Every lookup sends the archive's
     // own timeout, which otherwise cuts it off at 5 s.
+    void emptyArchiveDoesNotSendProviderToMissingPage() {
+        ArchiveStub stub;
+        stub.server.respondWith("200 OK", "<html><script>render()</script></html>");
+        BeanBaseClient client(&m_nam);
+        const auto op = AIOperationLog::begin("bagExtraction", true);
+        const QString original = QStringLiteral("https://roaster.example/candy-crush");
+        QSignalSpy failed(&client, &BeanBaseClient::pageTextFailed);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("terminal outcome=failed reason=archiveEmpty"));
+        client.requestPageText(stub.server.baseUrl() + "/web/20230926191225id_/" + original,
+                               original, false, false, op);
+        QVERIFY(failed.wait(5000));
+        QCOMPARE(failed.first()[0].toString(), original);
+        QCOMPARE(failed.first()[1].toString(), "archiveEmpty");
+        QVERIFY(!PageFetchFailure::providerFetchMayRead(failed.first()[1].toString()));
+        QCOMPARE(stub.server.requestCount(), 1);
+    }
+
+    void replayVerdictAndCooldown() {
+        ArchiveStub stub;
+        stub.server.respondWith("200 OK", QByteArray(200, 'a'));
+        BeanBaseClient client(&m_nam);
+        QSignalSpy ready(&client, &BeanBaseClient::pageTextReady);
+        QSignalSpy archived(&client, &BeanBaseClient::bagLinkArchived);
+        QSignalSpy failed(&client, &BeanBaseClient::pageTextFailed);
+        const QString shop = "https://roaster.example/kona";
+        const QString snapshot = stub.server.baseUrl() + "/web/20241203191225/" + shop;
+        const QString raw = BeanBaseClient::archiveRawForm(snapshot);
+        const auto read = [&](bool blocked) {
+            client.requestPageText(raw, shop, false, blocked,
+                                   AIOperationLog::begin("bagExtraction", true), snapshot);
+        };
+        read(true);
+        QVERIFY(ready.wait(5000));
+        client.probeLinkState(shop);
+        QCOMPARE(client.linkState(shop), "unknown");
+        read(false);
+        QVERIFY(ready.wait(5000));
+        client.probeLinkState(shop);
+        QCOMPARE(client.linkState(shop), "archived");
+        client.validateBagLink("bag-1", shop);
+        QCOMPARE(archived.size(), 1);
+        QCOMPARE(archived.first()[1].toString(), snapshot);
+        client.m_retryAfter.insert(raw, new QDeadlineTimer(60000));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("terminal outcome=failed reason=archiveReplayFailed"));
+        read(false);
+        QCOMPARE(failed.size(), 1);
+        QCOMPARE(failed.first()[1].toString(), "archiveUnavailable");
+        QCOMPARE(stub.server.requestCount(), 2);
+    }
+
     void getInfoArchiveMissOrFault_data() {
         QTest::addColumn<QByteArray>("archiveStatus");
         QTest::addColumn<QByteArray>("archiveBody");
@@ -2234,7 +2448,7 @@ private slots:
         // confident "nothing found on the page".
         server.setContentType("application/pdf");
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("terminal outcome=failed reason=notAWebPage"));
-        client.fetchPageText(pageUrl);
+        client.fetchPageText(server.baseUrl() + "/document.pdf");
         QVERIFY(failed.wait(5000));
         QCOMPARE(failed.last().at(1).toString(), QString("notAWebPage"));
         server.setContentType("text/html");

@@ -1,4 +1,6 @@
 #include "beanuiservicesource.h"
+#include "core/baglabel.h"
+#include <QThread>
 #include "network/beanbaseclient.h"
 #include "network/communitysettingsclient.h"
 #include "core/settings_visualizer.h"
@@ -179,11 +181,14 @@ NativeBeanUiServiceSource::NativeBeanUiServiceSource(BeanBaseClient& beans, AIMa
         const auto id=m_diagnostics.key(diagnostic);
         if (!id.isEmpty()) finish(id,{},error);
     }, Qt::QueuedConnection);
-    connect(&ai,&AIManager::configurationChanged,this,&NativeBeanUiServiceSource::publishCapabilities);
+    connect(&ai, &AIManager::configurationChanged, this, [this] {
+        m_scanRevision = ServiceOperation::newId();
+        publishCapabilities();
+    });
     connect(&ai,&AIManager::providerChanged,this,&NativeBeanUiServiceSource::publishCapabilities);
     connect(&ai,&AIManager::bagDetailsExtracted,this,[this](const QString& id,const QVariantMap& fields){finish(id,fields);});
     connect(&ai,&AIManager::bagDetailsExtractionFailed,this,[this](const QString& id,const QString& error){finish(id,{},error);});
-    connect(&ai,&AIManager::productPageFound,this,[this](const QString& id,const QString& url){finish(id,{{"url",url}});});
+    connect(&ai,&AIManager::productPageFound,this,[this](const QString& id,const QString& url,const QVariantMap& fields){finish(id,{{"url",url},{"fields",fields}});});
     connect(&ai,&AIManager::productPageSearchFailed,this,[this](const QString& id,const QString& error){finish(id,{},error);});
     connect(&ai, &AIManager::beanResearchReady, this,
         [this](const QString& id, const QString& advice) { finish(id, {{"advice", advice}}); });
@@ -246,10 +251,13 @@ void NativeBeanUiServiceSource::completeCommunitySuggestion(
 }
 
 void NativeBeanUiServiceSource::publishCapabilities() {
+    auto quote = m_ai.bagScanQuote();
+    if (!quote.isEmpty()) quote.insert("revision", m_scanRevision);
     setCapabilities({{"configured",m_ai.isConfigured()},
         {"provider",m_ai.selectedProvider()},
         {"model",m_ai.currentModelName()},
         {"search",m_ai.supportsProductPageSearch()},
+        {"scanQuote",quote},
         {"extractUrl",m_ai.supportsUrlExtraction()},
         {"webSearch", m_ai.currentProviderSupportsWebSearch()},
         {"communityApiAvailable", m_community && m_community->apiAvailable()},
@@ -269,7 +277,9 @@ void NativeBeanUiServiceSource::finish(const QString& id,const QVariantMap& valu
         const auto pageId = m_extractionPages.take(id);
         if (!pageId.isEmpty()) removeDiagnostic(pageId);
     }
-    emit result(id,operation,values,reason);
+    auto fields = values;
+    if (operation == "scan") fields.insert(m_labelCodes.take(id));
+    emit result(id,operation,fields,reason);
 }
 void NativeBeanUiServiceSource::removeDiagnostic(const QString& requestId)
 {
@@ -283,6 +293,7 @@ void NativeBeanUiServiceSource::cancel(QString id) {
         if (auto* search=m_searches.take(requestId).data()) search->deleteLater();
         m_extractionPages.remove(requestId);
         m_operations.remove(requestId);
+        m_labelCodes.remove(requestId);
         m_communityReads.remove(requestId);
         m_profileReads.remove(requestId);
         m_requests.finish(requestId);
@@ -364,7 +375,38 @@ void NativeBeanUiServiceSource::invoke(QString id,QString op,QVariantMap args) {
             ? QString() : QStringLiteral("disconnected"));
         return;
     }
-    if (op=="importImage") {
+    if (op == "scan") {
+        if (!m_takeTransfer) { finish(id, {}, "disconnected"); return; }
+        auto owned = m_takeTransfer(value("transferId"), QStringLiteral("bagLabels"));
+        if (!owned) { finish(id, {}, "unknownTransfer"); return; }
+        if (m_preparingLabel) { finish(id, {}, "busy"); return; }
+        auto label = std::make_shared<BagLabel>();
+        m_preparingLabel = true;
+        auto* worker = QThread::create([upload = std::move(owned), label] {
+            QDir dir(upload->path());
+            QStringList paths;
+            for (const auto& file : dir.entryInfoList(QDir::Files | QDir::NoSymLinks))
+                paths.append(file.absoluteFilePath());
+            *label = BagLabel::read(paths);
+        });
+        connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+        connect(worker, &QThread::finished, this, [this, id, args, label] {
+            m_preparingLabel = false;
+            if (m_operations.value(id) != "scan") return;
+            if (label->photos.isEmpty()) { finish(id, {}, "invalidImage"); return; }
+            if (args.value("revision").toString() != m_scanRevision
+                || args.value("provider").toString() != m_ai.selectedProvider()
+                || args.value("model").toString() != m_ai.bagScanQuote().value("model").toString()) {
+                finish(id, {}, "configurationChanged");
+                return;
+            }
+            m_labelCodes.insert(id, label->codes);
+            m_ai.extractBagPhotos(id, label->photos, args.value("kind").toString());
+        });
+        worker->start();
+        return;
+    }
+    if (op=="importImage" || op=="scanFallback") {
         // The ScreensaverService.importMedia path: the client uploaded the file
         // through ImportService, and this takes the completed transfer.
         if (!m_takeTransfer) { finish(id,{},QStringLiteral("disconnected")); return; }
@@ -377,7 +419,7 @@ void NativeBeanUiServiceSource::invoke(QString id,QString op,QVariantMap args) {
         m_beans.storeBagImageFile(value("key"), files.first().absoluteFilePath(), upload,
             [guard, id](const QString& reason) {
                 if (guard && guard->m_operations.contains(id)) guard->finish(id, {}, reason);
-            });
+            }, op == "scanFallback");
         return;
     }
     if (op=="search") {
@@ -393,7 +435,7 @@ void NativeBeanUiServiceSource::invoke(QString id,QString op,QVariantMap args) {
     else if (op=="lookupImage") m_beans.lookupBagImage(value("key"));
     else if (op=="refreshImage") m_beans.refreshBagImage(value("key"),value("name"),value("url"));
     else if (op=="replaceImage") m_beans.replaceBagImageFromUrl(value("key"),value("url"));
-    else if (op=="probeLink") m_beans.probeLinkState(value("url"));
+    else if (op=="probeLink") m_beans.probeLinkState(value("url"), true);
     else if (op=="page") {
         if (m_diagnostics.size()>=128) { finish(id,{},QStringLiteral("tooManyDiagnostics")); return; }
         const auto diagnostic=m_beans.fetchPageText(value("url"),args.value("bagId").toLongLong());
@@ -417,8 +459,12 @@ void NativeBeanUiServiceSource::invoke(QString id,QString op,QVariantMap args) {
             m_ai.extractCoffeeBagDetailsFromUrl(id,value("url"),value("kind"),diagnostic);return;
         }
         if (op=="findPage") {
+            if (!value("revision").isEmpty() && value("revision") != m_scanRevision) {
+                finish(id, {}, "configurationChanged");
+                return;
+            }
             if (m_diagnostics.size()>=128) { finish(id,{},QStringLiteral("tooManyDiagnostics")); return; }
-            const auto diagnosticId = m_ai.findProductPage(id,value("roaster"),value("coffee"),value("kind"),args.value("bagId").toLongLong());
+            const auto diagnosticId = m_ai.findProductPage(id,value("roaster"),value("coffee"),value("kind"),args.value("bagId").toLongLong(),value("roastDate"));
             if (m_operations.contains(id)) {
                 if (diagnosticId.isEmpty()) { finish(id,{},QStringLiteral("requestFailed")); return; }
                 m_diagnostics.insert(id, diagnosticId);
@@ -435,11 +481,13 @@ bool NativeBeanUiServiceSource::validateArguments(const QString& operation, cons
     static const QHash<QString, QStringList> allowed{
         {"search", {"query"}}, {"canonical", {"entry"}},
         {"ensureImage", {"key", "name", "url"}}, {"refreshImage", {"key", "name", "url"}},
+        {"scanFallback", {"key", "transferId"}},
+        {"scan", {"transferId", "kind", "provider", "model", "revision"}},
         {"lookupImage", {"key"}}, {"importImage", {"key", "transferId"}},
         {"replaceImage", {"key", "url"}}, {"probeLink", {"url"}},
         {"page", {"url", "bagId"}}, {"extract", {"text", "kind", "operationId"}},
         {"extractUrl", {"url", "kind", "operationId"}},
-        {"findPage", {"roaster", "coffee", "kind", "bagId"}},
+        {"findPage", {"roaster", "coffee", "kind", "bagId", "roastDate", "revision"}},
         {"searchDeclined", {"reason"}}, {"refreshVisualizer", {"bagId"}},
         {"inspectBagLinks", {"bagId"}}, {"refreshVisualizerBags", {}},
         {"communitySearch", {"roaster", "coffee", "canonicalId"}},
@@ -473,7 +521,11 @@ bool NativeBeanUiServiceSource::validateArguments(const QString& operation, cons
             && validText(args, "url", 4096) && (args.value("url").toString().isEmpty() || validHttpUrl(args.value("url").toString()));
     if (operation == QLatin1String("lookupImage"))
         return validText(args, "key", 512, false);
-    if (operation == QLatin1String("importImage"))
+    if (operation == "scan")
+        return validKind(args.value("kind").toString()) && validText(args, "transferId", 64, false)
+            && validText(args, "provider", 128, false)
+            && validText(args, "model", 256, false) && validText(args, "revision", 128, false);
+    if (operation == QLatin1String("importImage") || operation == "scanFallback")
         return validText(args, "key", 512, false) && validText(args, "transferId", 64, false);
     if (operation == QLatin1String("replaceImage"))
         return validText(args, "key", 512, false) && validText(args, "url", 4096, false)
@@ -491,7 +543,8 @@ bool NativeBeanUiServiceSource::validateArguments(const QString& operation, cons
         return validText(args, "url", 4096, false) && validHttpUrl(args.value("url").toString())
             && validKind(args.value("kind").toString()) && validText(args, "operationId", 128);
     if (operation == QLatin1String("findPage"))
-        return validText(args, "roaster", 512, false) && validText(args, "coffee", 512, false)
+        return validText(args, "revision", 128) && validText(args, "roastDate", 10)
+            && validText(args, "roaster", 512, false) && validText(args, "coffee", 512, false)
             && validKind(args.value("kind").toString());
     if (operation == QLatin1String("searchDeclined")) return validText(args, "reason", 256);
     if (operation == QLatin1String("refreshVisualizer")) return args.value("bagId").toLongLong() > 0;

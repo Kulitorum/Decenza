@@ -1071,6 +1071,7 @@ target_link_libraries(decenza_beanuicontracttestlib PUBLIC Qt6::RemoteObjects)
 add_decenza_test(tst_aimanager
     tst_aimanager.cpp
     mocks/MockTransport.h
+    ${CMAKE_SOURCE_DIR}/src/core/baglabel.cpp
     ${CMAKE_SOURCE_DIR}/src/remote/beanuiservicesource.cpp
     ${CMAKE_SOURCE_DIR}/src/remote/beanuiservicesource.h
     ${CMAKE_SOURCE_DIR}/src/remote/conversationsessionsource.cpp
@@ -1080,7 +1081,7 @@ add_decenza_test(tst_aimanager
     ${CMAKE_BINARY_DIR}/version_code.cpp
     $<TARGET_OBJECTS:decenza_testairesources>
 )
-target_link_libraries(tst_aimanager PRIVATE decenza_aimanagertestlib decenza_serviceoperationtestlib
+target_link_libraries(tst_aimanager PRIVATE ZXing::ZXing decenza_aimanagertestlib decenza_serviceoperationtestlib
     decenza_filebundletestlib
     decenza_conversationsessioncontracttestlib decenza_beanbaselib
     decenza_communitysettingslib decenza_baglinktestlib decenza_beanuicontracttestlib Qt6::RemoteObjects)
@@ -1096,6 +1097,7 @@ target_include_directories(tst_aimanager PRIVATE ${CMAKE_BINARY_DIR} ${CMAKE_CUR
 # Qt6::Network comes in via add_decenza_test.
 add_decenza_test(tst_aiproviders
     tst_aiproviders.cpp
+    $<TARGET_OBJECTS:decenza_testairesources>
 )
 target_link_libraries(tst_aiproviders PRIVATE decenza_aiproviderlib)
 

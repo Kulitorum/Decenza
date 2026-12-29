@@ -938,18 +938,26 @@ private slots:
         QVERIFY(!select.isEmpty());
         QVERIFY(!handler.isEmpty());
         QJSEngine engine;
-        auto result = engine.evaluate(handler + select + QStringLiteral(R"JS(
+        const auto afterPhoto = sourceFunction(source, QStringLiteral("continueAfterPhoto"));
+        QVERIFY(!afterPhoto.isEmpty());
+        auto result = engine.evaluate(handler + afterPhoto + select + QStringLiteral(R"JS(
             var selections = 0, closed = 0, recipeActions = 0;
-            var root = {selectCreatedBag:selectCreatedBag, _awaitingCreate:true, _extractedImageUrl:"", fBeanBaseId:"",
+            var BeanUiService = {bagImageKey:function(id, canonical) {return canonical || "bag-" + id;}};
+            var fallbackUpload = {start:function(){return true;}};
+            var root = {continueAfterPhoto:continueAfterPhoto, selectCreatedBag:selectCreatedBag, _awaitingCreate:true, _extractedImageUrl:"", fBeanBaseId:"",
                         fLink:"", fFreeze:false, _suggestionsShown:true, context:"postShot",
                         applySelection:function() {++selections;}, close:function(){++closed;}};
             var BagService = {activeBagId:1};
             var newBagSuggestions = {pendingAction:"apply", runPending:function(){++recipeActions;}};
             onBagCreated(42, {coffeeName:"Coffee", openedBags:[{id:1}]});
-            JSON.stringify([selections, closed, recipeActions]);
+            root._awaitingCreate = true;
+            root.fromScan = true;
+            root.fBeanBaseId = "rejected-match";
+            onBagCreated(43, {beanBaseId:""});
+            JSON.stringify([selections, closed, recipeActions, fallbackUpload.key]);
         )JS"));
         QVERIFY2(!result.isError(), qPrintable(result.toString()));
-        QCOMPARE(result.toString(), QStringLiteral("[1,0,0]"));
+        QCOMPARE(result.toString(), QStringLiteral(R"([1,0,0,"bag-43"])"));
     }
 
     void reviewBagWriteCarriesTheUploadLease()
@@ -1315,7 +1323,8 @@ private slots:
         QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
         const QString source = QString::fromUtf8(file.readAll());
         QJSEngine engine;
-        for (const QString& name : {QStringLiteral("prefillAndSearch"), QStringLiteral("onSearchResults"),
+        for (const QString& name : {QStringLiteral("showScanMatches"), QStringLiteral("openScanReview"),
+                                    QStringLiteral("prefillAndSearch"), QStringLiteral("onSearchResults"),
                                     QStringLiteral("onSearchFailed")}) {
             const QString function = sourceFunction(source, name);
             QVERIFY2(!function.isEmpty(), qPrintable(name));
@@ -1328,24 +1337,33 @@ private slots:
             var root = this, linked = false, visible = true, searchState = 'idle';
             var _pendingQuery = '', _openOnResult = false, _accessibilityMode = false;
             var results = [], errorToken = '', searchInput = {activeFocus:false};
+            var reviewingScan = false;
+            var resultsDialog = {opens:0, visible:false, open:function() { ++this.opens; this.visible = true; },
+                                 close:function() { this.visible = false; }};
             var resultsPopup = {opens:0, open:function() {++this.opens;}, close:function() {}};
             var _setInputText = function() {};
             var BeanUiService = {search:function() {}};
             function visibilityChanged() %1
+            showScanMatches([]); openScanReview();
+            showScanMatches([{id:'a'}, {id:'b'}]); openScanReview();
             prefillAndSearch('Original coffee');
             onSearchResults('foreign query', [{id:'foreign'}]);
             visible = false; visibilityChanged();
             onSearchResults('Original coffee', [{id:'cancelled'}]);
             onSearchFailed('Original coffee', 'failed');
+            openScanReview();
             var opensWhileHidden = resultsPopup.opens;
             var stateWhileHidden = searchState;
             visible = true; prefillAndSearch('New coffee');
             onSearchResults('Original coffee', [{id:'superseded'}]);
             onSearchResults('New coffee', [{id:'current'}]);
-            ({hiddenOpens:opensWhileHidden,hiddenState:stateWhileHidden,opens:resultsPopup.opens,
+            ({reviews:resultsDialog.opens,reviewVisible:resultsDialog.visible,
+              hiddenOpens:opensWhileHidden,hiddenState:stateWhileHidden,opens:resultsPopup.opens,
               selected:results[0].id,error:errorToken})
         )JS").arg(hidden));
         QVERIFY2(!result.isError(), qPrintable(result.toString()));
+        QCOMPARE(result.property("reviews").toInt(), 1);
+        QVERIFY(!result.property("reviewVisible").toBool());
         QCOMPARE(result.property(QStringLiteral("hiddenOpens")).toInt(), 0);
         QCOMPARE(result.property(QStringLiteral("hiddenState")).toString(), QStringLiteral("idle"));
         QCOMPARE(result.property(QStringLiteral("opens")).toInt(), 1);

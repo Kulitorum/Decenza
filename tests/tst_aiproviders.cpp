@@ -538,6 +538,78 @@ private slots:
         });
     }
 
+    void bagLabelImagesUseSelectedProvider()
+    {
+        QNetworkAccessManager nam;
+        FakeProviderServer server;
+        OpenAIProvider openai(&nam, "key");
+        AnthropicProvider claude(&nam, "key");
+        GeminiProvider gemini(&nam, "key");
+        gemini.setModel("gemini-helium");
+        QCOMPARE(openai.scanQuote().model, QString("gpt-6-luna"));
+        QCOMPARE(claude.scanQuote().model, QString("claude-haiku-5-5"));
+        QCOMPARE(gemini.scanQuote().model, QString("gemini-3.8-flash"));
+        QCOMPARE(claude.scanQuote().onePhotoUsd, 0.000789775);
+        QCOMPARE(openai.scanQuote().onePhotoUsd, 0.00038);
+        QCOMPARE(openai.scanQuote().twoPhotosUsd, 0.00053);
+        QList<CloudAIProvider*> providers{&openai, &claude, &gemini};
+        for (auto* provider : providers) {
+            const auto advisor = provider->modelName();
+            const auto quote = provider->scanQuote();
+            QVERIFY(quote.twoPhotosUsd > quote.onePhotoUsd && quote.onePhotoUsd > 0);
+            QVERIFY(quote.searchUsd >= (provider == &gemini ? 0.014 : 0.010));
+            QVERIFY(advisor != quote.model);
+            QVERIFY(provider->supportsImages());
+            provider->setBaseUrl(server.baseUrl());
+            const auto previous = server.requestCount();
+            server.respondWith(R"({"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}],
+                "content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn",
+                "choices":[{"message":{"content":"ok"},"finish_reason":"stop"}],
+                "candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}]})");
+            QSignalSpy complete(provider, &AIProvider::analysisComplete);
+            provider->extractImages("system", {"front", "back"}, "photo instruction");
+            QVERIFY(complete.wait(5000));
+            QCOMPARE(server.requestCount(), previous + 1);
+            const auto body = server.lastRequest();
+            QCOMPARE(provider->modelName(), advisor);
+            if (provider == &gemini)
+                QVERIFY(server.lastHeaders().contains("/models/gemini-3.8-flash:generatecontent"));
+            else
+                QCOMPARE(body["model"].toString(), quote.model);
+            const auto messages = body[provider == &gemini ? "contents" : provider == &openai ? "input" : "messages"].toArray();
+            QVERIFY(!messages.isEmpty());
+            const auto parts = messages.last().toObject()[provider == &gemini ? "parts" : "content"].toArray();
+            QCOMPARE(parts.size(), 3);
+            QCOMPARE(parts.last().toObject()["text"].toString(), "photo instruction");
+            for (int i = 0; i < 2; ++i) {
+                const auto part = parts.at(i).toObject();
+                const QString payload = QString::fromLatin1(QByteArray(i ? "back" : "front").toBase64());
+                if (provider == &openai)
+                    QCOMPARE(part["image_url"].toString(), "data:image/jpeg;base64," + payload);
+                else
+                    QCOMPARE(part[provider == &gemini ? "inline_data" : "source"].toObject()["data"].toString(), payload);
+            }
+            const auto tools = body["tools"].toArray();
+            QCOMPARE(tools.size(), 1);
+            const auto tool = tools.first().toObject();
+            if (provider == &gemini) QVERIFY(tool.contains("google_search"));
+            else QVERIFY(tool.value("type").toString().startsWith("web_search"));
+            for (int step = 0; step < 3; ++step) {
+                complete.clear();
+                if (step == 0) provider->searchWeb("search", "bag", quote.model);
+                if (step == 1) provider->analyzeUrl("read", "url", quote.model);
+                if (step == 2) provider->extract("extract", "text", quote.model);
+                QVERIFY(complete.wait(5000));
+                if (provider == &gemini)
+                    QVERIFY(server.lastHeaders().contains("/models/gemini-3.8-flash:generatecontent"));
+                else
+                    QCOMPARE(server.lastRequest()["model"].toString(), quote.model);
+                QCOMPARE(provider->modelName(), advisor);
+            }
+        }
+        QVERIFY(!OpenRouterProvider(&nam, "key").supportsImages());
+    }
+
     // Stage-2 URL extraction feature matrix (add-recipe-wizard-tea): the
     // three cloud providers with a server-side web tool support analyzeUrl;
     // Ollama (local) and OpenRouter don't. ChangeBeansDialog gates the

@@ -331,6 +331,7 @@ void NativeImportServiceSource::execute(QString requestId, QString operation,
             || m_transfer->kind == QLatin1String("apkFile")
             || m_transfer->kind == QLatin1String("backupArchive")
             || m_transfer->kind == QLatin1String("personalMediaFile")
+            || m_transfer->kind == QLatin1String("bagLabels")
             || m_transfer->kind == QLatin1String("bagPhoto")
             || m_transfer->kind == QLatin1String("widgetImage")) {
             m_transfer->completed = true;

@@ -27,6 +27,21 @@ Item {
     property string searchState: "idle"
     property string errorToken: ""
     property var results: []
+    property bool reviewingScan: false
+    signal queryEdited()
+    function openScanReview() {
+        if (visible && reviewingScan && !linked && results.length > 0)
+            resultsDialog.open()
+    }
+    function showScanMatches(entries) {
+        resultsPopup.close()
+        _pendingQuery = ""
+        _openOnResult = false
+        searchState = "idle"
+        reviewingScan = true
+        results = entries
+        if (!entries.length) resultsDialog.close()
+    }
 
     // A Qt Popup can't trap screen-reader focus, so in this mode results go through
     // a SelectionDialog opened from a labelled button (as in SuggestionField).
@@ -85,6 +100,9 @@ Item {
     onVisibleChanged: {
         if (!visible) {
             resultsPopup.close()
+            resultsDialog.close()
+            reviewingScan = false
+            results = []
             _pendingQuery = ""
             _openOnResult = false
             searchState = "idle"
@@ -175,6 +193,8 @@ Item {
             if (root._settingTextProgrammatically) return
             if (!activeFocus) return
 
+            root.reviewingScan = false
+            root.queryEdited()
             if (root.linked) root.unlinkRequested()
 
             const q = displayText.trim()
@@ -358,13 +378,15 @@ Item {
     // --- Accessibility path (screen reader active) ---
     AccessibleButton {
         id: a11yResultsButton
-        visible: root._accessibilityMode && root.results.length > 0 && !root.linked
+        visible: (root._accessibilityMode || root.reviewingScan) && root.results.length > 0 && !root.linked
         anchors.left: searchInput.left
         anchors.right: searchInput.right
         anchors.top: searchInput.bottom
         anchors.topMargin: Theme.scaled(4)
         height: Theme.scaled(44)
-        text: TranslationManager.translate("beaninfo.beanbase.openResults", "Show bean results")
+        text: root.reviewingScan
+            ? TranslationManager.translate("scan.matches", "Review Bean Base matches (%1)").arg(root.results.length)
+            : TranslationManager.translate("beaninfo.beanbase.openResults", "Show bean results")
         accessibleName: root.results.length + " "
             + TranslationManager.translate("beaninfo.beanbase.resultsAvailable", "bean results available")
         onClicked: resultsDialog.open()

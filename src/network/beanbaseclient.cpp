@@ -1,10 +1,12 @@
 #include "beanbaseclient.h"
+#include <QMutex>
 #include "beanbase_blob.h"
 #include "core/beanbaselogging.h"
 #include "core/pagefetchfailure.h"
 #include "core/photoscaling.h"
 
 #include <QDebug>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QSaveFile>
@@ -49,6 +51,18 @@ constexpr qsizetype kMaxArchiveAnswerBytes = 256 * 1024;
 // Eight roasters' product pages measured 120-690 KB on 2026-12-10, with the
 // description starting as late as 483 KB.
 constexpr qsizetype kMaxProductPageBytes = 4 * 1024 * 1024;
+
+QNetworkRequest productRequest(const QUrl& url) {
+    QNetworkRequest request(url);
+    request.setTransferTimeout(kTransferTimeoutMs);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    // Metropolis returned 429 for Qt HTTP/2 even with RFC window sizes.
+    // Negotiate HTTP/1.1 for storefront pages only. Keep TLS and redirect checks.
+    request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
+    request.setRawHeader("Accept", "text/html, application/xhtml+xml;q=0.9, */*;q=0.5");
+    request.setRawHeader("User-Agent", "Decenza/1.0 (espresso app)");
+    return request;
+}
 
 // Empty/null values are dropped by the caller. elevation is a single display
 // string here.
@@ -331,7 +345,9 @@ QString BeanBaseClient::bagImagePath(const QString& canonicalId) const {
     if (!kept.isEmpty())
         return kept;
     const QString path = imageCacheDir() + QLatin1Char('/') + canonicalId;
-    return QFile::exists(path) ? path : QString();
+    if (QFile::exists(path)) return path;
+    const auto scan = scanPhotoDir() + '/' + canonicalId;
+    return QFile::exists(scan) ? scan : QString();
 }
 
 void BeanBaseClient::ensureBagImage(const QString& canonicalId,
@@ -371,7 +387,7 @@ void BeanBaseClient::startBagImageResolve(const QString& canonicalId,
     const QString existing = force ? keptPhotoPath(canonicalId) : bagImagePath(canonicalId);
     if (!existing.isEmpty()) {
         emitCachedImage(canonicalId, existing);
-        return;
+        if (!existing.startsWith(scanPhotoDir() + '/')) return;
     }
 
     if (!force && m_imageAttempted.contains(canonicalId))
@@ -408,7 +424,8 @@ void BeanBaseClient::cacheBagImageFromUrl(const QString& imageKey, const QString
     // The attempt guard keeps a failed download from retrying all session.
     if (!isSafeCacheFilename(imageKey) || imageUrl.trimmed().isEmpty())
         return;
-    if (!bagImagePath(imageKey).isEmpty())
+    const auto existing = bagImagePath(imageKey);
+    if (!existing.isEmpty() && !existing.startsWith(scanPhotoDir() + '/'))
         return;
     m_imageAttempted.insert(imageKey);
     downloadBagImage(imageKey, imageUrl.trimmed());
@@ -471,6 +488,41 @@ void BeanBaseClient::recoverBagLink(const QString& canonicalId, const QString& r
     });
 }
 
+struct BeanBaseClient::ProductTransfer {
+    QNetworkReply* reply;
+    std::shared_ptr<CappedBody> body;
+};
+
+// Validation, the editor and photo resolution can ask for the same URL
+// before the first response arrives. Read its bytes once for every consumer.
+std::shared_ptr<BeanBaseClient::ProductTransfer> BeanBaseClient::productTransfer(
+        const QString& url, bool statusOnly) {
+    if (const auto pending = m_productTransfers.value(url))
+        return pending;
+    auto* reply = m_networkManager->get(productRequest(QUrl(url)));
+    const auto body = readCapped(reply, statusOnly ? 0 : kMaxProductPageBytes);
+    auto transfer = std::make_shared<ProductTransfer>(ProductTransfer{reply, body});
+    // A bulk ranking probe discards the body, so it cannot supply a page.
+    if (!statusOnly)
+        m_productTransfers.insert(url, transfer);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, url, statusOnly, body]() {
+        rememberRateLimit(url, reply);
+        if (statusOnly)
+            return;
+        m_productTransfers.remove(url);
+        if (!body->succeeded(reply))
+            return;
+        const QString type = reply->header(QNetworkRequest::ContentTypeHeader).toString();
+        if (type.isEmpty() || type.startsWith("text/") || type.contains("html", Qt::CaseInsensitive)
+                || type.contains("xml", Qt::CaseInsensitive)) {
+            const auto source = reply->url().toString();
+            m_recentPages.insert(url, new ProductPage{extractPageText(body->bytes),
+                                                     extractProductImage(body->bytes), source});
+        }
+    });
+    return transfer;
+}
+
 void BeanBaseClient::validateBagLink(const QString& canonicalId, const QString& productUrl) {
     if (!isSafeCacheFilename(canonicalId)) {
         emit bagLinkValidationFinished(canonicalId);
@@ -486,7 +538,7 @@ void BeanBaseClient::validateBagLink(const QString& canonicalId, const QString& 
     const QString guard = linkGuardKey(canonicalId, productUrl);
     if (m_linkValidationInFlight.contains(guard))
         return;
-    if (m_linkValidated.contains(guard)) {
+    if (m_linkValidated.contains(guard) || rateLimited(productUrl)) {
         emit bagLinkValidationFinished(canonicalId);
         return;
     }
@@ -496,17 +548,19 @@ void BeanBaseClient::validateBagLink(const QString& canonicalId, const QString& 
         return;
     }
     m_linkValidated.insert(guard);
+    if (const auto* page = recentPage(productUrl)) {
+        if (page->originGone)
+            emit bagLinkArchived(canonicalId, page->snapshot);
+        else if (page->snapshot.isEmpty() && !isArchiveUrl(page->source))
+            emit bagLinkResolved(canonicalId, page->source);
+        emit bagLinkValidationFinished(canonicalId);
+        return;
+    }
     m_linkValidationInFlight.insert(guard);
 
-    QNetworkRequest request{url};
-    request.setTransferTimeout(kTransferTimeoutMs);
-    // Follow redirects so we learn the roaster's current canonical URL — a
-    // renamed/aliased Shopify handle 301s to the live one.
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                         QNetworkRequest::NoLessSafeRedirectPolicy);
-
-    QNetworkReply* reply = m_networkManager->get(request);
-    const auto body = readCapped(reply, 0);
+    const auto transfer = productTransfer(productUrl);
+    auto* reply = transfer->reply;
+    const auto body = transfer->body;
     connect(reply, &QNetworkReply::finished, this,
             [this, reply, canonicalId, productUrl, guard, body]() {
         m_linkValidationInFlight.remove(guard);
@@ -547,19 +601,27 @@ void BeanBaseClient::validateBagLink(const QString& canonicalId, const QString& 
     });
 }
 
+const BeanBaseClient::ProductPage* BeanBaseClient::recentPage(const QString& url) const {
+    const auto* page = m_recentPages.object(url);
+    return page && !page->expires.hasExpired() ? page : nullptr;
+}
+
 void BeanBaseClient::fetchProductPage(const QString& canonicalId, const QString& productUrl) {
+    if (const auto* page = recentPage(productUrl)) {
+        if (!page->image.isEmpty())
+            downloadBagImage(canonicalId, page->image, archiveAssetForm(page->source, page->image));
+        return;
+    }
     // A snapshot is fetched in its `id_` form, so og:image already names the
     // roaster's own asset instead of an `im_` proxy. Measured on one capture:
     // 56 KB against 304 KB for the rewritten form.
     const QString fetchUrl = archiveRawForm(productUrl);
     const QUrl url(fetchUrl);
-    if (!isHttpUrl(url))
+    if (rateLimited(productUrl) || !isHttpUrl(url))
         return;
-    QNetworkRequest request{url};
-    request.setTransferTimeout(kTransferTimeoutMs);
-
-    QNetworkReply* reply = m_networkManager->get(request);
-    const auto body = readCapped(reply, kMaxProductPageBytes);
+    const auto transfer = productTransfer(fetchUrl);
+    auto* reply = transfer->reply;
+    const auto body = transfer->body;
     connect(reply, &QNetworkReply::finished, this, [this, reply, canonicalId, productUrl, body]() {
         if (!body->succeeded(reply)) {
             // A site refusing this device still has the page: read the photo from a capture.
@@ -576,7 +638,8 @@ void BeanBaseClient::fetchProductPage(const QString& canonicalId, const QString&
             }
             return;
         }
-        const QString imageUrl = extractProductImage(body->bytes);
+        const auto* page = recentPage(productUrl);
+        const QString imageUrl = page ? page->image : extractProductImage(body->bytes);
         if (imageUrl.isEmpty())
             return;
         // Roaster asset hosts routinely outlive the pages that named them, so
@@ -630,6 +693,17 @@ void BeanBaseClient::downloadBagImage(const QString& canonicalId, const QString&
     });
 }
 
+namespace {
+// Serialize the two worker completions. A page image can finish before or after
+// the front photo. A missing decoder or tracking pixel must not hide the scan.
+QMutex scanPhotoMutex;
+bool usableProductPhoto(const QString& path)
+{
+    const auto image = PhotoScaling::readWithin(path, {256, 256}, BeanImageKey::MaxPhotoBytes);
+    return !image.isNull() && qMax(image.width(), image.height()) >= 128;
+}
+} // namespace
+
 // The write is atomic (QSaveFile) so a disk-full or crash mid-write never leaves a truncated file that
 // satisfies bagImagePath() and suppresses re-resolution forever. The completion
 // emits whatever file is at the path — after a failed refresh write, the
@@ -638,7 +712,14 @@ void BeanBaseClient::writeBagImage(const QString& key, const QByteArray& bytes) 
     const QString dir = imageCacheDir();
     const QString path = dir + QLatin1Char('/') + key;
     QPointer<BeanBaseClient> self(this);
-    QThread* worker = QThread::create([bytes, dir, path]() { writeBagImageFile(bytes, dir, path, true); });
+    const auto scan = scanPhotoDir() + '/' + key;
+    QThread* worker = QThread::create([bytes, dir, path, scan]() {
+        QMutexLocker lock(&scanPhotoMutex);
+        if (writeBagImageFile(bytes, dir, path, true) && QFile::exists(scan)) {
+            if (usableProductPhoto(path)) QFile::remove(scan);
+            else QFile::remove(path);
+        }
+    });
     connect(worker, &QThread::finished, worker, &QObject::deleteLater);
     connect(worker, &QThread::finished, this, [self, key]() {
         if (!self)
@@ -695,30 +776,39 @@ bool BeanBaseClient::writeBagImageFile(const QByteArray& bytes, const QString& d
 
 void BeanBaseClient::storeBagImageFile(const QString& key, const QString& filePath,
                                        std::shared_ptr<void> keepAlive,
-                                       std::function<void(const QString&)> done) {
+                                       std::function<void(const QString&)> done, bool fallback) {
     if (!isSafeCacheFilename(key)) {
         if (done) done(QStringLiteral("invalidRequest"));
         return;
     }
-    const QString dir = keptPhotoDir();
+    if (fallback && !keptPhotoPath(key).isEmpty()) {
+        if (done) done({});
+        return;
+    }
+    const QString dir = fallback ? scanPhotoDir() : keptPhotoDir();
     const QString path = dir + QLatin1Char('/') + key;
     auto reason = std::make_shared<QString>();
     QPointer<BeanBaseClient> self(this);
     // keepAlive holds the staged upload until the worker ends.
-    QThread* worker = QThread::create([filePath, dir, path, reason, keepAlive]() {
+    const auto product = imageCacheDir() + '/' + key;
+    QThread* worker = QThread::create([filePath, dir, path, reason, keepAlive, fallback, product]() {
+        QMutexLocker lock(fallback ? &scanPhotoMutex : nullptr);
+        if (fallback && QFile::exists(product) && usableProductPhoto(product)) return;
         const QByteArray bytes = PhotoScaling::scaledForKeeping(
             filePath, BeanImageKey::ImportLongSidePx, BeanImageKey::MaxImportBytes, kBagImageMaxBytes);
         if (bytes.isEmpty())
             *reason = QStringLiteral("invalidImage");
         else if (!writeBagImageFile(bytes, dir, path, false))
             *reason = QStringLiteral("writeFailed");
+        else if (fallback && QFile::exists(product))
+            QFile::remove(product);
     });
     connect(worker, &QThread::finished, worker, &QObject::deleteLater);
-    connect(worker, &QThread::finished, this, [self, key, path, reason, done]() {
+    connect(worker, &QThread::finished, this, [self, key, fallback, reason, done]() {
         if (!self) return;
         if (reason->isEmpty()) {
-            self->m_imageAttempted.insert(key);
-            emit self->bagImageReady(key, path);
+            if (!fallback) self->m_imageAttempted.insert(key);
+            emit self->bagImageReady(key, self->bagImagePath(key));
         }
         if (done) done(*reason);
     });
@@ -786,6 +876,23 @@ QString BeanBaseClient::fetchPageText(const QString& url, qint64 bagId) {
         }, Qt::QueuedConnection);
         return operation->id;
     }
+    if (const auto* page = recentPage(url); page && page->text.size() >= 100) {
+        // Like a network reply, deliver after the caller has registered its operation id.
+        QMetaObject::invokeMethod(this, [this, url, operation, text = page->text]() {
+            operation->stage = QStringLiteral("pageInterpretation");
+            emit pageTextReady(url, text, operation->id);
+            if (!operation->providerInvoked)
+                operation->finish(QStringLiteral("superseded"), QStringLiteral("noProviderContinuation"));
+        }, Qt::QueuedConnection);
+        return operation->id;
+    }
+    if (rateLimited(url)) {
+        if (isArchiveUrl(url))
+            QMetaObject::invokeMethod(this, [this, url, operation]() { failBlockedPage(url, operation); }, Qt::QueuedConnection);
+        else
+            requestArchivedText(url, {}, true, operation);
+        return operation->id;
+    }
     // A snapshot is read in its `id_` form so no archive toolbar markup reaches
     // the AI; the signals still echo `url`. A URL that is already a snapshot
     // has nowhere further to fall back to.
@@ -843,18 +950,75 @@ void BeanBaseClient::failBlockedPage(const QString& reportUrl, const AIOperation
         operation->finish(QStringLiteral("failed"), QStringLiteral("pageBlocked_noProviderContinuation"));
 }
 
+void BeanBaseClient::requestArchivedText(const QString& reportUrl, const QString& pageError,
+                                         bool blocked, const AIOperationLog::Ptr& operation) {
+    fetchArchiveAvailability(
+        reportUrl, [this, reportUrl, pageError, blocked, operation](const QString& snapshot, bool answered) {
+            if (!snapshot.isEmpty()) {
+                // reportUrl, not the snapshot: the caller gates
+                // completion on the URL it sent. `false`: a snapshot
+                // that is itself gone ends the line, never a chain.
+                requestPageText(archiveRawForm(snapshot), reportUrl, false, blocked, operation, snapshot);
+                return;
+            }
+            // No capture of a blocked page: the provider's own fetch may still read it.
+            if (blocked) {
+                failBlockedPage(reportUrl, operation);
+                return;
+            }
+            // No capture: the page's own error. An archive that never
+            // answered, even after retries, may answer later, so the
+            // user is told to try again rather than that it is gone.
+            operation->stage = QStringLiteral("archiveLookup");
+            operation->finish(QStringLiteral("failed"), answered
+                ? QStringLiteral("pageFailed_lookupReturnedNoCapture")
+                : QStringLiteral("pageFailed_lookupUnanswered"));
+            emit pageTextFailed(reportUrl,
+                                answered ? pageError
+                                         : QString(PageFetchFailure::kArchiveUnavailable),
+                                operation->id);
+        }, operation);
+}
+
+bool BeanBaseClient::rateLimited(const QString& url) const {
+    const auto* deadline = m_retryAfter.object(url);
+    return deadline && !deadline->hasExpired();
+}
+
+void BeanBaseClient::rememberRateLimit(const QString& url, QNetworkReply* reply) {
+    if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 429)
+        return;
+    const auto value = reply->rawHeader("Retry-After").trimmed();
+    bool numeric = false;
+    const int seconds = value.toInt(&numeric);
+    const qint64 delay = numeric ? 1000LL * seconds :
+        QDateTime::currentDateTimeUtc().msecsTo(QDateTime::fromString(QString::fromLatin1(value), Qt::RFC2822Date));
+    if (delay > 0)
+        m_retryAfter.insert(url, new QDeadlineTimer(delay));
+}
+
 void BeanBaseClient::requestPageText(const QString& fetchUrl, const QString& reportUrl,
                                      bool archiveFallback, bool originBlocked,
-                                     const AIOperationLog::Ptr& operation) {
-    QNetworkRequest request{QUrl(fetchUrl)};
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                         QNetworkRequest::NoLessSafeRedirectPolicy);
-    request.setTransferTimeout(kTransferTimeoutMs);
-    QNetworkReply* reply = m_networkManager->get(request);
-    const auto body = readCapped(reply, kMaxProductPageBytes);
+                                     const AIOperationLog::Ptr& operation, const QString& snapshot) {
+    const bool replayForMissingPage = !archiveFallback && !originBlocked && !isArchiveUrl(reportUrl);
+    const auto failReplay = [this, reportUrl, operation] {
+        operation->finish(QStringLiteral("failed"), QStringLiteral("archiveReplayFailed"));
+        emit pageTextFailed(reportUrl, QString(PageFetchFailure::kArchiveUnavailable), operation->id);
+    };
+    if (rateLimited(fetchUrl)) {
+        if (replayForMissingPage) failReplay();
+        else failBlockedPage(reportUrl, operation);
+        return;
+    }
+    const auto transfer = productTransfer(fetchUrl);
+    auto* reply = transfer->reply;
+    const auto body = transfer->body;
     connect(reply, &QNetworkReply::finished, this,
-            [this, reply, reportUrl, archiveFallback, originBlocked, operation, body]() {
+            [this, reply, fetchUrl, reportUrl, archiveFallback, originBlocked, operation, body,
+             snapshot, replayForMissingPage, failReplay]() {
         const bool fetched = body->succeeded(reply);
+        // A replay after 404/410 must never send the provider back to the
+        // known missing original. A blocked shop may still work remotely.
         operation->network(isArchiveUrl(reply->url().toString()) ? QStringLiteral("archiveReplay")
                                                                 : QStringLiteral("localFetch"),
                            reply->url().toString(),
@@ -869,33 +1033,12 @@ void BeanBaseClient::requestPageText(const QString& fetchUrl, const QString& rep
             if (PageFetchFailure::isBlockedStatus(status))
                 BEANBASE_WARN_STDERR("Extract", QStringLiteral("Page refused: %1")
                     .arg(blockedReplyDetails(reply, body->bytes)));
+            if (replayForMissingPage) {
+                failReplay();
+                return;
+            }
             if (archiveRetryApplies(status, archiveFallback)) {
-                fetchArchiveAvailability(
-                    reportUrl, [this, reportUrl, pageError, blocked, operation](const QString& snapshot, bool answered) {
-                        if (!snapshot.isEmpty()) {
-                            // reportUrl, not the snapshot: the caller gates
-                            // completion on the URL it sent. `false`: a snapshot
-                            // that is itself gone ends the line, never a chain.
-                            requestPageText(archiveRawForm(snapshot), reportUrl, false, blocked, operation);
-                            return;
-                        }
-                        // No capture of a blocked page: the provider's own fetch may still read it.
-                        if (blocked) {
-                            failBlockedPage(reportUrl, operation);
-                            return;
-                        }
-                        // No capture: the page's own error. An archive that never
-                        // answered, even after retries, may answer later, so the
-                        // user is told to try again rather than that it is gone.
-                        operation->stage = QStringLiteral("archiveLookup");
-                        operation->finish(QStringLiteral("failed"), answered
-                            ? QStringLiteral("pageFailed_lookupReturnedNoCapture")
-                            : QStringLiteral("pageFailed_lookupUnanswered"));
-                        emit pageTextFailed(reportUrl,
-                                            answered ? pageError
-                                                     : QString(PageFetchFailure::kArchiveUnavailable),
-                                            operation->id);
-                    }, operation);
+                requestArchivedText(reportUrl, pageError, blocked, operation);
                 return;
             }
             if (blocked) {
@@ -918,11 +1061,29 @@ void BeanBaseClient::requestPageText(const QString& fetchUrl, const QString& rep
             emit pageTextFailed(reportUrl, QStringLiteral("notAWebPage"), operation->id);
             return;
         }
-        const QString text = extractPageText(body->bytes);
+        const auto* page = recentPage(fetchUrl);
+        const QString text = page ? page->text : extractPageText(body->bytes);
+        if (page && reportUrl != fetchUrl) {
+            auto* copy = new ProductPage(*page);
+            if (!isArchiveUrl(reportUrl)) {
+                copy->snapshot = snapshot.isEmpty() ? fetchUrl : snapshot;
+                copy->originGone = replayForMissingPage;
+                if (replayForMissingPage)
+                    m_linkStateByUrl.insert(reportUrl, QStringLiteral("archived"));
+                else
+                    m_linkStateByUrl.remove(reportUrl);
+            }
+            m_recentPages.insert(reportUrl, copy);
+        }
         // Visualizer treats < 100 chars as "blocked or empty" and falls back
         // to a scraping proxy; we have no proxy, so it is simply a failure.
         if (text.size() < 100) {
             operation->stage = QStringLiteral("pageInterpretation");
+            if (replayForMissingPage) {
+                operation->finish(QStringLiteral("failed"), QStringLiteral("archiveEmpty"));
+                emit pageTextFailed(reportUrl, QString(PageFetchFailure::kArchiveEmpty), operation->id);
+                return;
+            }
             // Existing direct consumers may hand this operation to the provider's
             // URL reader during signal delivery. Only a stopped ladder fails here.
             emit pageTextFailed(reportUrl, QString(PageFetchFailure::kEmptyPage), operation->id);
@@ -1126,9 +1287,8 @@ void BeanBaseClient::lookupArchivedLink(const QString& canonicalId, const QStrin
 
 // --- Per-URL link state, for ordering search results ---
 //
-// A HEAD is enough to tell a live product page from a gone one, and costs a
-// fraction of the page. Some storefronts answer HEAD with 405/501, so those
-// two retry once as a GET rather than being reported as dead.
+// Some shops rate-limit HEAD even when GET works. For ranking, stop once
+// status is known. For an editor suggestion, retain the parsed page briefly.
 
 QString BeanBaseClient::linkState(const QString& url) const {
     const QString key = url.trimmed();
@@ -1147,11 +1307,13 @@ void BeanBaseClient::cancelQueuedLinkProbes() {
     // Every dropped entry still ANSWERS: the bag editor's suggestion probe
     // shares the queue and waits on linkStateResolved.
     const QStringList dropped = std::exchange(m_linkStateQueued, {});
-    for (const QString& url : dropped)
+    for (const QString& url : dropped) {
+        m_detailProbes.remove(url);
         emit linkStateResolved(url, QStringLiteral("unknown"));
+    }
 }
 
-void BeanBaseClient::probeLinkState(const QString& url) {
+void BeanBaseClient::probeLinkState(const QString& url, bool forDetails) {
     const QString key = url.trimmed();
     if (key.isEmpty())
         return;
@@ -1164,17 +1326,24 @@ void BeanBaseClient::probeLinkState(const QString& url) {
     // link it asked about as pending until this signal, the suggestion probe
     // waits on it, and a caller whose own copy of the states is empty (a web
     // client that just connected) cannot tell that we already know.
-    if (!isHttpUrl(QUrl(key)) || isArchiveUrl(key) || m_linkStateByUrl.contains(key)
+    if (rateLimited(key) || !isHttpUrl(QUrl(key)) || isArchiveUrl(key) || m_linkStateByUrl.contains(key)
         || m_linkStateUnresolvable.contains(key)) {
         answerLinkStateLater(key);
         return;
     }
 
+    if (const auto* page = recentPage(key)) {
+        if (page->snapshot.isEmpty() && !isArchiveUrl(page->source))
+            m_linkStateByUrl.insert(key, QStringLiteral("live"));
+        answerLinkStateLater(key);
+        return;
+    }
+    if (forDetails) m_detailProbes.insert(key);
     if (m_linkStateInFlight.size() >= kMaxLinkProbesInFlight) {
         m_linkStateQueued.append(key);
         return;
     }
-    startLinkStateProbe(key, /*useGet=*/false);
+    startLinkStateProbe(key);
 }
 
 // Deferred so a consumer that connects right after calling probeLinkState()
@@ -1187,26 +1356,14 @@ void BeanBaseClient::answerLinkStateLater(const QString& url) {
     }, Qt::QueuedConnection);
 }
 
-void BeanBaseClient::startLinkStateProbe(const QString& url, bool useGet) {
+void BeanBaseClient::startLinkStateProbe(const QString& url) {
     m_linkStateInFlight.insert(url);
 
-    QNetworkRequest request{QUrl(url)};
-    request.setTransferTimeout(kTransferTimeoutMs);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                         QNetworkRequest::NoLessSafeRedirectPolicy);
-
-    QNetworkReply* reply = useGet ? m_networkManager->get(request)
-                                                     : m_networkManager->head(request);
-    const auto body = readCapped(reply, 0);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, url, useGet, body]() {
+    const auto transfer = productTransfer(url, !m_detailProbes.remove(url));
+    auto* reply = transfer->reply;
+    const auto body = transfer->body;
+    connect(reply, &QNetworkReply::finished, this, [this, reply, url, body]() {
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-
-        // A storefront that refuses HEAD is not a dead page.
-        if (!useGet && (status == 405 || status == 501)) {
-            m_linkStateInFlight.remove(url);
-            startLinkStateProbe(url, /*useGet=*/true);
-            return;
-        }
         if (status == 404 || status == 410) {
             fetchArchiveAvailability(url, [this, url](const QString& snapshot, bool answered) {
                 // An unanswered archive leaves the state unknown rather than
@@ -1244,7 +1401,7 @@ void BeanBaseClient::finishLinkStateProbe(const QString& url, const QString& sta
     if (!guard)
         return;
     while (!m_linkStateQueued.isEmpty() && m_linkStateInFlight.size() < kMaxLinkProbesInFlight) {
-        startLinkStateProbe(m_linkStateQueued.takeFirst(), /*useGet=*/false);
+        startLinkStateProbe(m_linkStateQueued.takeFirst());
     }
 }
 
