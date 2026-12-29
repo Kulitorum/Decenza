@@ -66,6 +66,15 @@ The form SHALL search Bean Base with the scanned roaster and coffee and offer op
 - **THEN** use that date as a preference within the same search and still allow a matching undated listing
 - **AND** preserve the label date and printed details over conflicting page results
 
+#### Scenario: Failed photo request
+- **WHEN** a provider returns a transient error for a photo request
+- **THEN** the app SHALL wait for an explicit user retry before sending the photo again
+
+#### Scenario: Conflicting product suggestions
+- **WHEN** a web suggestion explicitly contradicts the printed brand or product name
+- **THEN** the app SHALL discard the suggestion including its URL and details
+- **AND** a Bean Base candidate with conflicting origin SHALL require manual review even if it has a working link
+
 #### Scenario: Configuration changes during scanning
 - **WHEN** the AI account, endpoint, provider or model changes before a scan or its automatic follow-up is sent
 - **THEN** stop the pending dispatch and report the change

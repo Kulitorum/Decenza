@@ -331,7 +331,9 @@ Rectangle {
             ActionButton {
                 primary: card.finishedCard
                 text: TranslationManager.translate("bagcard.restock", "Restock")
-                accessibleName: TranslationManager.translate("bagcard.accessible.restock", "Restock: add a new bag of this coffee")
+                accessibleName: card.isTea
+                    ? TranslationManager.translate("bagcard.accessible.restockTea", "Restock this tea")
+                    : TranslationManager.translate("bagcard.accessible.restock", "Restock: add a new bag of this coffee")
                 onClicked: card.restockRequested(card.bag)
             }
 

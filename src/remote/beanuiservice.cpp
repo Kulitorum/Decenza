@@ -141,6 +141,7 @@ void BeanUiService::deliverFailure(const QString& id, const Pending& pending, co
     else if (pending.operation == "researchBean") emit beanResearchFailed(pending.token, reason);
     else if (pending.operation == "applyCommunity") emit communitySuggestionApplied(pending.token, false, {}, false);
     else if (pending.operation == "search") emit searchFailed(pending.token, reason);
+    else if (pending.operation == "probeLink") emit linkStateResolved(pending.token, QStringLiteral("unknown"));
     else if (pending.operation == "page") emit pageTextFailed(pending.token, reason, id);
     else if (pending.operation == "scan" || pending.operation == "extract" || pending.operation == "extractUrl") emit bagDetailsExtractionFailed(id, pending.token, reason);
     else if (pending.operation == "findPage") emit productPageSearchFailed(pending.token, reason);
@@ -170,6 +171,7 @@ QVariantMap BeanUiService::rankScanMatches(const QVariantList& entries, const QS
     };
     const QString brand = normalize(roaster);
     const QString name = normalize(coffee);
+    const QString printedOrigin = normalize(label.value("origin").toString());
     struct Match { QVariantMap entry; int score; QString url; };
     QList<Match> matches;
     bool hasLink = false;
@@ -178,9 +180,12 @@ QVariantMap BeanUiService::rankScanMatches(const QVariantList& entries, const QS
         const QString candidate = normalize(entry.value("roastName").toString());
         const QString catalogBrand = normalize(entry.value("roasterName").toString());
         const QString origin = normalize(entry.value("origin").toString());
-        const QString printedOrigin = normalize(label.value("origin").toString());
-        const bool compatibleOrigin = printedOrigin.isEmpty() || origin.isEmpty() || printedOrigin == origin;
-        const bool loneCandidate = entries.size() == 1 && compatibleOrigin;
+        // A usable URL cannot compensate for a contradictory label.
+        if (BeanBaseBlob::namesConflict(printedOrigin, origin)) {
+            matches.append({entry, 0, {}});
+            continue;
+        }
+        const bool loneCandidate = entries.size() == 1;
         const bool sameRoaster = !brand.isEmpty() && (catalogBrand == brand
             || (loneCandidate && (catalogBrand == brand + " coffee roasters"
                                || brand == catalogBrand + " coffee roasters")));
@@ -262,7 +267,7 @@ QString BeanUiService::storedBagPhoto(qint64 bagId, const QString& canonicalId) 
 void BeanUiService::refreshBagImage(const QString& key,const QString& name,const QString& url) { if (!key.isEmpty()) send("refreshImage",{{"key",key},{"name",name},{"url",url}}); }
 void BeanUiService::replaceBagImageFromUrl(const QString& key,const QString& url) { if (!key.isEmpty()) send("replaceImage",{{"key",key},{"url",url}}); }
 QString BeanUiService::linkState(const QString& url) const { return m_links.value(url,QStringLiteral("unknown")); }
-void BeanUiService::probeLinkState(const QString& url) { send("probeLink",{{"url",url}}); }
+void BeanUiService::probeLinkState(const QString& url) { send("probeLink",{{"url",url}},url); }
 QString BeanUiService::beanValuesOnly(const QString& blob) const { return BeanBaseBlob::valuesOnly(blob); }
 QString BeanUiService::mergeEditorDetails(const QString& blob,const QVariantMap& details,const QString& roaster,const QString& coffee,const QString& roast) const { return BeanBaseBlob::mergeEditorDetails(blob,details,roaster,coffee,roast); }
 QString BeanUiService::revertToCanonical(const QString& blob) const { return BeanBaseBlob::revertToCanonical(blob); }

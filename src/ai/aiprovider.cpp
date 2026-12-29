@@ -114,13 +114,14 @@ QJsonObject AIProvider::userMessage(const QString& text)
     return {{"role", QStringLiteral("user")}, {"content", text}};
 }
 
-bool AIProvider::beginAnalysis(TruncationPolicy policy)
+bool AIProvider::beginAnalysis(TruncationPolicy policy, RetryPolicy retry)
 {
     if (!isConfigured()) {
         emit analysisFailed(notConfiguredMessage());
         return false;
     }
     setStatus(Status::Busy);
+    m_retryPolicy = retry;
     m_retryCount = 0;
     ++m_reqGen;
     m_usedWebSearch = false;
@@ -138,7 +139,11 @@ QString AIProvider::apiErrorMessage(const QJsonObject& root)
 void AIProvider::postAnalysis(const QNetworkRequest& request, const QJsonObject& body,
                               const ReplyParser& parse)
 {
-    m_retryFn = [this, request, body, parse]() { postAnalysis(request, body, parse); };
+    // Photo uploads require a new user action to resend. Do not retain a retry copy.
+    if (m_retryPolicy == RetryPolicy::TransientErrors)
+        m_retryFn = [this, request, body, parse]() { postAnalysis(request, body, parse); };
+    else
+        m_retryFn = {};
 
     QNetworkReply* reply = m_networkManager->post(request, QJsonDocument(body).toJson());
     connect(reply, &QNetworkReply::finished, this, [this, reply, parse]() {
@@ -478,7 +483,7 @@ void OpenAIProvider::extract(const QString& systemPrompt, const QString& userPro
 
 void OpenAIProvider::extractImages(const QString& prompt, const QList<QByteArray>& jpeg, const QString& instruction)
 {
-    if (!beginAnalysis(TruncationPolicy::Fail)) return;
+    if (!beginAnalysis(TruncationPolicy::Fail, RetryPolicy::Never)) return;
     QJsonArray parts;
     for (const auto& image : jpeg)
         parts.append(QJsonObject{{"type", "input_image"}, {"image_url",
@@ -712,7 +717,7 @@ static QJsonArray anthropicSearchTools(int limit)
 
 void AnthropicProvider::extractImages(const QString& prompt, const QList<QByteArray>& jpeg, const QString& instruction)
 {
-    if (!beginAnalysis(TruncationPolicy::Fail)) return;
+    if (!beginAnalysis(TruncationPolicy::Fail, RetryPolicy::Never)) return;
     QJsonArray parts;
     for (const auto& image : jpeg)
         parts.append(QJsonObject{{"type", "image"}, {"source", QJsonObject{
@@ -959,7 +964,7 @@ static QJsonArray geminiSearchTools()
 
 void GeminiProvider::extractImages(const QString& prompt, const QList<QByteArray>& jpeg, const QString& instruction)
 {
-    if (!beginAnalysis(TruncationPolicy::Fail)) return;
+    if (!beginAnalysis(TruncationPolicy::Fail, RetryPolicy::Never)) return;
     QJsonArray parts;
     for (const auto& image : jpeg)
         parts.append(QJsonObject{{"inline_data", QJsonObject{

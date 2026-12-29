@@ -130,6 +130,14 @@ inline bool isCorruptBlob(const QString& blob)
     return parseError.error != QJsonParseError::NoError || !doc.isObject();
 }
 
+// An omitted name supplies no evidence of a conflict.
+inline bool namesConflict(const QString& first, const QString& second)
+{
+    const auto a = first.trimmed();
+    const auto b = second.trimmed();
+    return !a.isEmpty() && !b.isEmpty() && a.compare(b, Qt::CaseInsensitive) != 0;
+}
+
 // The bag's own identity: what the USER says this coffee is. A struct, not two
 // interchangeable QStrings, so the arguments cannot be silently transposed. A
 // swapped brace-init `{coffee, roaster}` still compiles, but disagrees for nearly
@@ -171,12 +179,8 @@ inline bool canonicalIdentityConflicts(const QString& blob, const BagIdentity& i
         const QString snap = snapshot.value(QLatin1String(key)).toString().trimmed();
         return snap.isEmpty() ? obj.value(QLatin1String(key)).toString().trimmed() : snap;
     };
-    auto disagrees = [](const QString& canonicalName, const QString& localName) {
-        return !canonicalName.isEmpty() && !localName.isEmpty()
-               && canonicalName.compare(localName, Qt::CaseInsensitive) != 0;
-    };
-    return disagrees(pristine("roasterName"), identity.roaster.trimmed())
-           || disagrees(pristine("roastName"), identity.coffee.trimmed());
+    return namesConflict(pristine("roasterName"), identity.roaster.trimmed())
+           || namesConflict(pristine("roastName"), identity.coffee.trimmed());
 }
 
 // A bag's canonical link: the stored id and the blob that carries its keys,

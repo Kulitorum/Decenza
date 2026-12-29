@@ -1033,8 +1033,17 @@ private slots:
             nullptr, "coffee");
         QCOMPARE(coffee.value("roaster").toString(), "Printed");
         QVERIFY(!coffee.contains("suggestedRoaster"));
-        QCOMPARE(coffee.value("suggestedCoffee").toString(), "Candy Crush");
+        QVERIFY(!coffee.contains("suggestedCoffee"));
+        QVERIFY(!coffee.contains("suggestedUrl"));
         QVERIFY(!coffee.contains("coffee"));
+        const auto consistent = AIManager::parseBagExtraction(
+            R"({"roaster":"Printed","web":{"roaster":"printed","coffee":"Candy Crush"}})", nullptr, "coffee");
+        QCOMPARE(consistent.value("suggestedCoffee").toString(), "Candy Crush");
+        const auto tea = AIManager::parseBagExtraction(
+            "{\"brand\":\"Printed\",\"tea\":\"Spring\",\"web\":{\"tea\":\"Winter\",\"url\":\"https://example.org/w\",\"garden\":\"X\"}}",
+            nullptr, "tea");
+        QVERIFY(!tea.contains("suggestedUrl"));
+        QVERIFY(!tea.contains("webFields"));
         const auto both = AIManager::parseBagExtraction(
             R"({"web":{"roaster":"Example","coffee":"Candy Crush","url":"https://example.org/candy"}})",
             nullptr, "coffee");
@@ -1474,7 +1483,7 @@ private slots:
         emit provider->analysisComplete(R"({"brand":"Blue Willow Tea","tea":"Black Honey Bug Bite Oolong","weightOz":2,)"
             R"("flush":"2021","region":"Taitung","origin":"Taiwan",)"
             R"("teaType":"oolong","brewTempC":75,"roastDate":"2024-12-03","farm":"wrong",)"
-            R"("web":{"tea":"Black Honey Oolong","url":"https://example.org/tea","flush":"2026","brewTempC":90,)"
+            R"("web":{"url":"https://example.org/tea","flush":"2026","brewTempC":90,)"
             R"("steepTime":"2 min","leafGramsPer100Ml":1.5,"roastLevel":"Light"}})");
         const auto fields = results.takeFirst().at(2).toMap();
         QCOMPARE(fields.value("roaster").toString(), "Blue Willow Tea");
@@ -1494,7 +1503,22 @@ private slots:
         QCOMPARE(filled.applied.value("leafGramsPer100Ml").toString(), "1.5");
         QCOMPARE(filled.applied.value("steepTime").toString(), "2 min");
 
+        // Discard web-only claims before recording the diagnostic verdict.
+        provider->reportSearch(false);
+        prepare();
+        source.invoke("webOnly", "scan", args());
+        QTRY_COMPARE(provider->calls, 4);
+        emit provider->analysisComplete("{\"web\":{\"roaster\":\"Foo\",\"coffee\":\"Bar\",\"url\":\"https://example.org\"}}");
+        QCOMPARE(results.takeFirst().last().toString(), "unreadable");
+        QVERIFY(logs.terminals().last().contains("outcome=failed"));
         search["revision"] = quote()["revision"];
+        source.invoke("invented", "findPage", search);
+        emit provider->analysisComplete("{\"url\":\"https://example.org\",\"origin\":\"Peru\"}");
+        QCOMPARE(results.takeFirst().last().toString(), "searchNotRun");
+        source.invoke("noSearch", "findPage", search);
+        emit provider->analysisComplete("{}");
+        QCOMPARE(results.takeFirst().last().toString(), "searchNotRun");
+        provider->reportSearch(true);
         source.invoke("date", "findPage", search);
         QVERIFY(mgr.m_lastUserPrompt.contains("2024-12-03"));
         emit provider->analysisComplete("invalid");
@@ -1720,6 +1744,7 @@ private slots:
         QVERIFY(terminal.contains("shotId=1080 provider=openai model=model-at-dispatch"));
         settings.ai()->setAiProvider("openai");
         QSignalSpy found(&mgr, &AIManager::productPageFound);
+        provider->reportSearch(true);
         const auto searchId = mgr.findProductPage("search", "roaster", "coffee", "coffee", 42);
         mgr.abandonDiagnosticOperation(searchId);
         QCOMPARE(logs.terminals().size(), 3);

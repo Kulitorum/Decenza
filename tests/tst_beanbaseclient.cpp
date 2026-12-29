@@ -666,8 +666,8 @@ private slots:
             });
             QSignalSpy done(reply, &QNetworkReply::finished);
             QVERIFY(done.wait(20000));
-            const auto* page = reader.recentPage(url.toString());
-            const bool matches = page && page->text.contains(expected, Qt::CaseInsensitive);
+            auto* page = reader.recentPage(url.toString());
+            const bool matches = page && page->readableText().contains(expected, Qt::CaseInsensitive);
             qInfo() << "PageSequence" << url.host() << i << "status" << status
                     << "http2" << http2 << "elapsedMs" << timer.elapsed()
                     << "textChars" << (page ? page->text.size() : 0)
@@ -992,11 +992,15 @@ private slots:
         client.probeLinkState(url, true);
         QVERIFY(link.wait(3000));
         QCOMPARE(client.linkState(url), "live");
+        QVERIFY(client.recentPage(url));
+        QVERIFY(client.recentPage(url)->text.isEmpty());
+        QVERIFY(!client.recentPage(url)->html.isEmpty());
         QSignalSpy page(&client, &BeanBaseClient::pageTextReady);
         const auto id = client.fetchPageText(url);
         QVERIFY(page.wait(3000));
         QCOMPARE(page.first()[1].toString(), QString(150, 'x'));
         QCOMPARE(page.first()[2].toString(), id);
+        QVERIFY(client.recentPage(url)->html.isEmpty());
         QSignalSpy photo(&client, &BeanBaseClient::bagImageReady);
         client.ensureBagImage("bag-123", "", url);
         QVERIFY(photo.wait(3000));

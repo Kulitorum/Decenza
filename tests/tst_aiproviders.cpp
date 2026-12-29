@@ -562,14 +562,29 @@ private slots:
             QVERIFY(provider->supportsImages());
             provider->setBaseUrl(server.baseUrl());
             const auto previous = server.requestCount();
-            server.respondWith(R"({"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}],
+            const QByteArray withoutSearch = R"({"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}],
                 "content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn",
                 "choices":[{"message":{"content":"ok"},"finish_reason":"stop"}],
-                "candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}]})");
+                "candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}]})";
+            auto searched = QJsonDocument::fromJson(withoutSearch).object();
+            if (provider == &openai) {
+                auto output = searched["output"].toArray();
+                output.prepend(QJsonObject{{"type", "web_search_call"}, {"status", "completed"}});
+                searched["output"] = output;
+            } else if (provider == &claude) {
+                searched["usage"] = QJsonObject{{"server_tool_use", QJsonObject{{"web_search_requests", 1}}}};
+            } else {
+                auto candidate = searched["candidates"].toArray().first().toObject();
+                candidate["groundingMetadata"] = QJsonObject{{"webSearchQueries", QJsonArray{"tea"}}};
+                searched["candidates"] = QJsonArray{candidate};
+            }
+            server.respondWith(QJsonDocument(searched).toJson());
             QSignalSpy complete(provider, &AIProvider::analysisComplete);
             provider->extractImages("system", {"front", "back"}, "photo instruction");
             QVERIFY(complete.wait(5000));
             QCOMPARE(server.requestCount(), previous + 1);
+            QVERIFY(provider->usedWebSearch());
+            server.respondWith(withoutSearch);
             const auto body = server.lastRequest();
             QCOMPARE(provider->modelName(), advisor);
             if (provider == &gemini)
@@ -600,12 +615,19 @@ private slots:
                 if (step == 1) provider->analyzeUrl("read", "url", quote.model);
                 if (step == 2) provider->extract("extract", "text", quote.model);
                 QVERIFY(complete.wait(5000));
+                QVERIFY(!provider->usedWebSearch());
                 if (provider == &gemini)
                     QVERIFY(server.lastHeaders().contains("/models/gemini-3.8-flash:generatecontent"));
                 else
                     QCOMPARE(server.lastRequest()["model"].toString(), quote.model);
                 QCOMPARE(provider->modelName(), advisor);
             }
+            const qsizetype beforeFailure = server.requestCount();
+            QSignalSpy failed(provider, &AIProvider::analysisFailed);
+            server.failNextRequest(503);
+            provider->extractImages("system", {"front"}, "photo instruction");
+            QVERIFY(failed.wait(5000));
+            QCOMPARE(server.requestCount(), beforeFailure + 1);
         }
         QVERIFY(!OpenRouterProvider(&nam, "key").supportsImages());
     }

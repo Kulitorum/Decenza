@@ -516,8 +516,9 @@ std::shared_ptr<BeanBaseClient::ProductTransfer> BeanBaseClient::productTransfer
         if (type.isEmpty() || type.startsWith("text/") || type.contains("html", Qt::CaseInsensitive)
                 || type.contains("xml", Qt::CaseInsensitive)) {
             const auto source = reply->url().toString();
-            m_recentPages.insert(url, new ProductPage{extractPageText(body->bytes),
-                                                     extractProductImage(body->bytes), source});
+            // Image and validation callers need no full-page text normalization.
+            m_recentPages.insert(url, new ProductPage{body->bytes, {}, extractProductImage(body->bytes), source},
+                                 qMax<qsizetype>(1024 * 1024, body->bytes.size()));
         }
     });
     return transfer;
@@ -601,8 +602,8 @@ void BeanBaseClient::validateBagLink(const QString& canonicalId, const QString& 
     });
 }
 
-const BeanBaseClient::ProductPage* BeanBaseClient::recentPage(const QString& url) const {
-    const auto* page = m_recentPages.object(url);
+BeanBaseClient::ProductPage* BeanBaseClient::recentPage(const QString& url) const {
+    auto* page = m_recentPages.object(url);
     return page && !page->expires.hasExpired() ? page : nullptr;
 }
 
@@ -876,7 +877,7 @@ QString BeanBaseClient::fetchPageText(const QString& url, qint64 bagId) {
         }, Qt::QueuedConnection);
         return operation->id;
     }
-    if (const auto* page = recentPage(url); page && page->text.size() >= 100) {
+    if (auto* page = recentPage(url); page && page->readableText().size() >= 100) {
         // Like a network reply, deliver after the caller has registered its operation id.
         QMetaObject::invokeMethod(this, [this, url, operation, text = page->text]() {
             operation->stage = QStringLiteral("pageInterpretation");
@@ -1061,8 +1062,8 @@ void BeanBaseClient::requestPageText(const QString& fetchUrl, const QString& rep
             emit pageTextFailed(reportUrl, QStringLiteral("notAWebPage"), operation->id);
             return;
         }
-        const auto* page = recentPage(fetchUrl);
-        const QString text = page ? page->text : extractPageText(body->bytes);
+        auto* page = recentPage(fetchUrl);
+        const QString text = page ? page->readableText() : extractPageText(body->bytes);
         if (page && reportUrl != fetchUrl) {
             auto* copy = new ProductPage(*page);
             if (!isArchiveUrl(reportUrl)) {
@@ -1073,7 +1074,7 @@ void BeanBaseClient::requestPageText(const QString& fetchUrl, const QString& rep
                 else
                     m_linkStateByUrl.remove(reportUrl);
             }
-            m_recentPages.insert(reportUrl, copy);
+            m_recentPages.insert(reportUrl, copy, 1024 * 1024);
         }
         // Visualizer treats < 100 chars as "blocked or empty" and falls back
         // to a scraping proxy; we have no proxy, so it is simply a failure.

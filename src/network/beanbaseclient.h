@@ -306,21 +306,30 @@ private:
     QHash<QString, std::shared_ptr<ProductTransfer>> m_productTransfers;
     std::shared_ptr<ProductTransfer> productTransfer(const QString& url, bool statusOnly = false);
     struct ProductPage {
+        QByteArray html;
         QString text;
+        const QString& readableText() {
+            if (!html.isEmpty()) {
+                text = extractPageText(html);
+                html.clear();
+            }
+            return text;
+        }
         QString image;
         QString source;
         QDeadlineTimer expires{120000};
         QString snapshot{};
         bool originGone = false;
     };
-    QCache<QString, ProductPage> m_recentPages{8};
+    // Charge at least 1 MiB per page, at most eight entries or 8 MiB of HTML.
+    QCache<QString, ProductPage> m_recentPages{8 * 1024 * 1024};
     QCache<QString, QDeadlineTimer> m_retryAfter{64};
     bool rateLimited(const QString& url) const;
     void rememberRateLimit(const QString& url, QNetworkReply* reply);
     void requestArchivedText(const QString& reportUrl, const QString& pageError, bool blocked,
                              const AIOperationLog::Ptr& operation);
     QSet<QString> m_detailProbes;
-    const ProductPage* recentPage(const QString& url) const;
+    ProductPage* recentPage(const QString& url) const;
     void finishLinkStateProbe(const QString& url, const QString& state);
     void writeBagImage(const QString& key, const QByteArray& bytes);
     static bool writeBagImageFile(const QByteArray& bytes, const QString& dir, const QString& path, bool evict);

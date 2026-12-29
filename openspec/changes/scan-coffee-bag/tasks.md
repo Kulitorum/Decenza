@@ -19,6 +19,7 @@
 - [x] 1.12 Open ambiguous scan results automatically and request a packaging-based search for either or both missing names.
 
 - [x] 1.13 Extend scanning to tea, request vendor details with the label, skip Bean Base and use tea terminology.
+- [x] 1.14 Require explicit photo retries, reject conflicting product suggestions and protect label details and user edits when applying results.
 
 ## 2. Verification
 

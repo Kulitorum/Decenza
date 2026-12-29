@@ -224,6 +224,8 @@ DecenzaDialog {
     // strings (Qt transport errors, provider errors) pass through verbatim.
     function infoErrorText(error) {
         switch (error) {
+        case "searchNotRun":
+            return TranslationManager.translate("changebeans.searchNotRun", "The AI did not search the web. Try again or enter the URL.")
         case "configurationChanged":
             return TranslationManager.translate("scan.configurationChanged", "AI settings changed. Try again.")
         case "urlFetchUnsupported":
@@ -593,8 +595,10 @@ DecenzaDialog {
         const page = Object.assign({}, fields)
         for (const key in Object.assign({}, root.labelValues, root.scanEdits))
             delete page[key === "degree" ? "roastLevel" : key]
-        var outcome = BeanUiService.applyExtraction(
-            root.fBeanBaseData, page, current)
+        // Compare against the original defaults without linking an unconfirmed match.
+        const baseline = root.fromScan && root.scanBest && !root.fBeanBaseId
+            ? JSON.stringify(root.scanBest) : root.fBeanBaseData
+        var outcome = BeanUiService.applyExtraction(baseline, page, current)
         var written = outcome.applied || ({})
         if (root.fromScan)
             root.scanWebValues = Object.assign({}, root.scanWebValues, written)
@@ -751,7 +755,7 @@ DecenzaDialog {
         root._explicitSearch = false
         root._suggestedFields = ({})
         root.fLink = accepted
-        if (root.fromScan) root.scanEdits.link = accepted
+        if (root.fromScan) root.scanWebValues.link = accepted
         root.fLinkDirty = true
         root._suggestedUrl = ""
         if (Object.keys(details).length > 0) {
@@ -827,12 +831,18 @@ DecenzaDialog {
     property var scanWebValues: ({})
     property var scanBest: null
 
-    function discardScanMatch() {
+    function discardScanMatch(identityChanged) {
         _scanQuery = ""
         if (editLinkBar.reviewingScan) editLinkBar.showScanMatches([])
-        if (!scanBest) return
+        const clearWeb = identityChanged && Object.keys(scanWebValues).length > 0
+        if (identityChanged) {
+            webRoaster = ""
+            webCoffee = ""
+        }
+        if (!scanBest && !clearWeb) return
+        if (clearWeb) scanWebValues = ({})
         scanBest = null
-        setCatalogDetails({})
+        setCatalogDetails(fBeanBaseId ? JSON.parse(BeanUiService.revertToCanonical(fBeanBaseData)) : {})
     }
     property string scanRevision: ""
     readonly property bool fromScan: scanFront.toString().length > 0
@@ -905,6 +915,11 @@ DecenzaDialog {
         // entry. Storage rejects a link whose snapshot names another coffee.
         fBeanBaseId = String(entry.id || "")
         if (fromScan) {
+            // A confirmed alias of the best match still describes the scanned product.
+            if (!scanBest || !entry.id || entry.id !== scanBest.id) {
+                const equivalent = BeanUiService.rankScanMatches([entry], fRoaster, fCoffee, labelValues)
+                if (!equivalent.best) scanWebValues = ({})
+            }
             scanBest = null
             webRoaster = ""
             webCoffee = ""
@@ -1539,7 +1554,8 @@ DecenzaDialog {
 
         if (typeof AccessibilityManager !== "undefined" && AccessibilityManager !== null && AccessibilityManager.enabled) {
             AccessibilityManager.announce(mode === "search"
-                ? TranslationManager.translate("changebeans.accessible.searchOpened", "Change Beans dialog. Search beans")
+                ? (root.isTea ? TranslationManager.translate("changebeans.accessible.searchTea", "Search past tea bags")
+                              : TranslationManager.translate("changebeans.accessible.searchOpened", "Change Beans dialog. Search beans"))
                 : formTitleText.text)
         }
     }
@@ -1577,6 +1593,8 @@ DecenzaDialog {
         implicitHeight: Math.min(mainColumn.implicitHeight,
                                  root.parent ? root.parent.height * 0.9 : mainColumn.implicitHeight)
         textFields: [searchField.field, roasterInput.textField, coffeeInput.textField, roastDateField.textField,
+                     editLinkBar.textField, teaTypeField.textField, gardenField.textField, cultivarField.textField,
+                     brewTempField.textField, leafRatioField.textField, steepTimeField.textField,
                      teaHarvestField.textField, scanWeightInput, doseInput, yieldInput, yieldRatioInput,
                      notesInput, frozenDateField.textField, defrostDateField.textField,
                      openedDateField.textField,
@@ -1762,7 +1780,9 @@ DecenzaDialog {
                         placeholder: root.isTea
                             ? TranslationManager.translate("changebeans.teaPlaceholder", "Search brand or tea")
                             : TranslationManager.translate("changebeans.search.placeholder", "Search roaster or coffee")
-                        accessibleName: TranslationManager.translate("changebeans.search.accessible", "Search beans")
+                        accessibleName: root.isTea
+                            ? TranslationManager.translate("changebeans.accessible.searchTea", "Search past tea bags")
+                            : TranslationManager.translate("changebeans.search.accessible", "Search beans")
                         // The Bean Base lane debounces its own requests (BeanBaseClient::search).
                         onQueryChanged: function(query) { BeanSearchService.query = query }
                     }
@@ -1976,7 +1996,8 @@ DecenzaDialog {
                     Layout.fillWidth: true
                     Layout.preferredHeight: Theme.scaled(44)
                     text: TranslationManager.translate("common.cancel", "Cancel")
-                    accessibleName: TranslationManager.translate("changebeans.accessible.cancel", "Cancel changing beans")
+                    accessibleName: root.isTea ? text
+                        : TranslationManager.translate("changebeans.accessible.cancel", "Cancel changing beans")
                     onClicked: root.close()
                 }
             }
@@ -2035,7 +2056,7 @@ DecenzaDialog {
                                 return name
                             }
 
-                            onQueryEdited: if (root.fromScan) root.discardScanMatch()
+                            onQueryEdited: if (root.fromScan) root.discardScanMatch(false)
                             onEntrySelected: function(entry) {
                                 root.selectCatalogEntry(entry)
                                 // Merged in onCanonicalDetails.
@@ -2057,6 +2078,11 @@ DecenzaDialog {
 
                     Connections {
                         target: BeanUiService
+                        function onStateChanged() {
+                            // A remote probe may have been acknowledged before the connection dropped.
+                            if (!BeanUiService.ready && root._pendingSuggestion)
+                                root.acceptOrDropSuggestion("unknown")
+                        }
                         function onLinkStateResolved(url, state) {
                             if (url === root._pendingSuggestion)
                                 root.acceptOrDropSuggestion(state)
@@ -2227,7 +2253,7 @@ DecenzaDialog {
                                 ? TranslationManager.translate("changebeans.form.brand.accessible", "Brand")
                                 : TranslationManager.translate("changebeans.form.roaster.accessible", "Roaster")
                             onTextEdited: function(t) {
-                                if (root.fromScan) root.discardScanMatch()
+                                if (root.fromScan) root.discardScanMatch(true)
                                 root.fRoaster = t
                                 root.requestFormCanonical(t)
                             }
@@ -2251,7 +2277,7 @@ DecenzaDialog {
                                 ? TranslationManager.translate("changebeans.form.tea.accessible", "Tea name")
                                 : TranslationManager.translate("changebeans.form.coffee.accessible", "Coffee name")
                             onTextEdited: function(t) {
-                                if (root.fromScan) root.discardScanMatch()
+                                if (root.fromScan) root.discardScanMatch(true)
                                 root.fCoffee = t
                                 root.requestFormCanonical(root.fRoaster.length > 0 ? root.fRoaster + " " + t : t)
                             }
@@ -2370,10 +2396,11 @@ DecenzaDialog {
                             anchors.rightMargin: Theme.scaled(12)
                             spacing: Theme.scaled(6)
 
-                            Tr {
+                            Text {
                                 id: trBeanDetails
-                                key: root.isTea ? "changebeans.form.teaDetails" : "changebeans.form.beanDetails"
-                                fallback: root.isTea ? "Tea details" : "Bean details"
+                                text: root.isTea
+                                    ? TranslationManager.translate("changebeans.form.teaDetails", "Tea details")
+                                    : TranslationManager.translate("changebeans.form.beanDetails", "Bean details")
                                 font: Theme.bodyFont
                                 color: Theme.textColor
                                 Accessible.ignored: true
@@ -2644,6 +2671,7 @@ DecenzaDialog {
                         // Tea details (add-recipe-wizard-tea). The brewing values
                         // seed the recipe wizard, so they live here, not in notes.
                         DetailField {
+                            id: teaTypeField
                             visible: root.isTea
                             labelKey: "changebeans.details.teaType"; labelFallback: "Type"
                             accessibleText: TranslationManager.translate("changebeans.details.teaType.accessible", "Tea type, e.g. black, green, oolong")
@@ -2652,6 +2680,7 @@ DecenzaDialog {
                             onEdited: function(t) { root.fTeaType = t }
                         }
                         DetailField {
+                            id: gardenField
                             visible: root.isTea
                             labelKey: "changebeans.details.garden"; labelFallback: "Garden"
                             accessibleText: TranslationManager.translate("changebeans.details.garden.accessible", "Estate or garden")
@@ -2660,6 +2689,7 @@ DecenzaDialog {
                             onEdited: function(t) { root.fGarden = t }
                         }
                         DetailField {
+                            id: cultivarField
                             visible: root.isTea
                             labelKey: "changebeans.details.cultivar"; labelFallback: "Cultivar"
                             accessibleText: TranslationManager.translate("changebeans.details.cultivar.accessible", "Cultivar")
@@ -2668,6 +2698,7 @@ DecenzaDialog {
                             onEdited: function(t) { root.fCultivar = t }
                         }
                         DetailField {
+                            id: brewTempField
                             visible: root.isTea
                             labelKey: "changebeans.details.brewTemp"; labelFallback: "Brew temp (°C)"
                             accessibleText: TranslationManager.translate("changebeans.details.brewTemp.accessible", "Vendor brew temperature in Celsius")
@@ -2676,6 +2707,7 @@ DecenzaDialog {
                             onEdited: function(t) { root.fBrewTempC = t }
                         }
                         DetailField {
+                            id: leafRatioField
                             visible: root.isTea
                             labelKey: "changebeans.details.leafRatio"; labelFallback: "Leaf (g/100ml)"
                             accessibleText: TranslationManager.translate("changebeans.details.leafRatio.accessible", "Leaf grams per 100 milliliters of water")
@@ -2684,6 +2716,7 @@ DecenzaDialog {
                             onEdited: function(t) { root.fLeafRatio = t }
                         }
                         DetailField {
+                            id: steepTimeField
                             visible: root.isTea
                             labelKey: "changebeans.details.steepTime"; labelFallback: "Steep time"
                             accessibleText: TranslationManager.translate("changebeans.details.steepTime.accessible", "Steep time, e.g. 3 to 5 minutes")

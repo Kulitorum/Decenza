@@ -3,6 +3,7 @@
 #include "core/diagnosticlogging.h"
 #include "aimanager.h"
 #include "core/producturl.h"
+#include "network/beanbase_blob.h"
 #include "core/appsettings.h"
 #include "core/beanbaselogging.h"
 #include "aiprovider.h"
@@ -1402,6 +1403,13 @@ QVariantMap AIManager::parseBagExtraction(const QString& response, bool* ok, con
                 source->insert("coffee", source->value("tea"));
             }
         }
+        // A web match must agree with every identity field supplied by both sources.
+        for (const auto* key : {"roaster", "coffee"}) {
+            if (BeanBaseBlob::namesConflict(obj.value(key).toString(), web.value(key).toString())) {
+                web = {};
+                break;
+            }
+        }
         const bool needRoaster = obj.value("roaster").toString().trimmed().isEmpty();
         const bool needCoffee = obj.value("coffee").toString().trimmed().isEmpty();
         if (!tea && !web.isEmpty() && !needRoaster && !needCoffee
@@ -1542,7 +1550,19 @@ void AIManager::onAnalysisComplete(const QString& response)
     QVariantMap bagFields = m_isBagExtractionRequest
         ? parseBagExtraction(response, &bagParsed, m_labelKind, &reportedError) : QVariantMap();
     bool empty = false;
-    const QString foundUrl = m_isProductPageSearch ? parseProductPageUrl(response, &empty) : QString();
+    const auto* provider = qobject_cast<AIProvider*>(sender());
+    const bool searched = provider && provider->usedWebSearch();
+    if (m_isBagExtractionRequest && bagParsed && !m_labelKind.isEmpty()) {
+        // A plausible web object alone is not evidence that the search tool ran.
+        if (!searched) {
+            for (const auto* key : {"webFields", "suggestedRoaster", "suggestedCoffee", "suggestedUrl"})
+                bagFields.remove(key);
+        }
+        bagParsed = !bagFields.isEmpty();
+        if (bagParsed && searched) bagFields.insert("searched", true);
+    }
+    const QString foundUrl = m_isProductPageSearch && searched
+        ? parseProductPageUrl(response, &empty) : QString();
     if (operation) {
         operation->stage = QStringLiteral("interpretation");
         if (m_isBagExtractionRequest) {
@@ -1554,7 +1574,8 @@ void AIManager::onAnalysisComplete(const QString& response)
         } else if (m_isProductPageSearch) {
             operation->finish(!foundUrl.isEmpty() ? QStringLiteral("success")
                               : empty ? QStringLiteral("empty") : QStringLiteral("failed"),
-                              !foundUrl.isEmpty() ? QStringLiteral("productPageFound")
+                              !searched ? QStringLiteral("searchNotRun")
+                              : !foundUrl.isEmpty() ? QStringLiteral("productPageFound")
                               : empty ? QStringLiteral("noProductPage") : QStringLiteral("invalidSearchOutput"),
                               foundUrl.isEmpty() ? 0 : 1);
         } else {
@@ -1576,7 +1597,8 @@ void AIManager::onAnalysisComplete(const QString& response)
         m_productPageToken.clear();
         const QString url = foundUrl;
         if (url.isEmpty())
-            emit productPageSearchFailed(token, empty ? QStringLiteral("notFound") : QStringLiteral("unreadable"));
+            emit productPageSearchFailed(token, !searched ? QStringLiteral("searchNotRun")
+                : empty ? QStringLiteral("notFound") : QStringLiteral("unreadable"));
         else {
             const auto fields = m_searchCoffee ? bagWebFields(response) : QVariantMap{};
             emit productPageFound(token, url, fields);
@@ -1594,16 +1616,6 @@ void AIManager::onAnalysisComplete(const QString& response)
         const QString token = m_bagExtractionToken;
         m_bagExtractionToken.clear();
         if (bagParsed) {
-            const auto* provider = qobject_cast<AIProvider*>(sender());
-            if (!m_labelKind.isEmpty() && provider) {
-                if (provider->usedWebSearch()) {
-                    bagFields.insert("searched", true);
-                } else {
-                    // Models can invent a web object without ever invoking the search tool.
-                    for (const auto* key : {"webFields", "suggestedRoaster", "suggestedCoffee", "suggestedUrl"})
-                        bagFields.remove(key);
-                }
-            }
             emit bagDetailsExtracted(token, bagFields);
         } else
             emit bagDetailsExtractionFailed(token, reportedError && m_labelKind.isEmpty()

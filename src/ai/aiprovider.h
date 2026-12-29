@@ -156,7 +156,8 @@ protected:
 
     // Every analyze*() opens with this. False (after emitting
     // notConfiguredMessage()) when the provider has no key or endpoint.
-    bool beginAnalysis(TruncationPolicy policy);
+    enum class RetryPolicy { TransientErrors, Never };
+    bool beginAnalysis(TruncationPolicy policy, RetryPolicy retry = RetryPolicy::TransientErrors);
     virtual QString notConfiguredMessage() const = 0;
     // "<Provider> error: %1", for an error the API itself reported.
     virtual QString apiErrorText(const QString& message) const = 0;
@@ -209,6 +210,7 @@ private:
     TranslationManager* m_translationManager = nullptr;
     Status m_status = Status::Ready;
     TruncationPolicy m_truncationPolicy = TruncationPolicy::Fail;
+    RetryPolicy m_retryPolicy = RetryPolicy::TransientErrors;
     std::function<void()> m_retryFn;  // set by postAnalysis() to re-send the pending request
     int m_retryCount = 0;
     int m_reqGen = 0;                 // guards against stale retry timers

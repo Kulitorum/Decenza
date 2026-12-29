@@ -273,7 +273,9 @@ DecenzaDialog {
                             accessibleName: text
                             onClicked: {
                                 const inputs = devices.videoInputs
-                                const i = inputs.findIndex(d => d.id === camera.cameraDevice.id)
+                                // Compare device values. The byte IDs become distinct ArrayBuffers
+                                // (Qt 6.12.1 qqmlvaluetypewrapper.cpp:360, qcameradevice.cpp:279).
+                                const i = inputs.findIndex(d => d === camera.cameraDevice)
                                 camera.cameraDevice = inputs[(i + 1) % inputs.length]
                             }
                         }
