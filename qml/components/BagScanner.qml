@@ -12,7 +12,7 @@ DecenzaDialog {
     anchors.centerIn: parent
     modal: true
     width: Math.min(Theme.scaled(600), parent.width * 0.96)
-    height: Math.min(Theme.scaled(580), parent.height * 0.94)
+    height: Math.min(showSetup ? implicitHeight : Theme.scaled(580), parent.height * 0.94)
     padding: Theme.scaled(16)
     topPadding: padding
     background: Rectangle {
@@ -38,13 +38,17 @@ DecenzaDialog {
     property bool includeBack: false
     readonly property bool busy: capturing || upload.busy || requestId !== ""
     readonly property bool ready: BeanUiService.canScan && ImportService.ready
+    readonly property bool showSetup: !BeanUiService.canScan
     readonly property bool waitForBack: includeBack && !second && !hasBack
     readonly property bool hasFront: front.toString() !== ""
     readonly property bool hasBack: back.toString() !== ""
 
     signal scanned(var fields, url frontPhoto, string revision)
+    signal settingsRequested()
+    signal manualEntryRequested()
 
     function showCamera() {
+        if (showSetup) return
         problem = ""
         if (Qt.platform.os === "wasm" || permission.status === Qt.PermissionStatus.Granted)
             cameraOpen = true
@@ -52,6 +56,12 @@ DecenzaDialog {
             cameraDenied()
         else
             permission.request()
+    }
+    function choosePhoto() {
+        if (!ready) return
+        rememberModel()
+        cameraOpen = false
+        picker.open()
     }
     function cameraDenied() {
         capturing = false
@@ -105,7 +115,16 @@ DecenzaDialog {
         problem = TranslationManager.translate("scan.failure", "Could not read label (%1). Try again or enter manually.").arg(reason)
         AccessibilityManager.announce(problem)
     }
-    onOpened: showCamera()
+    onOpened: {
+        if (showSetup) AccessibilityManager.announce(scanInfo.text)
+        else showCamera()
+    }
+    onShowSetupChanged: {
+        if (visible && showSetup) {
+            cameraOpen = false
+            picker.close()
+        }
+    }
     onAboutToHide: {
         if (requestId) BeanUiService.abandonPageOperation(requestId)
         requestId = ""
@@ -128,7 +147,7 @@ DecenzaDialog {
     CameraPermission {
         id: permission
         onStatusChanged: {
-            if (!scanner.visible) return
+            if (!scanner.visible || scanner.showSetup) return
             if (status === Qt.PermissionStatus.Granted) scanner.cameraOpen = true
             else if (status === Qt.PermissionStatus.Denied) scanner.cameraDenied()
         }
@@ -138,7 +157,7 @@ DecenzaDialog {
         title: TranslationManager.translate("changebeans.form.addPhoto.pick", "Choose a bag photo")
         nameFilters: ["Photos (*.jpg *.jpeg *.png *.webp)"]
         onAccepted: {
-            if (scanner.visible && !scanner.busy)
+            if (scanner.visible && scanner.ready && !scanner.busy)
                 scanner.finishPhoto(selectedFile)
         }
     }
@@ -168,6 +187,7 @@ DecenzaDialog {
     contentItem: ColumnLayout {
         spacing: Theme.scaled(10)
         Text {
+            visible: !scanner.showSetup
             Layout.fillWidth: true
             font: Theme.bodyFont
             color: Theme.textColor
@@ -182,6 +202,7 @@ DecenzaDialog {
                 : TranslationManager.translate("scan.front", "Front of bag"))
         }
         Text {
+            id: scanInfo
             Accessible.role: Accessible.StaticText
             Accessible.name: text
             Layout.fillWidth: true
@@ -197,9 +218,35 @@ DecenzaDialog {
                 ? TranslationManager.translate("scan.priceRange", "%1 · %2 · Est. US$%3–$%4")
                     .arg(BeanUiService.selectedProvider).arg(quote.name)
                     .arg(cost.toFixed(4)).arg(upperCost.toFixed(3))
-                : TranslationManager.translate("scan.unsupported", "Configure OpenAI, Claude or Gemini in AI settings to scan.")
+                : !BeanUiService.ready
+                    ? TranslationManager.translate("scan.unavailable", "Scanning is temporarily unavailable. Try again or enter the details manually.")
+                : !BeanUiService.isConfigured
+                    ? TranslationManager.translate("scan.noProvider", "No AI provider is configured. Set up OpenAI, Claude or Gemini to scan a label.")
+                    : TranslationManager.translate("scan.unsupported", "Configure OpenAI, Claude or Gemini in AI settings to scan.")
+        }
+        AccessibleButton {
+            Layout.fillWidth: true
+            visible: scanner.showSetup && BeanUiService.ready
+            primary: true
+            text: TranslationManager.translate("scan.openSettings", "Open AI Settings")
+            accessibleName: text
+            onClicked: {
+                scanner.close()
+                scanner.settingsRequested()
+            }
+        }
+        AccessibleButton {
+            Layout.fillWidth: true
+            visible: scanner.showSetup
+            text: TranslationManager.translate("changebeans.enterManually", "Enter manually")
+            accessibleName: text
+            onClicked: {
+                scanner.close()
+                scanner.manualEntryRequested()
+            }
         }
         Item {
+            visible: !scanner.showSetup
             Layout.fillWidth: true
             Layout.fillHeight: true
             Text {
@@ -233,7 +280,7 @@ DecenzaDialog {
             Loader {
                 id: cameraView
                 anchors.fill: parent
-                active: scanner.cameraOpen && scanner.visible
+                active: scanner.cameraOpen && scanner.visible && !scanner.showSetup
                 sourceComponent: Component {
                     VideoOutput {
                         id: preview
@@ -300,18 +347,14 @@ DecenzaDialog {
         }
         RowLayout {
             Layout.fillWidth: true
-            visible: !scanner.busy
+            visible: !scanner.busy && !scanner.showSetup
             AccessibleButton {
                 Layout.fillWidth: true
                 enabled: scanner.ready
                 text: scanner.waitForBack ? TranslationManager.translate("scan.chooseFront", "Choose front")
                     : TranslationManager.translate("scan.chooseRead", "Choose and scan")
                 accessibleName: text
-                onClicked: {
-                    scanner.rememberModel()
-                    scanner.cameraOpen = false
-                    picker.open()
-                }
+                onClicked: scanner.choosePhoto()
             }
             AccessibleButton {
                 Layout.fillWidth: true
@@ -351,7 +394,7 @@ DecenzaDialog {
             }
             AccessibleButton {
                 Layout.fillWidth: true
-                visible: !scanner.cameraOpen && !scanner.busy && scanner.hasFront
+                visible: !scanner.showSetup && !scanner.cameraOpen && !scanner.busy && scanner.hasFront
                 text: scanner.second && !scanner.hasBack
                     ? TranslationManager.translate("scan.readFront", "Scan front only")
                     : TranslationManager.translate("scan.read", "Read label")

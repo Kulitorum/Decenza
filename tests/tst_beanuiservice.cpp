@@ -185,6 +185,34 @@ private slots:
         QCOMPARE(extracted.size(), 1);
     }
 
+    void scanRequiresAiBeforeCameraOrPicker()
+    {
+        QFile file(QStringLiteral(DECENZA_SOURCE_DIR "/qml/components/BagScanner.qml"));
+        QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
+        const auto source = QString::fromUtf8(file.readAll());
+        QJSEngine engine;
+        for (const auto name : {"showCamera", "choosePhoto"}) {
+            const auto function = QmlTestSource::function(source, QString::fromLatin1(name));
+            QVERIFY(!function.isEmpty());
+            QVERIFY(!engine.evaluate(function).isError());
+        }
+        const auto setup = engine.evaluate(QStringLiteral(R"JS(
+            var showSetup = true, ready = false, cameraOpen = false;
+            var requests = 0, picks = 0;
+            var Qt = {platform:{os:"android"}, PermissionStatus:{Granted:1, Denied:2}};
+            var permission = {status:0, request:function(){ ++requests; }};
+            var picker = {open:function(){ ++picks; }};
+            function rememberModel() {}
+            showCamera(); choosePhoto();
+            permission.status = 1; showCamera();
+            Qt.platform.os = "wasm"; showCamera();
+        )JS"));
+        QVERIFY2(!setup.isError(), qPrintable(setup.toString()));
+        QVERIFY(engine.evaluate("!cameraOpen && requests === 0 && picks === 0").toBool());
+        QVERIFY(engine.evaluate("showSetup = false; ready = true; showCamera(); cameraOpen").toBool());
+        QVERIFY(engine.evaluate("choosePhoto(); !cameraOpen && picks === 1").toBool());
+    }
+
     void scanStartsOnceAfterTheFinalPhoto()
     {
         QFile file(QStringLiteral(DECENZA_SOURCE_DIR "/qml/components/BagScanner.qml"));
