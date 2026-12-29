@@ -28,17 +28,6 @@
 #include "core/updatechecker.h"
 #include "core/settings.h"
 
-// FirmwareUpdater state-machine tests (§4).
-//
-// Drives a real DE1Device (MockTransport) + real FirmwareAssetCache
-// (QTemporaryDir root pre-filled with a synthetic 320-byte .dat) through
-// the three-phase flow. Timers are injected at 0 ms intervals so the
-// test runs in < 100 ms instead of the real 45-second flash.
-//
-// This file starts with the happy path only (§4a); error-path tests
-// (disconnect, timeout, verify failure, precondition, same-version) land
-// in §4b, and retry/dismiss/verify-retroactive-success semantics in §4c.
-
 namespace {
 
 void packU32LE(QByteArray& buf, int off, uint32_t v) {
@@ -48,10 +37,6 @@ void packU32LE(QByteArray& buf, int off, uint32_t v) {
     buf[off + 3] = char((v >> 24)& 0xFF);
 }
 
-// Build a synthetic valid firmware file: 64-byte header with the real
-// BoardMarker, the requested Version, a ByteCount of 256, and a 256-byte
-// zero payload. No encryption or checksum fields are populated — client
-// side accepts this per the spec (BoardMarker + size check only).
 QByteArray makeFirmwareBlob(uint32_t version, qsizetype payloadSize = 256) {
     QByteArray blob(DE1::Firmware::HEADER_SIZE + payloadSize, char(0));
     packU32LE(blob, 0,  0x11223344);                            // CheckSum
@@ -461,10 +446,11 @@ private slots:
         simulateFullUpload(f.transport, blob);
         QTRY_COMPARE(f.updater.state(), FirmwareUpdater::State::Verifying);
         QTest::ignoreMessage(QtWarningMsg,
-            QRegularExpression(R"(\[DE1\]\[Firmware\].* FAIL phase=\s*Verifying.*reason=\s*Could not send firmware verification request)"));
+            QRegularExpression(R"(\[DE1\]\[Firmware\].* FAIL phase=\s*Verifying.*reason=\s*verifyWriteFailed)"));
         emit f.transport.writeAbandoned(DE1::Characteristic::FW_MAP_REQUEST,
             DE1::Firmware::buildFWMapRequest(0, 1, {0xFF, 0xFF, 0xFF}));
         QCOMPARE(f.updater.state(), FirmwareUpdater::State::Failed);
+        QCOMPARE(f.updater.errorMessage(), QStringLiteral("verifyWriteFailed"));
         QVERIFY(f.updater.retryAvailable());
         QVERIFY(!f.updater.m_verifyTimeoutTimer.isActive());
     }
@@ -529,9 +515,10 @@ private slots:
         QTRY_COMPARE(f.updater.state(), FirmwareUpdater::State::Erasing);
         const QByteArray sleep(1, static_cast<char>(DE1::State::Sleep));
         QTest::ignoreMessage(QtWarningMsg,
-            QRegularExpression(R"(\[DE1\]\[Firmware\].* FAIL phase=\s*Erasing.*reason=\s*Could not put DE1 to sleep)"));
+            QRegularExpression(R"(\[DE1\]\[Firmware\].* FAIL phase=\s*Erasing.*reason=\s*sleepWriteFailed)"));
         emit f.transport.writeAbandoned(DE1::Characteristic::REQUESTED_STATE, sleep);
         QCOMPARE(f.updater.state(), FirmwareUpdater::State::Failed);
+        QCOMPARE(f.updater.errorMessage(), QStringLiteral("sleepWriteFailed"));
         QVERIFY(f.updater.retryAvailable());
         QVERIFY(!f.device.firmwareFlashInProgress());
         emit f.transport.writeComplete(DE1::Characteristic::REQUESTED_STATE, sleep);
@@ -543,6 +530,57 @@ private slots:
         QTRY_COMPARE(f.updater.state(), FirmwareUpdater::State::Uploading);
         QCOMPARE(f.transport.writesFor(DE1::Characteristic::REQUESTED_STATE).size(), 2);
         QCOMPARE(f.transport.writesFor(DE1::Characteristic::FW_MAP_REQUEST).size(), 1);
+    }
+
+    void abandonedTransferWrite_data() {
+        QTest::addColumn<bool>("uploading");
+        QTest::addColumn<bool>("chunk");
+        QTest::newRow("erase") << false << false;
+        QTest::newRow("erase-after-fallback") << true << false;
+        QTest::newRow("chunk") << true << true;
+    }
+
+    void abandonedTransferWrite() {
+        QFETCH(bool, uploading);
+        QFETCH(bool, chunk);
+        using namespace DE1::Characteristic;
+        Fixture f;
+        const QByteArray blob = makeFirmwareBlob(1352);
+        writeCachedBlob(&f.updater, &f.cache, blob);
+        f.updater.m_postEraseWaitMs = 60000;
+        f.updater.startUpdate();
+        QTRY_COMPARE(f.updater.state(), FirmwareUpdater::State::Erasing);
+        const auto erase = DE1::Firmware::buildFWMapRequest(1, 1);
+        QCOMPARE(f.transport.writesFor(FW_MAP_REQUEST), QList<QByteArray>{erase});
+        if (chunk)
+            emit f.transport.writeComplete(FW_MAP_REQUEST, erase);
+        if (uploading) {
+            f.updater.onPostEraseWaitComplete();
+            QTRY_VERIFY(firmwareChunkWriteCount(f.transport) >= 2);
+            f.transport.pendingQueued = {WRITE_TO_MMR, WATER_LEVELS, WRITE_TO_MMR};
+        }
+        // Notifications are still arriving, so a disconnect cannot rescue the transfer.
+        emit f.transport.dataReceived(FW_MAP_REQUEST, QByteArray::fromHex("00000101000000"));
+        QTest::ignoreMessage(QtWarningMsg,
+            QRegularExpression(R"(\[DE1\]\[Firmware\].* FAIL phase=\s*(Erasing|Uploading).*reason=\s*(erase|chunk)WriteFailed)"));
+        if (chunk)
+            emit f.transport.writeAbandoned(WRITE_TO_MMR, f.transport.writesFor(WRITE_TO_MMR).first());
+        else
+            emit f.transport.writeAbandoned(FW_MAP_REQUEST, erase);
+        QCOMPARE(f.updater.state(), FirmwareUpdater::State::Failed);
+        QCOMPARE(f.updater.errorMessage(), chunk ? QStringLiteral("chunkWriteFailed") : QStringLiteral("eraseWriteFailed"));
+        QVERIFY(f.updater.retryAvailable());
+        QVERIFY(!f.device.firmwareFlashInProgress());
+        QVERIFY(!f.updater.m_chunkPumpTimer.isActive());
+        QVERIFY(!f.updater.m_postEraseWaitTimer.isActive());
+        if (uploading)
+            QCOMPARE(f.transport.pendingQueued, QList<QBluetoothUuid>{WATER_LEVELS});
+
+        f.transport.clearWrites();
+        f.updater.retry();
+        QTRY_COMPARE(f.updater.state(), FirmwareUpdater::State::Erasing);
+        QCOMPARE(f.transport.writesFor(FW_MAP_REQUEST), QList<QByteArray>{erase});
+        QCOMPARE(firmwareChunkWriteCount(f.transport), 0);
     }
 
     void eraseCompleteNotification_startsUploadBeforeFallbackTimer() {
@@ -611,10 +649,13 @@ private slots:
         f.updater.startUpdate();
         QTRY_COMPARE(f.updater.state(), FirmwareUpdater::State::Erasing);
 
-        emit f.transport.dataReceived(DE1::Characteristic::FW_MAP_REQUEST,
-                                      QByteArray::fromHex("00000101000000"));
-        QTest::qWait(100);
+        const auto uuid = DE1::Characteristic::FW_MAP_REQUEST;
+        const auto erase = DE1::Firmware::buildFWMapRequest(1, 1);
+        emit f.transport.writeComplete(uuid, erase);
+        emit f.transport.dataReceived(uuid, erase);
         QCOMPARE(f.updater.state(), FirmwareUpdater::State::Erasing);
+        emit f.transport.dataReceived(uuid, DE1::Firmware::buildFWMapRequest(0, 1));
+        QTRY_COMPARE(f.updater.state(), FirmwareUpdater::State::Uploading);
     }
 
     void disconnectDuringUpload_failsRetryable() {

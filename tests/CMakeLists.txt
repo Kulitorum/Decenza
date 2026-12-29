@@ -1207,12 +1207,14 @@ add_decenza_test(tst_blecontrollererror
     tst_blecontrollererror.cpp
 )
 
-# --- tst_serialstall: the USB serial stall decision. Header-only predicate, so
-#     no QSerialPort link and no platform guard — which is why it was split out
-#     of SerialTransport in the first place (that class needs a real port). ---
+# USB serial diagnostics and write completion without opening a port.
 add_decenza_test(tst_serialstall
     tst_serialstall.cpp
 )
+if(NOT ANDROID AND NOT IOS)
+    target_sources(tst_serialstall PRIVATE ${CMAKE_SOURCE_DIR}/src/usb/serialtransport.cpp)
+    target_link_libraries(tst_serialstall PRIVATE Qt6::SerialPort)
+endif()
 
 # --- tst_bletransporterror: the #1658 contract itself — a controller error
 #     raises no modal, and the teardown family still feeds de1LinkFault ---
@@ -2088,6 +2090,9 @@ target_compile_definitions(tst_kb_schema PRIVATE
 # Run the same build-free source ownership audit as the per-PR CI job.
 add_test(NAME test_source_duplication
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/check_test_source_duplication.py")
+
+add_test(NAME android_publication
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_publish_android.py")
 
 # --- failonwarning_lint: guard that every QTEST_*MAIN test file arms
 # QTest::failOnWarning() (see tests/lint_failonwarning.cmake and the Handling

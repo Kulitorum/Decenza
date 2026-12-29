@@ -27,8 +27,7 @@ can cache or truncate the list.
   Verify the actual listing and reconnect cached clients.
 - For dialing, `context` describes stored history while `get_next_shot` reads
   live settings. Request full knowledge only when needed. See
-  [advisor differences](AI_ADVISOR.md#what-differs-between-paths) and
-  [the pending tasting fix](../plans/2026-12-28-audit-follow-ups.md#advisor-and-mcp-tasting-feedback).
+  [advisor differences](AI_ADVISOR.md#what-differs-between-paths).
 
 ## Access and confirmation
 

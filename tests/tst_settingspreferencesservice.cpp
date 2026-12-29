@@ -14,6 +14,10 @@
 #include <limits>
 #include <memory>
 
+#include "ai/aimanager.h"
+#include "core/dbutils.h"
+#include "history/shotprojection.h"
+#include "history/shothistorystorage.h"
 #include "core/settings.h"
 #include "core/settings_ai.h"
 #include "core/settings_app.h"
@@ -406,6 +410,77 @@ private:
 
 private slots:
     void init() { QTest::failOnWarning(); }
+
+    void dialingFeedback_data()
+    {
+        QTest::addColumn<QString>("balance");
+        QTest::addColumn<QString>("body");
+        QTest::addColumn<double>("ey");
+        QTest::addColumn<QString>("notes");
+        QTest::addColumn<int>("score");
+        QTest::newRow("balance") << QString("sour") << QString() << 0.0 << QString() << 0;
+        QTest::newRow("body") << QString() << QString("thin") << 0.0 << QString() << 0;
+        QTest::newRow("yield without TDS") << QString() << QString() << 19.5 << QString() << 0;
+        QTest::newRow("notes") << QString() << QString() << 0.0 << QString("sweet") << 0;
+        QTest::newRow("score") << QString() << QString() << 0.0 << QString() << 85;
+        QTest::newRow("none") << QString() << QString() << 0.0 << QString() << 0;
+    }
+
+    void dialingFeedback()
+    {
+        QFETCH(QString, balance);
+        QFETCH(QString, body);
+        QFETCH(double, ey);
+        QFETCH(QString, notes);
+        QFETCH(int, score);
+        McpTestFixture f;
+        ShotHistoryStorage history;
+        QVERIFY(history.initialize(f.tempDir.filePath("shots.db")));
+        QNetworkAccessManager network;
+        AIManager manager(&network, &f.settings);
+        manager.setProfileManager(&f.profileManager);
+        McpServices services;
+        services.aiManager = &manager;
+        services.shotHistory = &history;
+        services.profileManager = &f.profileManager;
+        services.settings = &f.settings;
+        registerDialingTools(&f.registry, services);
+
+        ShotRecord record;
+        record.summary.uuid = QUuid::createUuid().toString();
+        record.summary.timestamp = 1765300000;
+        record.summary.profileName = "Test espresso";
+        record.profileKbId = "d-flow";
+        record.summary.beverageType = "espresso";
+        record.summary.enjoyment = score;
+        record.espressoNotes = notes;
+        record.drinkEy = ey;
+        record.pressure.append(QPointF(0, 6));
+        record.tasteBalance = balance;
+        record.tasteBody = body;
+        QJsonObject expected{{"hasTasteAxis", !balance.isEmpty() || !body.isEmpty()},
+                             {"hasRefractometer", ey > 0}, {"hasNotes", !notes.isEmpty()},
+                             {"hasEnjoymentScore", score > 0}};
+        if (!balance.isEmpty()) expected["tasteBalance"] = balance;
+        if (!body.isEmpty()) expected["tasteBody"] = body;
+        const qint64 id = history.importShotRecord(record);
+        QVERIFY(id > 0);
+        ShotProjection shot;
+        QVERIFY(withTempDb(history.databasePath(), "feedback", [&](QSqlDatabase& db) {
+            shot = ShotHistoryStorage::convertShotRecord(ShotHistoryStorage::loadShotRecordStatic(db, id));
+        }));
+        QVERIFY(shot.isValid());
+        const auto advisor = manager.buildUserPromptObjectForShot(shot);
+        const auto mcp = f.callAsyncTool("dialing", {{"action", "context"}, {"shotId", id}});
+        QCOMPARE(mcp["shotId"].toInteger(), id);
+        QCOMPARE(mcp["tastingFeedback"].toObject(), expected);
+        for (const auto key : {"tastingFeedback", "shotAnalysis", "currentBean"})
+            QCOMPARE(mcp[key], advisor[key]);
+        QVERIFY(mcp["profile"].toObject().contains("loadedProfileFilename"));
+        QCOMPARE(mcp["noDialInHistory"].toObject()["matchedShotCount"].toInt(-1), 0);
+        QVERIFY(!mcp.contains("grinderCalibration"));
+        QVERIFY(!mcp.contains("recentAdvice"));
+    }
 
     // With no temperature of its own, the next shot brews at the profile's, and a change to something
     // else must send that rather than the empty override.

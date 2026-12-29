@@ -410,7 +410,20 @@ Item {
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: firmwareTab.fw ? firmwareTab.fw.errorMessage : ""
+                        text: {
+                            const reason = firmwareTab.fw?.errorMessage ?? ""
+                            switch (reason) {
+                            case "sleepWriteFailed":
+                                return TranslationManager.translate("firmware.tab.sleepWriteFailed", "Could not put the DE1 to sleep before the firmware update.")
+                            case "eraseWriteFailed":
+                                return TranslationManager.translate("firmware.tab.eraseWriteFailed", "Could not send the firmware erase request.")
+                            case "chunkWriteFailed":
+                                return TranslationManager.translate("firmware.tab.chunkWriteFailed", "Could not send a firmware block.")
+                            case "verifyWriteFailed":
+                                return TranslationManager.translate("firmware.tab.verifyWriteFailed", "Could not send the firmware verification request.")
+                            default: return reason
+                            }
+                        }
                         color: Theme.textColor
                         font.pixelSize: Theme.scaled(12)
                         wrapMode: Text.Wrap

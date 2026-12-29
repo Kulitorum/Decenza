@@ -137,6 +137,7 @@ public:
     // An object so `ai_advisor` action=invoke's bg-thread closure can append the
     // dialing-context blocks before serializing. Empty when summarization fails.
     QJsonObject buildUserPromptObjectForShot(const ShotProjection& shotData);
+    QJsonObject buildDialingContextForShot(const ShotProjection& shotData) const;
 
     // The `nextShotSetup` field, for a shot's payload and for a follow-up without one. Main thread
     // only; empty when another setup than the one loaded is asked about.

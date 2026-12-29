@@ -29,28 +29,25 @@ Item {
         return zoneName.startsWith("top") || zoneName.startsWith("bottom") || zoneName === "statusBar" || zoneName === "lowerMidBar"
     }
 
-    // Compiled to CustomItem in center zones; must list the types LayoutActions.compiledTile() builds.
-    readonly property bool isCompiledType: {
-        switch (itemType) {
-            case "espresso":
-            case "steam":
-            case "hotwater":
-            case "flush":
-            case "beans":
-            case "recipes":
-            case "equipment":
-            case "history":
-            case "settings":
-            case "autofavorites":
-            case "sleep":
-            case "quit":
-                return true
-            default:
-                return false
-        }
-    }
+    readonly property var compiledTile: {
+        if (isCompact) return null
+        const tile = LayoutActions.compiledTile(itemType, modelData, _tileFill)
+        if (!tile) return null
 
-    readonly property bool isCompiled: !isCompact && isCompiledType
+        // Only identity and gesture overrides survive a change to the built-in tile.
+        tile.id = modelData.id
+        tile.type = itemType
+        const reserved = LayoutService.gestureReservedActionForType(itemType)
+        for (const key of ["longPressAction", "doubleclickAction"]) {
+            const stored = modelData[key]
+            if (stored !== undefined && stored !== "")
+                tile[key] = stored
+            else if (reserved)
+                tile[key] = reserved
+        }
+        return tile
+    }
+    readonly property bool isCompiled: compiledTile !== null
 
     readonly property color _tileFill: zoneFillOverride.a > 0 ? zoneFillOverride
                                                               : Theme.actionTileColor
@@ -162,35 +159,7 @@ Item {
             widget.zoneValueBold = Qt.binding(function() { return root.zoneValueBold })
             widget.zoneStyle = Qt.binding(function() { return root.zoneStyle })
 
-            if (root.isCompiled) {
-                widget.modelData = Qt.binding(function() {
-                    var compiled = LayoutActions.compiledTile(root.itemType, root.modelData, root._tileFill)
-                    if (!compiled) return root.modelData
-                    var merged = { id: root.modelData.id, type: root.modelData.type }
-                    for (let key in compiled) {
-                        if (compiled.hasOwnProperty(key))
-                            merged[key] = compiled[key]
-                    }
-                    // Gestures (layout-widget-gesture-overrides): the stored override,
-                    // else the type's reserved destination from the C++ table.
-                    // ONLY these two keys: the merge rebuilds the widget from its type so
-                    // an old layout cannot resurrect a stale `content`, `emoji` or
-                    // `backgroundColor`.
-                    var reserved = LayoutService.gestureReservedActionForType(root.itemType)
-                    var gestureKeys = ["longPressAction", "doubleclickAction"]
-                    for (let g = 0; g < gestureKeys.length; ++g) {
-                        let gk = gestureKeys[g]
-                        let stored = root.modelData[gk]
-                        if (stored !== undefined && stored !== "")
-                            merged[gk] = stored
-                        else if (reserved)
-                            merged[gk] = reserved
-                    }
-                    return merged
-                })
-            } else {
-                widget.modelData = Qt.binding(function() { return root.modelData })
-            }
+            widget.modelData = Qt.binding(function() { return root.compiledTile || root.modelData })
             // Implicit size flows up, actual size flows down from the parent Layout.
             widget.anchors.fill = loader
         }

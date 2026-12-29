@@ -29,7 +29,7 @@ public:
         op.label = QStringLiteral("simulated firmware write");
         op.issue = [this, uuid, data] {
             const bool chunk = uuid == DE1::Characteristic::WRITE_TO_MMR
-                && data.size() == 20 && quint8(data[0]) == 16;
+                && DE1::Firmware::isChunk(data);
             if (uuid == DE1::Characteristic::FW_MAP_REQUEST) flushTiming();
             if (chunk) m_timing.dispatched(data, FirmwareWriteTiming::nowNs(), m_queue.pendingCount());
             const quint64 generation = m_generation;
@@ -96,7 +96,7 @@ private:
                                            : DE1::Firmware::VERIFY_SUCCESS));
             }
         } else if (uuid == DE1::Characteristic::WRITE_TO_MMR) {
-            if (data.size() != 20 || quint8(data[0]) != 16) { m_corrupt = true; return; }
+            if (!DE1::Firmware::isChunk(data)) { m_corrupt = true; return; }
             const quint32 address = (quint32(quint8(data[1])) << 16)
                 | (quint32(quint8(data[2])) << 8) | quint8(data[3]);
             if (address != quint32(m_image.size())) { m_corrupt = true; return; }

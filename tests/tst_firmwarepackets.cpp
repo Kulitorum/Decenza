@@ -35,7 +35,7 @@ private slots:
 
     void buildChunk_layout() {
         // Independent byte expectations from Kal Freese's reference Python updater.
-        QByteArray payload(16, char(0xAA));
+        const QByteArray payload = QByteArray::fromHex("000102030405060708090a0b0c0d0eff");
         QByteArray packet = DE1::Firmware::buildChunk(0x00123456, payload);
 
         QCOMPARE(packet.size(), qsizetype(20));
@@ -43,9 +43,7 @@ private slots:
         QCOMPARE(uint8_t(packet[1]), uint8_t(0x12));           // addr BE high
         QCOMPARE(uint8_t(packet[2]), uint8_t(0x34));           // addr BE mid
         QCOMPARE(uint8_t(packet[3]), uint8_t(0x56));           // addr BE low
-        for (int i = 0; i < 16; ++i) {
-            QCOMPARE(uint8_t(packet[4 + i]), uint8_t(0xAA));   // payload byte i
-        }
+        QCOMPARE(packet.mid(4), payload);
     }
 
     void buildChunk_addressZero() {

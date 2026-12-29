@@ -29,8 +29,7 @@ public class MachineStatusWidgetProvider extends AppWidgetProvider {
     // Snapshot older than this (while still "connected") is annotated stale.
     private static final long FRESH_WINDOW_MIN = 3;
 
-    // Below this widget height (dp) only phase + temp are shown (no room for
-    // last-shot/staleness). Mirrors the iOS systemSmall compact rule.
+    // Compact widgets omit the last shot but keep the snapshot age.
     private static final int COMPACT_MAX_HEIGHT_DP = 120;
 
     // See docs/CLAUDE_MD/WIDGET_SNAPSHOT.md for phase label changes.
@@ -96,12 +95,11 @@ public class MachineStatusWidgetProvider extends AppWidgetProvider {
                         Context.MODE_PRIVATE)
                 .getString(MachineStatusWidget.PREFS_KEY, null);
 
-        boolean disconnected = true;
+        String status = null;
         if (json != null && !json.isEmpty()) {
             try {
                 JSONObject o = new JSONObject(json);
                 if (o.optBoolean("connected", false)) {
-                    disconnected = false;
                     String phase = o.optString("phase", "");
                     double tempC = o.optDouble("temperatureC", Double.NaN);
                     double targetC = o.optDouble("targetTemperatureC", Double.NaN);
@@ -111,27 +109,23 @@ public class MachineStatusWidgetProvider extends AppWidgetProvider {
                     v.setTextViewText(R.id.widget_temp,
                             tempLine(phase, tempC, targetC, steamC));
                     v.setTextViewText(R.id.widget_last_shot, lastShotLine(o));
-                    v.setTextViewText(R.id.widget_status, stalenessLine(o));
+                    status = stalenessLine(o);
                 }
             } catch (Exception e) {
                 DiagnosticLog.w("App", TAG, "Snapshot parse failed", e);
             }
         }
 
-        if (disconnected) {
+        if (status == null) {
             v.setTextViewText(R.id.widget_phase, "Disconnected");
             v.setTextViewText(R.id.widget_temp, "");
             v.setTextViewText(R.id.widget_last_shot, "");
-            v.setTextViewText(R.id.widget_status, "Tap to open");
+            status = "Tap to open";
         }
 
-        // Compact (small) size: phase + temp only. Keep the status line only
-        // when it's the disconnected "Tap to open" prompt.
-        boolean showExtras = !compact;
-        v.setViewVisibility(R.id.widget_last_shot,
-                showExtras ? View.VISIBLE : View.GONE);
-        v.setViewVisibility(R.id.widget_status,
-                (showExtras || disconnected) ? View.VISIBLE : View.GONE);
+        v.setTextViewText(R.id.widget_status, status);
+        v.setViewVisibility(R.id.widget_status, status.isEmpty() ? View.GONE : View.VISIBLE);
+        v.setViewVisibility(R.id.widget_last_shot, compact ? View.GONE : View.VISIBLE);
         return v;
     }
 
@@ -173,19 +167,15 @@ public class MachineStatusWidgetProvider extends AppWidgetProvider {
 
     private static String stalenessLine(JSONObject o) {
         String captured = o.optString("capturedAt", "");
-        if (captured.isEmpty()) return "";
         try {
-            OffsetDateTime t = OffsetDateTime.parse(captured);
-            long min = Duration.between(t, OffsetDateTime.now()).toMinutes();
-            if (min >= FRESH_WINDOW_MIN) {
-                return "updated " + min + " min ago";
+            if (!captured.isEmpty()) {
+                OffsetDateTime t = OffsetDateTime.parse(captured);
+                long min = Duration.between(t, OffsetDateTime.now()).toMinutes();
+                return min >= FRESH_WINDOW_MIN ? "updated " + min + " min ago" : "";
             }
         } catch (Exception e) {
-            // Unparsable timestamp is a writer/schema bug — log it, and treat
-            // as stale rather than silently claiming the data is live.
             DiagnosticLog.w("App", TAG, "capturedAt parse failed: " + captured, e);
-            return "updated a while ago";
         }
-        return "";
+        return "updated a while ago";
     }
 }

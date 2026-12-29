@@ -124,6 +124,9 @@ Rectangle {
         var compiled = LayoutActions.compiledTile(d.type || "", d, Theme.actionTileColor)
         if (compiled) {
             for (let key2 in compiled) d[key2] = compiled[key2]
+        } else if (d.type && d.type !== "custom" && !d.content && !d.image) {
+            // Show the catalog label without starting live readouts for each thumbnail.
+            d.content = card.getItemDisplayName(d.type)
         }
         return d
     }

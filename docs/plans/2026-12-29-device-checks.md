@@ -6,6 +6,10 @@ the private device and account guidance. This checklist grants no permissions.
 
 ## Android and iOS
 
+- [ ] Check [Home Screen widget freshness](../CLAUDE_MD/WIDGET_SNAPSHOT.md#verification)
+  on Android and iOS at the smallest supported size and after resizing.
+- [ ] On native and Wasm, save Steam and Clock to the library. Check both
+  thumbnail sizes, then change the idle zone color and verify saved gestures.
 - [ ] Android file picker (#2314, #2316). A saved log has content. A failed
   save leaves no empty document. iOS picker behavior remains unverified.
 - [ ] Custom widget (#2475). Select a PNG, save it and drag the widget to
@@ -24,6 +28,8 @@ the private device and account guidance. This checklist grants no permissions.
 
 ## Machine and accessories
 
+- [ ] Verify model detection on a fresh USB connection and after switching
+  from BLE. USB opens before the device attaches its connection handler.
 - [ ] Review [Bengle hardware and release notes](../../openspec/changes/archive/2026-12-24-add-bengle-machine/tasks.md)
   and [controls](../../openspec/changes/archive/2026-12-25-add-bengle-controls/tasks.md).
   For USB regression comparison, Android

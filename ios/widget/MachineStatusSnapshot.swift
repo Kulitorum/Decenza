@@ -98,12 +98,10 @@ struct WidgetDisplay {
     let tempLine: String
     let lastShotLine: String
     let statusLine: String
-    let disconnected: Bool
 
     static func disconnectedState() -> WidgetDisplay {
         WidgetDisplay(phaseLabel: "Disconnected", tempLine: "",
-                      lastShotLine: "", statusLine: "Tap to open",
-                      disconnected: true)
+                      lastShotLine: "", statusLine: "Tap to open")
     }
 
     static func from(_ snap: MachineStatusSnapshot?) -> WidgetDisplay {
@@ -129,8 +127,7 @@ struct WidgetDisplay {
                                target: s.targetTemperatureC,
                                steam: s.steamTemperatureC),
             lastShotLine: lastShotLine(s.lastShot),
-            statusLine: status,
-            disconnected: false)
+            statusLine: status)
     }
 
     private static func tempLine(phase: String, t: Double?,
