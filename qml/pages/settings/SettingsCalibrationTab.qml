@@ -759,26 +759,15 @@ Item {
                     KeyNavigation.backtab: heaterVoltage230
                 }
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Theme.scaled(12)
-
-                    AccessibleButton {
-                        text: TranslationManager.translate("common.cancel", "Cancel")
-                        accessibleName: TranslationManager.translate("settings.calibration.cancelCalibration", "Cancel calibration")
-                        onClicked: calibrationPopup.close()
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    AccessibleButton {
-                        id: doneButton
-                        text: TranslationManager.translate("settings.calibration.done", "Done")
-                        accessibleName: TranslationManager.translate("settings.calibration.closeCalibration", "Close heater calibration")
-                        onClicked: calibrationPopup.close()
-                        KeyNavigation.tab: heaterIdleTempSlider
-                        KeyNavigation.backtab: defaultsButton
-                    }
+                // Changes save as they are made, so there is nothing to cancel.
+                AccessibleButton {
+                    id: doneButton
+                    Layout.alignment: Qt.AlignRight
+                    text: TranslationManager.translate("settings.calibration.done", "Done")
+                    accessibleName: TranslationManager.translate("settings.calibration.closeCalibration", "Close heater calibration")
+                    onClicked: calibrationPopup.close()
+                    KeyNavigation.tab: heaterIdleTempSlider
+                    KeyNavigation.backtab: defaultsButton
                 }
             }
         }
