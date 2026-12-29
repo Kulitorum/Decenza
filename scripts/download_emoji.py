@@ -47,7 +47,7 @@ class EmojiSource:
 
 
 class Twemoji(EmojiSource):
-    """Twemoji - flat, colorful, widely used. MIT.
+    """Twemoji - flat, colorful, widely used.
 
     Pinned to jdecked/twemoji, NOT twitter/twemoji. The original is not archived, but
     its last release is v14.0.2 (March 2022) and it 404s on Unicode 15+ codepoints such
@@ -60,7 +60,7 @@ class Twemoji(EmojiSource):
     artwork than the release it claims to reproduce, with no commit explaining why.
     """
     name = "twemoji"
-    license_info = "Twemoji by Twitter, maintained by jdecked (MIT) - https://github.com/jdecked/twemoji"
+    license_info = "Twemoji by Twitter and contributors, maintained by jdecked (graphics CC BY 4.0, code MIT) - https://github.com/jdecked/twemoji#license"
     # Bump deliberately, and re-run with --all so bundled assets match the pin.
     repo = "jdecked/twemoji"
     tag = "v17.0.3"

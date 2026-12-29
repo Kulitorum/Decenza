@@ -3,7 +3,7 @@
 **Status:** design, pre-implementation
 **Author:** Michael Holm (with Claude)
 **Date:** 2026-04-20
-**OpenSpec change:** [`add-firmware-update`](../../openspec/changes/add-firmware-update/proposal.md)
+**OpenSpec change:** [`add-firmware-update`](../../openspec/changes/archive/2026-04-25-add-firmware-update/proposal.md)
 
 ## 1. Problem
 

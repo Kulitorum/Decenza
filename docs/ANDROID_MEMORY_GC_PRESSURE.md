@@ -1,5 +1,7 @@
 # Android Memory & GC Pressure Investigation
 
+Historical device investigation. See the [Qt patch record](qt-patches/README.md) before reusing the diagnostic setup.
+
 ## Problem Statement
 
 Slow Android devices (confirmed: Samsung Galaxy Tab A7 Lite) experience escalating SAW

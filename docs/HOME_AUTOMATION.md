@@ -6,7 +6,7 @@ Decenza supports home automation integration via MQTT and REST API. This allows 
 - Wake/sleep the machine remotely (e.g., turn on when your alarm goes off)
 - Integrate with Home Assistant, Node-RED, and other platforms
 
-**Security Note:** The REST API is for home-automation clients, scripts and the app's own web pages. Every endpoint with a side effect takes POST, a page served from another site is refused (HTTP 403) when it posts to an `/api` endpoint from the user's browser, no endpoint allows cross-origin reads, and the pages cannot be framed by another site. Reach the server by IP address, a `.local`/`.lan` name, the machine's hostname or a Tailscale name; a public domain pointed at it is refused. Remote control is limited to wake/sleep only. Physical operations (espresso, steam, hot water, flush) cannot be triggered remotely - you must be at the machine with a portafilter/cup.
+For browser origin and host restrictions see [ShotServer](CLAUDE_MD/SHOTSERVER.md#cross-site-requests).
 
 ---
 
@@ -14,8 +14,8 @@ Decenza supports home automation integration via MQTT and REST API. This allows 
 
 ### Option 1: REST API (simplest)
 
-1. Enable **Remote Access** in Settings → Shot History tab
-2. Note the URL shown (e.g., `http://192.168.1.100:8888`)
+1. In Settings → Connections → Network, enable the network service.
+2. Use the displayed HTTPS address. Sign in when security is enabled.
 3. Access endpoints:
    - `GET /api/state` - Machine state
    - `GET /api/telemetry` - All sensor data
@@ -23,7 +23,7 @@ Decenza supports home automation integration via MQTT and REST API. This allows 
 
 ### Option 2: MQTT (for home automation)
 
-1. Go to Settings → Home Automation tab
+1. Go to Settings → MQTT
 2. Enable MQTT and configure your broker (or tap "Scan" to find it)
 3. If using Home Assistant, enable "Home Assistant Discovery" for automatic setup
 4. The machine will appear as a device with sensors and a power switch
@@ -32,7 +32,7 @@ Decenza supports home automation integration via MQTT and REST API. This allows 
 
 ## REST API Reference
 
-The REST API is served by the same HTTP server used for shot history (port 8888 by default). Enable it in Settings → Shot History → Remote Access.
+Use the [REST connection settings](#option-1-rest-api-simplest) above.
 
 ### GET /api/state
 
@@ -151,9 +151,9 @@ The server also provides these existing endpoints:
 | `GET /api/power/status` | Power state: `connected`, `awake`, `state`, `substate`, `phase`, and `temperature` / `averageWarmupSec` when known. Also served over Remote Web Access, for Pocket's widgets |
 | `POST /api/power/wake` | Wake machine (legacy; GET answers 405) |
 | `POST /api/power/sleep` | Sleep machine (legacy; GET answers 405) |
-| `GET /api/shots` | List all shots |
+| `GET /api/shots` | Return up to the 1,000 most recent shots |
 | `GET /api/shot/{id}` | Get shot details |
-| `GET /` | Web interface for shot history |
+| `GET /` | [Wasm application](CLAUDE_MD/SHOTSERVER.md#browser-entry-points) |
 
 ---
 
@@ -172,12 +172,12 @@ The server also provides these existing endpoints:
 
 ### Published Topics
 
-All topics are prefixed with the base topic (default: `decenza/`).
+Common telemetry topics are shown below, relative to the base topic. See [MqttClient](../src/network/mqttclient.cpp) for all published state, shot events and discovery messages.
 
 | Topic | Payload | Update Trigger |
 |-------|---------|----------------|
-| `state` | "Sleep", "Idle", "Espresso", "Steam", "HotWater", "Flush" | On state change |
-| `substate` | "ready", "heating", "preinfusion", "pouring", "ending" | On substate change |
+| `state` | Machine state name | On state change |
+| `substate` | Machine substate name | On substate change |
 | `phase` | Full phase name from app | On phase change |
 | `connected` | "true" / "false" | On BLE connection change |
 | `availability` | "online" / "offline" | On app connect/disconnect (LWT) |
@@ -194,12 +194,15 @@ All topics are prefixed with the base topic (default: `decenza/`).
 
 ### Command Topic
 
-Subscribe to `{base_topic}/command` to receive commands. The app subscribes to this topic and responds to:
+Publish to the following topics under the configured base topic. Decenza subscribes to these inputs. Restrict publish access to trusted controllers and avoid retained commands that could replay after reconnection.
 
-| Payload | Action |
-|---------|--------|
-| `wake` | Wake machine from sleep |
-| `sleep` | Put machine to sleep |
+| Topic suffix | Payload | Effect |
+|---|---|---|
+| `command` | `wake` or `sleep` | Change the machine’s power state |
+| `command` | `steam_on` or `steam_off` | Control the steam heater without starting steam dispensing |
+| `command` | `stop` | Stop an active espresso, steam, hot water or flush operation. Stopping steam can trigger a purge. Maintenance cycles are excluded. |
+| `profile/set` or `profile/select` | Profile title or filename | Load a known profile |
+| `recipe/select` | Recipe name | Activate the named recipe |
 
 **Example (mosquitto):**
 ```bash
@@ -214,7 +217,7 @@ mosquitto_pub -h broker_ip -t "decenza/command" -m "sleep"
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| Publish Interval | 1000 ms | How often to publish telemetry (0 = only on change) |
+| Publish Interval | 1000 ms | Telemetry interval. Choose a supported value in [MQTT settings](../src/remote/mqttservicepolicy.h). |
 | Retain Messages | true | Broker retains last value for new subscribers |
 | Home Assistant Discovery | true | Publish discovery config for automatic HA setup |
 
@@ -226,24 +229,7 @@ When "Home Assistant Discovery" is enabled, the app publishes MQTT discovery mes
 
 ### Automatically Created Entities
 
-**Sensors:**
-- `sensor.de1_state` - Machine state (Sleep, Idle, Espresso, etc.)
-- `sensor.de1_temperature` - Head temperature (°C)
-- `sensor.de1_pressure` - Pressure (bar)
-- `sensor.de1_flow` - Flow rate (ml/s)
-- `sensor.de1_weight` - Scale weight (g)
-- `sensor.de1_water_level` - Water tank level (%)
-- `sensor.de1_shot_time` - Shot elapsed time (s)
-
-**Controls:**
-- `switch.de1_power` - Wake/sleep toggle
-
-### Device Info
-
-All entities are grouped under a single device:
-- **Name:** DE1 Espresso Machine
-- **Manufacturer:** Decent Espresso
-- **Model:** DE1
+Discovery includes machine telemetry, power and steam-heater switches, a Stop button and, when choices are available, profile and recipe selectors. Check the device in Home Assistant for the entity IDs assigned to your installation. Substitute those IDs in the examples below.
 
 ### Example Automations
 
@@ -363,9 +349,9 @@ sudo systemctl restart avahi-daemon
 ### REST API Issues
 
 **"Connection refused"**
-- Enable Remote Access in Settings → Shot History
+- Verify the [REST connection settings](#option-1-rest-api-simplest)
 - Check the URL shown matches what you're using
-- Verify firewall allows port 8888
+- Verify the firewall allows the port in the displayed URL.
 
 **No data in responses**
 - Ensure app is connected to DE1 via Bluetooth
@@ -383,10 +369,4 @@ sudo systemctl restart avahi-daemon
 
 ## Security Considerations
 
-- **Local network only:** Both REST and MQTT are intended for local network use
-- **No authentication on REST:** The HTTP API has no built-in authentication
-- **Limited commands:** Only wake/sleep can be triggered remotely
-- **Physical operations blocked:** Espresso, steam, hot water, and flush require being at the machine
-- **Password storage:** MQTT password is stored in app settings (same as other passwords)
-
-For remote access outside your home network, use a VPN rather than exposing these services directly to the internet.
+Use trusted networks. [REST commands](#post-apicommand) and [MQTT controls](#command-topic) have different capabilities. The [paired browser application](CLAUDE_MD/SHOTSERVER.md#remote-web-access) is a separate interface that can operate the connected machine. Keep credentials and pairing links private.

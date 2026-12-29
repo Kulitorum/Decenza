@@ -5,40 +5,35 @@ description: Squash-merge a GitHub PR and delete the branch. Use when the user s
 
 # merge-pr
 
-Project-standard PR merge for Decenza: **squash + delete branch**. Every merged PR lands as a single commit on `main` with the PR title as the commit subject and the PR description as the body. Feature branches are deleted on both the remote and locally.
+An explicit merge request authorizes the identified PR subject to the [review gates](../../../CONTRIBUTING.md#review-and-merge) and checks below, regardless of when it was opened. Ask only when the target is ambiguous or something unexpected needs a decision. The default is a squash into `main` with branch deletion. Follow any explicit strategy override.
 
 ## Steps
 
 1. **Resolve the target PR.**
-   - If the user gave a number, use it.
-   - Otherwise, get the PR for the current branch:
+   - For a named PR use the command below. For the current branch omit the number and repository, then verify the result belongs to `Kulitorum/Decenza`. Stop if there is no matching PR.
      ```bash
-     gh pr view --repo Kulitorum/Decenza --json number,headRefName,state,isDraft,mergeable,mergeStateStatus
+     gh pr view <num> --repo Kulitorum/Decenza --json number,url,headRepositoryOwner,headRepository,headRefName,headRefOid,baseRefName,state,isDraft,mergeable,mergeStateStatus
      ```
-   - If no PR exists for the current branch and no number was given, stop and tell the user.
+   - Before any write, require an open, non-draft, mergeable PR. Confirm an unexpected base with the user. For archiving or fixes, use a clean checkout of the exact head repository, branch and SHA with an authorized push destination. Use a separate worktree if needed. Stop on any unresolved mismatch. Recheck the PR after each push.
 
 2. **Pre-flight checks.**
    - Check the PR's associated OpenSpec change before every merge. Verify implementation and validation readiness, reconcile tasks with the evidence, and ensure the archive is committed. Use `openspec archive <change-name> --yes` rather than the archive skill, retaining normal spec updates and validation. Whenever possible, the archive must be the PR's final commit. Push it and check CI for that new head before merging. Record any user-authorized hold and where outstanding work will be tracked; never mark held validation as passed. Do not create an artificial change for a PR that has none.
-   - State must be `OPEN`, `isDraft` must be `false`, `mergeable` must be `MERGEABLE`. If any fails, stop and report why.
-   - Check the audit gate (CLAUDE.md, Git Workflow): a full `audit-code` pass over the PR plus an audit of each commit after it, the OpenSpec archive aside, with no Critical or High open, and the report posted as a PR comment whose `# … audit: …` header names the head commit; another bot's comment that merely mentions the commit doesn't count (`gh pr view <num> --repo Kulitorum/Decenza --json comments --jq '.comments[].body'`; `--comments` cannot be combined with `--json`). If there is none, or a commit landed after the last one it audited, stop and say so.
-   - Check the Codex review gate (CLAUDE.md, Git Workflow): no P1 or P2 thread from `chatgpt-codex-connector` is unresolved, and Codex has finished reviewing the head commit or did not start on it within 4 minutes. First the review, read from the state Codex keeps in its summary comment; anything but `ok` means stop and say so. `wait` clears by itself within 4 minutes, and a running review within a few more. GitHub does not report push times, so the push is timed by the first check suite GitHub created for the head commit, or by its commit time if it has none.
+   - Complete the [audit gate](../../../CONTRIBUTING.md#audit-gate). Check existing reports with `gh pr view <num> --repo Kulitorum/Decenza --json comments` and check commit coverage against the current head. Ignore incidental SHA mentions.
+   - Apply the [Codex gate](../../../CONTRIBUTING.md#codex-gate) using the latest push time. Inspect the bot's summary for this head. A commit timestamp can predate the push. If the summary is missing, check the PR timeline before concluding the bot skipped this revision.
      ```bash
-     gh api graphql -F num=<num> -f query='query($num:Int!){repository(owner:"Kulitorum",name:"Decenza"){pullRequest(number:$num){headRefOid commits(last:1){nodes{commit{oid committedDate checkSuites(first:50){nodes{createdAt}}}}} comments(first:100){nodes{author{login} body}}}}}' --jq '.data.repository.pullRequest | .headRefOid as $h | (.commits.nodes[0].commit | select(.oid == $h) | ([.checkSuites.nodes[].createdAt | fromdateiso8601] | min) as $s | [(.committedDate | fromdateiso8601), ($s // 0)] | max) as $t | ((now - $t)/60 | floor) as $m | [.comments.nodes[] | select(.author.login=="chatgpt-codex-connector") | .body | capture("codex-review-state:v1 (?<j>\\{.*\\}) -->").j | fromjson.code_review] | last | if . != null and .commit_sha == $h then (if .status == "completed" then "ok" else "Codex review is \(.status)" end) elif $m >= 4 then "ok: Codex did not start on the head commit within 4 minutes" else "wait: head was pushed \($m) min ago, Codex has not started" end'
+     gh api graphql --paginate -F num=<num> -f query='query($num:Int!,$endCursor:String){repository(owner:"Kulitorum",name:"Decenza"){pullRequest(number:$num){headRefOid comments(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{author{login} body}}}}}' --jq '.data.repository.pullRequest | .headRefOid as $h | .comments.nodes[] | select(.author.login=="chatgpt-codex-connector") | .body | capture("codex-review-state:v1 (?<j>\\{.*\\}) -->").j | fromjson.code_review | select(.commit_sha == $h) | .status'
      ```
-     Then the threads. This prints the URL of each unresolved Codex thread whose comment does not open with the P3 badge, so an unbadged one fails closed; any output means stop and say so. Do not resolve a thread just to pass: each needs its fix or a reply saying why the finding does not hold.
+     Inspect unresolved threads below. The filter includes unbadged findings for manual assessment. Check other reviewers’ outstanding threads separately and address them before merging. Follow the resolution procedure in the review gates and rerun the query to verify.
      ```bash
      gh api graphql --paginate -F num=<num> -f query='query($num:Int!,$endCursor:String){repository(owner:"Kulitorum",name:"Decenza"){pullRequest(number:$num){reviewThreads(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{isResolved comments(first:1){nodes{author{login} url body}}}}}}}' --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved|not) | .comments.nodes[0] | select(.author.login=="chatgpt-codex-connector" and (.body|startswith("**<sub><sub>![P3 Badge]")|not)) | .url'
      ```
-   - Check CI: `gh pr checks <num> --repo Kulitorum/Decenza`. If checks are failing, stop and report. If checks are still running, ask the user whether to wait or merge anyway.
-     - `.claude/hooks/block-red-merge.sh` blocks any `gh pr merge` whose checks are not green — because this instruction lived only here, and PR Kulitorum/Decenza#1729 was merged red by running `gh pr merge` directly without invoking this skill. **Do not rely on it.** The script is tracked but its registration lives in `.claude/settings.json`, which `.gitignore` excludes, so it is only active on a machine that has wired it locally — same arrangement as `block-sleep-wait.sh`. Read the run yourself; the hook is a backstop on one machine, not a gate on the repo.
-     - To merge over a check you have read and judged irrelevant, put the reason on the command: `gh pr merge ... # merge-red-ok: <why>`.
-   - If the PR was opened in this session, no extra approval is needed. If the user is asking to merge a PR they did not open in this conversation, confirm first ("Merge PR #N now?").
+   - Check `gh pr checks <num> --repo Kulitorum/Decenza` on the final commit. Wait for pending checks and investigate failures. Read the checks even if `block-red-merge.sh` is installed. Its registration is local. If the user authorizes an exception for an irrelevant failure, document the reason on the command with `# merge-red-ok: <why>`.
+   - Immediately before merging, recheck the PR state, base and reviewed head SHA. Reapply the gates if the head moved.
 
 3. **Merge.**
    ```bash
-   gh pr merge <num> --repo Kulitorum/Decenza --squash --delete-branch
+   gh pr merge <num> --repo Kulitorum/Decenza --squash --delete-branch --match-head-commit <verified-sha>
    ```
-   Always pass both `--squash` and `--delete-branch`. Never use `--merge` or `--rebase` — Decenza standardizes on squash.
 
 4. **Verify and report.**
    ```bash
@@ -46,15 +41,4 @@ Project-standard PR merge for Decenza: **squash + delete branch**. Every merged 
    ```
    Report the merge commit SHA as a clickable link: `[<short-sha>](https://github.com/Kulitorum/Decenza/commit/<full-sha>)`. Mention any auto-closed issues from the PR description.
 
-5. **Local cleanup (if the user is on the merged branch).**
-   - If the current branch matches the PR's `headRefName`, switch back to `main`, pull, and delete the local branch:
-     ```bash
-     git checkout main && git pull && git branch -D <branch>
-     ```
-   - Otherwise leave the local working copy alone.
-
-## When NOT to use
-
-- PR is a draft, has failing required checks, or has unresolved review threads (a Codex P3 aside) — surface the blocker, don't merge.
-- PR targets a non-`main` branch (release branch, hotfix branch) — confirm with the user before squashing.
-- User explicitly asked for a different merge strategy (`--merge` for a true merge commit, `--rebase` for rebase) — follow the user's instruction and note that it deviates from project standard.
+5. **Local cleanup.** Leave unrelated checkouts and uncommitted work alone. For a standard merge, only switch to `main` and fast-forward if this clean checkout was on the merged PR branch. Check what `gh` already did. Delete a remaining local branch only if it matches the merged PR head exactly and contains no unpublished commits.

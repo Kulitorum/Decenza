@@ -1,44 +1,20 @@
-# Symbolicating an iOS crash report
+# Symbolicating an iOS crash
 
-Auto-reported iOS crashes arrive as GitHub issues with stripped backtraces. Frames 0-1 name
-`QtPrivate::MetaObjectForType<QBluetoothPermission>::metaObjectFunction + <huge offset>`: that is
-the nearest exported symbol, not the crash. Frame 0 is really `CrashHandler::writeCrashLog`,
-frame 1 `CrashHandler::signalHandler`, and the crash site is frame 3.
+1. Match the binary to the dSYM. Prefer the image UUID from the report and
+   `dwarfdump --uuid <bundle.dSYM>`. A build timestamp can narrow the candidate
+   [release runs](CI_CD.md#workflows) but cannot establish an exact match.
+   For a tag build look for the `Decenza-iOS-dSYMs` artifact. Check whether
+   the frame belongs to the app or widget.
+2. Use the architecture and runtime image load address from the report.
+   If a stripped Decenza log lacks the load address, use `nm -n` on the DWARF
+   binary to locate a known symbol. Subtract its reported offset and link-time
+   address from its runtime frame address to recover the slide. Verify with a
+   second anchor. Add the slide to the image’s preferred base for the load address.
+3. For a manual lookup use `atos -o <DWARF-binary> -arch arm64 -l <load-address> <addresses>`
+   for an arm64 image. A saved return address can sit just beyond a function.
+   Check the preceding byte for that frame. Preserve the actual faulting PC.
 
-## Steps
-
-1. **Find the run.** dSYMs are uploaded only by tag pushes of `release.yml` (`build-ios`), as the
-   `Decenza-iOS-dSYMs` artifact, kept 90 days. Match the report's `built <date> <time>` against
-   the run's `createdAt`, allowing ~10 minutes; run titles rarely match the branch.
-   ```bash
-   gh run list --repo Kulitorum/Decenza --workflow release.yml --event push --limit 50 \
-     --json databaseId,createdAt,headBranch,displayTitle
-   gh run download <run-id> --repo Kulitorum/Decenza -n Decenza-iOS-dSYMs -D <dir>
-   ```
-2. **Recover the ASLR slide** from one anchor frame: subtract its reported `+N` from its runtime
-   address, then subtract the symbol's address in the dSYM.
-   ```bash
-   DSYM=<dir>/Decenza.app.dSYM/Contents/Resources/DWARF/Decenza
-   nm -n "$DSYM" | grep -E 'MetaObjectForTypeI(20QBluetoothPermission|19QLocationPermission)v'
-   # slide = (frame_addr - reported_offset) - nm_addr
-   ```
-   The slide must be a multiple of `0x4000`, and two anchors must agree.
-3. **Symbolicate with the load address `0x100000000 + slide`.** Passing the bare slide, or
-   `0x100000000`, makes `atos` echo the addresses back, which looks like missing symbols.
-   ```bash
-   atos -o "$DSYM" -arch arm64 -l 0x10240C000 <frame addresses>
-   ```
-4. **Subtract 1 from every frame address except #0.** They are return addresses and `atos` does
-   not adjust them; without it a call that ends a function resolves to the next function at `+0`,
-   which is impossible and is the tell.
-
-## Reading the result
-
-- **Names can lie.** The link folds identical code (thousands of aliased addresses per build).
-  Check whether a suspicious address carries more than one symbol in `nm`, and distrust a frame
-  whose caller makes no sense. The dSYM has no `__text`, so it cannot be disassembled.
-- **An exit-time abort is not a crash the user saw.** A stack ending in
-  `exit() -> __cxa_finalize_ranges` aborted during static destruction after a polite termination
-  (swipe-kill or OS reclaim; a jetsam kill is `SIGKILL` and leaves no log). #1777 and #1958 are the
-  same Qt `QMetaTypeFunctionRegistry::remove` abort for the built-in `QList<QVector3D>` converter,
-  probably racing a live thread; no Decenza code is in the path.
+A nearest exported symbol with a huge offset can be unrelated to the fault.
+Separate crash-handler frames from the faulting thread and check callers for
+folded symbols. A stack in static destruction describes a termination path.
+Establish when the process exited before attributing it to a visible action.

@@ -26,11 +26,9 @@ the host serves it to browsers that accept `br` and the original otherwise.
 `DECENZA_WEB_BROTLI_QUALITY` defaults to 5 (about 1 s), and the release Wasm job
 sets 11 (about 2 minutes, roughly 15% smaller).
 
-`DECENZA_WEB_BUNDLE_MODE=PREBUILT` verifies a supplied `DECENZA_WEB_BUNDLE_DIR` without a child build; `OFF` disables optional local packaging. Release CI's `DECENZA_REQUIRE_WEB_BUNDLE=ON` always uses PREBUILT and requires embedding; missing, corrupt or mismatched artifacts fail configuration. `DECENZA_EMBED_WEB_BUNDLE=OFF` retains the local macOS external resource-directory mode. The single `.github/workflows/release.yml` accepts `platforms=all` or a list. One Wasm producer and selected native jobs start in parallel. Ninja native jobs join the verified bundle for final linking/packaging; iOS performs setup in parallel and compiles once through its final archive. Cross-platform CI and installed-package behavior still require validation.
+`DECENZA_WEB_BUNDLE_MODE=PREBUILT` verifies a supplied `DECENZA_WEB_BUNDLE_DIR` without a child build; `OFF` disables optional local packaging. Release CI's `DECENZA_REQUIRE_WEB_BUNDLE=ON` always uses PREBUILT and requires embedding; missing, corrupt or mismatched artifacts fail configuration. `DECENZA_EMBED_WEB_BUNDLE=OFF` retains the local macOS external resource-directory mode. See [CI/CD](../../docs/CLAUDE_MD/CI_CD.md#workflows) for package assembly and [ShotServer](../../docs/CLAUDE_MD/SHOTSERVER.md#browser-entry-points) for browser routes.
 
-The running native app serves the packaged interface at `/`, with `/wasm/` as an alias. The original HTML interface has been removed. Open the native host's origin directly for development and diagnostics; its entry document supplies the matching package and host identity for the shared Qt Remote Objects connection. Build the native project after source changes, then reload the entry document after a host restart.
-
-When a backgrounded browser loses its session, it attempts to reconnect on return. A changed host or bundle still requires reloading the interface; a failed reconnect leaves the manual control available.
+When a backgrounded browser loses its session, it attempts to reconnect on return. A changed host or bundle still requires reloading the interface. A failed reconnect leaves the manual control available.
 
 ## One-time toolchain setup
 
@@ -120,9 +118,7 @@ Do not replace the native kit's compiler or toolchain with Emscripten.
 - **Another-checkout error**: fix `DECENZA_WASM_BUILD_DIR` and any stale
   `DECENZA_WEB_BUNDLE_DIR`; do not reuse the other checkout's CMake cache.
 
-Assistants must still follow `CLAUDE.md`: application builds/tests run through
-Qt Creator, and a blocked build path requires asking. SDK setup instructions are
-not authorization to bypass that workflow or a user's reservation of Qt Creator.
+Agents follow [Building](../../CLAUDE.md#building) and [live testing permissions](../../CLAUDE.md#safety-and-authorization).
 
 ## Native ZIP support
 
@@ -144,8 +140,7 @@ instead of spending CPU compressing it again. Large entries use ZIP64 as needed.
 
 ## Mac diagnostics and fixture checks
 
-Build the native project with Qt Creator to produce both targets, then start
-the native host through Qt Creator and open its packaged `/` or `/wasm/` entry. Append
+With the matching host running, open its packaged `/` or `/wasm/` entry. Append
 `?diagnostics` to load the developer diagnostics root, `?accessibility-repro`
 for the isolated editable-field reproduction, or
 `?accessibility-repro=list-item` for the isolated ListItem reproduction. The
