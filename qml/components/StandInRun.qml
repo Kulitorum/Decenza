@@ -1,16 +1,18 @@
 pragma ComponentBehavior: Bound
 
-import QtQml
+import QtQuick
+import QtQuick.Controls
 import Decenza
 
-// Runs of a built-in profile that stands in on the machine while a page is open, so the user's own
+// Runs of a built-in profile that stands in on the machine while `procedure` is open, so the user's own
 // setup never changes. Started here or at the group head; the host puts the user's profile back.
 QtObject {
     id: run
 
     required property string profile
+    required property ProcedurePage procedure
     // The page is on top.
-    required property bool active
+    readonly property bool active: procedure.StackView.status === StackView.Active && profile.length > 0
     // No further run is wanted.
     property bool finished: false
 
@@ -25,7 +27,12 @@ QtObject {
     // Undefined between runs and while the machine preheats.
     readonly property var step: running ? steps[MachineControlService.currentFrameIndex] : undefined
     readonly property real totalSeconds: steps.reduce((sum, step) => sum + step.seconds, 0)
-    readonly property real secondsLeft: Math.max(0, totalSeconds - MachineState.shotTime)
+    // Within the step the machine is at: the clock alone drifts, and starts before the first step.
+    readonly property real secondsLeft: {
+        const later = step ? steps.slice(MachineControlService.currentFrameIndex + 1).reduce((sum, step) => sum + step.seconds, 0) : 0
+        const most = step ? later + step.seconds : totalSeconds
+        return Math.max(later, Math.min(most, totalSeconds - MachineState.shotTime))
+    }
     readonly property real progress: running && totalSeconds > 0 ? 1 - secondsLeft / totalSeconds : -1
 
     // At the machine's own controls the user has to know when the profile is there.
@@ -36,8 +43,8 @@ QtObject {
         if (MachineState.phase === MachineState.Phase.Sleep)
             return TranslationManager.translate("machineProcedure.asleep", "The machine is asleep. Wake it first.")
         if (_begun && !onMachine)
-            return TranslationManager.translate("standIn.replaced",
-                "A recipe or profile was chosen, so the machine has that one now. Open this page again to go on.")
+            return TranslationManager.translate("standIn.taken",
+                "Another screen has put a different profile on the machine. Open this page again to go on.")
         if (_host.standInReady !== true)
             return TranslationManager.translate("standIn.sending", "Sending the profile to the machine. Do not start yet.")
         if (!MachineState.isReady)
@@ -46,12 +53,13 @@ QtObject {
     }
 
     property bool _begun: false
+    onOnMachineChanged: if (onMachine) _begun = true
     // The host ends it when the machine sleeps, disconnects or steams, so being back on the page
     // with the machine idle starts it again.
     readonly property bool _idleHere: MaintenanceService.ready && active
         && (_host.phaseIsIdle || _host.phaseIsHeating || _host.phaseIsReady)
     on_IdleHereChanged: {
-        if (_idleHere && !finished && !onMachine)
+        if (_idleHere && !finished && !onMachine && !procedure.following)
             request.submit("beginStandIn", {profile: profile})
     }
 
@@ -63,13 +71,14 @@ QtObject {
         else
             MachineControlService.stopEspresso(MachineState.controlContextId)
     }
-    // Also stops a run in progress.
-    function end(): void { MaintenanceService.execute("finishStandIn", {profile: profile}) }
-
-    readonly property MaintenanceRequest _request: MaintenanceRequest {
-        id: request
-        onFinished: (operation, success) => {
-            if (operation === "beginStandIn") run._begun = success
+    onRunningChanged: if (!running && active && procedure.following) AppShell.dismissRequested()
+    // Leaving the page also stops a run in progress.
+    readonly property Connections _leaving: Connections {
+        target: run.procedure.StackView
+        function onRemoved() {
+            if (!run.procedure.following) MaintenanceService.execute("finishStandIn", {profile: run.profile})
         }
     }
+
+    readonly property MaintenanceRequest _request: MaintenanceRequest { id: request }
 }

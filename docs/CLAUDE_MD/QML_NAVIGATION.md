@@ -51,7 +51,7 @@ completion, disconnect, the shot-end timer and Space call `leaveOperationPage()`
 
 Which page a phase gets is `OperationNavigationPolicy.machineOperationPage(phase, phases, AppShell.drinkInCupView)`: an americano or long black with the cup view keeps HotWater on the Espresso page. Pass the third argument at every call site.
 
-A guided procedure shows its own runs: a `ProcedurePage` lists the operation pages it stands in for in `ownOperations`, and while it is on screen `showMachineOperation()` opens none of those and the espresso completion overlay stays away.
+A run of a procedure's own profile (`MaintenanceService.snapshot.standIn`) opens that procedure's page instead of Espresso, on every screen, with no espresso completion overlay. A screen that did not start it gets the page with `following: true`, which leaves when the run ends.
 
 An operation started from another takes its place, the post-shot review replaces the shot page
 and any review it was started from, and an operation the machine starts while the screensaver is

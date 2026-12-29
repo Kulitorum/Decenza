@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import Decenza
 
@@ -11,9 +10,23 @@ ProcedurePage {
 
     readonly property int runsDone: MaintenanceService.snapshot.backflushRunsDone
     readonly property bool flushing: MachineState.phase === MachineState.Phase.Flushing
-    // The flush after the second run, which ends the procedure.
-    property bool lastFlushDone: false
-    onFlushingChanged: if (!flushing && run.finished) lastFlushDone = true
+    // The flush after the second run ends the procedure. The user's own flush may be shorter, so
+    // several add up.
+    readonly property int lastFlushSeconds: 20
+    property real flushedSeconds: 0
+    property real _thisFlush: 0
+    readonly property int flushLeft: Math.max(0, Math.round(lastFlushSeconds - flushedSeconds - _thisFlush))
+    readonly property bool lastFlushDone: !flushing && flushLeft === 0
+    onFlushingChanged: {
+        flushedSeconds += _thisFlush
+        _thisFlush = 0
+    }
+    Connections {
+        target: MachineState
+        function onShotTimeChanged() {
+            if (page.flushing && run.finished) page._thisFlush = MachineState.shotTime
+        }
+    }
 
     // The profile numbers its cycles: "Pressure rise 2", "Pause 2".
     function cycleOf(name: string): int {
@@ -21,13 +34,10 @@ ProcedurePage {
         return number ? Number(number[0]) : 0
     }
 
-    ownOperations: run.onMachine || run.running ? ["flushPage", "espressoPage"] : ["flushPage"]
-    StackView.onRemoved: run.end()
-
     StandInRun {
         id: run
         profile: "cleaning_forward_flush_x5"
-        active: page.StackView.status === StackView.Active
+        procedure: page
         finished: page.runsDone >= 2
     }
 
@@ -51,7 +61,7 @@ ProcedurePage {
         return TranslationManager.translate("backflush.cycle", "Cycle %1 of %2")
             .arg(cycleOf(run.step.name)).arg(Math.max(...run.steps.map(step => cycleOf(step.name))))
     }
-    progress: run.progress
+    progress: flushing && run.finished ? 1 - flushLeft / lastFlushSeconds : run.progress
     readings: {
         if (!running) return []
         const live = [
@@ -69,12 +79,14 @@ ProcedurePage {
     instructions: {
         if (running) return ""
         const texts = [
-            TranslationManager.translate("backflush.step.clean.text",
-                "Put 3 g (half a teaspoon) of espresso machine detergent in a blind basket and lock the portafilter in. The cleaning takes about two and a half minutes."),
+            TranslationManager.translate("backflush.step.clean.instructions",
+                "Put 3 g (half a teaspoon) of espresso machine detergent in a blind basket and lock the portafilter in. The whole backflush takes about seven minutes: two cleaning runs of two and a half minutes, with rinsing after each."),
             TranslationManager.translate("backflush.step.rinse.text",
                 "Take the portafilter out and flush until the water is clear. Rinse the basket, lock it in again without detergent, and run the cleaning again."),
-            TranslationManager.translate("backflush.step.flush.text",
-                "Take the portafilter out and flush for 20 seconds."),
+            flushedSeconds > 0
+                ? TranslationManager.translate("backflush.step.flush.more", "Flush for another %1 seconds.").arg(flushLeft)
+                : TranslationManager.translate("backflush.step.flush.text",
+                    "Take the portafilter out and flush for 20 seconds."),
             TranslationManager.translate("backflush.finished.text",
                 "Your own profile is back on the machine.")]
         // With a group head controller only its buttons start the machine.
@@ -92,7 +104,90 @@ ProcedurePage {
         return ""
     }
     notice: run.waiting
-    problem: run.error
+    property string setupError: ""
+    problem: run.error || setupError
+
+    PreferenceWrite {
+        id: preferenceWrite
+        domain: "hardware"
+        onFailed: message => page.setupError = message
+    }
+
+    Rectangle {
+        Layout.fillWidth: true
+        visible: !page.running && !page.following && page.step === 0
+        implicitHeight: setup.implicitHeight + 2 * Theme.scaled(12)
+        radius: Theme.scaled(10)
+        color: Theme.insetBackgroundColor
+
+        ColumnLayout {
+            id: setup
+            anchors.fill: parent
+            anchors.margins: Theme.scaled(12)
+            spacing: Theme.spacingSmall
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.spacingMedium
+
+                Text {
+                    Layout.fillWidth: true
+                    text: TranslationManager.translate("settings.maintenance.backflush.reminder", "Backflush reminder")
+                    color: Theme.textColor
+                    font: Theme.bodyFont
+                    wrapMode: Text.WordWrap
+                    Accessible.ignored: true
+                }
+
+                ValueInput {
+                    Layout.preferredWidth: Theme.scaled(200)
+                    from: 0
+                    to: 200
+                    stepSize: 5
+                    enabled: preferenceWrite.connected
+                    saving: preferenceWrite.busy
+                    value: preferenceWrite.displayedValue("backflushReminderShots",
+                                                          MaintenanceService.snapshot.backflushReminderShots)
+                    displayText: effectiveValue === 0
+                        ? TranslationManager.translate("settings.preferences.never", "Never")
+                        : TranslationManager.translate("settings.maintenance.backflush.count", "%1 shots").arg(effectiveValue)
+                    accessibleName: TranslationManager.translate("settings.maintenance.backflush.reminder", "Backflush reminder")
+                    onValueCommitted: newValue => {
+                        page.setupError = ""
+                        preferenceWrite.submit("backflushReminderShots", newValue)
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.spacingMedium
+
+                Text {
+                    Layout.fillWidth: true
+                    text: TranslationManager.translate("settings.maintenance.backflush.since", "%1 shots since the last cleaning")
+                        .arg(MaintenanceService.snapshot.shotsSinceCleaning)
+                    color: Theme.textColor
+                    font: Theme.bodyFont
+                    wrapMode: Text.WordWrap
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
+                }
+
+                AccessibleButton {
+                    Layout.preferredWidth: Theme.scaled(200)
+                    subtle: true
+                    enabled: preferenceWrite.ready && MaintenanceService.snapshot.shotsSinceCleaning > 0
+                    text: TranslationManager.translate("backflush.resetCount", "Reset count")
+                    accessibleName: TranslationManager.translate("settings.maintenance.backflush.resetAccessible", "Reset backflush count")
+                    onClicked: {
+                        page.setupError = ""
+                        preferenceWrite.submit("shotsSinceCleaning", 0)
+                    }
+                }
+            }
+        }
+    }
 
     actions: [
         AccessibleButton {

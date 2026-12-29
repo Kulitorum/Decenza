@@ -23,7 +23,7 @@
 
 - [ ] 4.1 Add the backflush state and its operations to `MaintenanceService`; verify on the simulator that finished runs are marked, an early stop is not, and leaving, choosing a recipe, sleep and steam each put the brew profile back
 - [ ] 4.2 Add `ProcedurePage` and `BackflushPage` on it, one step at a time, with each run on the page; register them for the app and the browser, and verify the build's QML gate passes
-- [ ] 4.3 Add the count, Run now, Reset count and the reminder choice to the Maintenance card; verify "backflush" finds them in settings search
+- [ ] 4.3 Add the Backflush row with the count to the Maintenance card, and Reset count and the reminder choice to the Backflush page; verify "backflush" and "reminder" find the row in settings search
 - [x] 4.4 Add a short Backflush entry to the wiki manual; verify it is 3 to 5 sentences
 
 ## 5. The other procedures

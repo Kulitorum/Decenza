@@ -111,9 +111,9 @@ ProcedurePage {
             return live
         }
         if (preparing && step === 1)
-            return [{label: TranslationManager.translate("descaling.solution.water", "water (room temp)"),
+            return [{label: TranslationManager.translate("descaling.solution.waterLabel", "Water (room temperature)"),
                      value: TranslationManager.translate("descaling.solution.waterAmount", "1540 ml"), color: Theme.flowColor},
-                    {label: TranslationManager.translate("descaling.solution.citric", "citric acid"),
+                    {label: TranslationManager.translate("descaling.solution.citricLabel", "Citric acid"),
                      value: TranslationManager.translate("descaling.solution.citricAmount", "80 g"), color: Theme.pressureColor}]
         if (atStart)
             return [{label: TranslationManager.translate("descaling.steam.title", "Steam Heater"),

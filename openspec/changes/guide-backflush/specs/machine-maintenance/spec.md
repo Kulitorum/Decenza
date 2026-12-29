@@ -36,20 +36,20 @@ The app SHALL count every shot it saves to history from the machine, and SHALL s
 - **WHEN** the count is 57 and a cleaning run is stopped during its third step
 - **THEN** the count is still 57
 
-### Requirement: The Maintenance card shows the count and controls it
+### Requirement: The Maintenance card shows the count and the Backflush page controls it
 
-The Maintenance card SHALL show the count against the chosen number, or the count alone when the reminder is off. It SHALL offer **Run now**, which opens the Backflush page, **Reset count**, which starts the count again without running the machine, and a number of shots until the reminder, from 0 (shown as Never) to 200 in steps of 5, with 80 as the default.
+The Maintenance card SHALL list Backflush with the same kind of row as Descaling and Transport, showing the count against the chosen number, or the count alone when the reminder is off. The row opens the Backflush page. Before the first run, the page SHALL offer **Reset count**, which starts the count again without running the machine, and a number of shots until the reminder, from 0 (shown as Never) to 200 in steps of 5, with 80 as the default.
 
 #### Scenario: Reminder on
 - **WHEN** the count is 57 and the choice is 80
-- **THEN** the card reads "57 of 80 shots"
+- **THEN** the card reads "57 of 80 shots since the last cleaning"
 
 #### Scenario: Reminder off
 - **WHEN** the count is 57 and the choice is Never
-- **THEN** the card reads "57 shots" and no reminder appears at any count
+- **THEN** the card reads "57 shots since the last cleaning" and no reminder appears at any count
 
 #### Scenario: Cleaning before it is due
-- **WHEN** the count is 57 and the user presses Run now
+- **WHEN** the count is 57 and the user taps the Backflush row
 - **THEN** the Backflush page opens
 
 #### Scenario: Cleaned another way
@@ -96,8 +96,8 @@ The Backflush page SHALL guide the user through these steps, moving on when the 
 - **THEN** the first step is current
 
 #### Scenario: The last flush
-- **WHEN** both runs are done and the user flushes
-- **THEN** the page says the group head is clean
+- **WHEN** both runs are done, the user's flush is set to 10 seconds, and the user flushes once
+- **THEN** the page asks for another 10 seconds, and after a second flush says the group head is clean
 
 ### Requirement: The Backflush page warns about the portafilter
 
@@ -118,6 +118,10 @@ The cleaning SHALL be the built-in Cleaning/Forward Flush x5 profile. A run or f
 #### Scenario: Started at the group head
 - **WHEN** the Backflush page is open and the user presses the group head's espresso button
 - **THEN** the run shows on the Backflush page
+
+#### Scenario: Another screen
+- **WHEN** the user starts a run in a browser while the tablet shows Settings
+- **THEN** the tablet shows the run on the Backflush page, with Stop, and returns to Settings when it ends
 
 #### Scenario: First run finishes
 - **WHEN** the first run reaches its last step

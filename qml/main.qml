@@ -2022,7 +2022,6 @@ T.ApplicationWindow {
 
     EspressoCompletionCoordinator {
         id: espressoCompletion
-        shownByPage: navigation.shownByPage("espressoPage")
         postShotReviewTimeout: Number(Settings.value("postShotReviewTimeout", 31))
         onLeaveOperationPageRequested: navigation.leaveOperationPage()
         onReviewRequested: shotId => navigation.goToShotMetadata(shotId)

@@ -172,13 +172,26 @@ T.StackView {
     function showMachineOperation(phase) {
         const pageName = OperationNavigationPolicy.machineOperationPage(
             phase, MachineState.Phase, AppShell.drinkInCupView)
-        if (pageName !== "" && !shownByPage(pageName)) showOperationPage(root[pageName], pageName)
+        if (pageName === "") return
+        const currentName = root.currentItem ? root.currentItem.objectName : ""
+        // Flushes are part of a backflush.
+        if (pageName === "flushPage" && currentName === "backflushPage") return
+        const host = MaintenanceService.snapshot
+        // standIn is empty for the end of the last cleaning run, whose page is already open.
+        if (pageName === "espressoPage" && (host.standIn || host.standInRunning)) {
+            if (host.standIn) showStandInRun(host.standIn)
+            return
+        }
+        showOperationPage(root[pageName], pageName)
     }
 
-    // A guided procedure shows the runs that belong to it.
-    function shownByPage(pageName: string): bool {
-        const procedure = root.currentItem as ProcedurePage
-        return procedure !== null && procedure.ownOperations.includes(pageName)
+    // A run of a procedure's own profile shows on the procedure's page, on every screen.
+    function showStandInRun(profile: string): void {
+        const sensor = SensorCalibrationService.sensors.findIndex(info => info.profileFilename === profile)
+        if (sensor < 0)
+            showOperationPage(backflushPage, "backflushPage", {following: true})
+        else
+            showOperationPage(sensorCalibrationPage, "sensorCalibrationPage", {following: true, sensor: sensor})
     }
 
     function pushPage(component, properties) {

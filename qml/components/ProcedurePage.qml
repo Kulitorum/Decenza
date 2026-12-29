@@ -38,8 +38,9 @@ T.Page {
     default property alias content: extra.data
     property alias actions: actionRow.data
 
-    // Operation pages (OperationNavigationPolicy) whose runs show here instead.
-    property var ownOperations: []
+    // Opened by the machine, on a screen that did not start the run: the page shows the run and
+    // then leaves, and the procedure itself stays with the screen that did.
+    property bool following: false
 
     function clock(seconds: real): string {
         const whole = Math.max(0, Math.ceil(seconds))
@@ -165,7 +166,11 @@ T.Page {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     contentWidth: availableWidth
-                    rightPadding: effectiveScrollBarWidth
+                    // Not effectiveScrollBarWidth: the text would then wrap by whether the bar shows,
+                    // and the bar show by how the text wraps.
+                    readonly property real gutter: ScrollBar.vertical.width
+                    leftPadding: gutter
+                    rightPadding: gutter
                     clip: true
 
                     Item {
@@ -317,22 +322,33 @@ T.Page {
                                 Layout.fillWidth: true
                                 spacing: Theme.spacingSmall
                             }
-
-                            Line {
-                                text: page.caution
-                                color: Theme.warningColor
-                            }
-
-                            Line {
-                                text: page.notice
-                                color: Theme.warningColor
-                            }
-
-                            Line {
-                                text: page.problem
-                                color: Theme.errorColor
-                            }
                         }
+                    }
+                }
+
+                // Outside the scrolling part, so a warning is never out of sight.
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: Theme.scaled(620)
+                    Layout.leftMargin: scroll.gutter
+                    Layout.rightMargin: scroll.gutter
+                    Layout.alignment: Qt.AlignHCenter
+                    visible: page.caution.length + page.notice.length + page.problem.length > 0
+                    spacing: Theme.spacingSmall
+
+                    Line {
+                        text: page.caution
+                        color: Theme.warningColor
+                    }
+
+                    Line {
+                        text: page.notice
+                        color: Theme.warningColor
+                    }
+
+                    Line {
+                        text: page.problem
+                        color: Theme.errorColor
                     }
                 }
 
@@ -340,10 +356,20 @@ T.Page {
                     id: actionRow
                     Layout.fillWidth: true
                     Layout.maximumWidth: Theme.scaled(620)
+                    Layout.leftMargin: scroll.gutter
+                    Layout.rightMargin: scroll.gutter
                     Layout.alignment: Qt.AlignHCenter
                     spacing: Theme.spacingMedium
                     uniformCellSizes: true
                 }
+            }
+
+            ScrollDownIndicator {
+                parent: scroll
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                flickable: scroll.contentItem as Flickable
+                step: 0.8
             }
         }
     }

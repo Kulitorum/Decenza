@@ -9,9 +9,9 @@ The other maintenance and calibration pages each look different, mostly as long 
 ## What Changes
 
 - Steam Health moves from the Calibration tab to the Machine tab, directly below the Maintenance card.
-- The Maintenance card gains **Backflush**: the shots since the last cleaning, for example "57 of 80 shots", **Run now**, **Reset count**, and how many shots until the reminder: 0 (Never) to 200 in steps of 5, 80 by default.
+- The Maintenance card gains **Backflush**: a row like the others that opens the Backflush page and shows the shots since the last cleaning, for example "57 of 80 shots". That page also has **Reset count** and how many shots until the reminder: 0 (Never) to 200 in steps of 5, 80 by default.
 - When the count reaches the chosen number, Home shows a reminder with **Run now** and **Later**. **Later** asks again the next time the machine wakes.
-- **Run now** opens the Backflush page, which puts Cleaning/Forward Flush x5 on the machine while it is open. Each run shows on that page, also when it is started at the group head: the profile's step name, the cycle, the time left, pressure, flow and Stop.
+- The Backflush page puts Cleaning/Forward Flush x5 on the machine while it is open. Each run shows on that page, on every connected screen and also when it is started at the group head: the profile's step name, the cycle, the time left, pressure, flow and Stop.
 - Every maintenance and calibration procedure uses one shared page: its steps on the left, and the step to do now or the live run on the right. Backflush, Descaling, Transport, Piston Purge, Built-in Scale Calibration, and the pressure and temperature calibrations move onto it, with their safety rules unchanged.
 - The pressure and temperature calibrations put their test profile on the machine the way Backflush does, show the machine's own reading in large type during the test, and have a Start button on machines that the app may start.
 - Heater Calibration loses its Cancel button, which cancelled nothing.

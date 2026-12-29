@@ -29,7 +29,7 @@ Steam Health's text already sends people to clean or descale, and the card that 
 `ProcedurePage` is only the look: steps, icon, heading, text, progress, readings, warning, buttons. It knows nothing about the machine. Each page binds to it, and three small helpers hold what several share: `MachineProcedurePage` (features of the connected machine), `MaintenanceRequest` (requests to `MaintenanceService`) and `StandInRun` (runs of a stand-in profile).
 
 ### A run shows on the procedure's own page
-A page lists the operation pages whose runs belong to it in `ownOperations`. `SharedAppNavigation.showMachineOperation` opens nothing for those while the page is on screen, and the espresso completion overlay stays away. It works the same for a start at the group head, because only the phase matters.
+The host says which stand-in profile the machine has, so `SharedAppNavigation.showMachineOperation` opens that procedure's page instead of Espresso, and the espresso completion overlay stays away. It works the same for a start at the group head, because only the phase matters. Every connected screen shows the run, as for a shot or a descale. A screen that did not start it gets the page as a follower: it can stop the run, leaves when the run ends, and neither puts the profile on the machine nor takes it off.
 
 The first version sent runs to the Espresso page. That page says "make coffee" and has no place for the warnings a hot portafilter needs.
 
@@ -73,6 +73,6 @@ It follows `NextShotReminderDialog`. It first appears after the shot that reache
 - [Someone leaves after the first run, with detergent in the group head] → The page shows the second run as not done. It does not stop them leaving.
 - [Code that reads the loaded profile during a run and should read the machine's] → The reads in the espresso cycle path are listed above, and the tests cover the americano, missing-scale and step-weight cases.
 - [People look for Steam Health on the Calibration tab] → Settings search finds it, and the release notes and manual say where it went.
-- [The older Cleaning/Forward flush has a 36 ml target and may stop before its last step, so it may not reset the count] → The page uses the x5 profile, which has no target, and Reset count is on the card.
+- [The older Cleaning/Forward flush has a 36 ml target and may stop before its last step, so it may not reset the count] → The page uses the x5 profile, which has no target, and Reset count is on the Backflush page.
 - [80 shots may not suit everyone, and it is Beanie's default rather than Decent's advice] → It is a setting, and Never turns it off.
 - [Never run on a real DE1 before release] → The simulator covers the flows. The group head start, the real pressure cycles, the restored profile, a real descale and a real drain are checked in the next beta.

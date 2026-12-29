@@ -187,13 +187,10 @@ ProcedurePage {
     // The user has a gauge reading to enter: the test has run, or they say so.
     property bool entering: false
 
-    ownOperations: run.onMachine || run.running ? ["espressoPage"] : []
-    StackView.onRemoved: run.end()
-
     StandInRun {
         id: run
         profile: calibrationPage.sensorInfo.profileFilename ?? ""
-        active: calibrationPage.StackView.status === StackView.Active && profile.length > 0
+        procedure: calibrationPage
         onRunningChanged: calibrationPage.entering = !running
     }
 
@@ -205,11 +202,14 @@ ProcedurePage {
     step: entering ? 1 : wroteThisSession ? 2 : 0
     running: run.running
     icon: ["🔧", "📏", "✅"][step] ?? ""
-    heading: running ? TranslationManager.translate("sensorCalibration.running", "Read your gauge now")
+    // Both test profiles name the step the gauge is read in "hold".
+    heading: running
+        ? run.step?.name === "hold"
+            ? TranslationManager.translate("sensorCalibration.running", "Read your gauge now")
+            : TranslationManager.translate("sensorCalibration.risingToHold", "Wait for the machine to hold")
         : [TranslationManager.translate("sensorCalibration.prepare.title", "Run the test"),
            TranslationManager.translate("sensorCalibration.apply.title", "What did your gauge read?"),
            TranslationManager.translate("sensorCalibration.verify.title", "Run it again")][step] ?? ""
-    status: run.step?.name ?? ""
     progress: run.progress
     readings: {
         const holds = {label: TranslationManager.translate("sensorCalibration.apply.machineHolds", "Your machine holds"),

@@ -747,85 +747,17 @@ KeyboardAwareContainer {
                         wrapMode: Text.WordWrap
                     }
 
-                    Text {
-                        Layout.fillWidth: true
+                    SettingsActionRow {
                         readonly property int shots: machineTab.scalarPreference("hardware.shotsSinceCleaning", 0)
-                        text: TranslationManager.translate("backflush.title", "Backflush") + ": "
-                              + (reminderInput.effectiveValue > 0
-                                 ? TranslationManager.translate("settings.maintenance.backflush.countOf", "%1 of %2 shots")
-                                       .arg(shots).arg(reminderInput.effectiveValue)
-                                 : TranslationManager.translate("settings.maintenance.backflush.count", "%1 shots").arg(shots))
-                        color: Theme.textColor
-                        font.family: Theme.bodyFont.family
-                        font.pixelSize: Theme.scaled(14)
-                        wrapMode: Text.WordWrap
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: text
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: TranslationManager.translate("settings.maintenance.backflush.desc",
-                            "Shots since the last cleaning. A finished cleaning run resets the count.")
-                        color: Theme.textSecondaryColor
-                        font.family: Theme.bodyFont.family
-                        font.pixelSize: Theme.scaled(12)
-                        wrapMode: Text.WordWrap
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: Theme.scaled(8)
-
-                        AccessibleButton {
-                            Layout.fillWidth: true
-                            primary: true
-                            text: TranslationManager.translate("backflush.runNow", "Run now")
-                            accessibleName: TranslationManager.translate("settings.maintenance.backflush.run", "Run a backflush")
-                            onClicked: AppShell.backflushRequested()
-                        }
-
-                        AccessibleButton {
-                            Layout.fillWidth: true
-                            enabled: hardwarePreferenceWrite.ready
-                                     && machineTab.scalarPreference("hardware.shotsSinceCleaning", 0) > 0
-                            text: TranslationManager.translate("settings.maintenance.backflush.reset", "Reset count")
-                            accessibleName: TranslationManager.translate("settings.maintenance.backflush.resetAccessible", "Reset backflush count")
-                            onClicked: hardwarePreferenceWrite.submit("shotsSinceCleaning", 0)
-                        }
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: Theme.scaled(8)
-
-                        Text {
-                            Layout.fillWidth: true
-                            text: TranslationManager.translate("settings.maintenance.backflush.remind", "Remind me after")
-                            color: Theme.textColor
-                            font.family: Theme.bodyFont.family
-                            font.pixelSize: Theme.scaled(14)
-                            wrapMode: Text.WordWrap
-                            Accessible.ignored: true
-                        }
-
-                        ValueInput {
-                            id: reminderInput
-                            Layout.preferredWidth: Theme.scaled(170)
-                            from: 0
-                            to: 200
-                            stepSize: 5
-                            enabled: hardwarePreferenceWrite.connected
-                            saving: hardwarePreferenceWrite.busy
-                            value: hardwarePreferenceWrite.displayedValue(
-                                       "backflushReminderShots",
-                                       machineTab.scalarPreference("hardware.backflushReminderShots", 80))
-                            displayText: effectiveValue === 0
-                                ? TranslationManager.translate("settings.preferences.never", "Never")
-                                : TranslationManager.translate("settings.maintenance.backflush.count", "%1 shots").arg(effectiveValue)
-                            accessibleName: TranslationManager.translate("settings.maintenance.backflush.reminder", "Backflush reminder")
-                            onValueCommitted: newValue => hardwarePreferenceWrite.submit("backflushReminderShots", newValue)
-                        }
+                        readonly property int reminderShots: machineTab.scalarPreference("hardware.backflushReminderShots", 80)
+                        emoji: "🧼"
+                        title: TranslationManager.translate("backflush.title", "Backflush")
+                        description: reminderShots > 0
+                            ? TranslationManager.translate("settings.maintenance.backflush.sinceOf", "%1 of %2 shots since the last cleaning")
+                                  .arg(shots).arg(reminderShots)
+                            : TranslationManager.translate("settings.maintenance.backflush.since", "%1 shots since the last cleaning").arg(shots)
+                        accessibleName: TranslationManager.translate("settings.maintenance.backflush.run", "Run a backflush")
+                        onTriggered: AppShell.backflushRequested()
                     }
 
                     SettingsActionRow {

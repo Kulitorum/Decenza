@@ -629,7 +629,6 @@ ApplicationWindow {
     }
     EspressoCompletionCoordinator {
         id: espressoCompletion
-        shownByPage: navigation.shownByPage("espressoPage")
         postShotReviewTimeout: Number(RecipeContext.preferences.postShotReviewTimeout)
         onLeaveOperationPageRequested: window.leaveOperationPage()
         onReviewRequested: shotId => window.openPostShotReview(shotId, true, true)
