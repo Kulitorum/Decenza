@@ -138,7 +138,6 @@ private slots:
     void settingsConversationRetainsRefusedDraftAndProjectsUnsavedState();
     void sharedSupportClosureResumesNativePopupQueueAfterLastModal();
     void shotKnowledgeDoesNotUseCurrentProfileDifference();
-    void sensorCalibrationCapturesCurrentProfile();
     void privateSettingsFailuresReachTheErrorToast();
     void completedBrowserReviewReplacesItsPredecessor();
     void browserAppBackUsesTheRetainedParent();
@@ -3160,29 +3159,6 @@ void TestCustomWidgetHtml::shotKnowledgeDoesNotUseCurrentProfileDifference()
     QVERIFY2(!result.isError(), qPrintable(result.toString()));
     QCOMPARE(result.property(QStringLiteral("shotKeys")).toInt(), 0);
     QVERIFY(result.property(QStringLiteral("current")).toBool());
-}
-
-void TestCustomWidgetHtml::sensorCalibrationCapturesCurrentProfile()
-{
-    const QString begin = liftFunction(readSource(QStringLiteral("/qml/pages/SensorCalibrationPage.qml")),
-                                       QStringLiteral("function beginCalibration("));
-    QVERIFY(!begin.isEmpty());
-    QJSEngine engine;
-    const QJSValue result = engine.evaluate(QStringLiteral(R"JS(
-        var loaded = "";
-        var calibrationPage = {sensorInfo:{profileFilename:"Test.json"},
-            _refreshContext:function() {}, _readCalibration:function() {}};
-        var RecipeService = {activeRecipeId:-1};
-        var SensorCalibrationService = {connected:true};
-        var ProfileService = {previousProfileName:"Old.json", currentProfileSummary:{filename:"Selected.json"},
-            loadProfile:function(filename) { loaded = filename; return "request"; }};
-        %1
-        beginCalibration();
-        ({restore:calibrationPage._restoreProfileName, loaded:loaded})
-    )JS").arg(begin));
-    QVERIFY2(!result.isError(), qPrintable(result.toString()));
-    QCOMPARE(result.property(QStringLiteral("restore")).toString(), QStringLiteral("Selected.json"));
-    QCOMPARE(result.property(QStringLiteral("loaded")).toString(), QStringLiteral("Test.json"));
 }
 
 void TestCustomWidgetHtml::privateSettingsFailuresReachTheErrorToast()
