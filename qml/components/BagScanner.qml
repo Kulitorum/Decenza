@@ -23,7 +23,6 @@ DecenzaDialog {
     }
     closePolicy: Popup.CloseOnEscape
     inhibitScreensaver: true
-    signal scanned(var fields, url frontPhoto, string revision)
 
     required property string bagKind
     property url front
@@ -43,6 +42,8 @@ DecenzaDialog {
     readonly property bool hasFront: front.toString() !== ""
     readonly property bool hasBack: back.toString() !== ""
 
+    signal scanned(var fields, url frontPhoto, string revision)
+
     function showCamera() {
         problem = ""
         if (Qt.platform.os === "wasm" || permission.status === Qt.PermissionStatus.Granted)
@@ -57,7 +58,7 @@ DecenzaDialog {
         cameraOpen = false
         problem = TranslationManager.translate("scan.noCamera", "Camera unavailable. Choose a photo or allow camera access.")
     }
-    function usePhoto(photo: url) {
+    function usePhoto(photo: url): void {
         problem = ""
         if (second) {
             BeanUiService.releaseCapture(back)
@@ -82,7 +83,7 @@ DecenzaDialog {
         if (!upload.start(hasBack ? [front, back] : [front], "bagLabels", ({})))
             failed("uploadUnavailable")
     }
-    function captured(photo: url) {
+    function captured(photo: url): void {
         if (!visible || !capturing) {
             BeanUiService.releaseCapture(photo)
             return
@@ -90,7 +91,7 @@ DecenzaDialog {
         capturing = false
         finishPhoto(photo)
     }
-    function finishPhoto(photo: url) {
+    function finishPhoto(photo: url): void {
         usePhoto(photo)
         if (waitForBack) {
             second = true
@@ -99,7 +100,7 @@ DecenzaDialog {
         cameraOpen = false
         readLabel()
     }
-    function failed(reason: string) {
+    function failed(reason: string): void {
         requestId = ""
         problem = TranslationManager.translate("scan.failure", "Could not read label (%1). Try again or enter manually.").arg(reason)
         AccessibilityManager.announce(problem)

@@ -28,7 +28,7 @@ Item {
     property string errorToken: ""
     property var results: []
     property bool reviewingScan: false
-    signal queryEdited()
+
     function openScanReview() {
         if (visible && reviewingScan && !linked && results.length > 0)
             resultsDialog.open()
@@ -71,6 +71,7 @@ Item {
     // is unfocused.
     property bool _openOnResult: false
 
+    signal queryEdited()
     signal entrySelected(var entry)
     signal unlinkRequested()
     function prefillAndSearch(q) {
