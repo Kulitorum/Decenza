@@ -194,7 +194,8 @@ private slots:
         for (const auto name : {"usePhoto", "finishPhoto", "rememberModel", "readLabel", "captured"}) {
             QString function = QmlTestSource::function(source, QString::fromLatin1(name));
             QVERIFY(!function.isEmpty());
-            function.replace("photo: url", "photo");
+            // The standalone JS engine does not accept QML type annotations.
+            function.replace("photo: url", "photo").replace("): void", ")");
             const auto loaded = engine.evaluate(function);
             QVERIFY2(!loaded.isError(), qPrintable(loaded.toString()));
         }
