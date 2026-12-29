@@ -43,4 +43,4 @@
 
 - On a real DE1 in the next beta: start both runs from the group head, then make a shot without choosing the recipe again. Also a descale, a drain and a pressure calibration.
 - Archive this change as the pull request's last commit.
-- [ ] 6.4 Check the hot boiler warning on a real machine; the simulator cools its boiler at once, so it never shows there
+- [ ] 6.4 Turn the steam heater off each time Descaling opens, not only the first; verify that opening it, going back, steaming and opening it again turns the heater off

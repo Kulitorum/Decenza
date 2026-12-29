@@ -46,9 +46,12 @@ ProcedurePage {
             AppShell.dismissRequested()
         }
     }
+    // Settled once per visit. The rinse steams, so a page opened on it leaves the heater alone.
+    property bool _holdSettled: false
     function _hold(): void {
-        if (MaintenanceService.ready && !_open && !_wasOpen && request.operation === "")
-            request.submit("beginDescaleHold", {})
+        if (!MaintenanceService.ready || _holdSettled || request.operation !== "") return
+        if (rinsing) _holdSettled = true
+        else request.submit("beginDescaleHold", {})
     }
 
     function start(): void {
@@ -67,7 +70,12 @@ ProcedurePage {
         function onStateChanged() { descalingPage._hold() }
     }
 
-    MaintenanceRequest { id: request }
+    MaintenanceRequest {
+        id: request
+        onFinished: (operation, success) => {
+            if (operation === "beginDescaleHold") descalingPage._holdSettled = success
+        }
+    }
 
     steps: [
         TranslationManager.translate("descaling.stage.check", "Before you start"),

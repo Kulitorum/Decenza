@@ -270,8 +270,9 @@ void NativeMaintenanceServiceSource::execute(QString requestId, QString operatio
         static_cast<int>(MachineState::Phase::Ready));
     QVariantMap result;
     if (operation == QLatin1String("beginDescaleHold")) {
+        // Every time: steaming since the last visit gave the hold up.
+        m_controller.beginDescaleHeaterHold();
         if (!m_descaleWorkflowActive) {
-            m_controller.beginDescaleHeaterHold();
             m_descaleWorkflowActive = true;
             m_descaleStarted = phase == MachineState::Phase::Descaling;
             m_descaleCompletion.reset();
