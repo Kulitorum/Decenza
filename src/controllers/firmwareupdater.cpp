@@ -750,7 +750,7 @@ void FirmwareUpdater::onFirmwareWriteAbandoned(const QBluetoothUuid& uuid,
     if (m_state == State::Erasing && m_waitingForSleepAck &&
         uuid == DE1::Characteristic::REQUESTED_STATE &&
         data == QByteArray(1, static_cast<char>(DE1::State::Sleep))) {
-        failWith(QStringLiteral("Could not put DE1 to sleep before firmware update"), true);
+        failWith(QStringLiteral("sleepWriteFailed"), true);
         return;
     }
     // The fallback can start the upload while the erase write is still in flight.
@@ -768,7 +768,7 @@ void FirmwareUpdater::onFirmwareWriteAbandoned(const QBluetoothUuid& uuid,
     }
     if (m_state == State::Verifying && uuid == DE1::Characteristic::FW_MAP_REQUEST &&
         data == buildFWMapRequest(0, 1, {0xFF, 0xFF, 0xFF})) {
-        failWith(QStringLiteral("Could not send firmware verification request to DE1"), true);
+        failWith(QStringLiteral("verifyWriteFailed"), true);
     }
 }
 

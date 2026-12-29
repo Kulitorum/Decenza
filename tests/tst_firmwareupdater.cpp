@@ -446,10 +446,11 @@ private slots:
         simulateFullUpload(f.transport, blob);
         QTRY_COMPARE(f.updater.state(), FirmwareUpdater::State::Verifying);
         QTest::ignoreMessage(QtWarningMsg,
-            QRegularExpression(R"(\[DE1\]\[Firmware\].* FAIL phase=\s*Verifying.*reason=\s*Could not send firmware verification request)"));
+            QRegularExpression(R"(\[DE1\]\[Firmware\].* FAIL phase=\s*Verifying.*reason=\s*verifyWriteFailed)"));
         emit f.transport.writeAbandoned(DE1::Characteristic::FW_MAP_REQUEST,
             DE1::Firmware::buildFWMapRequest(0, 1, {0xFF, 0xFF, 0xFF}));
         QCOMPARE(f.updater.state(), FirmwareUpdater::State::Failed);
+        QCOMPARE(f.updater.errorMessage(), QStringLiteral("verifyWriteFailed"));
         QVERIFY(f.updater.retryAvailable());
         QVERIFY(!f.updater.m_verifyTimeoutTimer.isActive());
     }
@@ -514,9 +515,10 @@ private slots:
         QTRY_COMPARE(f.updater.state(), FirmwareUpdater::State::Erasing);
         const QByteArray sleep(1, static_cast<char>(DE1::State::Sleep));
         QTest::ignoreMessage(QtWarningMsg,
-            QRegularExpression(R"(\[DE1\]\[Firmware\].* FAIL phase=\s*Erasing.*reason=\s*Could not put DE1 to sleep)"));
+            QRegularExpression(R"(\[DE1\]\[Firmware\].* FAIL phase=\s*Erasing.*reason=\s*sleepWriteFailed)"));
         emit f.transport.writeAbandoned(DE1::Characteristic::REQUESTED_STATE, sleep);
         QCOMPARE(f.updater.state(), FirmwareUpdater::State::Failed);
+        QCOMPARE(f.updater.errorMessage(), QStringLiteral("sleepWriteFailed"));
         QVERIFY(f.updater.retryAvailable());
         QVERIFY(!f.device.firmwareFlashInProgress());
         emit f.transport.writeComplete(DE1::Characteristic::REQUESTED_STATE, sleep);
