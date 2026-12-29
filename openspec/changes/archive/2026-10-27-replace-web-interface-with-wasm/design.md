@@ -529,6 +529,9 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/components/PreferenceWrite.qml` | 26 | native + Wasm | state/style/interaction producer; `AutoFavoriteInfoPage.qml` (18) |
 | `qml/components/MachineFeatureWrite.qml` | 21 | native + Wasm | requests to a feature of the connected machine; `CupWarmerCard.qml`, `LightsCard.qml` (21) |
 | `qml/components/MachineProcedurePage.qml` | 19 | native + Wasm | presentation; `ScaleCalibrationPage.qml`, `PistonPurgePage.qml` (19) |
+| `qml/components/ProcedurePage.qml` | 19 | native + Wasm | presentation; every maintenance and sensor calibration page (19) |
+| `qml/components/MaintenanceRequest.qml` | 19 | native + Wasm | requests to `MaintenanceService`; `StandInRun.qml`, `DescalingPage.qml`, `TransportPage.qml` (19) |
+| `qml/components/StandInRun.qml` | 19 | native + Wasm | runs of a stand-in profile; `BackflushPage.qml`, `SensorCalibrationPage.qml` (19) |
 | `qml/components/PistonPurgeStatus.qml` | 21 | native + Wasm | state/style/interaction producer; `PistonPurgePage.qml` (19), `SettingsMachineTab.qml` (21) |
 | `qml/components/CupWarmerCard.qml` | 21 | native + Wasm | presentation; `SettingsMachineTab.qml` (21) |
 | `qml/components/LightsCard.qml` | 21 | native + Wasm | presentation; `SettingsMachineTab.qml` (21) |

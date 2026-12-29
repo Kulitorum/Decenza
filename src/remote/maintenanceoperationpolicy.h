@@ -65,10 +65,10 @@ public:
             || operation == QLatin1String("finishTransport")
             || operation == QLatin1String("stopTransport")
             || operation == QLatin1String("setHeadless")
-            || operation == QLatin1String("beginBackflush")
-            || operation == QLatin1String("runBackflush")
-            || operation == QLatin1String("flushBackflush")
-            || operation == QLatin1String("finishBackflush")
+            || operation == QLatin1String("beginStandIn")
+            || operation == QLatin1String("runStandIn")
+            || operation == QLatin1String("flush")
+            || operation == QLatin1String("finishStandIn")
             || operation == QLatin1String("answerBackflushReminder");
     }
 

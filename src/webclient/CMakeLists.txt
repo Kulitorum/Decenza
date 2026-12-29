@@ -85,7 +85,7 @@ set(shared_qml_files
     SharedEquipmentDialog.qml SharedEquipmentDialogButton.qml SharedEquipmentSuggestionField.qml
     EquipmentInfoDialogView.qml
     ShotGraph.qml CupFillView.qml ExtractionViewSelector.qml PortalReadout.qml GraphLegend.qml PreferenceWrite.qml
-    MachineFeatureWrite.qml MachineProcedurePage.qml PistonPurgeStatus.qml CupWarmerCard.qml LightsCard.qml SteamHealthCard.qml SteamDriftRow.qml
+    MachineFeatureWrite.qml MachineProcedurePage.qml ProcedurePage.qml MaintenanceRequest.qml StandInRun.qml PistonPurgeStatus.qml CupWarmerCard.qml LightsCard.qml SteamHealthCard.qml SteamDriftRow.qml
     ShotGraphView.qml ShotGraphData.qml ShotGraphOptions.qml ShotGraphStyle.qml StepMarkerLabel.qml
     GraphRightAxisLabelsView.qml GraphEndMarkerArea.qml GraphUtils.js
     SharedTextField.qml FormControlStyle.qml SharedSuggestionField.qml RecipeNameEditor.qml

@@ -798,7 +798,7 @@ private slots:
     }
 
     // A backflush borrows the machine: what the user set up stays loaded and goes back afterwards.
-    void cleaningOnMachineLeavesTheLoadedProfileAlone() {
+    void standInLeavesTheLoadedProfileAlone() {
         McpTestFixture f;
         loadDFlowProfile(f, "Test", 36.0, 91.0);
         f.settings.brew()->setTemperatureOverride(94.0);
@@ -808,7 +808,7 @@ private slots:
         settleUploads(f);
         const QJsonObject loaded = f.profileManager.currentProfile().toJsonObject();
 
-        f.profileManager.setCleaningOnMachine(true);
+        f.profileManager.setStandIn(QStringLiteral("cleaning_forward_flush_x5"));
         QCOMPARE(f.profileManager.machineProfile().beverageType(), QStringLiteral("cleaning"));
         QCOMPARE(f.writesTo(HEADER_WRITE).size(), 1);
         QCOMPARE(f.writesTo(HEADER_WRITE).last().at(1), char(10));  // its ten steps
@@ -825,15 +825,15 @@ private slots:
         QVERIFY(f.profileManager.machineHasProfile());
         f.transport.clearWrites();
 
-        f.profileManager.setCleaningOnMachine(false);
+        f.profileManager.setStandIn({});
         QCOMPARE(f.writesTo(HEADER_WRITE).size(), 1);
         QCOMPARE(f.profileManager.targetWeight(), 36.0);
         QCOMPARE(f.profileManager.getGroupTemperature(), 94.0);
 
         // Choosing any profile ends it too.
-        f.profileManager.setCleaningOnMachine(true);
+        f.profileManager.setStandIn(QStringLiteral("cleaning_forward_flush_x5"));
         loadDFlowProfile(f, "Other", 40.0, 90.0);
-        QVERIFY(!f.profileManager.cleaningOnMachine());
+        QVERIFY(f.profileManager.standIn().isEmpty());
         QCOMPARE(f.profileManager.machineProfile().title(), QStringLiteral("Other"));
     }
 

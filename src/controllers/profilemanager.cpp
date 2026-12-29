@@ -356,7 +356,7 @@ double ProfileManager::targetWeight() const {
     // would undo that bump: push with syncMachineStateToCurrentProfile().
     if (m_shotLatched)
         return m_latchedTargetG;
-    return m_cleaningProfile ? m_cleaningProfile->targetWeight() : configuredTargetWeight();
+    return m_standIn ? m_standIn->profile.targetWeight() : configuredTargetWeight();
 }
 
 double ProfileManager::configuredTargetWeight() const {
@@ -425,8 +425,8 @@ void ProfileManager::latchForShot() {
             m_settings->calibration()->effectiveFlowCalibration(m_baseProfileName);
     }
     m_shotProfile = machineProfile();
-    // Unnamed for a cleaning run, so nothing is learned under the loaded profile's name.
-    m_shotBaseProfileName = m_cleaningProfile ? QString() : m_baseProfileName;
+    // Unnamed for a stand-in, so nothing is learned under the loaded profile's name.
+    m_shotBaseProfileName = m_standIn ? QString() : m_baseProfileName;
     m_latchedTemperatureC = getGroupTemperature();
     m_shotSnapshotValid = true;
     // main.cpp configures the WeightProcessor from machineState.targetWeight()
@@ -1876,27 +1876,26 @@ void ProfileManager::restoreCurrentProfile() {
     uploadCurrentProfile();
 }
 
-void ProfileManager::setCleaningOnMachine(bool on) {
-    if (on == cleaningOnMachine())
+void ProfileManager::setStandIn(const QString& builtInFilename) {
+    if (builtInFilename == standIn())
         return;
-    if (on) {
-        Profile cleaning = Profile::loadFromFile(QStringLiteral(":/profiles/cleaning_forward_flush_x5.json"));
-        cleaning.applyDefaultPressureFlowLimit();
-        m_cleaningProfile = std::move(cleaning);
-    } else {
-        m_cleaningProfile.reset();
+    m_standIn.reset();
+    if (!builtInFilename.isEmpty()) {
+        Profile profile = Profile::loadFromFile(QStringLiteral(":/profiles/%1.json").arg(builtInFilename));
+        profile.applyDefaultPressureFlowLimit();
+        m_standIn = StandIn{builtInFilename, std::move(profile)};
     }
     DIAG_INFO(PROFILES, "ProfileManager") << "The machine gets" << machineProfile().title()
-            << (on ? "for a backflush" : "back after a backflush");
+            << (m_standIn ? "in place of the loaded profile" : "back");
     syncMachineStateToCurrentProfile();
     restoreCurrentProfile();
-    emit cleaningOnMachineChanged();
+    emit standInChanged();
     emit targetWeightChanged();
 }
 
 bool ProfileManager::machineHasProfile() const {
     return uploadState() == UploadState::Sent && !m_uploadInFlight && !m_profileRestorePending
-        && !m_profileUploadRetryTimer.isActive();
+        && m_profileUploadRetryAttempts == 0;  // retrying, or given up
 }
 
 void ProfileManager::uploadCurrentProfile() {
@@ -1929,7 +1928,7 @@ void ProfileManager::uploadCurrentProfile() {
         double groupTemp;
 
         // Apply temperature override as delta offset (preserves per-frame differences)
-        if (!m_cleaningProfile && m_settings && m_settings->brew()->hasTemperatureOverride() && brewOverridesApply()) {
+        if (!m_standIn && m_settings && m_settings->brew()->hasTemperatureOverride() && brewOverridesApply()) {
             Profile modifiedProfile = m_currentProfile;
             double overrideTemp = m_settings->brew()->temperatureOverride();
             modifiedProfile.shiftTemperatureTo(overrideTemp);
@@ -2333,9 +2332,9 @@ void ProfileManager::applyFlowCalibration() {
 void ProfileManager::setCurrentProfile(Profile profile, const QString& context) {
     const int capped = profile.applyDefaultPressureFlowLimit();
     m_currentProfile = std::move(profile);
-    if (m_cleaningProfile) {
-        m_cleaningProfile.reset();
-        emit cleaningOnMachineChanged();
+    if (m_standIn) {
+        m_standIn.reset();
+        emit standInChanged();
     }
     if (capped <= 0) return;
     // INFO: this changes how the shot pours and can reach the user's file on a
@@ -2393,8 +2392,8 @@ QString ProfileManager::downloadedProfilesPath() const {
 }
 
 double ProfileManager::getGroupTemperature() const {
-    if (m_cleaningProfile)
-        return m_cleaningProfile->espressoTemperature();
+    if (m_standIn)
+        return m_standIn->profile.espressoTemperature();
     if (m_settings && m_settings->brew()->hasTemperatureOverride() && brewOverridesApply()) {
         return m_settings->brew()->temperatureOverride();
     }

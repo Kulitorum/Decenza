@@ -1680,23 +1680,21 @@ int main(int argc, char *argv[])
     // LIFETIME note in contextsingletons_qml.h).
     SensorCalibrationController sensorCalibration(&de1Device, &translationManager);
     {
-        // The wizard needs the loaded profile's FILENAME (baseProfileName —
-        // currentProfileName decorates itself once edited) and its final frame's
-        // declared holds, which the user is watching when reading their gauge.
+        // Its final frame's declared holds are what the user compares with their gauge.
         ProfileManager* pm = mainController.profileManager();
         sensorCalibration.setProfileContextProvider(
             [pm]() -> SensorCalibrationController::ProfileContext {
                 SensorCalibrationController::ProfileContext ctx;
                 if (!pm) return ctx;
-                ctx.filename = pm->baseProfileName();
-                const QList<ProfileFrame>& steps = pm->currentProfile().steps();
+                ctx.filename = pm->standIn();
+                const QList<ProfileFrame>& steps = pm->machineProfile().steps();
                 if (!steps.isEmpty()) {
                     ctx.holdPressure = steps.last().pressure;
                     ctx.holdTemperature = steps.last().temperature;
                 }
                 return ctx;
             });
-        QObject::connect(pm, &ProfileManager::currentProfileChanged,
+        QObject::connect(pm, &ProfileManager::standInChanged,
                          &sensorCalibration, &SensorCalibrationController::noteProfileChanged);
     }
 
@@ -3346,7 +3344,7 @@ int main(int argc, char *argv[])
         // Guarded: `de1Simulator` lives in a unique_ptr declared AFTER `engine`,
         // while `pm`/`settings` are declared before it, so without a context
         // object these fire into freed stack during QML teardown.
-        for (auto signal : {&ProfileManager::currentProfileChanged, &ProfileManager::cleaningOnMachineChanged}) {
+        for (auto signal : {&ProfileManager::currentProfileChanged, &ProfileManager::standInChanged}) {
             QObject::connect(pm, signal, handlerScope.get(),
                              [&de1Simulator, pm] { de1Simulator.setProfile(pm->machineProfile()); });
         }

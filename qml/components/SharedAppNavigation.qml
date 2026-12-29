@@ -172,11 +172,13 @@ T.StackView {
     function showMachineOperation(phase) {
         const pageName = OperationNavigationPolicy.machineOperationPage(
             phase, MachineState.Phase, AppShell.drinkInCupView)
-        if (pageName !== "") showOperationPage(root[pageName], pageName)
+        if (pageName !== "" && !shownByPage(pageName)) showOperationPage(root[pageName], pageName)
     }
 
-    function isCalibrationShot() {
-        return root.find(item => item.objectName === "sensorCalibrationPage") !== null
+    // A guided procedure shows the runs that belong to it.
+    function shownByPage(pageName: string): bool {
+        const procedure = root.currentItem as ProcedurePage
+        return procedure !== null && procedure.ownOperations.includes(pageName)
     }
 
     function pushPage(component, properties) {

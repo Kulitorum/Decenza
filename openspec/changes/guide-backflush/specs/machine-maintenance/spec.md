@@ -72,28 +72,60 @@ When the count reaches the chosen number, Home SHALL show a reminder that names 
 - **WHEN** the user chooses Later at 80 shots and then completes a cleaning run
 - **THEN** the machine's next wake shows no reminder
 
-### Requirement: The Backflush page explains the steps
+### Requirement: Maintenance and calibration procedures share one page design
 
-The Backflush page SHALL show all the steps on one page:
+Backflush, Descaling, Transport, Piston Purge, Built-in Scale Calibration and each sensor calibration SHALL use one page design. It SHALL list the procedure's steps, marking those done and the current one, and SHALL show only the current step's instructions, or the run in progress with the machine's live values. What can go wrong in a step SHALL be shown with that step. Where the screen is too narrow for the list, the page SHALL say which step it is and how many there are.
+
+#### Scenario: On a tablet
+- **WHEN** the user opens a procedure with several steps
+- **THEN** all its steps are listed, the first is marked as current, and only its instructions are shown
+
+#### Scenario: On a phone
+- **WHEN** the screen is too narrow for the list
+- **THEN** the page says "Step 1 of 3" above the instructions
+
+### Requirement: The Backflush page guides the user through the steps
+
+The Backflush page SHALL guide the user through these steps, moving on when the machine has finished each:
 1. Put a blind basket with 3 g of espresso machine detergent in the portafilter, lock it in, and run the cleaning.
 2. Remove the portafilter, flush until the water is clear, rinse the basket, lock it in without detergent, and run the cleaning again.
 3. Remove the portafilter and flush for 20 seconds.
 
 #### Scenario: Opening the page
 - **WHEN** the user opens Backflush from the Maintenance card
-- **THEN** all three steps are shown at once
+- **THEN** the first step is current
 
-### Requirement: The Backflush page runs the built-in cleaning profile
+#### Scenario: The last flush
+- **WHEN** both runs are done and the user flushes
+- **THEN** the page says the group head is clean
 
-The cleaning SHALL be the built-in Cleaning/Forward Flush x5 profile. A run or flush SHALL show on the page it normally shows on and then return to the Backflush page. The page SHALL mark each of the two runs that reached its last step.
+### Requirement: The Backflush page warns about the portafilter
+
+During a run the page SHALL tell the user to leave the portafilter locked in until the machine stops, and after one that the portafilter comes out hot and may hold water with detergent.
+
+#### Scenario: Between the runs
+- **WHEN** the first run has finished
+- **THEN** the page warns that the portafilter comes out hot and may hold water with detergent
+
+### Requirement: The Backflush page runs the built-in cleaning profile and shows the run
+
+The cleaning SHALL be the built-in Cleaning/Forward Flush x5 profile. A run or flush SHALL show on the Backflush page and SHALL NOT open the Espresso or Flush page, whether the app or the group head started it. During a run the page SHALL show the profile's name for the current step, which of the five cycles it belongs to, the time left, the pressure, the flow and a Stop button. It SHALL count only runs that reached the last step.
+
+#### Scenario: During a run
+- **WHEN** the machine is at the profile step "Pause 2"
+- **THEN** the page shows "Pause 2" and "Cycle 2 of 5"
+
+#### Scenario: Started at the group head
+- **WHEN** the Backflush page is open and the user presses the group head's espresso button
+- **THEN** the run shows on the Backflush page
 
 #### Scenario: First run finishes
 - **WHEN** the first run reaches its last step
-- **THEN** the app returns to the Backflush page, with the first run marked as done
+- **THEN** the page shows the second step, with the first marked as done
 
 #### Scenario: Run stopped early
 - **WHEN** a run is stopped during its third step
-- **THEN** the app returns to the Backflush page, and that run is not marked as done
+- **THEN** the page shows the same step again, not marked as done
 
 ### Requirement: Cleaning runs start the way shots start on that machine
 
@@ -109,7 +141,7 @@ Where the app may start the machine, the Backflush page SHALL have a button to r
 
 ### Requirement: Every screen shows that the machine holds the cleaning profile
 
-While the cleaning profile is on the machine for a backflush, the shot plan and the Espresso page SHALL name it instead of the brew profile, on every connected screen.
+While the cleaning profile is on the machine for a backflush, the shot plan SHALL name it instead of the brew profile, on every connected screen.
 
 #### Scenario: Home on another screen
 - **WHEN** the Backflush page is open in a browser and the tablet shows Home

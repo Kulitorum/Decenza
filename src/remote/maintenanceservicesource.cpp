@@ -3,11 +3,13 @@
 #include "../ble/de1device.h"
 #include "../controllers/maincontroller.h"
 #include "../controllers/profilemanager.h"
+#include "../controllers/sensorcalibrationcontroller.h"
 #include "../core/settings_hardware.h"
 #include "../machine/machinestate.h"
 #include "maintenanceoperationpolicy.h"
 
 #include <QMetaType>
+#include <algorithm>
 
 namespace { constexpr qint64 kMaxSafeRevision = 9007199254740991LL; }
 
@@ -58,7 +60,7 @@ NativeMaintenanceServiceSource::NativeMaintenanceServiceSource(
                 phase == MachineState::Phase::Idle || phase == MachineState::Phase::Ready
                     || phase == MachineState::Phase::Heating);
         }
-        observeBackflushPhase(previousPhase);
+        observeStandInPhase(previousPhase);
         publish(true);
     });
     connect(&m_machineState, &MachineState::shotTimeChanged, this, [this] {
@@ -66,32 +68,44 @@ NativeMaintenanceServiceSource::NativeMaintenanceServiceSource(
             publish();
     });
     connect(&m_controller, &MainController::cleaningRunFinished, this, [this] {
-        if (m_profiles.cleaningOnMachine() && ++m_backflushRunsDone >= BackflushRuns)
-            m_profiles.setCleaningOnMachine(false);
+        if (m_profiles.standIn() == BackflushProfile && ++m_backflushRunsDone >= BackflushRuns)
+            m_profiles.setStandIn({});
         publish(true);
     });
     connect(&m_controller, &MainController::recipeActivated, this, [this] {
-        m_profiles.setCleaningOnMachine(false);
+        m_profiles.setStandIn({});
     });
-    connect(&m_profiles, &ProfileManager::cleaningOnMachineChanged, this, [this] { publish(true); });
-    // The Run button waits for the cleaning profile to arrive.
+    connect(&m_profiles, &ProfileManager::standInChanged, this, [this] { publish(true); });
+    // The Run button waits for the profile to arrive.
     connect(&m_device, &DE1Device::profileUploaded, this, [this] { publish(true); }, Qt::QueuedConnection);
     connect(&m_hardware, &SettingsHardware::shotsSinceCleaningChanged, this, [this] { publish(); });
     connect(&m_hardware, &SettingsHardware::backflushReminderShotsChanged, this, [this] { publish(); });
     publish();
 }
 
-// A browser that closes never says so, so the machine's own next move ends a backflush too.
-void NativeMaintenanceServiceSource::observeBackflushPhase(int previousPhase)
+// The profiles a page may put on the machine: the cleaning, and each sensor's test.
+bool NativeMaintenanceServiceSource::mayStandIn(const QString& profile)
+{
+    const auto& sensors = SensorCalibrationController::sensorSpecs();
+    return profile == BackflushProfile || std::any_of(sensors.cbegin(), sensors.cend(),
+        [&profile](const auto& sensor) { return profile == QLatin1StringView(sensor.profileFilename); });
+}
+
+// A browser that closes never says so, so the machine's own next move ends a stand-in too.
+void NativeMaintenanceServiceSource::observeStandInPhase(int previousPhase)
 {
     const auto phase = m_machineState.phase();
+    // Outlasts the stand-in itself, which the last cleaning run takes off as it ends.
+    m_standInRunning = MachineState::isEspressoPhase(phase)
+        ? m_standInRunning || !m_profiles.standIn().isEmpty()
+        : m_standInRunning && phase == MachineState::Phase::Ending;
     const bool gone = phase == MachineState::Phase::Sleep || phase == MachineState::Phase::Disconnected;
     if (gone)
         m_backflushRunsDone = 0;
     else if (previousPhase == static_cast<int>(MachineState::Phase::Sleep))
         m_backflushReminderAnswered = false;
     if (gone || phase == MachineState::Phase::Steaming || phase == MachineState::Phase::HotWater)
-        m_profiles.setCleaningOnMachine(false);
+        m_profiles.setStandIn({});
 }
 
 void NativeMaintenanceServiceSource::refresh() { publish(); }
@@ -105,17 +119,24 @@ QVariantMap NativeMaintenanceServiceSource::capture() const
             static_cast<int>(MachineState::Phase::Idle),
             static_cast<int>(MachineState::Phase::Heating),
             static_cast<int>(MachineState::Phase::Ready));
-    const bool cleaning = m_profiles.cleaningOnMachine();
+    const bool standIn = !m_profiles.standIn().isEmpty();
+    QVariantList standInSteps;
+    if (standIn) {
+        for (const ProfileFrame& step : m_profiles.machineProfile().steps())
+            standInSteps.append(QVariantMap{{QStringLiteral("name"), step.name}, {QStringLiteral("seconds"), step.seconds}});
+    }
     return {
         {QStringLiteral("shotsSinceCleaning"), m_hardware.shotsSinceCleaning()},
         {QStringLiteral("backflushReminderShots"), m_hardware.backflushReminderShots()},
         {QStringLiteral("backflushDue"), !m_machineState.isOperating()
             && MaintenanceOperationPolicy::backflushDue(m_hardware.shotsSinceCleaning(),
                 m_hardware.backflushReminderShots(), m_backflushReminderAnswered)},
-        {QStringLiteral("backflushOnMachine"), cleaning},
         {QStringLiteral("backflushRunsDone"), m_backflushRunsDone},
-        // The next run is a cleaning run. The simulator never acknowledges an upload.
-        {QStringLiteral("backflushReady"), cleaning
+        {QStringLiteral("standIn"), m_profiles.standIn()},
+        {QStringLiteral("standInSteps"), standInSteps},
+        {QStringLiteral("standInRunning"), m_standInRunning},
+        // The next run is the stand-in's. The simulator never acknowledges an upload.
+        {QStringLiteral("standInReady"), standIn
             && (m_device.simulationMode() || m_profiles.machineHasProfile())},
         {QStringLiteral("canStartFromApp"), m_controller.canStartHomeOperation()},
         {QStringLiteral("connected"), m_device.isConnected()},
@@ -216,8 +237,8 @@ void NativeMaintenanceServiceSource::execute(QString requestId, QString operatio
     }
     const bool startOperation = operation == QLatin1String("startDescale")
         || operation == QLatin1String("startTransport")
-        || operation == QLatin1String("runBackflush")
-        || operation == QLatin1String("flushBackflush");
+        || operation == QLatin1String("runStandIn")
+        || operation == QLatin1String("flush");
     if (startOperation && !MaintenanceOperationPolicy::revisionMatches(expectedRevision, m_revision)) {
         finish(requestId, operation, false, {}, QStringLiteral("conflict"));
         return;
@@ -233,7 +254,10 @@ void NativeMaintenanceServiceSource::execute(QString requestId, QString operatio
                {{QStringLiteral("isHeadless"), m_device.isHeadless()}});
         return;
     }
-    if (!arguments.isEmpty() && operation != QLatin1String("startDescale")) {
+    const bool namesStandIn = operation == QLatin1String("beginStandIn") || operation == QLatin1String("finishStandIn");
+    const QString standIn = arguments.value(QStringLiteral("profile")).toString();
+    if (namesStandIn ? arguments.size() != 1 || !mayStandIn(standIn)
+                     : !arguments.isEmpty() && operation != QLatin1String("startDescale")) {
         finish(requestId, operation, false, {}, QStringLiteral("invalidArguments"));
         return;
     }
@@ -298,25 +322,31 @@ void NativeMaintenanceServiceSource::execute(QString requestId, QString operatio
         if (m_transportWorkflowActive)
             finishTransportWorkflow(stopped);
         result.insert(QStringLiteral("stopped"), stopped);
-    } else if (operation == QLatin1String("beginBackflush")) {
-        if (m_backflushRunsDone >= BackflushRuns)
+    } else if (operation == QLatin1String("beginStandIn")) {
+        if (standIn != BackflushProfile || m_backflushRunsDone >= BackflushRuns)
             m_backflushRunsDone = 0;
-        m_profiles.setCleaningOnMachine(true);
-    } else if (operation == QLatin1String("runBackflush")) {
+        m_profiles.setStandIn(standIn);
+    } else if (operation == QLatin1String("runStandIn")) {
         const QVariantMap state = capture();
-        if (!state.value(QStringLiteral("backflushReady")).toBool()
+        if (!state.value(QStringLiteral("standInReady")).toBool()
             || !state.value(QStringLiteral("canStartFromApp")).toBool()) {
             finish(requestId, operation, false, {}, QStringLiteral("notReady")); return;
         }
         m_device.startEspresso();
-    } else if (operation == QLatin1String("flushBackflush")) {
+    } else if (operation == QLatin1String("flush")) {
         if (!m_controller.canStartHomeOperation()) {
             finish(requestId, operation, false, {}, QStringLiteral("notReady")); return;
         }
         m_device.startFlush();
-    } else if (operation == QLatin1String("finishBackflush")) {
-        m_profiles.setCleaningOnMachine(false);
-        m_backflushRunsDone = 0;
+    } else if (operation == QLatin1String("finishStandIn")) {
+        // Another client's page may have put a different one on since.
+        if (m_profiles.standIn() == standIn) {
+            if (m_standInRunning)
+                m_device.stopOperation();
+            m_profiles.setStandIn({});
+        }
+        if (standIn == BackflushProfile)
+            m_backflushRunsDone = 0;
     } else if (operation == QLatin1String("answerBackflushReminder")) {
         m_backflushReminderAnswered = true;
     }

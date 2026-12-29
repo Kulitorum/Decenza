@@ -6,14 +6,16 @@
 - Descaling already puts a throwaway profile on the machine without loading it, and `ProfileManager::restoreCurrentProfile()` sends the brew profile back once the machine is idle.
 - Cleaning runs are never saved: `MainController::onShotEnded()` returns early for them. It also knows the last step reached.
 - The built-in Cleaning/Forward Flush x5 has no weight or volume target and ten timed steps, 140 seconds in all. Its notes are the procedure the page shows.
-- A machine operation pushes its page over the current one and pops back afterwards (`OperationNavigationPolicy`). A page that is not itself an operation page is therefore returned to with no new code.
+- A machine operation pushes its page over the current one and pops back afterwards (`OperationNavigationPolicy`).
+- Sensor calibration loads a test profile and activates the recipe or profile again on leaving, with extra state in the browser route so a reload remembers what to put back.
 
 ## Goals / Non-Goals
 
-**Goals:** use the shipped profile and the existing Espresso and Flush pages; the brew setup needs no restoring, because nothing changes it.
+**Goals:** use the shipped profiles; the brew setup needs no restoring, because nothing changes it; one page design for every procedure, with less code than the separate pages had.
 
 **Non-Goals:**
-- A separate running screen, or a wizard that moves from step to step.
+- Changing what any procedure does to the machine.
+- Flow Calibration, which works from saved shots.
 - The machine's own Clean cycle (left out on 2026-07-19).
 - Choosing another cleaning profile for the page. Weber Spring Clean and the others still run from Profiles, and count.
 - Reminders for descaling, or by date.
@@ -23,11 +25,19 @@
 ### Steam Health joins Maintenance on the Machine tab
 Steam Health's text already sends people to clean or descale, and the card that does both is on the Machine tab. The card moves as it is, still reading `CalibrationService`.
 
-### One page of steps, not a wizard
-The page is instructions, a button to run the cleaning, one to flush, and Done. The run itself is an ordinary espresso cycle, so the Espresso page already shows its graph, steps, time and Stop. A guide with its own running screen was drafted first; it needed its own navigation and completion handling to show less than the Espresso page does.
+### One page for every procedure
+`ProcedurePage` is only the look: steps, icon, heading, text, progress, readings, warning, buttons. It knows nothing about the machine. Each page binds to it, and three small helpers hold what several share: `MachineProcedurePage` (features of the connected machine), `MaintenanceRequest` (requests to `MaintenanceService`) and `StandInRun` (runs of a stand-in profile).
 
-### Put the cleaning profile on the machine without loading it
-`ProfileManager` gains an optional cleaning profile and `machineProfile()`, which returns it when set and the loaded profile otherwise. Uploading, the stop targets, the group temperature sent to the machine and the shot latch use `machineProfile()`, and so do the shot plan and the Espresso page title. Everything that describes the user's setup keeps reading the loaded profile. Loading any profile clears it. Clearing it calls `restoreCurrentProfile()`.
+### A run shows on the procedure's own page
+A page lists the operation pages whose runs belong to it in `ownOperations`. `SharedAppNavigation.showMachineOperation` opens nothing for those while the page is on screen, and the espresso completion overlay stays away. It works the same for a start at the group head, because only the phase matters.
+
+The first version sent runs to the Espresso page. That page says "make coffee" and has no place for the warnings a hot portafilter needs.
+
+### Descaling and Transport show what the host says
+The pages used to work out for themselves whether a cycle had finished, next to `MaintenanceWorkflowCompletion` doing the same on the host. They now show the host's answer only.
+
+### Put a stand-in profile on the machine without loading it
+`ProfileManager` gains `setStandIn()` for a built-in profile and `machineProfile()`, which returns it when set and the loaded profile otherwise. Uploading, the stop targets, the group temperature sent to the machine and the shot latch use `machineProfile()`, and so do the shot plan and the Espresso page title. Everything that describes the user's setup keeps reading the loaded profile. Loading any profile clears it. Clearing it calls `restoreCurrentProfile()`.
 
 It is never written to disk, so a restart sends the brew profile again.
 
@@ -65,4 +75,4 @@ It follows `NextShotReminderDialog`. It first appears after the shot that reache
 - [People look for Steam Health on the Calibration tab] → Settings search finds it, and the release notes and manual say where it went.
 - [The older Cleaning/Forward flush has a 36 ml target and may stop before its last step, so it may not reset the count] → The page uses the x5 profile, which has no target, and Reset count is on the card.
 - [80 shots may not suit everyone, and it is Beanie's default rather than Decent's advice] → It is a setting, and Never turns it off.
-- [Never run on a real DE1 before release] → The simulator covers the flow. The group head start, the real pressure cycles and the restored profile are checked in the next beta.
+- [Never run on a real DE1 before release] → The simulator covers the flows. The group head start, the real pressure cycles, the restored profile, a real descale and a real drain are checked in the next beta.

@@ -8,7 +8,7 @@
 
 ## 2. Cleaning profile on the machine
 
-- [ ] 2.1 Add the optional cleaning profile and `machineProfile()` to `ProfileManager`, used for upload, stop targets, group temperature and the shot latch; verify in `tst_profilemanager` that the machine receives it, and that the loaded profile, unsaved edits and dialed values are unchanged and uploaded again when it is cleared
+- [ ] 2.1 Add the optional stand-in profile and `machineProfile()` to `ProfileManager`, used for upload, stop targets, group temperature and the shot latch; verify in `tst_profilemanager` that the machine receives it, and that the loaded profile, unsaved edits and dialed values are unchanged and uploaded again when it is cleared
 - [ ] 2.2 Show the machine's profile in the shot plan and the Espresso page title; verify both name the cleaning profile while it is on the machine
 - [ ] 2.3 Hold off the active recipe's hot water and delayed steam heating, and read the machine's profile in the missing-scale check, the MQTT flag and the step exit weights; verify on the simulator that an americano recipe dispenses no water after a cleaning run (no test can construct `MainController`)
 
@@ -22,16 +22,24 @@
 ## 4. Backflush page
 
 - [ ] 4.1 Add the backflush state and its operations to `MaintenanceService`; verify on the simulator that finished runs are marked, an early stop is not, and leaving, choosing a recipe, sleep and steam each put the brew profile back
-- [ ] 4.2 Add `BackflushPage` with the steps, the run and flush buttons or group head instructions, and Done; register it for the app and the browser, and verify the build's QML gate passes
+- [ ] 4.2 Add `ProcedurePage` and `BackflushPage` on it, one step at a time, with each run on the page; register them for the app and the browser, and verify the build's QML gate passes
 - [ ] 4.3 Add the count, Run now, Reset count and the reminder choice to the Maintenance card; verify "backflush" finds them in settings search
 - [x] 4.4 Add a short Backflush entry to the wiki manual; verify it is 3 to 5 sentences
 
-## 5. Integration
+## 5. The other procedures
 
-- [ ] 5.1 Run the full build and test suite through Qt Creator; verify all pass
-- [ ] 5.2 Do a backflush on the simulator in the app and a browser, with an americano recipe active, a dialed temperature and an unsaved profile edit; verify each run returns to the Backflush page, all three are intact afterwards, and no hot water ran
+- [ ] 5.1 Move Piston Purge and Built-in Scale Calibration onto the shared page; verify every text and button of the old pages is still there, and that Piston Purge is still offered only on a Bengle
+- [ ] 5.2 Move Descaling and Transport onto it; verify on the simulator a full run, a stop, Run Again, Done, Cancel, the hot boiler warning, and that the heater hold ends with Done or Cancel
+- [ ] 5.3 Move the pressure and temperature calibrations onto it with their test profile as a stand-in, and delete the restore code and its browser route state; verify unsaved profile edits survive a calibration
+- [ ] 5.4 Remove Cancel from the Heater Calibration window; verify Done closes it
+
+## 6. Integration
+
+- [ ] 6.1 Run the full build and test suite through Qt Creator; verify all pass
+- [ ] 6.2 Do a backflush on the simulator in the app and a browser, with an americano recipe active, a dialed temperature and an unsaved profile edit; verify each run shows on the Backflush page, all three are intact afterwards, and no hot water ran
+- [ ] 6.3 Compare the pages with Beanie's and Nova's cleaning screens, wide and narrow, light and dark
 
 ## Workflow follow-up
 
-- On a real DE1 in the next beta: start both runs from the group head, then make a shot without choosing the recipe again.
+- On a real DE1 in the next beta: start both runs from the group head, then make a shot without choosing the recipe again. Also a descale, a drain and a pressure calibration.
 - Archive this change as the pull request's last commit.

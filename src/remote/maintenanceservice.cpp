@@ -34,8 +34,9 @@ QVariantMap MaintenanceService::snapshot() const
     if (ready()) return m_snapshot;
     return {
         {QStringLiteral("shotsSinceCleaning"), 0}, {QStringLiteral("backflushReminderShots"), 0},
-        {QStringLiteral("backflushDue"), false}, {QStringLiteral("backflushOnMachine"), false},
-        {QStringLiteral("backflushRunsDone"), 0}, {QStringLiteral("backflushReady"), false},
+        {QStringLiteral("backflushDue"), false}, {QStringLiteral("backflushRunsDone"), 0},
+        {QStringLiteral("standIn"), QString()}, {QStringLiteral("standInReady"), false},
+        {QStringLiteral("standInSteps"), QVariantList()}, {QStringLiteral("standInRunning"), false},
         {QStringLiteral("canStartFromApp"), false},
         {QStringLiteral("connected"), false}, {QStringLiteral("simulationMode"), false},
         {QStringLiteral("isHeadless"), false}, {QStringLiteral("steamTemperature"), 0.0},

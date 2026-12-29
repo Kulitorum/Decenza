@@ -197,14 +197,14 @@ public:
     Profile currentProfileObject() const { return m_currentProfile; }
     Profile* currentProfilePtr() { return &m_currentProfile; }
 
-    // The built-in cleaning profile can stand in on the machine for the loaded one, so a
-    // backflush needs none of the user's setup put back afterwards: the loaded profile, its
+    // A built-in profile can stand in on the machine for the loaded one, so a backflush or a
+    // sensor test needs none of the user's setup put back afterwards: the loaded profile, its
     // unsaved edits, the recipe and the dialed values never change. Never written to disk.
-    // Making any profile current ends it.
-    void setCleaningOnMachine(bool on);
-    bool cleaningOnMachine() const { return m_cleaningProfile.has_value(); }
+    // Making any profile current ends it. Empty: none.
+    void setStandIn(const QString& builtInFilename);
+    QString standIn() const { return m_standIn ? m_standIn->filename : QString(); }
     // What the next shot runs. currentProfile() is what the user has set up.
-    const Profile& machineProfile() const { return m_cleaningProfile ? *m_cleaningProfile : m_currentProfile; }
+    const Profile& machineProfile() const { return m_standIn ? m_standIn->profile : m_currentProfile; }
     // False while the machine may still hold the profile from before the last change.
     bool machineHasProfile() const;
     double profileTargetTemperature() const { return m_currentProfile.espressoTemperature(); }
@@ -520,8 +520,8 @@ public slots:
 
 signals:
     void currentProfileChanged();
-    // The cleaning profile went on or came off; currentProfile() did not change.
-    void cleaningOnMachineChanged();
+    // currentProfile() did not change.
+    void standInChanged();
     void profileModifiedChanged();
     void targetWeightChanged();
     void profilesChanged();
@@ -638,7 +638,8 @@ private:
     ProfileStorage* m_profileStorage = nullptr;
 
     Profile m_currentProfile;
-    std::optional<Profile> m_cleaningProfile;
+    struct StandIn { QString filename; Profile profile; };
+    std::optional<StandIn> m_standIn;
     QStringList m_availableProfiles;
     QMap<QString, QString> m_profileTitles;      // filename -> display title
     QMap<QString, QString> m_profileJsonCache;   // populated by refreshProfiles, consumed by loadProfile

@@ -29,7 +29,8 @@ private:
                 const QVariantMap& result = {}, const QString& reason = {});
     void finishDescaleWorkflow(bool stopped = false);
     void finishTransportWorkflow(bool stopped = false);
-    void observeBackflushPhase(int previousPhase);
+    void observeStandInPhase(int previousPhase);
+    static bool mayStandIn(const QString& profile);
 
     MainController& m_controller;
     DE1Device& m_device;
@@ -43,7 +44,9 @@ private:
     MaintenanceWorkflowCompletion m_descaleCompletion;
     bool m_transportWorkflowActive = false;
     MaintenanceWorkflowCompletion m_transportCompletion;
+    static constexpr QLatin1StringView BackflushProfile{"cleaning_forward_flush_x5"};
     static constexpr int BackflushRuns = 2;  // with detergent, then without
+    bool m_standInRunning = false;
     int m_backflushRunsDone = 0;
     bool m_backflushReminderAnswered = false;
     int m_lastObservedPhase = -1;

@@ -183,8 +183,8 @@ QString SensorCalibrationController::rejectionReason(int sensor, double instrume
 
     const ProfileContext ctx = profileContext();
     if (ctx.filename != QString::fromLatin1(spec->profileFilename)) {
-        return tr_("settings.sensorCalibration.reject.wrongProfile",
-                   "Load the %1 test profile first.").arg(label(sensor));
+        return tr_("settings.sensorCalibration.reject.notOnMachine",
+                   "The machine no longer has the test profile. Run the test again.");
     }
 
     const double declared = declaredHoldFor(*spec, ctx);

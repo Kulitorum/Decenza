@@ -10,7 +10,8 @@ import "EspressoCompletionPolicy.js" as CompletionPolicy
 Item {
     id: root
 
-    property bool isCalibrationShot: false
+    // The page on screen shows this run and its end itself (ProcedurePage).
+    property bool shownByPage: false
     property int postShotReviewTimeout: 31
 
     property bool stopOverlayVisible: false
@@ -50,7 +51,7 @@ Item {
     }
 
     function beginShot(phase, operationId) {
-        if (!isEspressoPhase(phase) || operationId <= 0)
+        if (shownByPage || !isEspressoPhase(phase) || operationId <= 0)
             return
         if (wasEspressoOperation && activeOperationId === operationId)
             return
@@ -103,7 +104,7 @@ Item {
             return
         }
 
-        if (isCalibrationShot || postShotReviewTimeout === 0)
+        if (postShotReviewTimeout === 0)
             return
 
         if (pendingShotId > 0)
@@ -114,11 +115,6 @@ Item {
 
     // The timer's navigation, also run when a held drink finishes.
     function navigateAfterShot() {
-        if (root.isCalibrationShot) {
-            root.pendingMetadataNavigation = false
-            root.leaveOperationPageRequested()
-            return
-        }
         if (root.pendingMetadataNavigation) {
             root.pendingMetadataNavigation = false
             if (root.postShotReviewTimeout === 0) {

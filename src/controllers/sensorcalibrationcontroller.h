@@ -79,12 +79,10 @@ public:
     // id must fail visibly, not silently calibrate pressure.
     static const SensorSpec* specFor(Sensor sensor);
 
-    // The facts this class needs about the loaded profile. A PULL provider
-    // rather than a ProfileManager pointer, so the test binary can construct one
-    // without linking the profile resources.
-    //
-    // `filename` is the profile's FILENAME (ProfileManager::baseProfileName),
-    // never the display name, which decorates itself once the profile is edited.
+    // The facts this class needs about the test profile standing in on the machine
+    // (ProfileManager::standIn), empty when there is none. A PULL provider rather than a
+    // ProfileManager pointer, so the test binary can construct one without linking the
+    // profile resources.
     struct ProfileContext {
         QString filename;
         double holdPressure = 0.0;
@@ -97,7 +95,7 @@ public:
 
     // Installed once by main(); the closure must not outlive what it captures.
     void setProfileContextProvider(std::function<ProfileContext()> provider);
-    // Call when the active profile changes, so QML re-reads the accessors below.
+    // Call when the test profile goes on or comes off, so QML re-reads the accessors below.
     void noteProfileChanged();
 
     // ---- Table accessors, for QML ----

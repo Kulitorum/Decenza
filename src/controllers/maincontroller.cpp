@@ -224,8 +224,8 @@ MainController::MainController(QNetworkAccessManager* networkManager,
     m_steamAutoFlush = new SteamAutoFlushController(m_settings ? m_settings->brew() : nullptr,
                                                     m_device, m_machineState, this);
     m_drinkSequence = new DrinkSequenceController(m_device, m_machineState,
-                                                  // A cleaning run is not the recipe's drink: no step follows it.
-                                                  [this] { return m_profileManager->cleaningOnMachine() ? QVariantMap() : activeRecipe(); }, this);
+                                                  // A backflush or a sensor test is not the recipe's drink: no step follows it.
+                                                  [this] { return m_profileManager->standIn().isEmpty() ? activeRecipe() : QVariantMap(); }, this);
     m_drinkSequence->setEspressoOperationProvider([this] { return m_espressoOperationId; });
     m_recipeWater = new RecipeWaterController(m_settings, m_device, m_machineState, m_drinkSequence,
         [this] { applyHotWaterSettings(); }, this, [this] { deactivateRecipe(); });
@@ -3861,8 +3861,8 @@ void MainController::onEspressoCycleStarted() {
     constexpr qint64 MaxSafeQmlInteger = 9007199254740991LL;
     m_espressoOperationId = m_espressoOperationId >= MaxSafeQmlInteger
         ? 1 : m_espressoOperationId + 1;
-    const bool cleaning = m_profileManager->cleaningOnMachine();
-    if (!cleaning)
+    const bool standIn = !m_profileManager->standIn().isEmpty();
+    if (!standIn)
         m_recipeWater->bindEspresso(m_espressoOperationId);
     if (const auto setup = currentShotReviewSetup())
         m_shotReviewBaselines.started(m_espressoOperationId, *setup, currentHotWaterSpecJson());
@@ -3953,7 +3953,7 @@ void MainController::onEspressoCycleStarted() {
     }
 
     // First-shot heat, or a pitcher write lost in the clear above.
-    if (m_device && ((!cleaning && m_steamHeaterPolicy->espressoStarted()) || m_device->shotSettingsNeedRetry()))
+    if (m_device && ((!standIn && m_steamHeaterPolicy->espressoStarted()) || m_device->shotSettingsNeedRetry()))
         pushShotSettings(m_steamHeaterPolicy->commandedTemperatureC(), QStringLiteral("espresso-start"));
 
     if (m_shotDebugLogger) {
@@ -3961,7 +3961,7 @@ void MainController::onEspressoCycleStarted() {
         m_shotDebugLogger->logInfo(QString("Profile: %1").arg(m_profileManager->machineProfile().title()));
     }
 
-    if (!cleaning && m_settings && m_settings->visualizer()->visualizerClearNotesOnStart()) {
+    if (!standIn && m_settings && m_settings->visualizer()->visualizerClearNotesOnStart()) {
         m_settings->dye()->setDyeShotNotes("");
     }
 }

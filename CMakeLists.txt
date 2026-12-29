@@ -1967,6 +1967,9 @@ set(QML_FILES
     qml/components/PreferenceWrite.qml
     qml/components/MachineFeatureWrite.qml
     qml/components/MachineProcedurePage.qml
+    qml/components/ProcedurePage.qml
+    qml/components/MaintenanceRequest.qml
+    qml/components/StandInRun.qml
     qml/components/PistonPurgeStatus.qml
     qml/components/CupWarmerCard.qml
     qml/components/LightsCard.qml
