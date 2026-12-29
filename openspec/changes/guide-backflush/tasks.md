@@ -35,7 +35,7 @@
 
 ## 6. Integration
 
-- [ ] 6.1 Run the full build and test suite through Qt Creator; verify all pass
+- [x] 6.1 Run the full build and test suite through Qt Creator; verify all pass
 - [x] 6.2 Do a backflush on the simulator in the app and a browser, with an americano recipe active, a dialed temperature and an unsaved profile edit; verify each run shows on the Backflush page, all three are intact afterwards, and no hot water ran
 - [x] 6.3 Compare the pages with Beanie's and Nova's cleaning screens, wide and narrow, light and dark
 
@@ -43,4 +43,4 @@
 
 - On a real DE1 in the next beta: start both runs from the group head, then make a shot without choosing the recipe again. Also a descale, a drain and a pressure calibration.
 - Archive this change as the pull request's last commit.
-- [ ] 6.4 Turn the steam heater off each time Descaling opens, not only the first; verify that opening it, going back, steaming and opening it again turns the heater off
+- [x] 6.4 Turn the steam heater off each time Descaling opens, not only the first; verify that opening it, going back, steaming and opening it again turns the heater off
