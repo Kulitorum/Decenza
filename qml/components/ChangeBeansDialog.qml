@@ -755,7 +755,11 @@ DecenzaDialog {
         root._explicitSearch = false
         root._suggestedFields = ({})
         root.fLink = accepted
-        if (root.fromScan) root.scanWebValues.link = accepted
+        if (root.fromScan) {
+            // Accepting a page supersedes an earlier edit, including clearing the URL.
+            delete root.scanEdits.link
+            root.scanWebValues.link = accepted
+        }
         root.fLinkDirty = true
         root._suggestedUrl = ""
         if (Object.keys(details).length > 0) {

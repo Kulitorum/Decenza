@@ -537,7 +537,11 @@ private slots:
         QVERIFY2(run("applyPageDetails({process:'Natural'});"), qPrintable(error));
         QCOMPARE(value("fProcess").toString(), "Natural");
         QVERIFY(value("fBeanBaseId").toString().isEmpty());
-        QVERIFY2(run("selectCatalogEntry(kona);"), qPrintable(error));
+        QVERIFY2(run("scanEdits.link = fLink = ''; _suggestedUrl = url + '/replacement';"
+            "_explicitSearch = true; _suggestedFields = {origin:'USA'};"
+            "useSuggestedPage(); selectCatalogEntry(kona);"), qPrintable(error));
+        QCOMPARE(value("fLink").toString(), value("url + '/replacement'").toString());
+        QCOMPARE(value("JSON.parse(fBeanBaseData).link").toString(), value("fLink").toString());
         QCOMPARE(value("fProcess").toString(), "Natural");
         QCOMPARE(value("fCoffee").toString(), QStringLiteral("Kona Classic Medium Roast"));
         QCOMPARE(value("fBeanBaseId").toString(), QStringLiteral("kona"));
