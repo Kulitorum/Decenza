@@ -35,10 +35,6 @@ struct DecenzaWidgetEntryView: View {
     @Environment(\.widgetFamily) private var family
     var entry: MachineStatusEntry
 
-    // systemSmall is too tight for four rows + long phase names, so it shows
-    // only the two glanceable essentials (phase + temp). Medium and larger
-    // add the last-shot and staleness lines. Not user-configurable by design;
-    // the content is right-sized to the family instead.
     private var compact: Bool { family == .systemSmall }
 
     var body: some View {
@@ -63,10 +59,7 @@ struct DecenzaWidgetEntryView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
-            // On compact, the only status worth the space is the
-            // disconnected "Tap to open" prompt; staleness is dropped.
-            if !entry.display.statusLine.isEmpty,
-               !compact || entry.display.disconnected {
+            if !entry.display.statusLine.isEmpty {
                 Text(entry.display.statusLine)
                     .font(.caption2)
                     .foregroundStyle(.tertiary)

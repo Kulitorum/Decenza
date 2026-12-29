@@ -29,6 +29,6 @@ small versus expanded layouts. A disconnected widget must not imply a live
 temperature. Check last-shot updates only after persistence and ensure a
 pending write cannot undo the final disconnected state on shutdown.
 
-- [ ] Check [stale snapshots](../../openspec/specs/home-screen-widget/spec.md#scenario-stale-snapshot)
-  after the app exits. Both compact widgets hide the age of connected data.
-  Android also omits the warning when `capturedAt` is missing.
+On the next widget refresh after the app exits, check the
+[stale warning](../../openspec/specs/home-screen-widget/spec.md#scenario-stale-snapshot)
+in both sizes. Missing or invalid timestamps also need a warning.
