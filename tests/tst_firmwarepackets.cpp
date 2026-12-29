@@ -2,13 +2,6 @@
 
 #include "ble/protocol/firmwarepackets.h"
 
-// Tests the pure byte-layout helpers used for DE1 firmware updates over BLE.
-// These builders have no Qt runtime dependencies beyond QByteArray, so the
-// tests run as a lightweight codec-style unit with no BLE stack, no network,
-// and no fixtures. Byte layouts mirror de1app's binary.tcl spec (see the
-// firmware-update design doc at docs/plans/2026-04-20-firmware-update-design.md
-// section 4.4).
-
 class tst_FirmwarePackets : public QObject {
     Q_OBJECT
 
@@ -39,12 +32,9 @@ private slots:
     }
 
     // ===== buildChunk: 20-byte firmware chunk written to A006 =====
-    // Layout: [Opcode=0x10][Addr(u24 LE)][Payload 16 B]
 
     void buildChunk_layout() {
-        // Address 0x00123456 with a 16-byte 0xAA payload. Address is
-        // BIG-endian over bytes 1-3 (matching Kal Freese's reference Python
-        // updater); byte 0 is the payload length (16 = 0x10).
+        // Independent byte expectations from Kal Freese's reference Python updater.
         QByteArray payload(16, char(0xAA));
         QByteArray packet = DE1::Firmware::buildChunk(0x00123456, payload);
 

@@ -13,33 +13,29 @@ and reflashing the same build.
 length, digest and [header structure](../../src/core/firmwareheader.h). A matching
 board marker alone cannot verify the payload. Device-side verification is separate.
 
-Trace the [updater](../../src/controllers/firmwareupdater.cpp) with the
-[packet helpers](../../src/ble/protocol/firmwarepackets.h).
+**Use [`buildChunk`](../../src/ble/protocol/firmwarepackets.h) for A006.**
+Reversing the address bytes activated the pumps during a real flash.
 
-1. Wait for the Sleep write acknowledgement. Suspend competing peripheral
-   activity during flashing and ensure it resumes on terminal paths.
-2. Subscribe to A009 before requesting erase of the inactive bank. Ignore stale
-   notifications before the matching erase acknowledgement. Check both the
-   completion notification path and hardware wait fallback.
-3. Upload sequential A006 chunks. Progress counts acknowledged bytes. A full
-   progress bar still requires verification. Subscribe to A009 again before
-   verifying.
-4. Start the verify response timeout on the exact verify request’s write
-   acknowledgement. Reject abandoned writes. A late terminal reply after timeout
-   can still apply to that attempt if a new one has not started.
+Follow [the transfer scenarios](../../openspec/specs/firmware-update/spec.md#requirement-three-phase-firmware-flash-procedure)
+when changing [FirmwareUpdater](../../src/controllers/firmwareupdater.cpp).
+Check `sendEraseRequest` on every platform. Exercise both early completion
+and the missing-notification fallback. Keep competing writes suspended
+during flashing and resume them on every terminal path.
 
 ## Interpreting A009
 
-During verify, require `WindowIncrement == 0`, `fwToErase == 0`,
-`fwToMap == 1` and `FirstError != FF FF FF`. The all-ones field can be an
-echo. Intermediate offsets can be scan positions. Only a terminal response
-with `FF FF FD` signals success. Other terminal offsets identify a failure.
-Erase completion uses different criteria.
+Use [the verification criteria](../../openspec/specs/firmware-update/spec.md#scenario-verify-response-decides-correctness)
+only during verification. Erase replies echo the request’s `FirstError`.
+Check abandoned writes and late replies. A late verdict can resolve a timed-out
+attempt until a new attempt starts.
 
-A physical device can continue running its old build until power cycled.
-Check the reported version after reconnect. On failure capture the phase,
-selected image, last acknowledged offset, A009 fields and disconnect reason
-before diagnosing recovery. Dual-bank design alone cannot guarantee recovery.
+For recovery, capture the phase, selected image, last acknowledged offset,
+A009 fields, disconnect reason and reported build after reconnect. A full
+progress bar alone cannot confirm the running firmware.
+
+**Open recovery check.** The Firmware tab offers Retry, but `isFlashing`
+clears on failure. Verify the [required guards and retry banner](../../openspec/specs/firmware-update/spec.md#requirement-failure-recovery)
+across failure and restart before relying on them.
 
 ## Simulator behaviour
 
