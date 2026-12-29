@@ -1291,6 +1291,20 @@ private slots:
         QCOMPARE(f.state.phase(), MachineState::Phase::Sleep);
     }
 
+    void clockRollbackCannotCreateWarmupEstimate()
+    {
+        WarmupTimer timer;
+        timer.onConnectedHeating();
+        ShotSample sample;
+        sample.headTemp = 10.0;
+        sample.timestamp = 40000;
+        timer.onShotSample(sample);
+        QCOMPARE(timer.remainingSec(), 0);
+        sample.timestamp = 10000;
+        timer.onShotSample(sample);
+        QCOMPARE(timer.remainingSec(), 0);
+    }
+
     void warmupIsTimedAndCountsDownTheNextSimilarOne()
     {
         MockTransport transport;
@@ -1382,6 +1396,25 @@ private slots:
         report(DE1::State::Steam, DE1::SubState::Heating);
         QCOMPARE(remainingAt(0, 55.0), 0);
         ready();
+
+        // Starting steam can leave the displayed phase unchanged.
+        reconnect();
+        heating();
+        QCOMPARE(remainingAt(0, 55.0), 65);
+        report(DE1::State::Steam, DE1::SubState::Heating);
+        QCOMPARE(machine.warmupRemainingSec(), 0);
+        QCOMPARE(remainingAt(1, 56.0), 0);
+        ready();
+        QCOMPARE(history(), fullHistory);
+
+        // A clock correction during a full wake invalidates its duration.
+        wake();
+        QCOMPARE(remainingAt(0, 20.0), 130);
+        QCOMPARE(remainingAt(40, 45.0), 90);
+        QCOMPARE(remainingAt(30, 46.0), 0);
+        QCOMPARE(remainingAt(60, 80.0), 0);
+        ready();
+        QCOMPARE(history(), fullHistory);
 
         QSignalSpy changed(&machine, &MachineState::warmupRemainingSecChanged);
         wake();

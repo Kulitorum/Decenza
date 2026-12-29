@@ -544,6 +544,8 @@ void MachineState::updatePhase() {
             break;
 
         case DE1::State::Steam:
+            // Group and steam preheating can both report Heating, with no phase change.
+            m_warmupTimer.cancel();
             if (m_device->isSteamPurgeActive()) {
                 m_phase = Phase::SteamPurge;
                 break;

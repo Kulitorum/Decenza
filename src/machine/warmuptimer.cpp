@@ -89,7 +89,7 @@ void WarmupTimer::onPhaseChanged(MachinePhase phase)
         DE1_LOG_TAGGED("Warmup", QStringLiteral("Ready after %1 s from %2 C, %3")
                                      .arg(m_elapsedSec).arg(m_first->headTemp, 0, 'f', 1).arg(estimate));
     }
-    reset(Mode::Inactive);
+    cancel();
 }
 
 void WarmupTimer::reset(Mode mode)
@@ -112,7 +112,12 @@ void WarmupTimer::onShotSample(const ShotSample& sample)
         m_first = sample;
         m_typicalSec = m_mode == Mode::EstimateOnly ? remainingOnConnect(sample.headTemp)
                                                     : typicalSec(sample.headTemp).value_or(0);
+    } else if (sample.timestamp < m_lastTimestamp) {
+        // A wall-clock rollback invalidates both the countdown and the recorded duration.
+        cancel();
+        return;
     }
+    m_lastTimestamp = sample.timestamp;
     m_elapsedSec = int((sample.timestamp - m_first->timestamp) / 1000);
     if (m_mode == Mode::FromWake) {
         m_groupC = sample.headTemp;

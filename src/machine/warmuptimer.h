@@ -23,6 +23,7 @@ public:
 
     void onWoke() { reset(Mode::FromWake); }
     void onConnectedHeating() { reset(Mode::EstimateOnly); }
+    void cancel() { reset(Mode::Inactive); }
     void onPhaseChanged(MachinePhase phase);
     void onShotSample(const ShotSample& sample);
 
@@ -37,6 +38,7 @@ private:
     void reset(Mode mode);
     Mode m_mode = Mode::Inactive;
     std::optional<ShotSample> m_first;
+    qint64 m_lastTimestamp = 0;
     QVariantList m_readings;  // every 10 C, and at Ready
     double m_groupC = 0.0;
     int m_elapsedSec = 0;
