@@ -405,6 +405,8 @@ signals:
     void connectingChanged();
     void stateChanged();
     void subStateChanged();
+    // Also fires when the first report matches the previous connection's state.
+    void initialStateReported();
     // The machine left a Sleep it had reported on this connection. state() alone can't tell:
     // it reads Sleep, or the last session's state, until the first report.
     void woke();

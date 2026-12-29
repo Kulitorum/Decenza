@@ -78,6 +78,12 @@ MachineState::MachineState(DE1Device* device, QObject* parent)
         connect(m_device, &DE1Device::subStateChanged, this, &MachineState::onDE1SubStateChanged);
         connect(m_device, &DE1Device::connectedChanged, this, &MachineState::updatePhase);
         connect(m_device, &DE1Device::woke, &m_warmupTimer, &WarmupTimer::onWoke);
+        connect(m_device, &DE1Device::initialStateReported, this, [this] {
+            // Steam can also report Heating, but its timing is unrelated to the group.
+            const auto state = m_device->state();
+            if (isHeating() && (state == DE1::State::Idle || state == DE1::State::SchedIdle))
+                m_warmupTimer.onConnectedHeating();
+        });
         connect(m_device, &DE1Device::shotSampleReceived, &m_warmupTimer, &WarmupTimer::onShotSample);
         // standbySwitchOpen's firmware gate: firmwareBuildNumber() is 0 until an MMR read lands,
         // after a STATE_INFO that may already report Error_NoAC. Error_NoAC latches, so nothing

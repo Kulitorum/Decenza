@@ -661,6 +661,8 @@ void DE1Device::parseStateInfo(const QByteArray& data) {
     if (subStateChanged) {
         emit this->subStateChanged();
     }
+    if (!previousStateReported)
+        emit initialStateReported();
 }
 
 void DE1Device::updateSteamPurgeRequest()
