@@ -131,6 +131,8 @@ set(shared_qml_files
     GraphOptionHeader.qml
     GraphOptionsButton.qml
     GraphOptionsDialog.qml
+    MqttPublishingDialog.qml
+    MqttSettingsRequests.qml
     GraphInspectBar.qml
     GraphReadout.qml
     HeaderPillButton.qml

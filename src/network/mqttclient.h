@@ -1,8 +1,11 @@
 #pragma once
 
 #include "core/logcollapse.h"
+#include "history/brewsummary.h"
 #include <QAbstractSocket>
 #include <QByteArray>
+#include <QHash>
+#include <QSet>
 #include <QJsonObject>
 #include <QList>
 #include <QObject>
@@ -13,6 +16,7 @@
 #include <algorithm>
 #include <QtQmlIntegration/qqmlintegration.h>
 
+class ScaleDeviceProxy;
 class DE1Device;
 class MachineState;
 class Settings;
@@ -63,7 +67,7 @@ public:
     // For the steam heater policy and the espresso count.
     void setMainController(MainController* controller);
 
-    Q_INVOKABLE void connectToBroker();
+    Q_INVOKABLE bool connectToBroker();
     Q_INVOKABLE void disconnectFromBroker();
     Q_INVOKABLE void publishDiscovery();
     // SettingsMqtt::regenerateMqttDeviceId(), re-announced if connected.
@@ -77,23 +81,22 @@ public:
     static QString failureReason(int clientError, QAbstractSocket::SocketError socketError,
                                  const QList<QSslError>& sslErrors);
 
-    struct LastShot {
-        qint64 startEpochSec = 0;
-        double durationSec = 0.0;
-        double doseG = 0.0;
-        double yieldG = 0.0;
-        QString profile;
-    };
+    using LastShot = BrewSummary;
     // Plain-data inputs from MainController, so this class never queries ProfileManager
     // or reads shots from history itself.
     void setProfileTitles(const QStringList& titles);
     // Non-archived recipe names, and the active one ("" when none).
     void setRecipeTitles(const QStringList& titles);
     void setActiveRecipe(const QString& name);
-    void setLastShot(const LastShot& shot);
+    void refreshBrews();
+    void onFeedbackFinished(const QString& request, qint64 shotId, bool saved, const QString& reason);
+    void acceptBrewSnapshot(quint64 request, bool success, const BrewSnapshot& snapshot);
+    void onVisualizerLinkChanged(qint64 shotId, const QString& url);
+
+    void bindScale(ScaleDeviceProxy& proxy);
 
 public slots:
-    void onScaleConnectedChanged(bool connected);
+    void setTabletBattery(int percent, int charging);
     void onSteamSettingsChanged();
 
     // Shot lifecycle, wired by MainController. `maintenance`: a cleaning, descale or
@@ -110,8 +113,9 @@ signals:
     void profileTitleSelectRequested(const QString& profileTitle);
     // From the Home Assistant recipe select; MainController resolves the name.
     void recipeTitleSelectRequested(const QString& recipeName);
-    // Asks MainController for the most recent saved shot (answered via setLastShot()).
-    void lastShotRequested();
+    void brewSnapshotRequested(quint64 request, bool includeFeedback);
+    void feedbackRequested(const QString& request, qint64 shotId, const QVariantMap& metadata,
+                           const ShotFeedbackGuard& guard);
     void currentProfileChanged();
     void steamOnRequested();
     void steamOffRequested();
@@ -159,14 +163,39 @@ private:
 
     void setupSubscriptions();
     void handleCommand(const QString& command);
+    void handleWrite(const QString& suffix, const QByteArray& payload, bool retained, bool duplicate);
+    bool tareAllowed() const;
+    void refreshTare(bool rotate = false, bool announce = true);
+    void publishTareToken();
+    QString m_tareToken;
+    struct FeedbackTarget {
+        qint64 id = 0;
+        ShotFeedbackGuard guard;
+        QString revision;
+    };
+    QHash<QString, FeedbackTarget> m_targets;
+    QStringList m_recentRequests;
+    QString m_pendingRequest;
+    QString m_pendingExternalId;
+    void publishTargets(const BrewSnapshot& snapshot);
+    void handleFeedback(const QByteArray& payload);
+    void feedbackResult(const QString& id, const QString& status);
+    QPointer<ScaleDeviceProxy> m_scaleProxy;
     QString topicPath(const QString& subtopic) const;
-    // Retained only if `retain` AND the user's retain setting; QoS 0. The ordinary path.
-    void publish(const QString& topic, const QString& payload, bool retain = true);
-    // Flags exactly as given, for messages whose retain/QoS must not follow publish()'s rule.
+    // Ordinary state follows both the category selection and retain setting.
+    void publishStateValue(const QString& suffix, const QString& payload);
+    void loadCategories();
+    void clearExcludedState();
+    QSet<QString> m_selectedTopics;
+    bool m_quietIdle = false;
+    QHash<QString, QString> m_idleReadings;
+    // Protocol messages and explicit retention exceptions use the given flags.
     void publishRaw(const QString& topic, const QString& payload, bool retain, quint8 qos);
     void publishAvailabilityInput(const QString& subtopic, const QString& payload);
     void publishAvailability(bool online);
     void republishAll();
+    void publishCoffee();
+    void publishBatteries();
     void onNetworkReachabilityChanged(bool reachable);
     QString reconnectStatusText() const;
     void scheduleReconnect(const QString& reason);
@@ -182,11 +211,12 @@ private:
     QString deviceDiscoveryTopic() const;
     static QString legacyDiscoveryTopic(const QString& component, const QString& objectId);
     static QStringList legacyDiscoveryTopics();
+    bool discoveryActive() const;
     void publishHomeAssistantDiscovery();
     void retractDiscovery();
 
     static QJsonObject lastShotSummary(const LastShot& shot);
-    void publishLastShot();
+    void publishDashboard(const QString& topic, const QString& payload);
     void publishShotEvent(const QString& eventType, const QJsonObject& detail = {});
 
     DE1Device* m_device = nullptr;
@@ -255,6 +285,7 @@ private:
     static constexpr auto kConnecting = "Connecting...";
 
     QString m_status;
+    bool m_manualDiscovery = false;
     bool m_sessionUp = false;     // CONNACK accepted — publishing works
     bool m_connected = false;     // session up AND command subscriptions acknowledged
     QList<QPointer<QMqttSubscription>> m_requiredSubscriptions;
@@ -271,13 +302,19 @@ private:
     QString m_lastPublishedSteamMode;
     bool m_lastPublishedScaleConnected = false;
     bool m_scaleConnected = false;
+    int m_tabletPercent = -1;
+    int m_tabletCharging = -1;
+    int m_scalePercent = -1;
     int m_lastPublishedEspressoCount = -1;
 
 
     // Shot lifecycle: one terminal event per espresso cycle, none for maintenance runs.
     bool m_shotCycleOpen = false;
-    bool m_haveLastShot = false;
-    LastShot m_lastShot;
+    quint64 m_brewRequest = 0;
+    bool m_readingBrews = false;
+    bool m_brewsDirty = false;
+    QHash<qint64, QString> m_pendingLinks;
+    QHash<QString, QString> m_dashboard;
     QStringList m_profileTitles;
     QStringList m_recipeTitles;
     QString m_activeRecipe;

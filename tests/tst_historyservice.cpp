@@ -218,6 +218,91 @@ class HistoryServiceTest final : public QObject
 private slots:
     void init() { QTest::failOnWarning(); }
 
+    void guardedFeedback()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath("feedback.db");
+        ShotHistoryStorage storage;
+        QVERIFY(storage.initialize(path));
+        QVERIFY(withTempDb(path, "feedback_fixture", [](QSqlDatabase& db) {
+            QSqlQuery q(db);
+            QVERIFY(q.exec("INSERT INTO shots(id,uuid,timestamp,profile_name,duration_seconds,beverage_type,espresso_notes) "
+                           "VALUES(1,'abc',123,'Brew',25,'espresso','preserved')"));
+        }));
+        QSignalSpy replies(&storage, &ShotHistoryStorage::brewSnapshotReady);
+        QSignalSpy done(&storage, &ShotHistoryStorage::shotMetadataUpdateRequestFinished);
+        storage.requestBrewSnapshot(1, true);
+        QTRY_COMPARE(replies.size(), 1);
+        const auto guard = replies.takeFirst().at(2).value<BrewSnapshot>().latest.feedback;
+        QCOMPARE(guard.uuid, "abc");
+        QVERIFY(!guard.fingerprint.isEmpty());
+        storage.requestUpdateShotMetadataForRequest("edit", 1, {{"enjoyment", 87}}, guard);
+        storage.requestUpdateShotMetadataForRequest("older", 1, {{"espressoNotes", "late"}}, guard);
+        QTRY_COMPARE(done.size(), 2);
+        QVERIFY(done.first().at(2).toBool());
+        QCOMPARE(done.last().at(3).toString(), "stale");
+        storage.requestBrewSnapshot(2, true);
+        QTRY_COMPARE(replies.size(), 1);
+        const auto updated = replies.takeFirst().at(2).value<BrewSnapshot>().latest.feedback;
+        QVERIFY(withTempDb(path, "feedback_check", [](QSqlDatabase& db) {
+            QSqlQuery q(db);
+            QVERIFY(q.exec("SELECT enjoyment,espresso_notes,visualizer_dirty FROM shots WHERE id=1"));
+            QVERIFY(q.next());
+            QCOMPARE(q.value(0).toInt(), 87);
+            QCOMPARE(q.value(1).toString(), "preserved");
+            QVERIFY(q.value(2).toInt() != 0);
+            QVERIFY(q.exec("DELETE FROM shots WHERE id=1"));
+        }));
+        storage.requestUpdateShotMetadataForRequest("gone", 1, {{"enjoyment", 90}}, updated);
+        QTRY_COMPARE(done.size(), 3);
+        QCOMPARE(done.last().at(3).toString(), "stale");
+    }
+
+    void recentBrewsFilterBeforeLimiting()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath("brews.db");
+        ShotHistoryStorage storage;
+        QVERIFY(storage.initialize(path));
+        QSignalSpy replies(&storage, &ShotHistoryStorage::brewSnapshotReady);
+        storage.requestBrewSnapshot(1);
+        QTRY_COMPARE(replies.size(), 1);
+        QVERIFY(replies.first().at(1).toBool());
+        QVERIFY(replies.takeFirst().at(2).value<BrewSnapshot>().brews.isEmpty());
+        QVERIFY(withTempDb(path, "brew_fixture", [](QSqlDatabase& db) {
+            QSqlQuery q(db);
+            QVERIFY2(q.exec("WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<25) "
+                            "INSERT INTO shots(id,uuid,timestamp,profile_name,duration_seconds,beverage_type) "
+                            "SELECT i,i,123,'Brew',25,CASE i WHEN 25 THEN '{Cleaning}' WHEN 24 THEN 'descale' "
+                            "WHEN 23 THEN 'calibrate' WHEN 22 THEN NULL ELSE 'espresso' END FROM seq"),
+                     qPrintable(q.lastError().text()));
+        }));
+        storage.requestBrewSnapshot(2);
+        QTRY_COMPARE(replies.size(), 1);
+        QCOMPARE(replies.first().at(0).toULongLong(), 2ULL);
+        const auto result = replies.first().at(2).value<BrewSnapshot>();
+        QCOMPARE(result.latest.id, 25);
+        QCOMPARE(result.brews.size(), 20);
+        QCOMPARE(result.brews.first().id, 22);
+        QCOMPARE(result.brews.first().yieldG, 0.0);
+        QCOMPARE(result.brews.last().id, 3);
+
+        QSignalSpy changed(&storage, &ShotHistoryStorage::visualizerLinkChanged);
+        QSignalSpy written(&storage, &ShotHistoryStorage::visualizerInfoUpdated);
+        const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        const QString url = "https://visualizer.coffee/shots/" + id;
+        storage.requestUpdateVisualizerInfo(22, id, url);
+        storage.requestUpdateVisualizerInfo(22, id, url);
+        QTRY_COMPARE(written.size(), 2);
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(changed.first().at(1).toString(), url);
+        storage.requestClearStaleVisualizerLink(22, id);
+        QTRY_COMPARE(changed.size(), 2);
+        QVERIFY(changed.last().at(1).toString().isEmpty());
+    }
+
     void wrappersDeliverOnlyTheirCorrelatedResults()
     {
         TestHistorySource source;

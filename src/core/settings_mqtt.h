@@ -17,6 +17,10 @@ class SettingsMqtt : public QObject {
     Q_PROPERTY(QString mqttPassword READ mqttPassword WRITE setMqttPassword NOTIFY mqttPasswordChanged FINAL)
     Q_PROPERTY(QString mqttBaseTopic READ mqttBaseTopic WRITE setMqttBaseTopic NOTIFY mqttBaseTopicChanged FINAL)
     Q_PROPERTY(int mqttPublishInterval READ mqttPublishInterval WRITE setMqttPublishInterval NOTIFY mqttPublishIntervalChanged FINAL)
+    Q_PROPERTY(QString mqttCategories READ mqttCategories WRITE setMqttCategories NOTIFY mqttCategoriesChanged FINAL)
+    Q_PROPERTY(bool mqttQuietIdle READ mqttQuietIdle WRITE setMqttQuietIdle NOTIFY mqttQuietIdleChanged FINAL)
+    Q_PROPERTY(bool mqttAllowTare READ mqttAllowTare WRITE setMqttAllowTare NOTIFY mqttAllowTareChanged FINAL)
+    Q_PROPERTY(bool mqttAllowFeedback READ mqttAllowFeedback WRITE setMqttAllowFeedback NOTIFY mqttAllowFeedbackChanged FINAL)
     Q_PROPERTY(bool mqttRetainMessages READ mqttRetainMessages WRITE setMqttRetainMessages NOTIFY mqttRetainMessagesChanged FINAL)
     Q_PROPERTY(bool mqttHomeAssistantDiscovery READ mqttHomeAssistantDiscovery WRITE setMqttHomeAssistantDiscovery NOTIFY mqttHomeAssistantDiscoveryChanged FINAL)
     Q_PROPERTY(QString mqttClientId READ mqttClientId WRITE setMqttClientId NOTIFY mqttClientIdChanged FINAL)
@@ -48,6 +52,18 @@ public:
     int mqttPublishInterval() const;
     void setMqttPublishInterval(int interval);
 
+    QString mqttCategories() const;
+    void setMqttCategories(const QString& selection);
+
+    bool mqttQuietIdle() const;
+    void setMqttQuietIdle(bool enabled);
+
+    bool mqttAllowTare() const;
+    void setMqttAllowTare(bool enabled);
+
+    bool mqttAllowFeedback() const;
+    void setMqttAllowFeedback(bool enabled);
+
     bool mqttRetainMessages() const;
     void setMqttRetainMessages(bool retain);
 
@@ -72,11 +88,6 @@ public:
     // a broker the user has not authenticated, or in the clear: a different host or port,
     // TLS turned off, a different CA. Empty when no password is stored.
     QStringList passwordExposingChanges(const QJsonObject& changes) const;
-    // Such changes need the stored password typed again; an AI client cannot give it.
-    bool allowsChanges(const QJsonObject& changes, const QString& typedPassword) const
-    {
-        return passwordExposingChanges(changes).isEmpty() || typedPassword == mqttPassword();
-    }
 
     // Home Assistant identity: builds every entity unique_id and the device identifier.
     // Unlike the client ID (the broker's session key, which must be unique per install),
@@ -97,6 +108,7 @@ public:
     // Bookkeeping, not user settings; no property and no signal — nothing displays them.
     // The device message's components as last published ("<objectId>=<platform>"), so one
     // that leaves the set can be sent once with only its platform, as Home Assistant requires.
+    bool mqttDiscoveryWasRetained() const;
     QStringList mqttPublishedDiscoveryComponents() const;
     void setMqttPublishedDiscoveryComponents(const QStringList& components);
     bool mqttDiscoveryMigrated() const;
@@ -110,6 +122,10 @@ signals:
     void mqttPasswordChanged();
     void mqttBaseTopicChanged();
     void mqttPublishIntervalChanged();
+    void mqttCategoriesChanged();
+    void mqttQuietIdleChanged();
+    void mqttAllowTareChanged();
+    void mqttAllowFeedbackChanged();
     void mqttRetainMessagesChanged();
     void mqttHomeAssistantDiscoveryChanged();
     void mqttClientIdChanged();

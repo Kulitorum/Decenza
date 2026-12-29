@@ -829,10 +829,7 @@ private:
     ShotComparisonModel* m_shotComparison = nullptr;
     ShotServer* m_shotServer = nullptr;
     MqttClient* m_mqttClient = nullptr;
-    // The MQTT last-shot reads, matched against ShotHistoryStorage's broadcast replies.
-    qint64 m_mqttLastShotRequestId = 0;
     QHash<QString, qint64> m_mqttRecipeIds;   // recipe select: name -> id
-    bool m_mqttWantsMostRecentShot = false;
     UpdateChecker* m_updateChecker = nullptr;
     HdsFirmwareUpdateController* m_hdsFirmwareUpdate = nullptr;
     DiFluidFirmwareUpdateController* m_difluidFirmwareUpdate = nullptr;

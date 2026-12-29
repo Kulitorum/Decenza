@@ -1737,10 +1737,13 @@ target_include_directories(decenza_localnetworktestlib PUBLIC ${CMAKE_SOURCE_DIR
 target_link_libraries(decenza_localnetworktestlib PUBLIC Qt6::Core Qt6::Network)
 add_decenza_test(tst_mqttclient
     tst_mqttclient.cpp
+    mocks/MockTransport.h
+    mocks/MockScaleDevice.h
+    ${CMAKE_SOURCE_DIR}/src/remote/mqttservicepolicy.cpp
     ${CMAKE_SOURCE_DIR}/src/network/mqttclient.cpp
     ${CMAKE_BINARY_DIR}/version_code.cpp
 )
-target_link_libraries(tst_mqttclient PRIVATE decenza_qtmqtt decenza_localnetworktestlib)
+target_link_libraries(tst_mqttclient PRIVATE decenza_qtmqtt decenza_localnetworktestlib decenza_preparationtestlib decenza_shotlib)
 # mqttclient.cpp includes the generated version.h (sw_version in the HA discovery payload).
 target_include_directories(tst_mqttclient PRIVATE ${CMAKE_BINARY_DIR})
 
@@ -2223,6 +2226,8 @@ set_source_files_properties(
     ${CMAKE_SOURCE_DIR}/qml/components/SharedSuggestionField.qml
     PROPERTIES QT_RESOURCE_ALIAS SharedSuggestionField.qml
 )
+set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_mqttpublishingdialog.qml
+    PROPERTIES QT_RESOURCE_ALIAS tst_mqttpublishingdialog.qml)
 set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_wateramountmodeselector.qml
     PROPERTIES QT_RESOURCE_ALIAS tst_wateramountmodeselector.qml)
 set_source_files_properties(
@@ -2239,6 +2244,8 @@ set_source_files_properties(
 # host event validation remains covered by the GlobalSupport service tests.
 set(_mcp_confirmation_control_sources
     ${CMAKE_SOURCE_DIR}/qml/components/WaterAmountModeSelector.qml
+    ${CMAKE_SOURCE_DIR}/qml/components/MqttPublishingDialog.qml
+    ${CMAKE_SOURCE_DIR}/qml/components/MqttSettingsRequests.qml
     ${CMAKE_SOURCE_DIR}/qml/components/McpConfirmDialog.qml
     ${CMAKE_SOURCE_DIR}/qml/components/CrashReportDialog.qml
     ${CMAKE_SOURCE_DIR}/qml/components/HideKeyboardButton.qml
@@ -2255,7 +2262,7 @@ foreach(_file IN LISTS _mcp_confirmation_control_sources)
     set_source_files_properties("${_file}" PROPERTIES QT_RESOURCE_ALIAS "${_name}")
 endforeach()
 set(_mcp_confirmation_fixture_sources)
-foreach(_type IN ITEMS Theme TranslationManager AccessibilityManager WebDebugLogger GlobalSupportService Keyboard)
+foreach(_type IN ITEMS Theme TranslationManager AccessibilityManager WebDebugLogger GlobalSupportService Keyboard MachineControlService)
     set(_file "${CMAKE_CURRENT_SOURCE_DIR}/qml/McpConfirmation${_type}.qml")
     set_source_files_properties("${_file}" PROPERTIES
         QT_QML_SINGLETON_TYPE TRUE QT_RESOURCE_ALIAS "${_type}.qml"
@@ -2280,6 +2287,7 @@ qt_add_qml_module(tst_sharedformcontrols
         ${_mcp_confirmation_fixture_sources}
         ${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_sharedformcontrols.qml
         ${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_mcpconfirmdialog.qml
+        ${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_mqttpublishingdialog.qml
         ${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_wateramountmodeselector.qml
 )
 decenza_wire_qml_cache_deps(tst_sharedformcontrols _tst_sharedformcontrols_units_wired)

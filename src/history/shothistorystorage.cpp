@@ -1,6 +1,7 @@
 #include "core/diagnosticlogging.h"
 #include <optional>
 #include "shothistorystorage.h"
+#include <QCryptographicHash>
 #include "shotcomparison.h"
 #include "shotwaterresult.h"
 #include "core/appsettings.h"
@@ -1794,8 +1795,14 @@ void ShotHistoryStorage::requestUpdateVisualizerInfo(qint64 shotId, const QStrin
     auto destroyed = m_destroyed;
     runOnDbThread([this, dbPath, shotId, visualizerId, visualizerUrl, sentSeq, sentValuesId, destroyed]() {
         bool success = false;
+        bool changed = false;
         bool opened = withTempDb(dbPath, "shs_vizupd", [&](QSqlDatabase& db) {
             QSqlQuery query(db);
+            // Compare on the serial writer so retries and imported links stay silent.
+            query.prepare("SELECT visualizer_url FROM shots WHERE id = ?");
+            query.addBindValue(shotId);
+            changed = query.exec() && query.next() && query.value(0).toString() != visualizerUrl;
+            query.finish();
             if (!query.prepare("UPDATE shots SET visualizer_id = :viz_id, visualizer_url = :viz_url, "
                                "visualizer_dirty = (CASE WHEN visualizer_dirty_seq = :seq THEN 0 "
                                "WHEN COALESCE(bean_values_id,0) = :snapshot THEN visualizer_dirty & ~:beanFields "
@@ -1824,8 +1831,10 @@ void ShotHistoryStorage::requestUpdateVisualizerInfo(qint64 shotId, const QStrin
             DIAG_WARN(STORAGE, "ShotHistoryStorage") << "requestUpdateVisualizerInfo failed - could not open DB for shot" << shotId;
 
         if (*destroyed) return;
-        QMetaObject::invokeMethod(this, [this, shotId, success, destroyed]() {
+        QMetaObject::invokeMethod(this, [this, shotId, success, changed, visualizerUrl, destroyed]() {
             if (*destroyed) return;
+            if (success && changed)
+                emit visualizerLinkChanged(shotId, visualizerUrl);
             if (success)
                 DIAG_DEBUG(STORAGE, "ShotHistoryStorage") << "Async updated visualizer info for shot" << shotId;
             else
@@ -2040,7 +2049,7 @@ void ShotHistoryStorage::requestClearStaleVisualizerLink(qint64 shotId, const QS
     }
 
     const QString dbPath = m_dbPath;
-    runOnDbThread([dbPath, shotId, staleVisualizerId]() {
+    runOnDbThread([this, destroyed = m_destroyed, dbPath, shotId, staleVisualizerId]() {
         bool success = false;
         int rowsChanged = 0;
         bool opened = withTempDb(dbPath, "shs_vizclear", [&](QSqlDatabase& db) {
@@ -2064,9 +2073,14 @@ void ShotHistoryStorage::requestClearStaleVisualizerLink(qint64 shotId, const QS
         if (!opened || !success)
             DIAG_WARN(STORAGE, "ShotHistoryStorage") << "stale visualizer link clear FAILED for shot" << shotId
                        << "— dead link" << staleVisualizerId << "remains on the row";
-        else if (rowsChanged > 0)
+        else if (rowsChanged > 0) {
+            if (*destroyed) return;
+            QMetaObject::invokeMethod(this, [this, shotId] {
+                emit visualizerLinkChanged(shotId, {});
+            }, Qt::QueuedConnection);
             DIAG_DEBUG(STORAGE, "ShotHistoryStorage") << "cleared stale visualizer link" << staleVisualizerId
                      << "on shot" << shotId;
+        }
         else
             DIAG_DEBUG(STORAGE, "ShotHistoryStorage") << "shot" << shotId << "no longer holds visualizer link"
                      << staleVisualizerId << "— nothing to clear (replaced meanwhile)";
@@ -2186,6 +2200,60 @@ void ShotHistoryStorage::acknowledgeBagGrindNotice()
         if (!opened)
             DIAG_WARN(STORAGE, "ShotHistoryStorage") << "bag grind notice not recorded as read - DB open failed;"
                        << "it will show again next launch";
+    });
+}
+
+static ShotFeedbackGuard feedbackGuard(const QSqlQuery& row)
+{
+    const auto bytes = row.value("visualizer_dirty_seq").toByteArray() + ':'
+                     + row.value("enjoyment").toByteArray() + ':' + row.value("espresso_notes").toByteArray();
+    return {row.value("uuid").toString(), QCryptographicHash::hash(bytes, QCryptographicHash::Sha256)};
+}
+
+void ShotHistoryStorage::requestBrewSnapshot(quint64 request, bool includeFeedback)
+{
+    if (!m_ready) {
+        emit brewSnapshotReady(request, false, {});
+        return;
+    }
+    runOnDbThread([this, request, includeFeedback, path = m_dbPath, destroyed = m_destroyed] {
+        BrewSnapshot snapshot;
+        bool ok = false;
+        withTempDb(path, "shs_brews", [&](QSqlDatabase& db) {
+            QSqlQuery query(db);
+            query.setForwardOnly(true);
+            // Stream the timestamp index until 20 qualify. Imported maintenance
+            // records use the same legacy normalization as live profiles.
+            QString sql = QStringLiteral("SELECT id, timestamp, duration_seconds, dose_weight, final_weight, "
+                                         "profile_name, beverage_type, enjoyment, visualizer_url");
+            if (includeFeedback)
+                sql += ", uuid, visualizer_dirty_seq, espresso_notes";
+            if (!query.exec(sql + " FROM shots ORDER BY timestamp DESC, id DESC"))
+                return;
+            while (snapshot.brews.size() < 20 && query.next()) {
+                BrewSummary row;
+                row.id = query.value(0).toLongLong();
+                row.startEpochSec = query.value(1).toLongLong();
+                row.durationSec = query.value(2).toDouble();
+                row.doseG = query.value(3).toDouble();
+                row.yieldG = query.value(4).toDouble();
+                row.profile = query.value(5).toString();
+                row.beverageType = query.value(6).toString();
+                row.enjoyment = query.value(7).toInt();
+                row.visualizerUrl = query.value(8).toString();
+                if (includeFeedback && !BeverageType::isMaintenance(row.beverageType))
+                    row.feedback = feedbackGuard(query);
+                if (!snapshot.latest.id)
+                    snapshot.latest = row;
+                if (!BeverageType::isMaintenance(row.beverageType))
+                    snapshot.brews.append(row);
+            }
+            ok = !query.lastError().isValid();
+        });
+        if (*destroyed) return;
+        QMetaObject::invokeMethod(this, [this, request, ok, snapshot] {
+            emit brewSnapshotReady(request, ok, snapshot);
+        }, Qt::QueuedConnection);
     });
 }
 
@@ -3389,10 +3457,26 @@ bool ShotHistoryStorage::validateShotMetadataRequest(const QVariantMap& metadata
 }
 
 bool ShotHistoryStorage::updateShotMetadataStatic(QSqlDatabase& db, qint64 shotId, const QVariantMap& metadataIn,
-                                                  QString* refusal, ShotUploadChange* uploadChanged)
+                                                  QString* refusal, ShotUploadChange* uploadChanged,
+                                                  const ShotFeedbackGuard& guard)
 {
     DbWriteTxn txn = DbWriteTxn::begin(db, "shot metadata update");
-    if (!txn.ok() || !updateShotMetadataInTransaction(db, shotId, metadataIn, refusal, uploadChanged))
+    if (!txn.ok())
+        return false;
+    if (!guard.fingerprint.isEmpty()) {
+        QSqlQuery current(db);
+        current.prepare("SELECT uuid, visualizer_dirty_seq, enjoyment, espresso_notes, beverage_type "
+                        "FROM shots WHERE id = ?");
+        current.addBindValue(shotId);
+        if (!current.exec())
+            return false;
+        if (!current.next() || guard.uuid.isEmpty() || feedbackGuard(current) != guard
+            || BeverageType::isMaintenance(current.value(4).toString())) {
+            if (refusal) *refusal = QStringLiteral("stale");
+            return false;
+        }
+    }
+    if (!updateShotMetadataInTransaction(db, shotId, metadataIn, refusal, uploadChanged))
         return false;
     if (!txn.commit()) {
         DIAG_WARN(STORAGE, "ShotHistoryStorage") << "Shot metadata commit failed for shot" << shotId
@@ -4100,7 +4184,8 @@ void ShotHistoryStorage::requestUpdateShotMetadata(qint64 shotId, const QVariant
 
 void ShotHistoryStorage::requestUpdateShotMetadataForRequest(const QString& requestId,
                                                              qint64 shotId,
-                                                             const QVariantMap& metadata)
+                                                             const QVariantMap& metadata,
+                                                             const ShotFeedbackGuard& guard)
 {
     if (!m_ready) {
         emit shotMetadataUpdated(shotId, false, ShotUploadChange::None, requestId);
@@ -4113,12 +4198,12 @@ void ShotHistoryStorage::requestUpdateShotMetadataForRequest(const QString& requ
     const QString dbPath = m_dbPath;
     auto destroyed = m_destroyed;
 
-    runOnDbThread([this, dbPath, shotId, metadata, requestId, destroyed]() {
+    runOnDbThread([this, dbPath, shotId, metadata, requestId, guard, destroyed]() {
         bool success = false;
         QString refusal;
         ShotUploadChange changed = ShotUploadChange::None;
         withTempDb(dbPath, "shs_rupd", [&](QSqlDatabase& db) {
-            success = updateShotMetadataStatic(db, shotId, metadata, &refusal, &changed);
+            success = updateShotMetadataStatic(db, shotId, metadata, &refusal, &changed, guard);
         });
 
         if (*destroyed) return;

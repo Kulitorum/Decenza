@@ -145,7 +145,12 @@ void BatteryManager::checkBattery() {
     if (!m_appActive)
         return;
 
-    int newPercent = readPlatformBatteryPercent();
+    const int previousPercent = measuredPercent();
+    const int previousCharging = measuredCharging();
+    m_measuredPercent = -1;
+    const int newPercent = readPlatformBatteryPercent();
+    if (previousPercent != measuredPercent() || previousCharging != measuredCharging())
+        emit measurementsChanged();
 
     if (newPercent != m_batteryPercent) {
         m_batteryPercent = newPercent;
@@ -207,7 +212,8 @@ int BatteryManager::readPlatformBatteryPercent() {
         "(Ljava/lang/String;I)I",
         QJniObject::fromString("plugged").object<jstring>(), -1);
 
-    return (level * 100) / scale;
+    m_measuredPercent = (level * 100) / scale;
+    return m_measuredPercent;
 
 #elif defined(Q_OS_IOS)
     [[UIDevice currentDevice] setBatteryMonitoringEnabled:YES];
@@ -235,7 +241,8 @@ int BatteryManager::readPlatformBatteryPercent() {
         break;
     }
 
-    return static_cast<int>(level * 100);
+    m_measuredPercent = static_cast<int>(level * 100);
+    return m_measuredPercent;
 
 #else
     return 100;  // Desktop — no real battery
@@ -392,7 +399,7 @@ void BatteryManager::applySmartCharging() {
     // Not shouldChargerBeOn: the UI would show "Charging" while the port delivered
     // no power and the battery drained.
     bool actuallyCharging = (m_androidBatteryStatus != -1)
-        ? (m_androidBatteryStatus == 2 || m_androidBatteryStatus == 5)
+        ? osReportsCharging()
         : shouldChargerBeOn;
 
     if (m_isCharging != actuallyCharging) {

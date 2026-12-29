@@ -49,6 +49,13 @@ public:
 
     void setSettings(Settings* settings);
 
+    // OS readings only. A failed read and desktop USB commands are not measurements.
+    int measuredPercent() const { return m_measuredPercent; }
+    int measuredCharging() const {
+        if (m_measuredPercent < 0 || m_androidBatteryStatus < 2 || m_androidBatteryStatus > 5)
+            return -1;
+        return osReportsCharging();
+    }
     int  batteryPercent() const { return m_batteryPercent; }
     bool isCharging()     const { return m_isCharging; }
     int  chargingMode()   const { return m_chargingMode; }
@@ -69,6 +76,7 @@ public slots:
     void checkBattery();
 
 signals:
+    void measurementsChanged();
     void batteryPercentChanged();
     void isChargingChanged();
     void chargingModeChanged();
@@ -101,6 +109,8 @@ private:
     // tablet past the ceiling.
     bool m_appActive = true;
 
+    bool osReportsCharging() const { return m_androidBatteryStatus == 2 || m_androidBatteryStatus == 5; }
+    int  m_measuredPercent = -1;
     int  m_batteryPercent = 100;
     bool m_isCharging     = true;
     int  m_chargingMode   = On;

@@ -17,6 +17,7 @@
 #include "rep_historyservice_source.h"
 #include "rep_languageservice_source.h"
 #include "rep_mqttservice_source.h"
+#include "../remote/mqttservicepolicy.h"
 #include "rep_recipecontextservice_source.h"
 #include "rep_settingspreferencesservice_source.h"
 #include "rep_shotuploadservice_source.h"
@@ -433,6 +434,12 @@ QVector<Group> themeGroups(const McpServices& services)
 
 QVector<Group> mqttGroups(const McpServices& services)
 {
+    static const QByteArray intervals = [] {
+        QStringList labels;
+        for (int ms : MqttServicePolicy::publishIntervals())
+            labels.append(QString::number(ms));
+        return labels.join(", ").toUtf8();
+    }();
     return {
         {"mqtt", mqttStore(services),
          {{"connected", "connected", "", 1, ""},
@@ -447,7 +454,7 @@ QVector<Group> mqttGroups(const McpServices& services)
            "mqttCaCertificate"},
           {"baseTopic", "mqttBaseTopic", ""},
           {"clientId", "mqttClientId", ""},
-          {"publishIntervalMs", "mqttPublishInterval", "100, 500, 1000 or 5000"},
+          {"publishIntervalMs", "mqttPublishInterval", intervals.constData()},
           {"retainMessages", "mqttRetainMessages", ""},
           {"homeAssistantDiscovery", "mqttHomeAssistantDiscovery", ""}}}};
 }
@@ -494,9 +501,6 @@ QJsonObject listSettings(const QVector<Group>& groups, const QString& category, 
 
 QString refusalText(const Setting& setting, const QString& reason)
 {
-    if (reason == "passwordReentryRequired")
-        return QStringLiteral("Changing %1 could send the stored MQTT password somewhere else, so it needs that "
-                              "password again; change it in the app").arg(setting.name);
     return QStringLiteral("%1 was not accepted (%2)%3").arg(setting.name, reason,
         *setting.about ? QStringLiteral("; it is ") + setting.about : QString());
 }

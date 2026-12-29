@@ -12,6 +12,7 @@
 #include "core/settings_brew.h"
 #include "core/settings_dye.h"
 #include "core/settings_mcp.h"
+#include "core/settings_mqtt.h"
 #include "core/settings_network.h"
 #include "core/settings_graph.h"
 #include "core/settings_hardware.h"
@@ -419,6 +420,28 @@ private slots:
         // recipe-auto-load: restored last so it wins regardless of what the
         // autoLoadProfileFilename restore above may have cross-cleared it to.
         m_settings.dye()->setAutoLoadRecipeId(m_origAutoLoadRecipeId);
+    }
+
+    void mqttCategorySelectionRoundTrips() {
+        AppSettings raw;
+        const auto old = raw.value("mqtt/categories");
+        const auto restore = qScopeGuard([&] {
+            if (old.isValid()) raw.setValue("mqtt/categories", old);
+            else raw.remove("mqtt/categories");
+        });
+        raw.remove("mqtt/categories");
+        auto* mqtt = m_settings.mqtt();
+        QCOMPARE(mqtt->mqttCategories(), "machine,temperatures,telemetry,water,profiles,events,lastShot,counters,battery");
+        QSignalSpy changed(mqtt, &SettingsMqtt::mqttCategoriesChanged);
+        mqtt->setMqttCategories("brews,coffee");
+        mqtt->setMqttCategories("unknown");
+        QCOMPARE(changed.size(), 1);
+        const auto exported = SettingsSerializer::exportToJson(&m_settings, false)["mqtt"].toObject();
+        mqtt->setMqttCategories("");
+        QCOMPARE(SettingsMqtt().mqttCategories(), "");
+        SettingsSerializer::importFromJson(&m_settings, QJsonObject{{"mqtt", QJsonObject{
+            {"categories", exported.value("categories")}}}});
+        QCOMPARE(SettingsMqtt().mqttCategories(), "brews,coffee");
     }
 
     void mqttBackupCarriesDeviceIdNeverClientId() {

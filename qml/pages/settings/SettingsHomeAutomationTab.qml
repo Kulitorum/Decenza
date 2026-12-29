@@ -5,61 +5,51 @@ import Decenza
 
 KeyboardAwareContainer {
     id: homeAutomationTab
-    enabled: pendingRequestId.length === 0
-    textFields: [hostField, portField, usernameField, passwordField, passwordConfirmationField, baseTopicField, clientIdField]
+    enabled: !requests.busy
+    textFields: [hostField, portField, usernameField, mqttPasswordEditor, baseTopicField, clientIdField]
     targetFlickable: mqttFlickable
-    property string pendingRequestId: ""
-    property string pendingOperation: ""
-    property string operationError: ""
+    readonly property string operationError: requests.errorReason === "" ? ""
+        : requests.errorReason === "invalidBaseTopic"
+          ? TranslationManager.translate("mqtt.invalidBaseTopic", "Choose a base topic without +, # or null characters.")
+          : requests.errorReason === "invalidCertificate"
+          ? TranslationManager.translate("mqtt.caCertificateInvalid", "Not a PEM certificate, so it was not saved.")
+          : TranslationManager.translate("settings.homeAutomation.saveFailed", "The setting could not be saved. Review the value and try again.")
+
+    MqttSettingsRequests {
+        id: requests
+        service: MqttService
+        passwordField: mqttPasswordEditor
+    }
 
     function submitPreference(name: string, value: var, extraArguments: var): bool {
-        if (!MqttService.ready || pendingRequestId.length > 0) return false
-        operationError = ""
-        pendingOperation = "setPreference"
         const args = { name: name, value: value }
         if (extraArguments) {
             for (const key in extraArguments)
                 args[key] = extraArguments[key]
         }
-        if (name === "mqttBrokerHost" || name === "mqttBrokerPort"
-                || name === "mqttUseTls" || name === "mqttCaCertificate")
-            args.passwordConfirmation = passwordConfirmationField.text
-        pendingRequestId = MqttService.execute("setPreference", args, MqttService.revision)
-        return true
+        return requests.send("setPreference", args)
     }
 
-    function submitAction(operation: string): void {
-        if (!MqttService.ready || pendingRequestId.length > 0) return
-        operationError = ""
-        pendingOperation = operation
-        pendingRequestId = MqttService.execute(operation, {}, MqttService.revision)
-    }
-
-    Connections {
-        target: MqttService
-        function onOperationCompleted(requestId, operation, success, result, reason, revision) {
-            if (requestId !== homeAutomationTab.pendingRequestId
-                    || operation !== homeAutomationTab.pendingOperation) return
-            homeAutomationTab.pendingRequestId = ""
-            homeAutomationTab.pendingOperation = ""
-            if (success) {
-                if (passwordConfirmationField.text.length > 0)
-                    passwordConfirmationField.clear()
-                if (passwordField.text.length > 0)
-                    passwordField.clear()
-                homeAutomationTab.operationError = ""
-            } else {
-                homeAutomationTab.operationError = reason === "passwordReentryRequired"
-                    ? TranslationManager.translate("settings.homeAutomation.passwordReentryRequired", "Re-enter the saved password to change broker, TLS, or CA settings.")
-                    : reason === "invalidCertificate"
-                        ? TranslationManager.translate("mqtt.caCertificateInvalid", "Not a PEM certificate, so it was not saved.")
-                        : TranslationManager.translate("settings.homeAutomation.saveFailed", "The setting could not be saved. Review the value and try again.")
-            }
-        }
+    function startConnection(enable: bool): void {
+        Keyboard.commit()
+        requests.startConnection(enable)
     }
 
     function value(name: string, fallback: var): var {
         return MqttService.snapshot[name] === undefined ? fallback : MqttService.snapshot[name]
+    }
+
+    MqttPublishingDialog {
+        id: categoriesDialog
+        SettingsSearch.overlay: true
+        keys: homeAutomationTab.value("mqttCategoryKeys", [])
+        defaults: homeAutomationTab.value("mqttCategoryDefaults", [])
+        selection: homeAutomationTab.value("mqttCategories", "")
+        canSave: MqttService.ready && !requests.busy
+        onAccepted: {
+            if (!conflict)
+                homeAutomationTab.submitPreference("mqttCategories", draft.join(","))
+        }
     }
 
     RowLayout {
@@ -114,7 +104,10 @@ KeyboardAwareContainer {
                         StyledSwitch {
                             accessibleName: TranslationManager.translate("mqtt.enableMqtt", "Enable MQTT")
                             checked: homeAutomationTab.value("mqttEnabled", false)
-                            onToggled: homeAutomationTab.submitPreference("mqttEnabled", checked)
+                            onToggled: {
+                                if (checked) homeAutomationTab.startConnection(true)
+                                else homeAutomationTab.submitPreference("mqttEnabled", false)
+                            }
                         }
                     }
 
@@ -141,7 +134,7 @@ KeyboardAwareContainer {
                     }
 
                     Tr {
-                        visible: homeAutomationTab.pendingRequestId.length > 0
+                        visible: requests.busy
                         key: "common.saving"
                         fallback: "Saving…"
                         color: Theme.textSecondaryColor
@@ -218,6 +211,16 @@ KeyboardAwareContainer {
                                     recommendedPort > 0 ? { recommendedPort: recommendedPort } : {})
                             }
                         }
+                    }
+
+                    Tr {
+                        visible: !homeAutomationTab.value("mqttUseTls", false)
+                        key: "mqtt.unencryptedWarning"
+                        fallback: "With TLS off, MQTT sends credentials and messages without encryption."
+                        color: Theme.warningColor
+                        font.pixelSize: Theme.smallFont.pixelSize
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
                     }
 
                     // CA certificate, for brokers with a self-signed certificate
@@ -344,7 +347,7 @@ KeyboardAwareContainer {
                     }
 
                     StyledTextField {
-                        id: passwordField
+                        id: mqttPasswordEditor
                         accessibleName: TranslationManager.translate("mqtt.password", "Password (optional)")
                         Layout.fillWidth: true
                         text: ""
@@ -365,14 +368,6 @@ KeyboardAwareContainer {
                         text: TranslationManager.translate("settings.homeAutomation.clearPassword", "Clear saved password")
                         accessibleName: TranslationManager.translate("settings.homeAutomation.clearPasswordAccessible", "Clear the saved MQTT password")
                         onClicked: homeAutomationTab.submitPreference("mqttPassword", "")
-                    }
-
-                    StyledTextField {
-                        id: passwordConfirmationField
-                        accessibleName: TranslationManager.translate("settings.homeAutomation.passwordConfirmation", "Re-enter saved password to change broker settings")
-                        Layout.fillWidth: true
-                        placeholderText: TranslationManager.translate("settings.homeAutomation.passwordConfirmationHint", "Re-enter saved password only when changing broker host, port, TLS or certificate")
-                        echoMode: TextInput.Password
                     }
 
                     // Base Topic
@@ -433,7 +428,7 @@ KeyboardAwareContainer {
                         AccessibleButton {
                             text: TranslationManager.translate("mqtt.newDeviceId", "New device ID")
                             accessibleName: TranslationManager.translate("mqtt.newDeviceIdAccessible", "Give this device a new Home Assistant device ID")
-                            onClicked: homeAutomationTab.submitAction("newDeviceId")
+                            onClicked: requests.send("newDeviceId", {})
                         }
                     }
 
@@ -487,7 +482,7 @@ KeyboardAwareContainer {
                             primary: true
                             enabled: MqttService.ready && !homeAutomationTab.value("connected", false)
                                      && homeAutomationTab.value("mqttBrokerHost", "").length > 0
-                            onClicked: homeAutomationTab.submitAction("connectToBroker")
+                            onClicked: homeAutomationTab.startConnection(false)
                         }
 
                         AccessibleButton {
@@ -497,7 +492,7 @@ KeyboardAwareContainer {
                             // subscription — none of which reads as `connected`.
                             enabled: MqttService.ready && homeAutomationTab.value("status", "Disconnected") !== "Disconnected"
                                      && homeAutomationTab.value("status", "Disconnected") !== "Disabled"
-                            onClicked: homeAutomationTab.submitAction("disconnectFromBroker")
+                            onClicked: requests.send("disconnectFromBroker", {})
                         }
 
                         Item { Layout.fillWidth: true }
@@ -536,6 +531,15 @@ KeyboardAwareContainer {
                         font.bold: true
                     }
 
+                    AccessibleButton {
+                        Layout.fillWidth: true
+                        text: TranslationManager.translate("mqtt.categories.title", "Choose what to publish")
+                        accessibleName: TranslationManager.translate("mqtt.categories.title", "Choose what to publish")
+                        SettingsSearch.keywords: ["categories", "battery", "coffee", "brews", "visualizer", "telemetry"]
+                        enabled: MqttService.ready && categoriesDialog.keys.length > 0
+                        onClicked: categoriesDialog.open()
+                    }
+
                     // Publish Interval
                     Tr {
                         key: "mqtt.publishInterval"
@@ -547,18 +551,16 @@ KeyboardAwareContainer {
                     StyledComboBox {
                         id: intervalCombo
                         Layout.fillWidth: true
-                        model: ["100 ms", "500 ms", "1 second", "5 seconds"]
+                        readonly property var intervals: homeAutomationTab.value("mqttPublishIntervals", [])
+                        model: intervals.map(function(ms) {
+                            return ms < 1000
+                                ? TranslationManager.translate("mqtt.intervalMs", "%1 ms").arg(ms)
+                                : TranslationManager.translate("mqtt.intervalSeconds", "%1 s").arg(ms / 1000)
+                        })
                         accessibleLabel: TranslationManager.translate("settings.homeautomation.publishinterval", "Publish Interval")
-                        currentIndex: {
-                            var interval = homeAutomationTab.value("mqttPublishInterval", 1000)
-                            if (interval <= 100) return 0
-                            if (interval <= 500) return 1
-                            if (interval <= 1000) return 2
-                            return 3
-                        }
-                        onActivated: {
-                            var intervals = [100, 500, 1000, 5000]
-                            homeAutomationTab.submitPreference("mqttPublishInterval", intervals[currentIndex])
+                        currentIndex: intervals.indexOf(homeAutomationTab.value("mqttPublishInterval", 1000))
+                        onActivated: function(index) {
+                            homeAutomationTab.submitPreference("mqttPublishInterval", intervals[index])
                         }
 
                         background: Rectangle {
@@ -575,6 +577,81 @@ KeyboardAwareContainer {
                             verticalAlignment: Text.AlignVCenter
                             leftPadding: Theme.scaled(8)
                         }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Tr {
+                            Layout.fillWidth: true
+                            key: "mqtt.quietIdle"
+                            fallback: "Reduce idle telemetry"
+                            color: Theme.textColor
+                            font: Theme.captionFont
+                            wrapMode: Text.WordWrap
+                        }
+                        StyledSwitch {
+                            accessibleName: TranslationManager.translate("mqtt.quietIdle", "Reduce idle telemetry")
+                            checked: homeAutomationTab.value("mqttQuietIdle", false)
+                            onToggled: homeAutomationTab.submitPreference("mqttQuietIdle", checked)
+                        }
+                    }
+                    Tr {
+                        Layout.fillWidth: true
+                        key: "mqtt.quietIdleDescription"
+                        fallback: "Skip unchanged idle readings and weight changes under 0.5 g. Active operations keep the selected interval."
+                        color: Theme.textSecondaryColor
+                        font: Theme.smallFont
+                        wrapMode: Text.WordWrap
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Tr {
+                            Layout.fillWidth: true
+                            key: "mqtt.allowTare"
+                            fallback: "Allow MQTT scale tare"
+                            color: Theme.textColor
+                            font: Theme.captionFont
+                            wrapMode: Text.WordWrap
+                        }
+                        StyledSwitch {
+                            accessibleName: TranslationManager.translate("mqtt.allowTare", "Allow MQTT scale tare")
+                            checked: homeAutomationTab.value("mqttAllowTare", false)
+                            onToggled: homeAutomationTab.submitPreference("mqttAllowTare", checked)
+                        }
+                    }
+                    Tr {
+                        Layout.fillWidth: true
+                        key: "mqtt.allowTareDescription"
+                        fallback: "Allow a trusted controller to zero the connected physical scale when the machine is idle or ready."
+                        color: Theme.textSecondaryColor
+                        font: Theme.smallFont
+                        wrapMode: Text.WordWrap
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Tr {
+                            Layout.fillWidth: true
+                            key: "mqtt.allowFeedback"
+                            fallback: "Allow MQTT shot feedback"
+                            color: Theme.textColor
+                            font: Theme.captionFont
+                            wrapMode: Text.WordWrap
+                        }
+                        StyledSwitch {
+                            accessibleName: TranslationManager.translate("mqtt.allowFeedback", "Allow MQTT shot feedback")
+                            checked: homeAutomationTab.value("mqttAllowFeedback", false)
+                            onToggled: homeAutomationTab.submitPreference("mqttAllowFeedback", checked)
+                        }
+                    }
+                    Tr {
+                        Layout.fillWidth: true
+                        key: "mqtt.allowFeedbackDescription"
+                        fallback: "Allow ratings and tasting notes for published shots. Grant write access only to trusted controllers."
+                        color: Theme.textSecondaryColor
+                        font: Theme.smallFont
+                        wrapMode: Text.WordWrap
                     }
 
                     // Retain Messages
@@ -658,7 +735,7 @@ KeyboardAwareContainer {
                         accessibleName: TranslationManager.translate("settings.homeAutomation.publishDiscovery", "Publish Home Assistant discovery message")
                         primary: true
                         enabled: homeAutomationTab.value("connected", false)
-                        onClicked: homeAutomationTab.submitAction("publishDiscovery")
+                        onClicked: requests.send("publishDiscovery", {})
                     }
 
                     // Separator
