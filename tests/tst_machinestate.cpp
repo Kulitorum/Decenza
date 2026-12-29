@@ -13,6 +13,7 @@
 #include "history/shotwaterjoin.h"
 #include "controllers/shottimingcontroller.h"
 #include "core/settings.h"
+#include "core/appsettings.h"
 #include "mocks/MockScaleDevice.h"
 #include "mocks/MockTransport.h"
 
@@ -1290,6 +1291,20 @@ private slots:
         QCOMPARE(f.state.phase(), MachineState::Phase::Sleep);
     }
 
+    void clockRollbackCannotCreateWarmupEstimate()
+    {
+        WarmupTimer timer;
+        timer.onConnectedHeating();
+        ShotSample sample;
+        sample.headTemp = 10.0;
+        sample.timestamp = 40000;
+        timer.onShotSample(sample);
+        QCOMPARE(timer.remainingSec(), 0);
+        sample.timestamp = 10000;
+        timer.onShotSample(sample);
+        QCOMPARE(timer.remainingSec(), 0);
+    }
+
     void warmupIsTimedAndCountsDownTheNextSimilarOne()
     {
         MockTransport transport;
@@ -1300,12 +1315,12 @@ private slots:
         machine.setSettings(&settings);
         device.setTransport(&transport);
 
-        const auto report = [&](DE1::State state, DE1::SubState subState) {
+        const auto report = [&](DE1::State state, DE1::SubState subState, bool process = true) {
             QByteArray info;
             info.append(char(state));
             info.append(char(subState));
             emit transport.dataReceived(DE1::Characteristic::STATE_INFO, info);
-            QCoreApplication::processEvents();  // phaseChanged is deferred
+            if (process) QCoreApplication::processEvents();  // phaseChanged is deferred
         };
         const auto reconnect = [&] {
             transport.setConnectedSim(false);
@@ -1328,7 +1343,7 @@ private slots:
         // until the first report, so this looks like a wake.
         reconnect();
         heating();
-        remainingAt(0, 22.0);
+        QCOMPARE(remainingAt(0, 22.0), 0);
         remainingAt(60, 80.0);
         ready();
         QVERIFY(!WarmupTimer::typicalSec());
@@ -1344,6 +1359,62 @@ private slots:
         remainingAt(130, 80.0);
         ready();
         QCOMPARE(WarmupTimer::typicalSec(), std::optional<int>(130));
+
+        // A reconnect at 55 C skips the original 15 s startup lag. Only a
+        // complete warm-up can contribute readings to the next estimate.
+        const auto history = [] { return AppSettings().value("machine/warmups").toList(); };
+        const auto fullHistory = history();
+        QCOMPARE(fullHistory.size(), 1);
+        reconnect();
+        heating();
+        QCOMPARE(remainingAt(9, 0.0), 0);
+        QCOMPARE(remainingAt(10, 55.0), 65);
+        QCOMPARE(remainingAt(20, 60.0), 55);
+        reconnect();
+        QCOMPARE(machine.warmupRemainingSec(), 0);
+        // Repeated Heating on a new connection may have identical state bytes.
+        heating();
+        QCOMPARE(remainingAt(30, 60.0), 55);
+        QCOMPARE(remainingAt(90, 79.0), 0);
+        ready();
+        QCOMPARE(history(), fullHistory);
+
+        // A real wake can arrive before the queued Sleep notification. It
+        // must start fresh, never adopting the partial run as a full one.
+        reconnect();
+        heating();
+        QCOMPARE(remainingAt(0, 55.0), 65);
+        QCOMPARE(remainingAt(10, 60.0), 55);
+        report(DE1::State::Sleep, DE1::SubState::Ready, false);
+        heating();
+        QCOMPARE(remainingAt(11, 55.0), 80);
+        ready();
+        QCOMPARE(history(), fullHistory);
+
+        // A steam heat-up also displays Heating but is not a group warm-up.
+        reconnect();
+        report(DE1::State::Steam, DE1::SubState::Heating);
+        QCOMPARE(remainingAt(0, 55.0), 0);
+        ready();
+
+        // Starting steam can leave the displayed phase unchanged.
+        reconnect();
+        heating();
+        QCOMPARE(remainingAt(0, 55.0), 65);
+        report(DE1::State::Steam, DE1::SubState::Heating);
+        QCOMPARE(machine.warmupRemainingSec(), 0);
+        QCOMPARE(remainingAt(1, 56.0), 0);
+        ready();
+        QCOMPARE(history(), fullHistory);
+
+        // A clock correction during a full wake invalidates its duration.
+        wake();
+        QCOMPARE(remainingAt(0, 20.0), 130);
+        QCOMPARE(remainingAt(40, 45.0), 90);
+        QCOMPARE(remainingAt(30, 46.0), 0);
+        QCOMPARE(remainingAt(60, 80.0), 0);
+        ready();
+        QCOMPARE(history(), fullHistory);
 
         QSignalSpy changed(&machine, &MachineState::warmupRemainingSecChanged);
         wake();
@@ -1374,6 +1445,22 @@ private slots:
         remainingAt(0, 55.0);
         remainingAt(90, 80.0);
         ready();
+        // The newest curve starts above 50 C. Use the older curve that
+        // covers it, even though a full wake here would use the 90 s run.
+        const auto beforePartial = history();
+        reconnect();
+        report(DE1::State::Idle, DE1::SubState::FinalHeating);
+        QCOMPARE(remainingAt(0, 50.0), 75);
+        remainingAt(5, 53.0);
+        ready();
+        QCOMPARE(machine.warmupRemainingSec(), 0);
+        QCOMPARE(history(), beforePartial);
+        reconnect();
+        heating();
+        QCOMPARE(remainingAt(0, 10.0), 0);
+        remainingAt(5, 11.0);
+        ready();
+        QCOMPARE(history(), beforePartial);
         wake();
         QCOMPARE(remainingAt(0, 50.0), 90);
 

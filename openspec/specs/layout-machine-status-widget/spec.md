@@ -55,8 +55,14 @@ While the machine heats after leaving Sleep, the `machineStatus` widget SHALL sh
 
 #### Scenario: App connects partway through a warm-up
 
-- **WHEN** the app connects to a machine that is already heating
-- **THEN** the widget SHALL show "Heating" with no time, and that warm-up SHALL NOT be recorded
+- **WHEN** the first report on a connection indicates group heating and the latest saved curve covering the first valid group temperature passed that temperature at 65 seconds and reached Ready at 130 seconds
+- **THEN** the widget SHALL count down from 1:05 without adding the startup delay
+- **AND** the app SHALL leave the recorded warm-ups unchanged, including when Ready is reached
+
+#### Scenario: No saved curve covers the current group temperature
+
+- **WHEN** the app connects during heating without a recorded curve spanning the first valid group temperature
+- **THEN** the widget SHALL show "Heating" alone and the app SHALL NOT record the partial warm-up
 
 ### Requirement: Finished warm-ups are recorded with their starting temperature
 

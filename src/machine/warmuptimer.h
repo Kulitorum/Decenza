@@ -15,13 +15,15 @@ class WarmupTimer : public QObject
 public:
     using QObject::QObject;
 
-    // 0 when no past warm-up started about this warm or colder, or this one is overdue.
+    // 0 when history cannot estimate this warm-up, or it is overdue.
     int remainingSec() const { return m_remainingSec; }
 
     // Median of the last ten warm-ups, or the time to expect from startC going by them.
     static std::optional<int> typicalSec(std::optional<double> startC = std::nullopt);
 
-    void onWoke() { m_warmingUp = true; }
+    void onWoke() { reset(Mode::FromWake); }
+    void onConnectedHeating() { reset(Mode::EstimateOnly); }
+    void cancel() { reset(Mode::Inactive); }
     void onPhaseChanged(MachinePhase phase);
     void onShotSample(const ShotSample& sample);
 
@@ -32,8 +34,11 @@ private:
     void addReading();
     void setRemainingSec(int seconds);
 
-    bool m_warmingUp = false;
-    std::optional<ShotSample> m_first;  // the first reading after waking
+    enum class Mode { Inactive, FromWake, EstimateOnly };
+    void reset(Mode mode);
+    Mode m_mode = Mode::Inactive;
+    std::optional<ShotSample> m_first;
+    qint64 m_lastTimestamp = 0;
     QVariantList m_readings;  // every 10 C, and at Ready
     double m_groupC = 0.0;
     int m_elapsedSec = 0;
