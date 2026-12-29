@@ -42,6 +42,8 @@ private:
     bool m_descaleWorkflowActive = false;
     bool m_descaleStarted = false;
     MaintenanceWorkflowCompletion m_descaleCompletion;
+    double m_descaleProgress = 0.0;  // how far the last run got
+    SteamBoilerCooldown m_steamCooldown;
     bool m_transportWorkflowActive = false;
     MaintenanceWorkflowCompletion m_transportCompletion;
     static constexpr QLatin1StringView BackflushProfile{"cleaning_forward_flush_x5"};

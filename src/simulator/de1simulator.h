@@ -85,8 +85,8 @@ public slots:
     // Mirrors DE1::State::SkipToNext. No-op outside espresso (Preinfusion/Pouring).
     void skipFrame();
 
-    // 0 means "heater off" (Off preset / steamDisabled). No thermal ramp: snaps
-    // m_steamTemp to target (or to ambient ~25C when target is 0).
+    // 0 means "heater off" (Off preset / steamDisabled) and cools over a minute or so.
+    // Any other target is reached at once.
     void setTargetSteamTemp(double targetC);
 
 signals:
@@ -145,6 +145,7 @@ private:
 
     // Timing
     QTimer m_tickTimer;
+    QTimer m_steamCoolTimer;
     QElapsedTimer m_shotTimer;
     QElapsedTimer m_sinceEspressoEnded;  // valid only while Idle after an espresso
     QElapsedTimer m_operationTimer;
@@ -202,6 +203,8 @@ private:
 
     // ============ Physics Constants ============
     // Based on research from Coffee ad Astra, Barista Hustle, and espresso physics papers
+
+    static constexpr double STEAM_RESTING_C = 25.0;  // the boiler with its heater off
 
     // Timing
     static constexpr double PREHEAT_DURATION = 5.0;       // seconds valve stays closed

@@ -13,7 +13,7 @@ ProcedurePage {
     // Decent requires the steam heater off and the boiler at or below 60 °C before every
     // descale (Decent Espresso Machine Manual, 2.2 The DE1 Software, 5. Maintenance &
     // Cleaning), so opening the page turns the heater off: the earliest moment of intent.
-    readonly property real steamSafeTempC: 60
+    readonly property real steamSafeTempC: host.descaleMaxSteamC
     readonly property real steamTemperatureC: host.steamTemperature ?? 0
     readonly property bool steamTooHotToDescale: steamTemperatureC > steamSafeTempC
 
@@ -126,10 +126,15 @@ ProcedurePage {
                      value: TranslationManager.translate("descaling.solution.waterAmount", "1540 ml"), color: Theme.flowColor},
                     {label: TranslationManager.translate("descaling.solution.citricLabel", "Citric acid"),
                      value: TranslationManager.translate("descaling.solution.citricAmount", "80 g"), color: Theme.pressureColor}]
-        if (atStart || (preparing && step === 0))
-            return [{label: TranslationManager.translate("descaling.steam.title", "Steam Heater"),
-                     value: Theme.formatTemperature(steamTemperatureC, 0),
-                     color: steamTooHotToDescale ? Theme.errorColor : Theme.successColor}]
+        if (atStart || (preparing && step === 0)) {
+            const steam = [{label: TranslationManager.translate("descaling.steam.title", "Steam Heater"),
+                            value: Theme.formatTemperature(steamTemperatureC, 0),
+                            color: steamTooHotToDescale ? Theme.errorColor : Theme.successColor}]
+            if (steamTooHotToDescale && host.steamCoolMinutes > 0)
+                steam.push({label: TranslationManager.translate("descaling.steam.coolIn", "Cool enough in"),
+                            value: TranslationManager.translate("descaling.steam.minutes", "~%1 min").arg(host.steamCoolMinutes)})
+            return steam
+        }
         return []
     }
     instructions: {
@@ -153,7 +158,7 @@ ProcedurePage {
              text: TranslationManager.translate("descaling.rinse.residual.desc", "Even after thorough rinsing, residual acid may leach out overnight. Run a few flush cycles the next morning and taste the water. If it tastes acidic or appears yellow, flush more. This can continue for 2-3 days.")}]
         if (step === 0) return [
             {text: TranslationManager.translate("descaling.warning.citriconly", "\u2022 Use CITRIC ACID ONLY - other descaling products can damage seals and void warranty")},
-            {text: TranslationManager.translate("descaling.warning.steam", "\u2022 The steam heater stays off until you explicitly cancel or finish descaling. Steam temp must be below 60\u00B0C (can take 1 hour from hot) - opening this page right after waking the machine saves the wait")},
+            {text: TranslationManager.translate("descaling.warning.steamCooling", "\u2022 The steam heater stays off until you explicitly cancel or finish descaling. Steam temp must be below 60\u00B0C (can take an hour and a half from hot) - opening this page right after waking the machine saves the wait")},
             {text: TranslationManager.translate("descaling.warning.softwater", "\u2022 Use soft or distilled water (TDS < 120ppm) for the solution - hard water buffers the acid")},
             {text: TranslationManager.translate("descaling.warning.notneeded", "\u2022 If your water TDS is below 120ppm, you likely don't need to descale at all. Measure your water TDS to be sure")},
             {text: TranslationManager.translate("descaling.warning.noportafilter", "\u2022 No portafilter needed - descaling cleans the internal water path, not the group head externals")}]

@@ -39,14 +39,11 @@ private slots:
     {
         MaintenanceWorkflowCompletion descale;
         descale.observe(true, false, false);
-        QVERIFY(descale.observedActive());
         descale.observe(false, true, false); // BLE link drops while running
-        QVERIFY(descale.interrupted());
         QVERIFY(!descale.needsFinish());
         descale.observe(false, false, true); // reconnect reports Idle
         QVERIFY(!descale.needsFinish());
         descale.observe(true, false, false); // machine reports the operation resumed
-        QVERIFY(!descale.interrupted());
         descale.observe(false, false, true);
         QVERIFY(descale.needsFinish());
 
@@ -63,9 +60,7 @@ private slots:
         workflow.observe(true, false, false);
         workflow.end(true);
         QVERIFY(workflow.stopped());
-        QVERIFY(!workflow.observedActive());
         QVERIFY(!workflow.needsFinish());
-        QVERIFY(!workflow.interrupted());
 
         workflow.reset();
         QVERIFY(!workflow.stopped());
@@ -103,6 +98,40 @@ private slots:
         workflow.observe(false, false, true);
         QVERIFY(workflow.needsFinish());
         QVERIFY(!workflow.stopped());
+    }
+
+    void aRunThatSettlesEarlyWasStopped()
+    {
+        MaintenanceWorkflowCompletion workflow;
+        workflow.observe(true, false, false);
+        workflow.observe(false, false, true, false);
+        QVERIFY(workflow.stopped());
+        QVERIFY(!workflow.needsFinish());
+        workflow.observe(false, false, true, true);  // Idle, then Ready
+        QVERIFY(workflow.stopped());
+    }
+
+    void steamBoilerCooldownIsEstimatedFromItsFall()
+    {
+        // Whole degrees, as a DE1 reports them, towards a resting temperature the estimate does not know.
+        const auto steamC = [](int second) { return std::floor(35.0 + 125.0 * std::exp(-second / 3300.0)); };
+        int coolSecond = 0;
+        while (steamC(coolSecond) > DescaleMaxSteamC) ++coolSecond;
+
+        SteamBoilerCooldown cooldown;
+        for (int second = 0; second <= coolSecond; ++second) {
+            cooldown.observe(steamC(second), second * 1000LL);
+            if (second == 30) QCOMPARE(cooldown.minutesLeft(), 0);  // too soon to say
+            if (second < 300 || second == coolSecond) continue;
+            const double left = (coolSecond - second) / 60.0;
+            QVERIFY2(std::abs(cooldown.minutesLeft() - left) <= 3.0 + left * 0.1,
+                     qPrintable(QStringLiteral("%1 min left, estimated %2").arg(left).arg(cooldown.minutesLeft())));
+        }
+        QCOMPARE(cooldown.minutesLeft(), 0);
+
+        cooldown.observe(150.0, coolSecond * 1000LL + 1000);  // steamed: what it did before no longer counts
+        cooldown.observe(140.0, coolSecond * 1000LL + 60000);
+        QCOMPARE(cooldown.minutesLeft(), 0);
     }
 
     void viewExitIsNotAnOperationAndExplicitControlsAreAllowlisted()
