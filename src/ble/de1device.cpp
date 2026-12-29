@@ -1689,15 +1689,11 @@ void DE1Device::onWriteAbandoned(const QBluetoothUuid& uuid, const QByteArray& d
 
     if (uuid != DE1::Characteristic::WRITE_TO_MMR || data.size() < 4) return;
 
-    // m_lastMMRValues is recorded at DISPATCH, so after an abandoned write it is
-    // a false claim: the next write of that value would be elided as unchanged
-    // and the setting unreachable for the connection. Dropping the entry turns
-    // a permanent loss back into a transient one.
+    if (DE1::Firmware::isChunk(data)) return;
+
+    // Undo dispatch-time caching so the next write of this value can reach the machine.
     const uint32_t address = registerAddress(data);
     m_lastMMRValues.remove(address);
-
-    // The transport's own line can only say "20 bytes to a005"; this is the
-    // only record of which setting did not land.
     MMR_WARN(QStringLiteral("write ABANDONED for %1 — the setting did not reach "
                             "the machine. Cached value dropped so a later write of "
                             "the same value is not skipped as unchanged.")

@@ -8,6 +8,7 @@
 #include "blemanager.h"
 #endif
 #include "protocol/de1characteristics.h"
+#include "protocol/firmwarepackets.h"
 
 #include <QBluetoothAddress>
 #include <QLowEnergyConnectionParameters>
@@ -753,7 +754,7 @@ void BleTransport::writeCharacteristic(const QBluetoothUuid& uuid, const QByteAr
         return;
     }
     const bool firmwareChunk = uuid == DE1::Characteristic::WRITE_TO_MMR
-        && data.size() == 20 && quint8(data[0]) == 16;
+        && DE1::Firmware::isChunk(data);
     if (uuid == DE1::Characteristic::FW_MAP_REQUEST)
         flushFirmwareWriteTiming(QStringLiteral("map-request"));
     if (firmwareChunk)

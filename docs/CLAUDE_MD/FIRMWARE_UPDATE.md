@@ -35,14 +35,10 @@ For recovery, capture the phase, selected image, last acknowledged offset,
 A009 fields, disconnect reason and reported build after reconnect. A full
 progress bar alone cannot confirm the running firmware.
 
-### Recovery checks
-
-- The Firmware tab offers Retry, but `isFlashing` clears on failure. Verify
-  the [required guards and retry banner](../../openspec/specs/firmware-update/spec.md#requirement-failure-recovery)
-  across failure and restart.
-- [ ] Simulate an abandoned erase or chunk write while notifications continue.
-  `onFirmwareWriteAbandoned` handles only Sleep and verify. Check whether
-  upload starts without erase confirmation or stalls waiting for a missing acknowledgement.
+An abandoned erase or chunk write fails the transfer. Retry starts with a new erase.
+The Firmware tab offers Retry, but `isFlashing` clears on failure. Verify
+the [required guards and retry banner](../../openspec/specs/firmware-update/spec.md#requirement-failure-recovery)
+across failure and restart.
 
 ## Simulator behaviour
 

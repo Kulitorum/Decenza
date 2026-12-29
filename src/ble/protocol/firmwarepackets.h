@@ -42,12 +42,18 @@ inline QByteArray buildFWMapRequest(uint8_t fwToErase, uint8_t fwToMap,
     return packet;
 }
 
+inline constexpr qsizetype CHUNK_SIZE = 16;
+
+inline bool isChunk(const QByteArray& data) {
+    return data.size() == 4 + CHUNK_SIZE && data[0] == CHUNK_SIZE;
+}
+
 inline QByteArray buildChunk(uint32_t address, const QByteArray& payload16) {
-    if (payload16.size() != 16) {
+    if (payload16.size() != CHUNK_SIZE) {
         return QByteArray();
     }
     QByteArray packet(4, char(0));
-    packet[0] = char(16);
+    packet[0] = char(CHUNK_SIZE);
     packet[1] = static_cast<char>((address >> 16) & 0xFF);
     packet[2] = static_cast<char>((address >> 8) & 0xFF);
     packet[3] = static_cast<char>(address & 0xFF);

@@ -572,6 +572,7 @@ void FirmwareUpdater::writeFlashMap(uint8_t erase, std::array<uint8_t, 3> firstE
 void FirmwareUpdater::sendEraseRequest() {
     subscribeFlashNotifications();
     writeFlashMap(1);
+    if (m_state != State::Erasing) return;
 
     // The erase-complete notification (fwToErase=0, fwToMap=1) starts the chunk
     // pump as soon as it lands, as decaid does; a captured DE1+/PCB 1.3 flash
@@ -604,7 +605,7 @@ void FirmwareUpdater::beginUploadPhase() {
         failWith(QStringLiteral("Firmware file missing or unreadable"), true);
         return;
     }
-    m_chunksTotal  = (m_firmwareBytes.size() + 15) / 16;
+    m_chunksTotal  = (m_firmwareBytes.size() + CHUNK_SIZE - 1) / CHUNK_SIZE;
     m_chunksQueued = 0;
     m_chunksAcked  = 0;
     m_uploadStartedMs = m_updateTimer.elapsed();
@@ -665,10 +666,10 @@ void FirmwareUpdater::onChunkPumpTick() {
                              << m_chunksTotal << "chunks), waiting for ACKs";
         return;
     }
-    const qsizetype byteOffset = m_chunksQueued * 16;
-    QByteArray payload = m_firmwareBytes.mid(byteOffset, 16);
-    if (payload.size() < 16) {
-        payload.append(QByteArray(16 - payload.size(), char(0xFF)));
+    const qsizetype byteOffset = m_chunksQueued * CHUNK_SIZE;
+    QByteArray payload = m_firmwareBytes.mid(byteOffset, CHUNK_SIZE);
+    if (payload.size() < CHUNK_SIZE) {
+        payload.append(QByteArray(CHUNK_SIZE - payload.size(), char(0xFF)));
     }
     if (m_simulatedFlash)
         flashTransport()->write(DE1::Characteristic::WRITE_TO_MMR,
@@ -708,10 +709,7 @@ void FirmwareUpdater::onFirmwareWriteAcked(const QBluetoothUuid& uuid,
     }
 
     if (m_state != State::Uploading) return;
-    // Firmware chunks are 20-byte WRITE_TO_MMR packets with length byte 16.
-    if (uuid != DE1::Characteristic::WRITE_TO_MMR) return;
-    if (data.size() != 20) return;
-    if (static_cast<uint8_t>(data[0]) != 16) return;
+    if (uuid != DE1::Characteristic::WRITE_TO_MMR || !isChunk(data)) return;
 
     m_chunksAcked++;
 
@@ -753,6 +751,20 @@ void FirmwareUpdater::onFirmwareWriteAbandoned(const QBluetoothUuid& uuid,
         uuid == DE1::Characteristic::REQUESTED_STATE &&
         data == QByteArray(1, static_cast<char>(DE1::State::Sleep))) {
         failWith(QStringLiteral("Could not put DE1 to sleep before firmware update"), true);
+        return;
+    }
+    // The fallback can start the upload while the erase write is still in flight.
+    const bool erase = (m_state == State::Erasing || m_state == State::Uploading)
+        && !m_waitingForSleepAck && !m_eraseRequestAcked
+        && uuid == DE1::Characteristic::FW_MAP_REQUEST && data == buildFWMapRequest(1, 1);
+    const bool chunk = m_state == State::Uploading
+        && uuid == DE1::Characteristic::WRITE_TO_MMR && isChunk(data);
+    if (erase || chunk) {
+        // Normal MMR writes are blocked until failWith releases the flash guard.
+        if (m_state == State::Uploading)
+            flashTransport()->discardQueued({DE1::Characteristic::WRITE_TO_MMR});
+        failWith(erase ? QStringLiteral("Could not send firmware erase request to DE1")
+                       : QStringLiteral("Could not send firmware chunk to DE1"), true);
         return;
     }
     if (m_state == State::Verifying && uuid == DE1::Characteristic::FW_MAP_REQUEST &&
