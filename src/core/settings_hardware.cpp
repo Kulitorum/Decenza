@@ -131,6 +131,30 @@ void SettingsHardware::setSteamTwoTapStop(bool value) {
     }
 }
 
+int SettingsHardware::shotsSinceCleaning() const {
+    return m_settings.value("maintenance/shotsSinceCleaning", 0).toInt();
+}
+
+void SettingsHardware::setShotsSinceCleaning(int value) {
+    value = qMax(0, value);
+    if (shotsSinceCleaning() != value) {
+        m_settings.setValue("maintenance/shotsSinceCleaning", value);
+        emit shotsSinceCleaningChanged();
+    }
+}
+
+int SettingsHardware::backflushReminderShots() const {
+    return m_settings.value("maintenance/backflushReminderShots", 80).toInt();
+}
+
+void SettingsHardware::setBackflushReminderShots(int value) {
+    value = qBound(0, value, MaxBackflushReminderShots);
+    if (backflushReminderShots() != value) {
+        m_settings.setValue("maintenance/backflushReminderShots", value);
+        emit backflushReminderShotsChanged();
+    }
+}
+
 int SettingsHardware::fanThreshold() const {
     int val = m_settings.value("calibration/fanThreshold", 60).toInt();
     return qBound(0, val, 60);

@@ -399,6 +399,8 @@ QJsonObject SettingsSerializer::exportToJson(Settings* settings, bool includeSen
         machineTuning["heaterTestFlow"] = hw->heaterTestFlow();
         machineTuning["heaterWarmupTimeout"] = hw->heaterWarmupTimeout();
         machineTuning["hotWaterFlowRate"] = hw->hotWaterFlowRate();
+        machineTuning["shotsSinceCleaning"] = hw->shotsSinceCleaning();
+        machineTuning["backflushReminderShots"] = hw->backflushReminderShots();
     }
     machineTuning["flowCalibrationMultiplier"] = settings->calibration()->flowCalibrationMultiplier();
     machineTuning["autoFlowCalibration"] = settings->calibration()->autoFlowCalibration();
@@ -937,6 +939,8 @@ bool SettingsSerializer::importFromJson(Settings* settings, const QJsonObject& j
             if (mt.contains("heaterTestFlow")) hw->setHeaterTestFlow(mt["heaterTestFlow"].toInt());
             if (mt.contains("heaterWarmupTimeout")) hw->setHeaterWarmupTimeout(mt["heaterWarmupTimeout"].toInt());
             if (mt.contains("hotWaterFlowRate")) hw->setHotWaterFlowRate(mt["hotWaterFlowRate"].toInt());
+            if (mt.contains("shotsSinceCleaning")) hw->setShotsSinceCleaning(mt["shotsSinceCleaning"].toInt());
+            if (mt.contains("backflushReminderShots")) hw->setBackflushReminderShots(mt["backflushReminderShots"].toInt());
         }
         // Flow calibration is machine-specific — skip during cross-device migration
         // but restore from same-machine backups.

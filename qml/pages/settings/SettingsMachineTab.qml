@@ -25,11 +25,6 @@ KeyboardAwareContainer {
 
     property var pendingThemeRequests: ({})
 
-    // Tabs load through a Loader, which breaks `root` id resolution, so SettingsPage
-    // forwards these as AppShell signals.
-    signal openDescaling()
-    signal openTransport()
-
     function submitThemeSetting(operation, value) {
         if (!ThemeManagementService.ready) return
         const id = ThemeManagementService.newRequestId()
@@ -714,7 +709,7 @@ KeyboardAwareContainer {
                     searchId: "maintenance"
                     title: TranslationManager.translate("settings.maintenance.title", "Maintenance")
                     description: TranslationManager.translate("settings.maintenance.description", "Keep your machine clean and ready for storage.")
-                    keywords: ["maintenance", "descale", "descaling", "transport", "drain", "air purge", "clean", "storage", "travel", "vacation", "empty", "water"]
+                    keywords: ["maintenance", "backflush", "detergent", "group head", "reminder", "descale", "descaling", "transport", "drain", "air purge", "clean", "storage", "travel", "vacation", "empty", "water"]
                     showHeader: false
                     spacing: Theme.scaled(10)
 
@@ -748,11 +743,24 @@ KeyboardAwareContainer {
                     }
 
                     SettingsActionRow {
+                        readonly property int shots: machineTab.scalarPreference("hardware.shotsSinceCleaning", 0)
+                        readonly property int reminderShots: machineTab.scalarPreference("hardware.backflushReminderShots", 80)
+                        emoji: "🧼"
+                        title: TranslationManager.translate("backflush.title", "Backflush")
+                        description: reminderShots > 0
+                            ? TranslationManager.translate("settings.maintenance.backflush.sinceOf", "%1 of %2 shots since the last cleaning")
+                                  .arg(shots).arg(reminderShots)
+                            : TranslationManager.translate("settings.maintenance.backflush.since", "%1 shots since the last cleaning").arg(shots)
+                        accessibleName: TranslationManager.translate("settings.maintenance.backflush.run", "Run a backflush")
+                        onTriggered: AppShell.backflushRequested()
+                    }
+
+                    SettingsActionRow {
                         emoji: "🧽"
                         title: TranslationManager.translate("settings.maintenance.descale.title", "Descaling Wizard")
                         description: TranslationManager.translate("settings.maintenance.descale.desc", "Remove scale buildup from the boiler")
                         accessibleName: TranslationManager.translate("settings.maintenance.descale.accessible", "Open descaling wizard")
-                        onTriggered: machineTab.openDescaling()
+                        onTriggered: AppShell.descalingRequested()
                     }
 
                     SettingsActionRow {
@@ -760,7 +768,7 @@ KeyboardAwareContainer {
                         title: TranslationManager.translate("settings.maintenance.transport.title", "Transport Mode")
                         description: TranslationManager.translate("settings.maintenance.transport.desc", "Drain all water before storage or transport")
                         accessibleName: TranslationManager.translate("settings.maintenance.transport.accessible", "Open transport mode")
-                        onTriggered: machineTab.openTransport()
+                        onTriggered: AppShell.transportRequested()
                     }
 
                     Text {
@@ -785,6 +793,13 @@ KeyboardAwareContainer {
                     }
                 }
 
+                SteamHealthCard {
+                    searchId: "steamHealth"
+                    title: TranslationManager.translate("settings.calibration.steamHealth", "Steam Health")
+                    description: TranslationManager.translate("settings.search.steamHealthDesc", "Steam pressure and temperature drift from your clean-machine baseline")
+                    keywords: ["steam", "health", "descale", "clean", "milk", "residue", "scale", "buildup", "drift", "baseline", "reset", "wand"]
+                    onFailed: message => preferenceError.show(message)
+                }
             }
 
             // ========== MIDDLE COLUMN: App Behavior ==========

@@ -32,6 +32,7 @@ NativeProfileServiceSource::NativeProfileServiceSource(ProfileManager& profiles,
     connect(&m_profiles, &ProfileManager::profilesChanged, this, [this] { publish(true, true); });
     connect(&m_profiles, &ProfileManager::profileUsageChanged, this, [this] { publish(); });
     connect(&m_profiles, &ProfileManager::currentProfileChanged, this, [this] { publish(); });
+    connect(&m_profiles, &ProfileManager::standInChanged, this, [this] { publish(); });
     connect(&m_profiles, &ProfileManager::profileModifiedChanged, this, [this] { publish(); });
     connect(&m_app, &SettingsApp::favoriteProfilesChanged, this, [this] { publish(true); });
     connect(&m_app, &SettingsApp::favoriteProfileOrderChanged, this, [this] { publish(true); });
@@ -179,6 +180,11 @@ void NativeProfileServiceSource::publish(bool revisionChanged, bool rebuildCatal
         {QStringLiteral("hasRecommendedDose"), m_profiles.profileHasRecommendedDose()},
         {QStringLiteral("recommendedDose"), m_profiles.profileRecommendedDose()},
         {QStringLiteral("isMaintenance"), m_profiles.currentProfileIsMaintenance()},
+        // What the next shot runs: a built-in profile during a backflush or a sensor test.
+        {QStringLiteral("machineName"), m_profiles.standIn().isEmpty()
+            ? m_profiles.currentProfileName() : m_profiles.machineProfile().title()},
+        {QStringLiteral("machineIsMaintenance"),
+            Profile::isMaintenanceBeverageType(m_profiles.machineProfile().beverageType())},
         {QStringLiteral("stepTempsC"), temperatures},
         {QStringLiteral("espressoTemperatureC"), m_profiles.profileTargetTemperature()},
         {QStringLiteral("targetWeightG"), m_profiles.profileTargetWeight()}};

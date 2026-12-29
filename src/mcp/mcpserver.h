@@ -55,7 +55,7 @@ struct PendingConfirmation {
 // does not invalidate a cache; it makes a stale session visible by its old version.
 // scripts/check_mcp_tool_budget.py fails the PR if the registered tools moved without
 // this string. It hashes registrations, so a response-shape change is on the author.
-inline constexpr const char* McpSurfaceVersion = "2.0.0";
+inline constexpr const char* McpSurfaceVersion = "2.1.0";
 // Fingerprint of the tool surface this version was recorded against. Update it in
 // the same edit as the version; the check prints the value to paste.
 inline constexpr const char* McpSurfaceFingerprint = "2b0059a74228";

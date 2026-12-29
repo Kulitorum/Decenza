@@ -252,6 +252,8 @@ QVector<Group> settingGroups(const McpServices& services)
           {"autoWakeStayAwakeMinutes", "screensaver.autoWakeStayAwakeMinutes", "15-720 in steps of 15"},
           {"waterRefillPointMm", "app.waterRefillPoint", "water level that asks for a refill, 3-70"},
           {"waterLevelDisplayUnit", "app.waterLevelDisplayUnit", "percent or ml"},
+          {"backflushReminderShots", "hardware.backflushReminderShots", "shots until a backflush reminder, 0-200; 0 never"},
+          {"shotsSinceCleaning", "hardware.shotsSinceCleaning", "shots since the last cleaning run; set 0 to reset"},
           {"refillKitOverride", "app.refillKitOverride", "refill kit: 0 off, 1 on, 2 detected"},
           {"usbChargerEnabled", "battery.usbChargerEnabled", "charge this device from the machine's USB port"},
           {"chargingMode", "battery.chargingMode", "0 always on, 1 keep 55-65 %, 2 keep 90-95 %"}}},

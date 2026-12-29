@@ -98,6 +98,7 @@ T.StackView {
     readonly property Component profileSelectorPage: Component { ProfileSelectorPage {} }
     readonly property Component descalingPage: Component { DescalingPage {} }
     readonly property Component transportPage: Component { TransportPage {} }
+    readonly property Component backflushPage: Component { BackflushPage {} }
     readonly property Component pistonPurgePage: Component { PistonPurgePage {} }
     readonly property Component sensorCalibrationPage: Component { SensorCalibrationPage {} }
     readonly property Component visualizerBrowserPage: Component { VisualizerBrowserPage {} }
@@ -171,11 +172,26 @@ T.StackView {
     function showMachineOperation(phase) {
         const pageName = OperationNavigationPolicy.machineOperationPage(
             phase, MachineState.Phase, AppShell.drinkInCupView)
-        if (pageName !== "") showOperationPage(root[pageName], pageName)
+        if (pageName === "") return
+        const currentName = root.currentItem ? root.currentItem.objectName : ""
+        // Flushes are part of a backflush.
+        if (pageName === "flushPage" && currentName === "backflushPage") return
+        const host = MaintenanceService.snapshot
+        // standIn is empty while a run whose page has finished or closed comes to its end.
+        if (pageName === "espressoPage" && (host.standIn || host.standInRunning)) {
+            if (host.standIn) showStandInRun(host.standIn)
+            return
+        }
+        showOperationPage(root[pageName], pageName)
     }
 
-    function isCalibrationShot() {
-        return root.find(item => item.objectName === "sensorCalibrationPage") !== null
+    // A run of a procedure's own profile shows on the procedure's page, on every screen.
+    function showStandInRun(profile: string): void {
+        const sensor = SensorCalibrationService.sensors.findIndex(info => info.profileFilename === profile)
+        if (sensor < 0)
+            showOperationPage(backflushPage, "backflushPage", {following: true})
+        else
+            showOperationPage(sensorCalibrationPage, "sensorCalibrationPage", {following: true, sensor: sensor})
     }
 
     function pushPage(component, properties) {
@@ -271,6 +287,11 @@ T.StackView {
     function goToTransport() {
         if (!startNavigation()) return
         showOperationPage(transportPage, "transportPage")
+    }
+
+    function goToBackflush() {
+        if (!startNavigation()) return
+        pushUnlessCurrent(backflushPage, "backflushPage")
     }
 
     function goToPistonPurge() {
@@ -428,6 +449,7 @@ T.StackView {
         else if (component === screensaverPage) route = "screensaver"
         else if (component === descalingPage) route = "descaling"
         else if (component === transportPage) route = "transport"
+        else if (component === backflushPage) route = "backflush"
         else if (component === pistonPurgePage) route = "pistonPurge"
         else if (component === flowCalibrationPage) route = "flowCalibration"
         else if (component === scaleCalibrationPage) route = "scaleCalibration"
@@ -480,6 +502,7 @@ T.StackView {
         case "screensaver": return screensaverPage
         case "descaling": return descalingPage
         case "transport": return transportPage
+        case "backflush": return backflushPage
         case "pistonPurge": return pistonPurgePage
         case "flowCalibration": return flowCalibrationPage
         case "scaleCalibration": return scaleCalibrationPage
@@ -522,6 +545,7 @@ T.StackView {
         function onVisualizerBrowserRequested() { root.goToVisualizerBrowser() }
         function onDescalingRequested() { root.goToDescaling() }
         function onTransportRequested() { root.goToTransport() }
+        function onBackflushRequested() { root.goToBackflush() }
         function onPistonPurgeRequested() { root.goToPistonPurge() }
         function onSensorCalibrationRequested(sensor) { root.goToSensorCalibration(sensor) }
 

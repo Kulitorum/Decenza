@@ -25,12 +25,6 @@ Item {
             operationError = CalibrationService.errorMessage || TranslationManager.translate("common.operationStartFailed", "The operation could not be started")
     }
 
-    // Halfway to the warning is where the AI tools say to watch it, too.
-    function driftColor(progress: real, normal: color): color {
-        const warn = CalibrationService.snapshot.steamWarnProgress
-        return progress >= warn ? Theme.errorColor : progress >= warn / 2 ? Theme.warningColor : normal
-    }
-
     function displayReason(reason: string): string {
         if (reason === "conflict" || reason === "contextChanged" || reason === "stalePreferences")
             return TranslationManager.translate("settings.calibration.conflict",
@@ -462,203 +456,6 @@ Item {
                         }
                     }
                 }
-
-                // Steam Health Monitor
-                SettingsCard {
-                    searchId: "steamHealth"
-                    title: TranslationManager.translate("settings.calibration.steamHealth", "Steam Health")
-                    description: TranslationManager.translate("settings.search.steamHealthDesc", "Steam pressure and temperature drift from your clean-machine baseline")
-                    keywords: ["steam", "health", "descale", "clean", "milk", "residue", "scale", "buildup", "drift", "baseline", "wand"]
-                    spacing: Theme.spacingSmall
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: TranslationManager.translate("settings.calibration.steamHealthDesc",
-                            "Rising pressure or temperature over time can indicate milk residue or scale buildup. Try cleaning your steam wand with a milk cleaner first; descale if the issue persists. The bars show drift from your clean-machine baseline toward the warning level.")
-                        color: Theme.textSecondaryColor
-                        font.family: Theme.bodyFont.family
-                        font.pixelSize: Theme.scaled(12)
-                        wrapMode: Text.WordWrap
-                        Accessible.ignored: true
-                    }
-
-                    // Shown until a baseline exists: Empty / EstablishingInitial / EstablishingAfterReset.
-                    Text {
-                        visible: !CalibrationService.snapshot.steamHasData
-                        Layout.fillWidth: true
-                        text: {
-                            var state = CalibrationService.snapshot.steamBaselineState
-                            var count = CalibrationService.snapshot.steamSessionCount
-                            var total = CalibrationService.snapshot.steamMinSessionsForTrend
-                            if (state === 2) {
-                                return TranslationManager.translate("settings.calibration.steamHealthEstablishingAfterReset",
-                                    "Establishing new, improved baseline — we detected a significant pressure drop (likely a descale or steam-wand clean). Collecting %1 of %2 sessions to calibrate against your freshly-clean machine.")
-                                    .arg(count).arg(total)
-                            }
-                            if (state === 1) {
-                                return TranslationManager.translate("settings.calibration.steamHealthEstablishingInitial",
-                                    "Establishing baseline — %1 of %2 sessions collected. Steam your next drink as normal; trends will appear once we have enough data.")
-                                    .arg(count).arg(total)
-                            }
-                            // Empty
-                            return TranslationManager.translate("settings.calibration.steamHealthEmpty",
-                                "No steam sessions recorded yet. At least %1 sessions are needed before trend detection begins.")
-                                .arg(total)
-                        }
-                        color: Theme.textSecondaryColor
-                        font.family: Theme.bodyFont.family
-                        font.pixelSize: Theme.scaled(12)
-                        font.italic: true
-                        wrapMode: Text.WordWrap
-                        Accessible.ignored: true
-                    }
-
-                    // Pressure row
-                    ColumnLayout {
-                        visible: CalibrationService.snapshot.steamHasData
-                        Layout.fillWidth: true
-                        spacing: Theme.scaled(4)
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: Theme.spacingMedium
-
-                            Text {
-                                text: TranslationManager.translate("settings.calibration.steamPressure", "Pressure") +
-                                      ": " + CalibrationService.snapshot.steamCurrentPressure.toFixed(1) + " bar"
-                                color: calibrationTab.driftColor(CalibrationService.snapshot.steamPressureProgress, Theme.textColor)
-                                font.family: Theme.bodyFont.family
-                                font.pixelSize: Theme.scaled(14)
-                                font.bold: true
-                                Accessible.ignored: true
-                            }
-
-                            Item { Layout.fillWidth: true }
-
-                            Text {
-                                text: CalibrationService.snapshot.steamBaselinePressure.toFixed(1) + " — " +
-                                      CalibrationService.snapshot.steamPressureThreshold.toFixed(1) + " bar"
-                                color: Theme.textSecondaryColor
-                                font.family: Theme.bodyFont.family
-                                font.pixelSize: Theme.scaled(11)
-                                Accessible.ignored: true
-                            }
-                        }
-
-                        // Progress bar
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: Theme.scaled(6)
-                            radius: Theme.scaled(3)
-                            color: Theme.backgroundColor
-
-                            Rectangle {
-                                width: parent.width * CalibrationService.snapshot.steamPressureProgress
-                                height: parent.height
-                                radius: Theme.scaled(3)
-                                color: calibrationTab.driftColor(CalibrationService.snapshot.steamPressureProgress, Theme.primaryColor)
-                            }
-                        }
-                    }
-
-                    // Temperature row
-                    ColumnLayout {
-                        visible: CalibrationService.snapshot.steamHasData
-                        Layout.fillWidth: true
-                        spacing: Theme.scaled(4)
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: Theme.spacingMedium
-
-                            Text {
-                                text: TranslationManager.translate("settings.calibration.steamTemperature", "Temperature") +
-                                      ": " + Theme.formatTemperature(CalibrationService.snapshot.steamCurrentTemperature, 0)
-                                color: calibrationTab.driftColor(CalibrationService.snapshot.steamTemperatureProgress, Theme.textColor)
-                                font.family: Theme.bodyFont.family
-                                font.pixelSize: Theme.scaled(14)
-                                font.bold: true
-                                Accessible.ignored: true
-                            }
-
-                            Item { Layout.fillWidth: true }
-
-                            Text {
-                                text: Theme.cToDisplay(CalibrationService.snapshot.steamBaselineTemperature).toFixed(0) + " — " +
-                                      Theme.formatTemperature(CalibrationService.snapshot.steamTemperatureThreshold, 0)
-                                color: Theme.textSecondaryColor
-                                font.family: Theme.bodyFont.family
-                                font.pixelSize: Theme.scaled(11)
-                                Accessible.ignored: true
-                            }
-                        }
-
-                        // Progress bar
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: Theme.scaled(6)
-                            radius: Theme.scaled(3)
-                            color: Theme.backgroundColor
-
-                            Rectangle {
-                                width: parent.width * CalibrationService.snapshot.steamTemperatureProgress
-                                height: parent.height
-                                radius: Theme.scaled(3)
-                                color: calibrationTab.driftColor(CalibrationService.snapshot.steamTemperatureProgress, Theme.primaryColor)
-                            }
-                        }
-                    }
-
-                    // Session count + Reset button
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Layout.topMargin: Theme.spacingSmall
-
-                        Text {
-                            text: TranslationManager.translate("settings.calibration.steamSessions", "Sessions tracked") +
-                                  ": " + CalibrationService.snapshot.steamSessionCount
-                            color: Theme.textSecondaryColor
-                            font.family: Theme.bodyFont.family
-                            font.pixelSize: Theme.scaled(12)
-                            Accessible.ignored: true
-                        }
-
-                        Item { Layout.fillWidth: true }
-
-                        Rectangle {
-                            id: resetBaselineBtn
-                            visible: CalibrationService.snapshot.steamSessionCount > 0
-                            Layout.preferredWidth: resetBaselineText.implicitWidth + Theme.spacingMedium * 2
-                            Layout.preferredHeight: Theme.scaled(28)
-                            radius: Theme.scaled(4)
-                            color: resetBaselineMa.containsMouse ? Qt.darker(Theme.surfaceColor, 1.3) : "transparent"
-                            border.color: Theme.textSecondaryColor
-                            border.width: 1
-
-                            Accessible.ignored: true
-
-                            Text {
-                                id: resetBaselineText
-                                anchors.centerIn: parent
-                                text: TranslationManager.translate("settings.calibration.resetBaseline", "Reset Baseline")
-                                color: Theme.textColor
-                                font.family: Theme.bodyFont.family
-                                font.pixelSize: Theme.scaled(12)
-                                Accessible.ignored: true
-                            }
-
-                            AccessibleMouseArea {
-                                id: resetBaselineMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                accessibleName: TranslationManager.translate("settings.calibration.resetBaseline", "Reset Baseline")
-                                accessibleItem: resetBaselineBtn
-                                onAccessibleClicked: calibrationTab.runOperation("clearSteamHealthHistory", {})
-                            }
-                        }
-                    }
-
-                }
             }
 
             // Spacer
@@ -947,35 +744,29 @@ Item {
 
                 Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.borderColor }
 
-                // Defaults for cafe button
-                AccessibleButton {
-                    id: defaultsButton
-                    Layout.fillWidth: true
-                    primary: true
-                    text: TranslationManager.translate("settings.calibration.defaultsForCafe", "Defaults for cafe")
-                    accessibleName: TranslationManager.translate("settings.calibration.defaultsForCafeAccessible", "Reset heater calibration to cafe defaults")
-                    onClicked: {
-                        // The host applies the complete, validated cafe preset atomically.
-                        calibrationTab.runOperation("setHeaterDefaults", {})
-                    }
-                    KeyNavigation.tab: doneButton
-                    KeyNavigation.backtab: heaterVoltage230
-                }
-
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: Theme.scaled(12)
+                    spacing: Theme.spacingMedium
+                    uniformCellSizes: true
 
                     AccessibleButton {
-                        text: TranslationManager.translate("common.cancel", "Cancel")
-                        accessibleName: TranslationManager.translate("settings.calibration.cancelCalibration", "Cancel calibration")
-                        onClicked: calibrationPopup.close()
+                        id: defaultsButton
+                        Layout.fillWidth: true
+                        text: TranslationManager.translate("settings.calibration.defaultsForCafe", "Defaults for cafe")
+                        accessibleName: TranslationManager.translate("settings.calibration.defaultsForCafeAccessible", "Reset heater calibration to cafe defaults")
+                        onClicked: {
+                            // The host applies the complete, validated cafe preset atomically.
+                            calibrationTab.runOperation("setHeaterDefaults", {})
+                        }
+                        KeyNavigation.tab: doneButton
+                        KeyNavigation.backtab: heaterVoltage230
                     }
 
-                    Item { Layout.fillWidth: true }
-
+                    // Changes save as they are made, so there is nothing to cancel.
                     AccessibleButton {
                         id: doneButton
+                        Layout.fillWidth: true
+                        primary: true
                         text: TranslationManager.translate("settings.calibration.done", "Done")
                         accessibleName: TranslationManager.translate("settings.calibration.closeCalibration", "Close heater calibration")
                         onClicked: calibrationPopup.close()

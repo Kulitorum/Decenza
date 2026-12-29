@@ -8,13 +8,19 @@ MachineProcedurePage {
     feature: "pistonPurge"
     pageTitle: TranslationManager.translate("pistonPurge.title", "Piston Purge")
 
-    readonly property string step: machine.step ?? "idle"
+    readonly property string machineStep: machine.step ?? "idle"
     readonly property string outcome: machine.outcome ?? ""
     readonly property bool parking: outcome === "parking"
     readonly property bool done: outcome === "done" && !PistonPurgeStatus.required
 
-    running: step !== "idle"
+    running: machineStep !== "idle"
     polls: false  // PistonPurgeStatus does, on every page
+    steps: [
+        TranslationManager.translate("pistonPurge.step.prepare", "Fill the tank, empty the drip tray"),
+        TranslationManager.translate("pistonPurge.step.purge", "Run the purge")
+    ]
+    step: running || parking ? 1 : done ? steps.length : 0
+    icon: done ? "✅" : "🔧"
     heading: {
         if (running) return TranslationManager.translate("pistonPurge.running.title", "The purge is running")
         if (done) return TranslationManager.translate("pistonPurge.done.title", "The machine is ready")
@@ -38,8 +44,8 @@ MachineProcedurePage {
             "You can run one as maintenance. It frees the pistons of the machine's pumps.") + " " + prepare
     }
     status: {
-        if (step === "starting") return TranslationManager.translate("pistonPurge.starting", "Starting")
-        if (step === "checking") return TranslationManager.translate("pistonPurge.checking", "Asking the machine for the result")
+        if (machineStep === "starting") return TranslationManager.translate("pistonPurge.starting", "Starting")
+        if (machineStep === "checking") return TranslationManager.translate("pistonPurge.checking", "Asking the machine for the result")
         switch (machine.stage) {
         case "PurgeCheck": return TranslationManager.translate("pistonPurge.stage.check", "Checking the machine")
         case "PurgeOpen": return TranslationManager.translate("pistonPurge.stage.open", "Opening the water path")
@@ -59,7 +65,7 @@ MachineProcedurePage {
             "The machine is at a step this app does not know (%1).").arg(machine.stageNumber ?? "")
         }
     }
-    problem: {
+    machineProblem: {
         switch (outcome) {
         case "":
         case "parking":
@@ -96,8 +102,9 @@ MachineProcedurePage {
             "The purge ended for a reason this app does not know (%1). Start again, or contact Decent support.").arg(machine.resultNumber ?? "")
         }
     }
-    startText: TranslationManager.translate("common.button.start", "Start")
-    stopText: step === "starting" || step === "running"
+    startText: done ? TranslationManager.translate("descaling.button.runAgain", "Run Again")
+                    : TranslationManager.translate("common.button.start", "Start")
+    stopText: machineStep === "starting" || machineStep === "running"
         ? TranslationManager.translate("pistonPurge.stop", "Stop") : ""
     stopAccessibleName: TranslationManager.translate("pistonPurge.stop.accessible", "Stop the piston purge")
 

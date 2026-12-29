@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <utility>
 
 #include <QObject>
@@ -195,6 +196,17 @@ public:
     const Profile& currentProfile() const { return m_currentProfile; }
     Profile currentProfileObject() const { return m_currentProfile; }
     Profile* currentProfilePtr() { return &m_currentProfile; }
+
+    // A built-in profile can stand in on the machine for the loaded one, so a backflush or a
+    // sensor test needs none of the user's setup put back afterwards: the loaded profile, its
+    // unsaved edits, the recipe and the dialed values never change. Never written to disk.
+    // Making any profile current ends it. Empty: none.
+    void setStandIn(const QString& builtInFilename);
+    QString standIn() const { return m_standIn ? m_standIn->filename : QString(); }
+    // What the next shot runs. currentProfile() is what the user has set up.
+    const Profile& machineProfile() const { return m_standIn ? m_standIn->profile : m_currentProfile; }
+    // False while the machine may still hold the profile from before the last change.
+    bool machineHasProfile() const;
     double profileTargetTemperature() const { return m_currentProfile.espressoTemperature(); }
     double profileTargetWeight() const { return m_currentProfile.targetWeight(); }
     // Profile JSON beverage_type: "espresso" (default), "filter", "pourover",
@@ -508,6 +520,8 @@ public slots:
 
 signals:
     void currentProfileChanged();
+    // currentProfile() did not change.
+    void standInChanged();
     void profileModifiedChanged();
     void targetWeightChanged();
     void profilesChanged();
@@ -624,6 +638,8 @@ private:
     ProfileStorage* m_profileStorage = nullptr;
 
     Profile m_currentProfile;
+    struct StandIn { QString filename; Profile profile; };
+    std::optional<StandIn> m_standIn;
     QStringList m_availableProfiles;
     QMap<QString, QString> m_profileTitles;      // filename -> display title
     QMap<QString, QString> m_profileJsonCache;   // populated by refreshProfiles, consumed by loadProfile

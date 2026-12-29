@@ -6,7 +6,7 @@
 var routeNames = [
     "home", "recipes", "history", "beans", "equipment", "espresso", "steam",
     "hotwater", "flush", "profiles", "favorites", "favoriteInfo",
-    "screensaver", "descaling", "transport", "pistonPurge", "flowCalibration", "scaleCalibration", "sensorCalibration",
+    "screensaver", "descaling", "transport", "backflush", "pistonPurge", "flowCalibration", "scaleCalibration", "sensorCalibration",
     "settings", "profileImport", "visualizer", "visualizerMultiImport", "ai",
     "addLanguage", "stringBrowser", "shotDetail", "shotComparison", "postShotReview",
     "profileInfo", "profileEditor", "recipeWizard"
@@ -257,14 +257,6 @@ function normalizeEntry(value) {
         if (args.sensor !== undefined && !Number.isInteger(Number(args.sensor))) return null
         safe.sensor = Number.isInteger(Number(args.sensor)) ? Number(args.sensor) : 0
         if (safe.sensor < 0 || safe.sensor > 4) return null
-        if (args.restoreContext !== undefined && args.restoreContext !== null) {
-            const restore = args.restoreContext
-            if (typeof restore !== "object" || Array.isArray(restore)
-                    || !Number.isSafeInteger(restore.recipeId) || restore.recipeId < 0
-                    || !_stringFits(restore.profileFilename, 256)) return null
-            safe.restoreContext = {recipeId: restore.recipeId,
-                                   profileFilename: _stringArg(restore.profileFilename, 256)}
-        }
         break
     case "shotDetail":
     case "postShotReview": {
@@ -526,8 +518,7 @@ function pageProperties(entry, hostId) {
                              retainSearchOnActivation: true}
     case "beans": return {searchQuery: args.searchQuery || "", showFinished: args.showFinished === true,
                            retainSearchOnActivation: true}
-    case "sensorCalibration": return {sensor: args.sensor || 0,
-                                      initialRestoreContext: args.restoreContext || null}
+    case "sensorCalibration": return {sensor: args.sensor || 0}
     case "settings": return {requestedTabId: args.requestedTabId || ""}
     case "shotDetail":
     case "postShotReview": return {editShotId: args.editShotId || 0, shotIds: args.shotIds || [],
@@ -551,8 +542,7 @@ function entryWithPageContext(entry, page) {
     var names = {settings: "settingsPage", history: "shotHistoryPage",
                  shotDetail: "postShotReviewPage", postShotReview: "postShotReviewPage",
                  recipes: "recipesPage", beans: "bagInventoryPage", shotComparison: "shotComparisonPage",
-                 stringBrowser: "stringBrowserPage", profiles: "profileSelectorPage",
-                 sensorCalibration: "sensorCalibrationPage"}
+                 stringBrowser: "stringBrowserPage", profiles: "profileSelectorPage"}
     var context = pageNavigationContext(page)
     if (!entry || !page || names[entry.route] !== page.objectName || !context)
         return null

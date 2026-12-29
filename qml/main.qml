@@ -938,6 +938,7 @@ T.ApplicationWindow {
             "shotHistoryPage": TranslationManager.translate("main.pageShotHistory", "Shot history"),
             "descalingPage": TranslationManager.translate("main.pageDescalingScreen", "Descaling screen"),
             "transportPage": TranslationManager.translate("main.pageTransportScreen", "Transport mode screen"),
+            "backflushPage": TranslationManager.translate("backflush.title", "Backflush"),
             "pistonPurgePage": TranslationManager.translate("pistonPurge.title", "Piston Purge"),
             "scaleCalibrationPage": TranslationManager.translate("scaleCalibration.title", "Built-in Scale Calibration"),
             "sensorCalibrationPage": TranslationManager.translate("main.pageSensorCalibration", "Sensor calibration screen"),
@@ -2021,7 +2022,6 @@ T.ApplicationWindow {
 
     EspressoCompletionCoordinator {
         id: espressoCompletion
-        isCalibrationShot: navigation.isCalibrationShot()
         postShotReviewTimeout: Number(Settings.value("postShotReviewTimeout", 31))
         onLeaveOperationPageRequested: navigation.leaveOperationPage()
         onReviewRequested: shotId => navigation.goToShotMetadata(shotId)
@@ -3103,13 +3103,14 @@ T.ApplicationWindow {
         }
     }
 
-    // Space = Stop: leaves an operation page the way its Stop does, else goes home. The
-    // window-level shortcut takes the key before any page's own Keys handler.
+    // Space = Stop: stays on a procedure's page and leaves an operation page, as their Stop
+    // does, else goes home. The window-level shortcut takes the key before any page's own Keys handler.
     Shortcut {
         sequence: "Space"
         onActivated: {
             WebDebugLogger.info("Keyboard", "main", ["Stop/Idle via Space key, phase:", MachineState.phase].map(String).join(" "))
             DE1Device.stopOperation()
+            if (pageStack.currentItem as ProcedurePage) return
             if (OperationNavigationPolicy.isOperationPage(
                         pageStack.currentItem ? pageStack.currentItem.objectName : ""))
                 navigation.leaveOperationPage()

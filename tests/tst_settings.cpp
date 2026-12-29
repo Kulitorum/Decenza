@@ -14,6 +14,7 @@
 #include "core/settings_mcp.h"
 #include "core/settings_network.h"
 #include "core/settings_graph.h"
+#include "core/settings_hardware.h"
 #include "core/settings_theme.h"
 #include "core/settings_visualizer.h"
 #include "core/settingsserializer.h"
@@ -449,6 +450,26 @@ private slots:
         SettingsSerializer::importFromJson(&m_settings, QJsonObject{{"mqtt", QJsonObject{{"clientId", "decenza_old_tablet"}}}});
         QCOMPARE(raw.value("mqtt/deviceId").toString(), QString("decenza_old_tablet"));
         QCOMPARE(raw.value("mqtt/clientId").toString(), QString("decenza_here_1"));
+    }
+
+    void backflushCountAndReminderSurviveABackup() {
+        auto* hardware = m_settings.hardware();
+        const auto restore = qScopeGuard([hardware, count = hardware->shotsSinceCleaning(),
+                                          reminder = hardware->backflushReminderShots()] {
+            hardware->setShotsSinceCleaning(count);
+            hardware->setBackflushReminderShots(reminder);
+        });
+        hardware->setShotsSinceCleaning(57);
+        hardware->setBackflushReminderShots(0);
+        const QJsonObject tuning = SettingsSerializer::exportToJson(&m_settings, false)["machineTuning"].toObject();
+        hardware->setShotsSinceCleaning(3);
+        hardware->setBackflushReminderShots(80);
+
+        SettingsSerializer::importFromJson(&m_settings, QJsonObject{{"machineTuning", QJsonObject{
+            {"shotsSinceCleaning", tuning["shotsSinceCleaning"]},
+            {"backflushReminderShots", tuning["backflushReminderShots"]}}}});
+        QCOMPARE(hardware->shotsSinceCleaning(), 57);
+        QCOMPARE(hardware->backflushReminderShots(), 0);
     }
 
     void mqttRestoreWithoutPasswordCannotRedirectIt() {

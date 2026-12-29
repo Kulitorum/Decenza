@@ -377,6 +377,7 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/components/BackgroundPickerDialog.qml` | 22 | native + Wasm | presentation; `SettingsMachineTab.qml` (20) |
 | `qml/components/ThemeAdvancedDialog.qml` | 22 | native + Wasm | shared font/effect controls; native/Safari accepted on package `14dd78fd` |
 | `qml/components/BackgroundSurface.qml` | 26 | native + Wasm | presentation; `AISettingsPage.qml` (16/24) |
+| `qml/components/BackflushReminderDialog.qml` | 14 / 19 | native + Wasm | presentation; `IdlePage.qml` (14) |
 | `qml/components/BagCard.qml` | 26 | native + Wasm | presentation; `BeanInfoPage.qml` (26.2) |
 | `qml/components/BagLifecycleLabels.qml` | 26 | native + Wasm | state/style/interaction producer; `BeanInfoPage.qml` (26.2) |
 | `qml/components/BagName.js` | 26 | native + Wasm | policy/data producer; `RecipeWizardPage.qml` (26.2) |
@@ -474,6 +475,7 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/components/HideKeyboardButton.qml` | 26 | native + Wasm | presentation; `DeviceMigrationDialog.qml` (16/24) |
 | `qml/components/HistoryShotGraph.qml` | 26 | native + Wasm | presentation; `AutoFavoriteInfoPage.qml` (18) |
 | `qml/components/HomePresetActions.qml` | 14 / 17 | native + Wasm | shared host-command coordinator; Home/preparation and widgets (14/17/22.3) |
+| `qml/components/HomeReminderDialog.qml` | 14 / 26 | native + Wasm | presentation; `NextShotReminderDialog.qml`, `BackflushReminderDialog.qml` (14) |
 | `qml/components/HoverTip.qml` | 26 | native + Wasm | presentation; `FlowCalibrationPage.qml` (16/24) |
 | `qml/components/KbDerivedFromLabel.qml` | 18 / 26 | native + Wasm | presentation; `PostShotReviewPage.qml` (26.3) |
 | `qml/components/KeyboardAwareContainer.qml` | 26 | native + Wasm | presentation; `BeanInfoPage.qml` (26.2) |
@@ -528,6 +530,9 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/components/PreferenceWrite.qml` | 26 | native + Wasm | state/style/interaction producer; `AutoFavoriteInfoPage.qml` (18) |
 | `qml/components/MachineFeatureWrite.qml` | 21 | native + Wasm | requests to a feature of the connected machine; `CupWarmerCard.qml`, `LightsCard.qml` (21) |
 | `qml/components/MachineProcedurePage.qml` | 19 | native + Wasm | presentation; `ScaleCalibrationPage.qml`, `PistonPurgePage.qml` (19) |
+| `qml/components/ProcedurePage.qml` | 19 | native + Wasm | presentation; every maintenance and sensor calibration page (19) |
+| `qml/components/MaintenanceRequest.qml` | 19 | native + Wasm | requests to `MaintenanceService`; `StandInRun.qml`, `DescalingPage.qml`, `TransportPage.qml` (19) |
+| `qml/components/StandInRun.qml` | 19 | native + Wasm | runs of a stand-in profile; `BackflushPage.qml`, `SensorCalibrationPage.qml` (19) |
 | `qml/components/PistonPurgeStatus.qml` | 21 | native + Wasm | state/style/interaction producer; `PistonPurgePage.qml` (19), `SettingsMachineTab.qml` (21) |
 | `qml/components/CupWarmerCard.qml` | 21 | native + Wasm | presentation; `SettingsMachineTab.qml` (21) |
 | `qml/components/LightsCard.qml` | 21 | native + Wasm | presentation; `SettingsMachineTab.qml` (21) |
@@ -609,7 +614,9 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/components/SortControls.qml` | 26 | native + Wasm | presentation; `BeanInfoPage.qml` (26.2) |
 | `qml/components/StatusBar.qml` | 16 | native + Wasm | presentation; `qml/main.qml` (16) |
 | `qml/components/StatusToast.qml` | 16 | native + Wasm | presentation; `AutoFavoriteInfoPage.qml` (18) |
+| `qml/components/SteamDriftRow.qml` | 20 | native + Wasm | presentation; `SteamHealthCard.qml` (20) |
 | `qml/components/SteamGraph.qml` | 26 | native + Wasm | presentation; `SteamPage.qml` (14/17) |
+| `qml/components/SteamHealthCard.qml` | 20 | native + Wasm | presentation; `SettingsMachineTab.qml` (20) |
 | `qml/components/SteamLabels.qml` | 17 | native + Wasm | shared steam label/format producer; Steam and Home (17/22.3) |
 | `qml/components/SteamPitcherPicker.qml` | 14 / 22 | native + Wasm | presentation; `IdlePage.qml` (14), `SteamItem.qml` (22.3) |
 | `qml/components/SteamPlanText.qml` | 17 | native + Wasm | presentation; `ShotPlanItem.qml` (22.3) |
@@ -718,6 +725,7 @@ Task ownership refers to sections in `tasks.md`. Each group's completion must re
 | `qml/pages/AISettingsPage.qml` | 21 | native + Wasm | presentation; `AISettingsPage.qml` (21) |
 | `qml/pages/AutoFavoriteInfoPage.qml` | 18 | native + Wasm | presentation; `AutoFavoriteInfoPage.qml` (18) |
 | `qml/pages/AutoFavoritesPage.qml` | 18 | native + Wasm | presentation; `AutoFavoritesPage.qml` (18) |
+| `qml/pages/BackflushPage.qml` | 19 | native + Wasm | presentation; `BackflushPage.qml` (19) |
 | `qml/pages/BeanInfoPage.qml` | 13 / 26 | native + Wasm | presentation; `BeanInfoPage.qml` (26.2) |
 | `qml/pages/DFlowEditorPage.qml` | 18 | native + Wasm | presentation; `DFlowEditorPage.qml` (18) |
 | `qml/pages/DescalingPage.qml` | 19 | native + Wasm | presentation; `DescalingPage.qml` (19) |

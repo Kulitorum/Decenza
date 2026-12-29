@@ -12,6 +12,8 @@ class SettingsHardware : public QObject {
     Q_PROPERTY(int heaterWarmupTimeout READ heaterWarmupTimeout WRITE setHeaterWarmupTimeout NOTIFY heaterWarmupTimeoutChanged FINAL)
     Q_PROPERTY(int hotWaterFlowRate READ hotWaterFlowRate WRITE setHotWaterFlowRate NOTIFY hotWaterFlowRateChanged FINAL)
     Q_PROPERTY(bool steamTwoTapStop READ steamTwoTapStop WRITE setSteamTwoTapStop NOTIFY steamTwoTapStopChanged FINAL)
+    Q_PROPERTY(int shotsSinceCleaning READ shotsSinceCleaning WRITE setShotsSinceCleaning NOTIFY shotsSinceCleaningChanged FINAL)
+    Q_PROPERTY(int backflushReminderShots READ backflushReminderShots WRITE setBackflushReminderShots NOTIFY backflushReminderShotsChanged FINAL)
     Q_PROPERTY(int fanThreshold READ fanThreshold WRITE setFanThreshold NOTIFY fanThresholdChanged FINAL)
 
     Q_PROPERTY(QString portalAddress READ portalAddress NOTIFY portalDeviceChanged FINAL)
@@ -46,6 +48,14 @@ public:
 
     bool steamTwoTapStop() const;
     void setSteamTwoTapStop(bool value);
+
+    int shotsSinceCleaning() const;
+    void setShotsSinceCleaning(int value);
+
+    // Shots between backflush reminders; 0 turns them off.
+    static constexpr int MaxBackflushReminderShots = 200;
+    int backflushReminderShots() const;
+    void setBackflushReminderShots(int value);
 
     int fanThreshold() const;
     void setFanThreshold(int value);
@@ -87,6 +97,8 @@ signals:
     void heaterWarmupTimeoutChanged();
     void hotWaterFlowRateChanged();
     void steamTwoTapStopChanged();
+    void shotsSinceCleaningChanged();
+    void backflushReminderShotsChanged();
     void fanThresholdChanged();
 
 private:

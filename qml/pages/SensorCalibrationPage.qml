@@ -1,47 +1,33 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Templates as T
 import QtQuick.Layouts
 import Decenza
 
 // Guided calibration for ONE sensor. Only the instrument's number is entered;
 // the machine's half is the test profile's declared hold.
-//
-// The page does NOT start the shot: with a GHC the firmware refuses an
-// app-initiated start (DE1Device::isHeadless), so the user starts it at the
-// machine. The espresso page is PUSHED over this one, so the run ending pops
-// back here with the entered state intact.
-T.Page {
+ProcedurePage {
     id: calibrationPage
 
     // Index into the SensorCalibration table.
     property int sensor: 0
-    property var initialRestoreContext: null
-    readonly property var navigationContext: ({restoreContext: {
-        recipeId: Math.max(0, calibrationPage._restoreRecipeId),
-        profileFilename: calibrationPage._restoreProfileName
-    }})
 
     readonly property var sensorInfo: SensorCalibrationService.sensors[calibrationPage.sensor] ?? ({})
-    readonly property string sensorLabel: TranslationManager.translate(
-        sensorInfo.labelKey ?? "settings.sensorCalibration.pressure",
-        sensorInfo.labelFallback ?? "Pressure")
     readonly property string unit: sensorInfo.unitLabel ?? ""
     readonly property string instrumentText: TranslationManager.translate(
         sensorInfo.instrumentKey ?? "settings.sensorCalibration.instrument",
         sensorInfo.instrumentFallback ?? "External instrument")
 
-    readonly property string pageTitle: calibrationPage.sensorLabel
-
     objectName: "sensorCalibrationPage"
-    background: ThemedPageBackground {}
+    pageTitle: TranslationManager.translate(
+        sensorInfo.labelKey ?? "settings.sensorCalibration.pressure",
+        sensorInfo.labelFallback ?? "Pressure")
 
     // Plain state refreshed by explicit handlers, NOT bindings over a version
     // counter: that idiom left the card saying "missing" while the log and MCP
     // showed the value in hand. A handler has no dependency capture to get wrong.
     property bool testProfileActive: false
     // The profile's declared hold, compared against the gauge. NaN when this
-    // sensor's test profile is not loaded.
+    // sensor's test profile is not on the machine.
     property double declaredHold: NaN
     readonly property bool haveDeclaredHold: !isNaN(calibrationPage.declaredHold)
 
@@ -51,7 +37,6 @@ T.Page {
     property double previousGap: NaN
     property bool wroteThisSession: false
     property bool writeFailed: false
-    property string profileLoadRequestId: ""
     property string readRequestId: ""
     property string validationRequestId: ""
     property string applyRequestId: ""
@@ -64,11 +49,8 @@ T.Page {
     property double validatedCalibrationRevision: -1
     property bool calibrationChangedNotice: false
     property string writeError: ""
-    property string profileLoadError: ""
     property string readError: ""
     property double pendingGap: NaN
-    property var _restoreRecipeId: 0
-    property string _restoreProfileName: ""
     property double _lastContextRevision: -1
     property double _lastCalibrationRevision: -1
 
@@ -142,10 +124,6 @@ T.Page {
             SensorCalibrationService.snapshot.contextRevision)
     }
 
-    function _availableProfile(filename) {
-        return ProfileService.availableProfiles.some(function(row) { return row.name === filename })
-    }
-
     Connections {
         target: SensorCalibrationService
         function onStateChanged() { calibrationPage._refreshContext() }
@@ -192,6 +170,7 @@ T.Page {
             calibrationPage.writeError = ""
             calibrationPage.previousGap = calibrationPage.pendingGap
             calibrationPage.wroteThisSession = true
+            calibrationPage.entering = false
             calibrationPage._readCalibration()
             calibrationPage.entryValue = calibrationPage.declaredHold
             calibrationPage.entryTouched = false
@@ -205,379 +184,180 @@ T.Page {
         }
     }
 
-    Connections {
-        target: ProfileService
-        function onOperationCompleted(requestId, operation, filename, success, reason) {
-            if (requestId !== calibrationPage.profileLoadRequestId || operation !== "load")
-                return
-            calibrationPage.profileLoadRequestId = ""
-            if (!success) {
-                calibrationPage.profileLoadError = calibrationPage.displayReason(reason)
-                return
-            }
-            calibrationPage.profileLoadError = ""
-            calibrationPage._refreshContext()
-            calibrationPage._readCalibration()
-        }
+    // The user has a gauge reading to enter: the test has run, or they say so.
+    property bool entering: false
+
+    StandInRun {
+        id: run
+        profile: calibrationPage.sensorInfo.profileFilename ?? ""
+        procedure: calibrationPage
+        onRunningChanged: calibrationPage.entering = !running
     }
 
-    function beginCalibration() {
-        // Browser reload must retain the selection from before the test profile loaded.
-        const restore = calibrationPage.initialRestoreContext
-        calibrationPage._restoreRecipeId = restore ? restore.recipeId : RecipeService.activeRecipeId
-        calibrationPage._restoreProfileName = restore ? restore.profileFilename
-            : (ProfileService.currentProfileSummary.filename || "")
-        calibrationPage.profileLoadRequestId = ProfileService.loadProfile(
-            calibrationPage.sensorInfo.profileFilename ?? "")
+    steps: [
+        TranslationManager.translate("sensorCalibration.step.test", "Run the test"),
+        TranslationManager.translate("sensorCalibration.step.enter", "Enter your gauge's reading"),
+        TranslationManager.translate("sensorCalibration.step.again", "Test it again")
+    ]
+    step: entering ? 1 : wroteThisSession ? 2 : 0
+    running: run.running
+    icon: ["🔧", "📏", "✅"][step] ?? ""
+    // Both test profiles name the step the gauge is read in "hold".
+    heading: running
+        ? run.step?.name === "hold"
+            ? TranslationManager.translate("sensorCalibration.running", "Read your gauge now")
+            : TranslationManager.translate("sensorCalibration.risingToHold", "Wait for the machine to hold")
+        : [TranslationManager.translate("sensorCalibration.prepare.title", "Run the test"),
+           TranslationManager.translate("sensorCalibration.apply.title", "What did your gauge read?"),
+           TranslationManager.translate("sensorCalibration.verify.title", "Run it again")][step] ?? ""
+    progress: run.progress
+    readings: {
+        const holds = {label: TranslationManager.translate("sensorCalibration.apply.machineHolds", "Your machine holds"),
+                       value: haveDeclaredHold ? declaredHold.toFixed(2) + " " + unit : "—"}
+        if (running)
+            return [{label: TranslationManager.translate("sensorCalibration.machineReads", "Your machine reads"),
+                     value: (sensor === 0 ? DE1Device.pressure : DE1Device.temperature).toFixed(1) + " " + unit,
+                     color: sensor === 0 ? Theme.pressureColor : Theme.temperatureColor, large: true},
+                    {label: TranslationManager.translate("procedure.timeLeft", "Time left"),
+                     value: clock(run.secondsLeft), large: true}]
+        return entering ? [holds,
+            {label: TranslationManager.translate("sensorCalibration.current.stored", "Correction now stored"),
+             // Unavailable, not zero: an unanswered read must not read as "no correction".
+             value: hasStored ? _signed(storedOffset)
+                              : TranslationManager.translate("sensorCalibration.notReadYet", "Not read yet")}] : []
+    }
+    instructions: {
+        if (running) return ""
+        const previous = isNaN(previousGap) ? "" : TranslationManager.translate("sensorCalibration.verify.previousGap",
+            "Last time, machine and gauge differed by %1 %2.").arg(Math.abs(previousGap).toFixed(2)).arg(unit)
+        if (entering) return previous
+        const startText = MachineControlService.appCanStart
+            ? TranslationManager.translate("sensorCalibration.start.app", "Start the test, and read your gauge while the machine holds.")
+            : TranslationManager.translate("sensorCalibration.start.groupHead",
+                "Start the test with the espresso button on the group head, and read your gauge while the machine holds.")
+        if (step === 0) return instrumentText + ". " + startText
+        return TranslationManager.translate("sensorCalibration.verify.repeat", "Test and compare until the two agree.") + " " + startText + " " + previous
+    }
+    notice: {
+        if (running) return ""
+        if (!entering || !haveDeclaredHold) return run.waiting
+        if (calibrationChangedNotice)
+            return TranslationManager.translate("sensorCalibration.apply.changedReview",
+                "Calibration changed on this machine. Review the gauge reading and enter it again.")
+        return hasStored ? run.waiting : TranslationManager.translate("sensorCalibration.apply.noBaseline",
+            "Your machine has not reported its current calibration, so a correction cannot be applied yet.")
+    }
+    problem: {
+        if (run.error) return run.error
+        if (!entering) return ""
+        if (entryTouched && rejection) return rejection
+        if (writeError || writeFailed)
+            return writeError || TranslationManager.translate("sensorCalibration.apply.writeFailed",
+                "Your machine did not accept that — nothing was changed.")
+        return readError
+    }
+
+    actions: [
+        AccessibleButton {
+            Layout.fillWidth: true
+            visible: calibrationPage.running
+            destructive: true
+            text: TranslationManager.translate("common.button.stop", "Stop")
+            accessibleName: text
+            onClicked: run.stop()
+        },
+        AccessibleButton {
+            Layout.fillWidth: true
+            visible: !calibrationPage.running && !calibrationPage.entering
+            enabled: calibrationPage.haveDeclaredHold
+            text: TranslationManager.translate("sensorCalibration.enterReading", "Enter a reading")
+            accessibleName: text
+            onClicked: calibrationPage.entering = true
+        },
+        AccessibleButton {
+            Layout.fillWidth: true
+            visible: MachineControlService.appCanStart && !calibrationPage.running
+            primary: !calibrationPage.entering
+            enabled: run.canRun
+            text: TranslationManager.translate("sensorCalibration.start", "Start the test")
+            accessibleName: text
+            onClicked: run.start()
+        },
+        AccessibleButton {
+            Layout.fillWidth: true
+            visible: !calibrationPage.running && calibrationPage.entering
+            primary: true
+            enabled: calibrationPage.entryValid && calibrationPage.hasStored
+                     && SensorCalibrationService.connected && !SensorCalibrationService.busy
+            text: TranslationManager.translate("sensorCalibration.apply.button", "Apply correction")
+            accessibleName: text
+            onClicked: confirmDialog.open()
+        }
+    ]
+
+    Component.onCompleted: {
         calibrationPage._refreshContext()
-        if (SensorCalibrationService.connected)
-            calibrationPage._readCalibration()
+        calibrationPage._readCalibration()
     }
-    Component.onCompleted: beginCalibration()
 
-    StackView.onRemoved: {
-        if (!calibrationPage.testProfileActive)
-            return
-        if (calibrationPage._restoreRecipeId > 0) {
-            RecipeService.requestActivateRecipe(calibrationPage._restoreRecipeId)
-        } else if (calibrationPage._restoreProfileName !== ""
-                   && calibrationPage._availableProfile(calibrationPage._restoreProfileName)) {
-            ProfileService.loadProfile(calibrationPage._restoreProfileName)
+    // A stepper, not a keyboard field: a locale comma reaching
+    // parseFloat silently truncates "88,5" to 88. The range is the
+    // largest accepted correction, clamped to the sensor's range,
+    // so a value that would be refused cannot be dialled in.
+    ValueInput {
+        id: instrumentInput
+        Layout.fillWidth: true
+        visible: !calibrationPage.running && calibrationPage.entering && calibrationPage.haveDeclaredHold
+        from: Math.max(calibrationPage.sensorInfo.minValue,
+                       calibrationPage.declaredHold - calibrationPage._entrySwing)
+        to: Math.min(calibrationPage.sensorInfo.maxValue,
+                     calibrationPage.declaredHold + calibrationPage._entrySwing)
+        stepSize: calibrationPage.sensorInfo.entryStep
+        value: calibrationPage.entryValue
+        displayText: effectiveValue.toFixed(2) + " " + calibrationPage.unit
+        rangeText: from.toFixed(1) + " \u2014 " + to.toFixed(1) + " " + calibrationPage.unit
+        accessibleName: TranslationManager.translate(
+                            "sensorCalibration.apply.placeholder",
+                            "Reading from your gauge")
+        onValueModified: function(newValue) {
+            calibrationPage.entryValue = newValue
+            calibrationPage.entryTouched = true
+            calibrationPage.calibrationChangedNotice = false
+            calibrationPage.writeFailed = false
+            calibrationPage.validationError = ""
+            calibrationPage._requestValidation()
         }
     }
 
-    ScrollView {
-        id: calibrationScroll
-        anchors.fill: parent
-        anchors.margins: Theme.standardMargin
-        anchors.topMargin: Theme.pageTopMargin
-        anchors.bottomMargin: Theme.scaled(80)
-        rightPadding: effectiveScrollBarWidth
-        contentWidth: availableWidth
-        clip: true
+    Text {
+        Layout.fillWidth: true
+        visible: calibrationPage.entering && calibrationPage.entryValid
+        text: TranslationManager.translate(
+                  "sensorCalibration.apply.summary",
+                  "Machine %1 %3, gauge %2 %3 \u2014 correction %4")
+              .arg(calibrationPage.declaredHold.toFixed(2))
+              .arg(calibrationPage.entryValue.toFixed(2))
+              .arg(calibrationPage.unit)
+              .arg(calibrationPage._signed(calibrationPage.entryValue
+                                           - calibrationPage.declaredHold))
+        color: Theme.textColor
+        font: Theme.bodyFont
+        wrapMode: Text.WordWrap
+        horizontalAlignment: Text.AlignHCenter
+    }
 
-        ColumnLayout {
-            width: parent.width
-            spacing: Theme.scaled(10)
-
-            // ===== Prepare =====
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.maximumWidth: Theme.scaled(600)
-                Layout.alignment: Qt.AlignHCenter
-                implicitHeight: prepareColumn.implicitHeight + Theme.scaled(24)
-                color: Theme.cardBackgroundColor
-                radius: Theme.cardRadius
-
-                ColumnLayout {
-                    id: prepareColumn
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: Theme.scaled(12)
-                    spacing: Theme.scaled(8)
-
-                    Tr {
-                        key: "sensorCalibration.prepare.title"
-                        fallback: "Run the test"
-                        font: Theme.subtitleFont
-                        color: Theme.textColor
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: calibrationPage.instrumentText
-                        color: Theme.textColor
-                        font: Theme.captionFont
-                        wrapMode: Text.WordWrap
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        visible: calibrationPage.haveDeclaredHold
-                        text: TranslationManager.translate(
-                                  "sensorCalibration.prepare.body",
-                                  "Start the shot as usual and read your gauge while the machine holds.")
-                        color: Theme.textSecondaryColor
-                        font: Theme.captionFont
-                        wrapMode: Text.WordWrap
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: TranslationManager.translate(
-                                  "sensorCalibration.prepare.restores",
-                                  "Your usual profile or recipe comes back when you leave.")
-                        color: Theme.textSecondaryColor
-                        font: Theme.captionFont
-                        wrapMode: Text.WordWrap
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        visible: calibrationPage.profileLoadError !== ""
-                        text: calibrationPage.profileLoadError
-                        color: Theme.errorColor
-                        font: Theme.captionFont
-                        wrapMode: Text.WordWrap
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        visible: !calibrationPage.testProfileActive
-                        text: TranslationManager.translate(
-                                  "sensorCalibration.prepare.wrongProfile",
-                                  "The test profile is not loaded, so there is nothing to compare "
-                                  + "against. Leave and open this again.")
-                        color: Theme.warningColor
-                        font: Theme.captionFont
-                        wrapMode: Text.WordWrap
-                    }
-                }
-            }
-
-            // ===== Enter what your gauge read =====
-            Rectangle {
-                visible: calibrationPage.haveDeclaredHold
-                Layout.fillWidth: true
-                Layout.maximumWidth: Theme.scaled(600)
-                Layout.alignment: Qt.AlignHCenter
-                implicitHeight: applyColumn.implicitHeight + Theme.scaled(24)
-                color: Theme.cardBackgroundColor
-                radius: Theme.cardRadius
-
-                ColumnLayout {
-                    id: applyColumn
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: Theme.scaled(12)
-                    spacing: Theme.scaled(10)
-
-                    Tr {
-                        key: "sensorCalibration.apply.title"
-                        fallback: "What did your gauge read?"
-                        font: Theme.subtitleFont
-                        color: Theme.textColor
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Text {
-                            text: TranslationManager.translate("sensorCalibration.apply.machineHolds",
-                                                               "Your machine holds")
-                            color: Theme.textSecondaryColor
-                            font: Theme.captionFont
-                        }
-                        Item { Layout.fillWidth: true }
-                        Text {
-                            text: calibrationPage.declaredHold.toFixed(2) + " " + calibrationPage.unit
-                            color: Theme.textColor
-                            font: Theme.bodyFont
-                        }
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Tr {
-                            key: "sensorCalibration.current.stored"
-                            fallback: "Correction now stored"
-                            font: Theme.captionFont
-                            color: Theme.textSecondaryColor
-                        }
-                        Item { Layout.fillWidth: true }
-                        Text {
-                            // Unavailable, not zero: an unanswered read must not
-                            // read as "no correction".
-                            text: calibrationPage.hasStored
-                                  ? calibrationPage._signed(calibrationPage.storedOffset)
-                                  : TranslationManager.translate("sensorCalibration.notReadYet", "Not read yet")
-                            color: calibrationPage.hasStored ? Theme.textColor : Theme.textSecondaryColor
-                            font: Theme.bodyFont
-                        }
-                    }
-
-                    // A stepper, not a keyboard field: a locale comma reaching
-                    // parseFloat silently truncates "88,5" to 88. The range is the
-                    // largest accepted correction, clamped to the sensor's range,
-                    // so a value that would be refused cannot be dialled in.
-                    ValueInput {
-                        id: instrumentInput
-                        Layout.fillWidth: true
-                        from: Math.max(calibrationPage.sensorInfo.minValue,
-                                       calibrationPage.declaredHold - calibrationPage._entrySwing)
-                        to: Math.min(calibrationPage.sensorInfo.maxValue,
-                                     calibrationPage.declaredHold + calibrationPage._entrySwing)
-                        stepSize: calibrationPage.sensorInfo.entryStep
-                        value: calibrationPage.entryValue
-                        displayText: effectiveValue.toFixed(2) + " " + calibrationPage.unit
-                        rangeText: from.toFixed(1) + " \u2014 " + to.toFixed(1) + " " + calibrationPage.unit
-                        accessibleName: TranslationManager.translate(
-                                            "sensorCalibration.apply.placeholder",
-                                            "Reading from your gauge")
-                        onValueModified: function(newValue) {
-                            calibrationPage.entryValue = newValue
-                            calibrationPage.entryTouched = true
-                            calibrationPage.calibrationChangedNotice = false
-                            calibrationPage.writeFailed = false
-                            calibrationPage.validationError = ""
-                            calibrationPage._requestValidation()
-                        }
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        visible: calibrationPage.entryTouched
-                                 && calibrationPage.rejection.length > 0
-                        text: calibrationPage.rejection
-                        color: Theme.errorColor
-                        font: Theme.captionFont
-                        wrapMode: Text.WordWrap
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        visible: calibrationPage.entryValid
-                        text: TranslationManager.translate(
-                                  "sensorCalibration.apply.summary",
-                                  "Machine %1 %3, gauge %2 %3 \u2014 correction %4")
-                              .arg(calibrationPage.declaredHold.toFixed(2))
-                              .arg(calibrationPage.entryValue.toFixed(2))
-                              .arg(calibrationPage.unit)
-                              .arg(calibrationPage._signed(calibrationPage.entryValue
-                                                           - calibrationPage.declaredHold))
-                        color: Theme.textColor
-                        font: Theme.bodyFont
-                        wrapMode: Text.WordWrap
-                    }
-
-                    // The machine applies a TENTH of each correction (measured on
-                    // hardware); unexplained, the barely-moving gap reads as broken.
-                    Text {
-                        Layout.fillWidth: true
-                        visible: calibrationPage.entryValid
-                        text: TranslationManager.translate(
-                                  "sensorCalibration.apply.gradual",
-                                  "Applied about a tenth at a time — expect several runs.")
-                        color: Theme.textSecondaryColor
-                        font: Theme.captionFont
-                        wrapMode: Text.WordWrap
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        visible: calibrationPage.calibrationChangedNotice
-                        text: TranslationManager.translate(
-                                  "sensorCalibration.apply.changedReview",
-                                  "Calibration changed on this machine. Review the gauge reading and enter it again.")
-                        color: Theme.warningColor
-                        font: Theme.captionFont
-                        wrapMode: Text.WordWrap
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        visible: calibrationPage.validationPending
-                        text: TranslationManager.translate("sensorCalibration.validation.pending", "Checking this reading...")
-                        color: Theme.textSecondaryColor
-                        font: Theme.captionFont
-                        wrapMode: Text.WordWrap
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        visible: calibrationPage.readError !== ""
-                        text: calibrationPage.readError
-                        color: Theme.errorColor
-                        font: Theme.captionFont
-                        wrapMode: Text.WordWrap
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        visible: calibrationPage.writeError !== "" || calibrationPage.writeFailed
-                        text: calibrationPage.writeError !== "" ? calibrationPage.writeError
-                            : TranslationManager.translate("sensorCalibration.apply.writeFailed",
-                                  "Your machine did not accept that — nothing was changed.")
-                        color: Theme.errorColor
-                        font: Theme.captionFont
-                        wrapMode: Text.WordWrap
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        visible: !calibrationPage.hasStored
-                        text: TranslationManager.translate(
-                                  "sensorCalibration.apply.noBaseline",
-                                  "Your machine has not reported its current calibration, so a "
-                                  + "correction cannot be applied yet.")
-                        color: Theme.warningColor
-                        font: Theme.captionFont
-                        wrapMode: Text.WordWrap
-                    }
-
-                    AccessibleButton {
-                        Layout.alignment: Qt.AlignRight
-                        text: TranslationManager.translate("sensorCalibration.apply.button", "Apply correction")
-                        accessibleName: TranslationManager.translate("sensorCalibration.apply.button", "Apply correction")
-                        primary: true
-                        enabled: calibrationPage.entryValid && calibrationPage.hasStored
-                                 && SensorCalibrationService.connected && !SensorCalibrationService.busy
-                        onClicked: confirmDialog.open()
-                    }
-                }
-            }
-
-            // ===== Convergence, after a write =====
-            Rectangle {
-                visible: calibrationPage.wroteThisSession
-                Layout.fillWidth: true
-                Layout.maximumWidth: Theme.scaled(600)
-                Layout.alignment: Qt.AlignHCenter
-                implicitHeight: convergeColumn.implicitHeight + Theme.scaled(24)
-                color: Theme.cardBackgroundColor
-                radius: Theme.cardRadius
-
-                ColumnLayout {
-                    id: convergeColumn
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: Theme.scaled(12)
-                    spacing: Theme.scaled(8)
-
-                    Tr {
-                        key: "sensorCalibration.verify.title"
-                        fallback: "Run it again"
-                        font: Theme.subtitleFont
-                        color: Theme.textColor
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: TranslationManager.translate(
-                                  "sensorCalibration.verify.body",
-                                  "Run the test profile again and compare, until the two agree.")
-                        color: Theme.textSecondaryColor
-                        font: Theme.captionFont
-                        wrapMode: Text.WordWrap
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        visible: !isNaN(calibrationPage.previousGap)
-                        text: TranslationManager.translate(
-                                  "sensorCalibration.verify.previousGap",
-                                  "Last time, machine and gauge differed by %1 %2.")
-                              .arg(Math.abs(calibrationPage.previousGap).toFixed(2))
-                              .arg(calibrationPage.unit)
-                        color: Theme.textSecondaryColor
-                        font: Theme.captionFont
-                        wrapMode: Text.WordWrap
-                    }
-                }
-            }
-        }
+    // The machine applies a TENTH of each correction (measured on
+    // hardware); unexplained, the barely-moving gap reads as broken.
+    Text {
+        Layout.fillWidth: true
+        visible: calibrationPage.entering && calibrationPage.entryValid
+        text: TranslationManager.translate(
+                  "sensorCalibration.apply.gradual",
+                  "Applied about a tenth at a time — expect several runs.")
+        color: Theme.textSecondaryColor
+        font: Theme.captionFont
+        wrapMode: Text.WordWrap
+        horizontalAlignment: Text.AlignHCenter
     }
 
     // Starts equal to the declared hold, which rejectionReason refuses ("they
@@ -677,8 +457,8 @@ T.Page {
                              && SensorCalibrationService.connected && !SensorCalibrationService.busy
                     onClicked: {
                         var gap = calibrationPage.entryValue - calibrationPage.declaredHold
-                        // Carries only the instrument's reading: the controller,
-                        // which watched the run, supplies the machine's half.
+                        // Carries only the instrument's reading: the controller
+                        // supplies the machine's half.
                         calibrationPage.pendingGap = gap
                         calibrationPage.writeError = ""
                         calibrationPage.applyRequestId = SensorCalibrationService.applyCorrection(
@@ -689,11 +469,5 @@ T.Page {
                 }
             }
         }
-    }
-
-    // Back goes through AppShell, so StackView.onRemoved still runs the profile restore.
-    BottomBar {
-        title: calibrationPage.pageTitle
-        onBackClicked: AppShell.backRequested()
     }
 }

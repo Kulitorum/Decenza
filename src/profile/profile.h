@@ -109,6 +109,9 @@ public:
     static bool isMaintenanceBeverageType(const QString& beverageType) {
         return BeverageType::isMaintenance(beverageType);
     }
+    static bool isCleaningBeverageType(const QString& beverageType) {
+        return BeverageType::isCleaning(beverageType);
+    }
     static QString beverageGroup(const QString& beverageType) {
         return BeverageType::group(beverageType);
     }

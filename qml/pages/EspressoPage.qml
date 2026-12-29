@@ -13,7 +13,7 @@ import "../components/OperationNavigationPolicy.js" as NavigationPolicy
 T.Page {
     id: espressoPage
     // Declarative so it re-evaluates on a language change.
-    readonly property string pageTitle: ProfileService.currentProfileSummary.name || ""
+    readonly property string pageTitle: ProfileService.currentProfileSummary.machineName || ""
 
     objectName: "espressoPage"
     // suppressShotChart: this page draws its own graph, and the last-shot chart

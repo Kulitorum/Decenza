@@ -29,11 +29,11 @@ Size: S is a small change, M a normal feature, L a large one. Status is **Open**
 | 1 | Previous shot behind the live graph | Beanie | M | [show-previous-shot-live](../archive/2026-12-26-show-previous-shot-live/proposal.md) |
 | 2 | "Ready in 2:10" while heating | Streamline, NSX, Nova, partly Passione | S-M | [warmup-countdown](../archive/2026-12-26-warmup-countdown/proposal.md) |
 | 3 | "Use for next shot" on AI advice | Beanie | S-M | [apply-ai-advice-to-next-shot](../archive/2026-12-27-apply-ai-advice-to-next-shot/proposal.md) |
-| 4 | "Finish the old bag?" when a new one is opened | Nova | S | [show-bag-shot-history](../show-bag-shot-history/proposal.md) |
-| 5 | A bag's shots within reach | WorkFlow, NSX, Nova | S | [show-bag-shot-history](../show-bag-shot-history/proposal.md) |
+| 4 | "Finish the old bag?" when a new one is opened | Nova | S | [show-bag-shot-history](../archive/2026-12-28-show-bag-shot-history/proposal.md) |
+| 5 | A bag's shots within reach | WorkFlow, NSX, Nova | S | [show-bag-shot-history](../archive/2026-12-28-show-bag-shot-history/proposal.md) |
 | 6 | "Brew this one without the scale" | WorkFlow | S-M | Open |
 | 7 | Look around without waking the machine | Beanie, WorkFlow | S-M | Open |
-| 8 | Backflush reminder and guide | Beanie, NSX, Nova | M | Open |
+| 8 | Backflush reminder and guide | Beanie, NSX, Nova | M | [guide-backflush](../guide-backflush/proposal.md) |
 | 9 | Fill in a bag from a photo of its label | Beanie, WorkFlow | M-L | Open |
 | 10 | Set several wake days at once | Passione | S | Open |
 | 11 | "Load best" in Auto-Favorites | Passione | S | Open |

@@ -33,19 +33,24 @@ QVariantMap MaintenanceService::snapshot() const
 {
     if (ready()) return m_snapshot;
     return {
+        {QStringLiteral("shotsSinceCleaning"), 0}, {QStringLiteral("backflushReminderShots"), 0},
+        {QStringLiteral("backflushDue"), false}, {QStringLiteral("backflushRunsDone"), 0},
+        {QStringLiteral("standIn"), QString()}, {QStringLiteral("standInReady"), false},
+        {QStringLiteral("standInSteps"), QVariantList()}, {QStringLiteral("standInRunning"), false},
+        {QStringLiteral("canStartFromApp"), false},
         {QStringLiteral("connected"), false}, {QStringLiteral("simulationMode"), false},
         {QStringLiteral("isHeadless"), false}, {QStringLiteral("steamTemperature"), 0.0},
         {QStringLiteral("subState"), 0}, {QStringLiteral("descaleProgress"), 0.0},
         {QStringLiteral("descaleStepIndex"), 0}, {QStringLiteral("descaleStepCount"), 0},
-        {QStringLiteral("descaleSecondsRemaining"), 0}, {QStringLiteral("descaleCycle"), 0},
+        {QStringLiteral("descaleSecondsRemaining"), 0},
         {QStringLiteral("phase"), -1}, {QStringLiteral("phaseIsIdle"), false},
         {QStringLiteral("phaseIsHeating"), false}, {QStringLiteral("phaseIsReady"), false},
         {QStringLiteral("phaseIsDescaling"), false}, {QStringLiteral("phaseIsTransport"), false},
         {QStringLiteral("shotTime"), 0.0}, {QStringLiteral("canStartTransport"), false},
-        {QStringLiteral("descaleWorkflowActive"), false}, {QStringLiteral("descaleStarted"), false},
+        {QStringLiteral("descaleWorkflowActive"), false},
         {QStringLiteral("descaleNeedsFinish"), false}, {QStringLiteral("descaleStopped"), false},
         {QStringLiteral("transportWorkflowActive"), false},
-        {QStringLiteral("transportStarted"), false}, {QStringLiteral("transportNeedsFinish"), false},
+        {QStringLiteral("transportNeedsFinish"), false},
         {QStringLiteral("transportStopped"), false}
     };
 }

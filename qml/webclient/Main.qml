@@ -408,7 +408,6 @@ ApplicationWindow {
         const steam = current as SteamPage
         const water = current as HotWaterPage
         const flush = current as FlushPage
-        const descaling = current as DescalingPage
         if (profile) profile.handleBack()
         else if (paramsEditor) paramsEditor.handleBack()
         else if (review) review.handleBack()
@@ -420,7 +419,6 @@ ApplicationWindow {
         else if (steam) steam.leaveSteamFromPage()
         else if (water) water.requestBack()
         else if (flush) flush.requestBack()
-        else if (descaling) descaling.navigateBack()
         else AppShell.backRequested()
     }
 
@@ -631,7 +629,6 @@ ApplicationWindow {
     }
     EspressoCompletionCoordinator {
         id: espressoCompletion
-        isCalibrationShot: window.pageStack.find(item => item.objectName === "sensorCalibrationPage") !== null
         postShotReviewTimeout: Number(RecipeContext.preferences.postShotReviewTimeout)
         onLeaveOperationPageRequested: window.leaveOperationPage()
         onReviewRequested: shotId => window.openPostShotReview(shotId, true, true)
