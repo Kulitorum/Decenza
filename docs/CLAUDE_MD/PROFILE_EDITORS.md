@@ -10,7 +10,7 @@ Renaming can change the editor. The derived type is transient.
 Native and Wasm editors use [ProfileEditorDraft](../../src/profile/profileeditordraft.cpp)
 and [ProfileEditModel](../../src/profile/profileeditmodel.cpp). Opening a draft
 leaves the active profile alone. Save, Save As and Try go through the host’s
-[ProfileManager::commitEditorDraft](../../src/controllers/profilemanager.cpp).
+[ProfileManager::commitEditorDraft](../../src/controllers/profilemanager_editors.cpp).
 Check the source revision, machine phase and validity. Overwriting a Save As
 destination also needs its revision. Try uses the temporary current profile.
 Keep refused drafts editable.
@@ -76,6 +76,10 @@ including refused inputs and scalar differences. An exit code alone cannot
 establish parity. `--sync` writes content changes, `--force` broadens replacement,
 and `--rewrite-format` is a separate serializer-only pass. Review the resulting
 diff for unintended changes.
+
+When replacing a built-in under a new filename, update `kSuccessor` in
+[`ProfileManager::refreshProfiles`](../../src/controllers/profilemanager.cpp)
+to preserve favorites, current selection and auto-load.
 
 For a worked pair compare [Classic Italian espresso](../../tests/data/de1app_profiles/Classic%20Italian%20espresso.tcl)
 with [its JSON](../../resources/profiles/classic_italian_espresso.json).

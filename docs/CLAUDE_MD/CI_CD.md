@@ -6,7 +6,11 @@
 
 Use [Qt Creator](../../CLAUDE.md#building) for routine development. Recommend a CI build when it offers meaningful validation unavailable locally. Dispatch GitHub Actions builds only when requested. A request for a test build means GitHub Actions with publishing disabled unless specified otherwise.
 
-Use a **branch** for a test build. A `v*` tag publishes even with `upload_to_release=false`. Choose `linux` for the test suite, which retries failing tests and reports retry-only passes. Select the requested platforms in one run.
+Use a **branch** for a test build. A `v*` tag publishes even with `upload_to_release=false`. Select the requested platforms in one run.
+
+Choose `linux` for the suite. It retries failures and reports retry-only passes.
+Linux builds a stub for embedded Tailscale. Check the real path on a target
+with [`ENABLE_TSNET`](../../CMakeLists.txt) enabled.
 
 ```bash
 gh workflow run release.yml --repo Kulitorum/Decenza --ref <branch> -f platforms=android,linux -f upload_to_release=false
@@ -90,7 +94,10 @@ Set the display version in `project(Decenza VERSION …)` in `CMakeLists.txt`. L
    gh release create vX.Y.Z --target <verified-sha> --title "Decenza vX.Y.Z" --prerelease --notes-file <notes-file>
    gh release view vX.Y.Z --json tagName,isDraft,isPrerelease,url
    ```
-5. Recheck the remote tag and visibility. Look for a run on that SHA before dispatching anything. If none started, dispatch `release.yml` on the verified tag with `platforms=all`. Verify each requested platform and asset. Publishing iOS also uploads the IPA to App Store Connect for [TestFlight](../IOS_TESTFLIGHT_SETUP.md).
+5. Recheck the remote tag and release visibility. Match the `release.yml` run
+   by tag, commit SHA and intended platforms. A branch test on the same SHA does not count.
+   If no release run started, dispatch on the verified tag with `platforms=all`.
+   Verify each asset and the iOS upload to App Store Connect for [TestFlight](../IOS_TESTFLIGHT_SETUP.md).
 6. After Android publication, compare the published notes with the saved copy and verify the `Build:` line against the built APK and freshly fetched `origin/main:versioncode.txt`. A green job can still lose notes or fail to push the counter. Resolve discrepancies before another release. See [release safeguards](../plans/2026-12-28-audit-follow-ups.md#android-release-metadata).
 
 ### Existing releases

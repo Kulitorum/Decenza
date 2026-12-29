@@ -12,7 +12,7 @@ The idle page renders the user's layout through the same QML components on nativ
 
 ## Rendering
 
-[LayoutItemDelegate](../qml/components/layout/LayoutItemDelegate.qml) selects the item, loads it and binds the zone styling, model data and compact state. Declare `required property var modelData` explicitly in a delegate with required properties. The loaded widget fills its loader. Its implicit size flows back to the parent layout.
+[LayoutItemDelegate](../qml/components/layout/LayoutItemDelegate.qml) selects the item, loads it and binds the zone styling, model data and compact state. Check [delegate role declarations](CLAUDE_MD/QML_GOTCHAS.md#bindings-and-scope). The loaded widget fills its loader. Its implicit size flows back to the parent layout.
 
 - Automatic sizing uses compact items in top and bottom bars, `statusBar` and `lowerMidBar`. Explicit `compact` or `large` overrides the automatic choice.
 - [LayoutBarZone](../qml/components/layout/LayoutBarZone.qml) and [LayoutCenterZone](../qml/components/layout/LayoutCenterZone.qml) handle spacing and alignment. Center sizing accounts for auto-sized items, spacers and zone scale.

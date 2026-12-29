@@ -6,9 +6,10 @@ JSON for the phone’s home screen. For in-app widgets see [layout](../layout.md
 ## Changing the snapshot
 
 [The C++ serializer](../../src/widget/machinestatussnapshot.h) defines the
-value type. [Widget shared keys](../../src/widget/widgetsharedkeys.h) owns
-the transport identifiers. Keep older snapshots readable. Trace a new field
-from finalized host data through serialization to the platform displays.
+value type. Swift and Java copy the [transport keys](../../src/widget/widgetsharedkeys.h)
+by hand. Check both copies when a key changes. Neither reader negotiates
+`schemaVersion`, so keep older snapshots readable. Trace new fields through
+serialization to both displays.
 
 | Platform | Write path | Read path |
 |---|---|---|

@@ -1,6 +1,6 @@
 import Foundation
 
-// Mirrors src/widget/widgetsharedkeys.h. Schema: docs/CLAUDE_MD/WIDGET_SNAPSHOT.md
+// Mirrors src/widget/widgetsharedkeys.h.
 enum WidgetKeys {
     static let appGroupId = "group.io.github.kulitorum.decenza"
     static let snapshotKey = "machineStatusSnapshot"
@@ -8,10 +8,7 @@ enum WidgetKeys {
     static let freshWindowMinutes = 3
 }
 
-// Authoritative short widget labels for the raw MachineState phase strings.
-// Mirrors the table in docs/CLAUDE_MD/WIDGET_SNAPSHOT.md and the Android
-// MachineStatusWidgetProvider.PHASE_LABELS — keep all three in sync. Short
-// so they fit the smallest widget size without truncation.
+// See docs/CLAUDE_MD/WIDGET_SNAPSHOT.md for phase label changes.
 enum WidgetPhase {
     static let labels: [String: String] = [
         "Disconnected": "Disconnected",

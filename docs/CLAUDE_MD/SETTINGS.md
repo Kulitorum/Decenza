@@ -8,9 +8,10 @@
 2. Follow [SettingsApp](../../src/core/settings_app.h) for the typed property,
    `FINAL`, getter, setter and notification. Define the default and validation
    in one place. Emit changes only when the effective value changes.
-3. Check the persisted key in [AppSettings](../../src/core/appsettings.h).
-   Domain handles share a store. A renamed key needs an explicit compatibility
-   decision. Check [serialization](../../src/core/settingsserializer.cpp)
+3. Find the key in the owning domain. Preserve it across moves or migrate it
+   explicitly. Use [AppSettings](../../src/core/appsettings.cpp) even to seed
+   tests. Bare `QSettings` bypasses test isolation and can touch real preferences.
+   Check [serialization](../../src/core/settingsserializer.cpp)
    for import, export, sensitive data and device-local exclusions.
 4. Check [native settings tests](../../tests/tst_settings.cpp),
    [storage tests](../../tests/tst_appsettings.cpp) and any affected

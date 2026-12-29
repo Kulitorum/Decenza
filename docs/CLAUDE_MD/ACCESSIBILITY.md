@@ -9,7 +9,7 @@ and a working activation path. Start with [AccessibleButton](../../qml/component
 
 | Control | Check |
 |---|---|
-| Qt Switch, CheckBox or RadioButton | Keep Qt’s built-in accessible activation. A second handler can toggle twice. |
+| Qt Switch, CheckBox or RadioButton | Keep Qt’s built-in accessible activation. A custom `toggle()` call can change the display without firing the `onToggled` save handler. |
 | Custom button or toggle | Expose focus, state and press action. For toggles handle both press and toggle. Route touch, keyboard and accessible activation to the same action. |
 | Text field | Use a labeled shared field. Verify that typing and clearing update the accessible value. Avoid exposing protected text. |
 | Combo box | Use the field label as its name. Keep the selected value separate. |

@@ -10,8 +10,9 @@ private account guidance before testing.
 [VisualizerUploader](../../src/network/visualizeruploader.cpp) builds the first
 POST from the saved record. Preserve the shot’s profile snapshot and bean
 values. Reserializing the current profile can rewrite history. Keep optional
-series absent when unavailable. Verify recorded versus goal temperatures and
-[the mix goal cases](../../tests/tst_visualizermixgoal.cpp).
+series absent when unavailable. `temperature.goal` is the basket target.
+Use [`temperature.mix_goal`](../../tests/tst_visualizermixgoal.cpp) only
+when a mix target was recorded.
 
 - Check profile extraction against [profile serialization](PROFILE_EDITORS.md).
   The upload settings block serves de1app reconstruction. Its temperature field

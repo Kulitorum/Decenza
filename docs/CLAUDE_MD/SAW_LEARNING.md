@@ -15,7 +15,8 @@
    stop from target proximity and whether the app requested the stop. The
    machine does not report the reason.
 4. Compare the weight at stop, clean settling measurements and final saved
-   weight. A plausible saved yield alone does not make the shot eligible to learn.
+   weight. Machine-timed stops and virtual scale readings never train the
+   predictor, even when the shot settles normally.
 
 ## What the model learns
 

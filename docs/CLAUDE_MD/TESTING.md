@@ -31,8 +31,8 @@ coverage. Linux ASan covers leaks that Apple’s runtime cannot detect.
   passive wait condition.
 - Register a new Qt Test executable with `add_decenza_test` in
   [tests/CMakeLists.txt](../../tests/CMakeLists.txt). Use an appropriate Qt Test
-  main, include the generated moc and isolate mutable settings, files and
-  databases for parallel runs.
+  main, include the generated moc and isolate [settings](SETTINGS.md#adding-or-changing-a-setting),
+  files and databases for parallel runs.
 
 ### Shared sources go in a NARROW library
 

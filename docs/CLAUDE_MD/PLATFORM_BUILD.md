@@ -10,9 +10,8 @@ commands and packaging inputs used in CI.
 
 - Use a separate build directory per kit and generator. For multi-config
   generators check the selected configuration and [test options](TESTING.md#building-and-running).
-- Desktop TLS needs the runtime matching Qt’s OpenSSL plugin even when the
-  app links OpenSSL statically for certificate generation. Check the installed
-  package on a machine without the development libraries.
+- On Windows and Linux, check the packaged Qt OpenSSL plugin and matching
+  runtime on a clean machine. [macOS selects Secure Transport](../../src/main.cpp).
 - For local versus prebuilt web bundles and long rebuilds see
   [build performance](BUILD_PERFORMANCE.md). A host must ship with its matching
   browser package.
@@ -23,8 +22,10 @@ For iOS, use the device kit with matching macOS host tools. CI compiles the
 app with Ninja. [The widget injection script](../../ios/inject_widget_extension.rb)
 can add the extension to a generated Xcode project or create the packaging
 project for a prebuilt app. The latter takes the Ninja-built app as its third
-argument. Both app and widget must be signed. Check the archive and extension
-before treating an app build as deployable.
+argument. Rerun the script after regenerating the Xcode project. Sign both
+targets and provision the same App Group for both IDs. A custom `IOS_BUNDLE_ID`
+does not change the script’s widget ID. Check the embedded extension and
+[shared keys](WIDGET_SNAPSHOT.md#changing-the-snapshot) in the archive.
 
 See [iOS signing](../IOS_CI_SETUP.md), [TestFlight](../IOS_TESTFLIGHT_SETUP.md)
 and [crash symbolication](IOS_CRASH_SYMBOLICATION.md). For macOS check signing,
@@ -35,8 +36,7 @@ entitlements and the packaged runtime when behavior differs after installation.
 Use a matching MSVC kit and architecture. For Inno Setup copy
 [the template](../../installer/TEMPLATE_setupvars.iss) to local
 `installer/setupvars.iss`. Check paths against [setup.iss](../../installer/setup.iss).
-The installer checks for both OpenSSL runtime DLLs. A successful link alone
-does not verify that they ship.
+The installer checks for both OpenSSL runtime DLLs.
 
 ## Android
 

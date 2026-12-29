@@ -33,9 +33,7 @@ public class MachineStatusWidgetProvider extends AppWidgetProvider {
     // last-shot/staleness). Mirrors the iOS systemSmall compact rule.
     private static final int COMPACT_MAX_HEIGHT_DP = 120;
 
-    // Authoritative short labels for raw MachineState phase strings. Mirrors
-    // docs/CLAUDE_MD/WIDGET_SNAPSHOT.md and the iOS WidgetPhase.labels —
-    // keep all three in sync.
+    // See docs/CLAUDE_MD/WIDGET_SNAPSHOT.md for phase label changes.
     private static final Map<String, String> PHASE_LABELS = Map.ofEntries(
             Map.entry("Disconnected", "Disconnected"),
             Map.entry("Sleep", "Sleep"),

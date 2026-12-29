@@ -62,6 +62,8 @@ measurement can still be live. Check [R2 tests](../../tests/tst_difluidr2.cpp)
 and [review ownership](../SHOT_REVIEW.md#1-review-and-editing).
 The [RS driver](../../src/ble/refractometers/difluidrs.cpp) has no verified
 command for writing dose, beverage weight or extraction yield back to its history.
+**Never write to RS register 3/23.** The [RS investigation](https://github.com/Kulitorum/Decenza/pull/2272)
+identified it as the calibration table.
 
 ## Other hardware paths
 

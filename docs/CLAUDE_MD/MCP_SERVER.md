@@ -92,8 +92,11 @@ A tool failure returns a top-level `error` in the handler result. The server
 marks the tool result as failed. Protocol errors use JSON-RPC errors instead.
 Report missing dependencies, refused inputs and partial results explicitly.
 Await the actual terminal operation. Distinguish a successful no-op from a
-changed row. Keep units, timestamps with offsets and field names consistent
-across tools. Use local shot date and time for human-readable identification.
+changed row.
+
+Use [`mcpLocalTime`](../../src/mcp/mcptoolregistry.h) for ISO 8601 timestamps
+with offsets. Identify shots by local date and time in prose. Return string
+enums and name fields consistently with units or scales (`doseG`, `enjoyment0to100`).
 
 Check [protocol](../../tests/tst_mcpserver_protocol.cpp),
 [sessions](../../tests/tst_mcpserver_session.cpp) and

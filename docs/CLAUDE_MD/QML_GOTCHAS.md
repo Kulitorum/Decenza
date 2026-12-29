@@ -13,6 +13,9 @@
   Otherwise the last word can be missing on mobile. Register text fields with
   [KeyboardAwareContainer](../../qml/components/KeyboardAwareContainer.qml)
   where the keyboard can cover them.
+- Use [DecenzaFileDialog](../../qml/components/DecenzaFileDialog.qml) and
+  [DecenzaFolderDialog](../../qml/components/DecenzaFolderDialog.qml).
+  They close Android pickers safely when a page is destroyed.
 - For arrow-key navigation see [GeniusGrindDialog](../../qml/components/GeniusGrindDialog.qml).
   A new current row can already hold focus without a visible ring. Drop focus
   before retaking it with `Qt.TabFocusReason`. Move focus out before hiding the list.
@@ -30,7 +33,7 @@ Use [emoji and icon guidance](EMOJI_SYSTEM.md) for graphical controls.
 |---|---|
 | A computed value stops updating | Read a notifying property in the binding. Invoking a C++ method alone creates no dependency on the state it reads. A JS assignment can replace the caller’s binding. |
 | A default replaces zero or false | Use `??` for null or undefined. |
-| A delegate loses roles after `pragma ComponentBehavior: Bound` | Declare the required role properties, including `index` or `modelData` when used. Check the delegate’s actual model. |
+| A delegate loses roles | Adding `pragma ComponentBehavior: Bound` or a required property on a delegate or its base can hide implicit roles. Declare each role used, including `index` and `modelData`. Open all affected screens. |
 | A property resolves to the wrong object | Inspect the exact diagnostic location and enclosing component. Qualify with the correct id. Check all uses of a newly introduced id for shadowing. |
 | A singleton appears to be an ordinary component | Import its registered module. Avoid a second directory import of the same type. |
 | A scrim renders opaque | Check scene-graph batching. If needed, apply opacity to the fill item alone so its children stay opaque. |
@@ -59,7 +62,10 @@ module dependencies. An injected context property is invisible to static checks.
 ## Lint and compilation
 
 Use [the diagnostic report](../../scripts/qmllint_report.py) with current generated
-metadata. Compare diagnostics by file and category. Fix unresolved types first.
+metadata. A C++-only QML API change can leave the desktop lint stamp unchanged.
+In that case, rebuild and run [`qmllint_check`](../../CMakeLists.txt) through Qt Creator.
+
+Compare diagnostics by file and category. Fix unresolved types first.
 A newly resolved type can expose more errors. Unexpected `QObject` members often
 indicate an erased return or signal argument type. Check platform guards and
 [registration tests](../../tests/tst_qmlregistration.cpp) before changing ceilings.
@@ -73,7 +79,8 @@ when callers still use stale signatures.
 
 [The scanner](../../scripts/settings_search_index.py) reads [SettingsTabs](../../qml/components/SettingsTabs.qml)
 and generates the [search entries](../../qml/components/SettingsSearchEntries.js).
-Include regenerated changes with the source edit.
+When the desktop build regenerates a stale index, it fails once by design.
+Review the diff, rebuild and commit the index with the source edit.
 
 - Give [SettingsCard](../../qml/components/SettingsCard.qml) a stable `searchId`,
   literal translated title and description, and useful keywords. Use `shown`

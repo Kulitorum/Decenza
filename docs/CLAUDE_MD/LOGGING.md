@@ -25,10 +25,11 @@ DIAG_WARN(STORAGE, "ShotHistoryStorage") << "shotId=" << shotId << "result=missi
 WebDebugLogger.warn("Recipes", "RecipesItem", "Start blocked: machine not ready")
 ```
 
-For repeated events use [LogCollapse](../../src/core/logcollapse.h) with
-`kChangesOnly`. The count belongs to the **previous** message. Use `suffix()`
-for exact repeats or `suffixSimilar()` for buckets. Exclude changing timestamps,
-retry counters and incidental measurements from the comparison.
+Use [LogCollapse](../../src/core/logcollapse.h) with `kChangesOnly` for routine
+repeats. Keep a finite window when repeats are evidence of a stall. Flush at
+the end of each episode so counts cannot carry into the next one. The tally
+belongs to the previous message. Use `suffix()` for exact repeats or
+`suffixSimilar()` for buckets. Exclude incidental values from comparisons.
 
 ## Adding a subsystem
 

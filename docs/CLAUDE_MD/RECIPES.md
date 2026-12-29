@@ -36,7 +36,9 @@ applies changed fields and prevents feedback from activation.
 [BrewBaseline](../../src/core/brewbaseline.h) selects a yield from recipe, bag,
 then profile. Take **value and mode from the same source**. [YieldSpec](../../src/core/yieldspec.h)
 stores either an absolute target or a ratio. Keep the chosen anchor when the
-dose changes. The shot latches dose at espresso start and stop logic uses grams.
+dose changes. [`latchForShot`](../../src/controllers/profilemanager.cpp) freezes
+the dose and target weight in grams at shot start. Setup edits affect the next shot.
+Preserve deliberate live adjustments through `bumpTargetWeight`.
 [BrewBaselineArmer](../../src/controllers/brewbaselinearmer.cpp) handles reloads
 and edits, including which session overrides survive.
 
@@ -61,9 +63,10 @@ storage transaction. See [service behavior](SHARED_UI.md) and
 ## Added water
 
 [DrinkSequenceController](../../src/controllers/drinksequencecontroller.cpp)
-coordinates a profile and active water block without milk. The blocks determine
-the sequence. The drink label is for presentation. Skip affects one drink.
-Finish espresso settling before the water tare.
+coordinates a profile and active water block without milk. The blocks set the order.
+The label is for display. The controller automatically requests the second
+step once. For a long black, only water started by the recipe can arm espresso.
+Skip affects one drink. Finish espresso settling before the water tare.
 
 [RecipeWaterState](../../src/controllers/recipewaterstate.h) separates the next
 setup, pending drink plan and actual pour. A ratio uses target espresso yield.
