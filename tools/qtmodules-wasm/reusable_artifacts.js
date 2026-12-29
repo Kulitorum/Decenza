@@ -33,8 +33,9 @@ module.exports = async function trustedArtifacts({ github, context }, name) {
     if (!sameRepository || (!trustedBranchDispatch && !trustedTagPush)
         || workflowPath !== '.github/workflows/release.yml') continue;
 
+    // Runs with many retries can return HTTP 502 for 100 jobs with step details.
     const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
-      ...context.repo, run_id: runId, filter: 'all', per_page: 100,
+      ...context.repo, run_id: runId, filter: 'all', per_page: 30,
     });
     const wasmJob = jobs
       .filter(job => job.name === 'Wasm bundle')
