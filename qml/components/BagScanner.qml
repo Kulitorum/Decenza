@@ -121,6 +121,8 @@ DecenzaDialog {
     }
     onShowSetupChanged: {
         if (visible && showSetup) {
+            // Unloading the camera can remove the capture callback before it runs.
+            capturing = false
             cameraOpen = false
             picker.close()
         }
