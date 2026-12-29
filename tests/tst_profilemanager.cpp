@@ -3568,7 +3568,8 @@ private slots:
         McpTestFixture f;
         loadDFlowProfile(f, "Some Custom Title");
         const QString filename = f.profileManager.baseProfileName();
-        ScopedWarningFilter failure("saveToFile: Failed to open");
+        // "open" on macOS, "commit" on Linux, where the temporary has no name until then.
+        ScopedWarningFilter failure("saveToFile: Failed to ");
         // Longer than a file system takes, with the .json.
         QCOMPARE(saveLoadedProfileAs(f, QString(254, u'a')), QStringLiteral("saveFailed"));
         QCOMPARE(f.profileManager.currentProfile().title(), QStringLiteral("Some Custom Title"));
