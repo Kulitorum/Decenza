@@ -299,11 +299,7 @@ public slots:
     // The user's heater calibration, hot water flow and steam stop mode.
     void writeHeaterTweaks(const QString& reason);
 
-    // MMR write. Identical writes to the same register are deduped against
-    // m_lastMMRValues (a session log showed ~30 identical flush-flow MMR bursts
-    // in 2.5 s from convergent slider signals). `reason` tags the [DE1][MMR]
-    // log lines. `force=true` bypasses the dedup: the USB-charger register's
-    // 10-minute auto-enable timeout needs the value reasserted.
+    // Skip unchanged register values unless forced. The reason tags [DE1][MMR] logs.
     void writeMMR(uint32_t address, uint32_t value,
                   const QString& reason = QString(),
                   bool force = false);
@@ -328,7 +324,7 @@ public slots:
     void writeMMRUrgent(uint32_t address, uint32_t value,
                         const QString& reason = QString());
 
-    // force=true resends an unchanged state, for the DE1's 10-min auto-disable.
+    // BatteryManager forces refreshes. See docs/SMART_BATTERY_CHARGING.md.
     void setUsbChargerOn(bool on, bool force = false);
 
     // Like setUsbChargerOn but at the FRONT of the shared GATT queue. Used by
@@ -650,11 +646,7 @@ private:
     // Last value written to each MMR address; writeMMR() skips a matching
     // write. Cleared on transport disconnect so a reconnect re-writes real values.
     QHash<uint32_t, uint32_t> m_lastMMRValues;
-    // Keepalive writes re-assert an unchanged value every 60 s (BatteryManager's USB-charger
-    // refresh; the DE1 auto-disables the port after 10 minutes). Their log line was 3,042 lines in
-    // a 48-hour capture, 15% of the log, so it prints only on a value CHANGE (with the count of
-    // re-asserts it stood for) and at the disconnect flush.
-    // Episodic: a run is one connected session. Flushed in forgetMachine().
+    // Group repeated keepalive logs by register. forgetMachine() flushes the counts.
     LogCollapse m_keepaliveLog{LogCollapse::kChangesOnly};
 
     // Elided writes (the MMR cache and the ShotSettings payload compare, both above). One line
