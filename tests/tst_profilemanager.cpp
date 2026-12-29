@@ -830,6 +830,11 @@ private slots:
         QCOMPARE(f.profileManager.targetWeight(), 36.0);
         QCOMPARE(f.profileManager.getGroupTemperature(), 94.0);
 
+        // The test profile's own 36 g and 36 mL would end its hold early.
+        f.profileManager.setStandIn(QStringLiteral("test_pressure_calibration"));
+        QCOMPARE(f.profileManager.targetWeight(), 0.0);
+        QCOMPARE(f.machineState.targetVolume(), 0.0);
+
         // Choosing any profile ends it too.
         f.profileManager.setStandIn(QStringLiteral("cleaning_forward_flush_x5"));
         loadDFlowProfile(f, "Other", 40.0, 90.0);

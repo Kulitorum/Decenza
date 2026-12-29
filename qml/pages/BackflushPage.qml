@@ -103,7 +103,7 @@ ProcedurePage {
                 "The portafilter comes out hot and may hold water with detergent.")
         return ""
     }
-    notice: run.waiting
+    notice: running ? "" : run.waiting
     property string setupError: ""
     problem: run.error || setupError
 

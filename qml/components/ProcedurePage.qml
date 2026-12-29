@@ -55,6 +55,8 @@ T.Page {
     onNoticeChanged: if (notice.length > 0) AccessibilityManager.announce(notice)
     onProblemChanged: if (problem.length > 0) AccessibilityManager.announce(problem, true)
 
+    // Not primaryColor, which the light theme keeps too pale to see here.
+    readonly property color _accent: Theme.primaryTextColor
     readonly property bool _wide: width >= Theme.scaled(720) && steps.length > 0
 
     component Line: Text {
@@ -95,7 +97,7 @@ T.Page {
                     Layout.fillWidth: true
                     implicitHeight: Math.max(Theme.scaled(44), stepTitle.implicitHeight + Theme.spacingMedium)
                     radius: Theme.scaled(10)
-                    color: current ? Qt.rgba(Theme.primaryColor.r, Theme.primaryColor.g, Theme.primaryColor.b, 0.18)
+                    color: current ? Qt.rgba(page._accent.r, page._accent.g, page._accent.b, 0.18)
                                    : "transparent"
 
                     Accessible.role: Accessible.ListItem
@@ -113,7 +115,7 @@ T.Page {
                             Layout.preferredWidth: Theme.scaled(28)
                             Layout.preferredHeight: Theme.scaled(28)
                             radius: width / 2
-                            color: stepRow.current ? Theme.primaryColor : "transparent"
+                            color: stepRow.current ? page._accent : "transparent"
                             border.width: stepRow.current || stepRow.done ? 0 : 1
                             border.color: Theme.borderColor
 
@@ -121,7 +123,7 @@ T.Page {
                                 anchors.centerIn: parent
                                 visible: !stepRow.done
                                 text: stepRow.index + 1
-                                color: stepRow.current ? Theme.primaryContentColor : Theme.textSecondaryColor
+                                color: stepRow.current ? Theme.textOnFill(page._accent) : Theme.textSecondaryColor
                                 font: Theme.labelFont
                                 Accessible.ignored: true
                             }
@@ -166,6 +168,7 @@ T.Page {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     contentWidth: availableWidth
+                    contentHeight: body.implicitHeight
                     // Not effectiveScrollBarWidth: the text would then wrap by whether the bar shows,
                     // and the bar show by how the text wraps.
                     readonly property real gutter: ScrollBar.vertical.width
@@ -175,7 +178,7 @@ T.Page {
 
                     Item {
                         width: scroll.availableWidth
-                        implicitHeight: Math.max(scroll.availableHeight, body.implicitHeight)
+                        height: Math.max(scroll.availableHeight, body.implicitHeight)
 
                         ColumnLayout {
                             id: body
@@ -238,7 +241,7 @@ T.Page {
                                     width: parent.width * Math.min(1, Math.max(0, page.progress))
                                     height: parent.height
                                     radius: height / 2
-                                    color: Theme.primaryColor
+                                    color: page._accent
                                     Behavior on width { NumberAnimation { duration: 300 } }
                                 }
                             }

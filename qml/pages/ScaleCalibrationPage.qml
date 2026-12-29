@@ -25,6 +25,7 @@ MachineProcedurePage {
     icon: step === steps.length ? "✅" : "⚖"
     heading: steps[step] ?? TranslationManager.translate("scaleCalibration.saved.title", "The calibration is saved")
     instructions: {
+        if (running) return ""
         switch (task) {
         case "firstSensor": return TranslationManager.translate("scaleCalibration.first.text",
             "Put a weight you know exactly on one of the two sensors, with nothing on the other. It does not matter which one. Enter the weight and press Start.")

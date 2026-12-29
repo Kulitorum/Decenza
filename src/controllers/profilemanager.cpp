@@ -1883,6 +1883,9 @@ void ProfileManager::setStandIn(const QString& builtInFilename) {
     if (!builtInFilename.isEmpty()) {
         Profile profile = Profile::loadFromFile(QStringLiteral(":/profiles/%1.json").arg(builtInFilename));
         profile.applyDefaultPressureFlowLimit();
+        // It runs its steps to the end: the pressure test ships with 36 g, reached early in its hold.
+        profile.setTargetWeight(0);
+        profile.setTargetVolume(0);
         m_standIn = StandIn{builtInFilename, std::move(profile)};
     }
     DIAG_INFO(PROFILES, "ProfileManager") << "The machine gets" << machineProfile().title()

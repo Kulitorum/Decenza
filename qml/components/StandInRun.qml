@@ -25,13 +25,18 @@ QtObject {
     readonly property alias error: request.error
 
     // Undefined between runs and while the machine preheats.
-    readonly property var step: running ? steps[MachineControlService.currentFrameIndex] : undefined
-    readonly property real totalSeconds: steps.reduce((sum, step) => sum + step.seconds, 0)
-    // Within the step the machine is at: the clock alone drifts, and starts before the first step.
-    readonly property real secondsLeft: {
-        const later = step ? steps.slice(MachineControlService.currentFrameIndex + 1).reduce((sum, step) => sum + step.seconds, 0) : 0
-        const most = step ? later + step.seconds : totalSeconds
-        return Math.max(later, Math.min(most, totalSeconds - MachineState.shotTime))
+    readonly property int stepIndex: running ? MachineControlService.currentFrameIndex : -1
+    readonly property var step: steps[stepIndex]
+    readonly property real totalSeconds: secondsFrom(0)
+    // Counted within the step the machine is at, since a step can end early.
+    readonly property real secondsLeft: step
+        ? secondsFrom(stepIndex + 1) + Math.max(0, step.seconds - Math.max(0, MachineState.shotTime - _stepStart))
+        : totalSeconds
+    property real _stepStart: 0
+    // The planned start is for a screen that joins a run partway.
+    onStepIndexChanged: _stepStart = Math.min(MachineState.shotTime, totalSeconds - secondsFrom(stepIndex))
+    function secondsFrom(index: int): real {
+        return steps.slice(Math.max(0, index)).reduce((sum, step) => sum + step.seconds, 0)
     }
     readonly property real progress: running && totalSeconds > 0 ? 1 - secondsLeft / totalSeconds : -1
 

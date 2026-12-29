@@ -744,30 +744,35 @@ Item {
 
                 Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.borderColor }
 
-                // Defaults for cafe button
-                AccessibleButton {
-                    id: defaultsButton
+                RowLayout {
                     Layout.fillWidth: true
-                    primary: true
-                    text: TranslationManager.translate("settings.calibration.defaultsForCafe", "Defaults for cafe")
-                    accessibleName: TranslationManager.translate("settings.calibration.defaultsForCafeAccessible", "Reset heater calibration to cafe defaults")
-                    onClicked: {
-                        // The host applies the complete, validated cafe preset atomically.
-                        calibrationTab.runOperation("setHeaterDefaults", {})
-                    }
-                    KeyNavigation.tab: doneButton
-                    KeyNavigation.backtab: heaterVoltage230
-                }
+                    spacing: Theme.spacingMedium
+                    uniformCellSizes: true
 
-                // Changes save as they are made, so there is nothing to cancel.
-                AccessibleButton {
-                    id: doneButton
-                    Layout.alignment: Qt.AlignRight
-                    text: TranslationManager.translate("settings.calibration.done", "Done")
-                    accessibleName: TranslationManager.translate("settings.calibration.closeCalibration", "Close heater calibration")
-                    onClicked: calibrationPopup.close()
-                    KeyNavigation.tab: heaterIdleTempSlider
-                    KeyNavigation.backtab: defaultsButton
+                    AccessibleButton {
+                        id: defaultsButton
+                        Layout.fillWidth: true
+                        text: TranslationManager.translate("settings.calibration.defaultsForCafe", "Defaults for cafe")
+                        accessibleName: TranslationManager.translate("settings.calibration.defaultsForCafeAccessible", "Reset heater calibration to cafe defaults")
+                        onClicked: {
+                            // The host applies the complete, validated cafe preset atomically.
+                            calibrationTab.runOperation("setHeaterDefaults", {})
+                        }
+                        KeyNavigation.tab: doneButton
+                        KeyNavigation.backtab: heaterVoltage230
+                    }
+
+                    // Changes save as they are made, so there is nothing to cancel.
+                    AccessibleButton {
+                        id: doneButton
+                        Layout.fillWidth: true
+                        primary: true
+                        text: TranslationManager.translate("settings.calibration.done", "Done")
+                        accessibleName: TranslationManager.translate("settings.calibration.closeCalibration", "Close heater calibration")
+                        onClicked: calibrationPopup.close()
+                        KeyNavigation.tab: heaterIdleTempSlider
+                        KeyNavigation.backtab: defaultsButton
+                    }
                 }
             }
         }

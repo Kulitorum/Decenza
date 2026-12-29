@@ -19,6 +19,7 @@ ProcedurePage {
     property string stopAccessibleName: stopText
 
     readonly property var machine: write.snapshot
+    readonly property bool _finished: step === steps.length && !running
     readonly property bool _canStart: startText.length > 0 && !running
     readonly property string _blocked: {
         if (machine.blocked === undefined)
@@ -61,6 +62,7 @@ ProcedurePage {
     actions: [
         AccessibleButton {
             Layout.fillWidth: true
+            destructive: page.running
             visible: page.stopText.length > 0
             enabled: write.connected
             text: page.stopText
@@ -69,12 +71,20 @@ ProcedurePage {
         },
         AccessibleButton {
             Layout.fillWidth: true
-            primary: true
+            primary: !page._finished
             visible: page._canStart
             enabled: write.ready && page._blocked.length === 0
             text: page.startText
             accessibleName: page.startText
             onClicked: page.startRequested()
+        },
+        AccessibleButton {
+            Layout.fillWidth: true
+            primary: true
+            visible: page._finished
+            text: TranslationManager.translate("common.button.done", "Done")
+            accessibleName: text
+            onClicked: AppShell.dismissRequested()
         }
     ]
 }

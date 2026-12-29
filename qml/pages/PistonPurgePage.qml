@@ -102,7 +102,8 @@ MachineProcedurePage {
             "The purge ended for a reason this app does not know (%1). Start again, or contact Decent support.").arg(machine.resultNumber ?? "")
         }
     }
-    startText: TranslationManager.translate("common.button.start", "Start")
+    startText: done ? TranslationManager.translate("descaling.button.runAgain", "Run Again")
+                    : TranslationManager.translate("common.button.start", "Start")
     stopText: machineStep === "starting" || machineStep === "running"
         ? TranslationManager.translate("pistonPurge.stop", "Stop") : ""
     stopAccessibleName: TranslationManager.translate("pistonPurge.stop.accessible", "Stop the piston purge")
