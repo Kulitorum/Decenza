@@ -4,6 +4,7 @@
 #include "aimanager.h"
 #include "core/producturl.h"
 #include "network/beanbase_blob.h"
+#include "network/roastdate.h"
 #include "core/appsettings.h"
 #include "core/beanbaselogging.h"
 #include "aiprovider.h"
@@ -1087,7 +1088,13 @@ void AIManager::extractBag(const QString& requestToken, const QString& pageText,
         } else {
             systemPrompt += QStringLiteral(
                 "These are photos of one coffee bag or box. Include explicitly printed roaster, coffee "
-                "(product name), roastDate (YYYY-MM-DD only for unambiguous roasted-on dates, never best before). "
+                "(product name) and roastDate (YYYY-MM-DD). Check label edges, narrow strips and seams "
+                "for vertical date stamps. Read them in either direction. Only use an explicit 'roasted on' "
+                "date or local equivalent (e.g. 'TOSTATO IL'), never a best-before date or lot code. "
+                "Follow the printed date format first, then the convention indicated by the roasting "
+                "location and label language. If DD/MM/YY and MM/DD/YY are both valid and the bag "
+                "gives no format clues, use the user's regional order (%1). Omit illegible dates. "
+                "Only include origin when the country where the beans grew is explicitly printed. "
                 "Inspect the bag or box including logo, typography and artwork. If BOTH roaster and coffee "
                 "name are clearly printed, do not search. Otherwise, if EITHER or BOTH are missing or uncertain, "
                 "use the web search tool once before answering to identify the coffee from the photo. "
@@ -1097,7 +1104,9 @@ void AIManager::extractBag(const QString& requestToken, const QString& pageText,
                 "in search results. For a unique match consistent with the package, return missing names "
                 "(roaster, coffee) inside a separate web object even if only a retailer lists it. "
                 "Only include web.url for the roaster's own HTTPS product page, never a reseller or guessed URL. "
-                "Omit web.url if unavailable. Put any additional findings inside web, including these fields: ") + coffeeFields()
+                "Omit web.url if unavailable. Put any additional findings inside web, including these fields: ")
+                .arg(RoastDate::localePrefersMonthFirst() ? QStringLiteral("month before day")
+                                                         : QStringLiteral("day before month")) + coffeeFields()
                 + QStringLiteral(" Use any printed roast date to prefer the right version, but allow undated matches. "
                                  "Outside web, include only text visible in the photos. If search fails still return the label.");
         }
@@ -1124,7 +1133,7 @@ void AIManager::extractBag(const QString& requestToken, const QString& pageText,
                              "First cite the live source in one short sentence, then give the JSON. "
                              "Keep the printed harvest, region, full name, tasting notes and net weight "
                              "at top level. Only add missing details under web.")
-            : QStringLiteral("Identify this product. Follow the search instructions using photo clues before returning JSON.");
+            : QStringLiteral("Identify this product. Search only if a name is unclear. Return exactly one JSON object with no explanation or markdown.");
         provider->extractImages(systemPrompt, jpeg, instruction);
         return;
     }

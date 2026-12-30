@@ -9,6 +9,7 @@
 
 #include <QtTest>
 #include "core/baglabel.h"
+#include "network/roastdate.h"
 #include <QImage>
 #include <QColorSpace>
 #include "core/appsettings.h"
@@ -1455,6 +1456,12 @@ private slots:
         source.invoke("retry", "scan", args());
         QTRY_COMPARE(provider->photos.size(), 2);
         QCOMPARE(provider->calls, 1);
+        QVERIFY(provider->systemPrompt.contains("vertical date stamps"));
+        QVERIFY(provider->systemPrompt.contains("TOSTATO IL"));
+        QVERIFY(provider->systemPrompt.contains("DD/MM/YY"));
+        QVERIFY(provider->systemPrompt.contains(RoastDate::localePrefersMonthFirst()
+                                                ? "month before day" : "day before month"));
+        QVERIFY(provider->photoInstruction.contains("exactly one JSON object"));
         QVERIFY(QImage::fromData(provider->photos.first()).pixelColor(0,0).red() > 240);
         QVERIFY(QImage::fromData(provider->photos.last()).pixelColor(0,0).blue() > 240);
         const QString reply = R"({"coffee":"Kona","roaster":"Paradise","web":{"farm":"Example"}})";

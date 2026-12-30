@@ -75,7 +75,15 @@ After selecting any result, the dialog SHALL show a Bag Details form pre-filled 
 - **THEN** the Bean Base search bar SHALL be present (prefilled with the known roaster/coffee text when any) so the bag can be linked before saving — no save-then-"Find in Bean Base" round-trip
 
 ### Requirement: Roast date is always user-entered, never inferred, and optional
-The system SHALL start a new bag with a blank optional roast date. Only an explicit roast date read from this bag's label MAY be suggested for user review. It SHALL never infer a date from history, best-before dates, ambiguous dates or product pages.
+New bags SHALL start with a blank optional roast date. Only a roast date printed on this bag MAY be suggested for review. Never infer it from history, best-before dates, lot codes or web pages. The scanner SHALL check vertical stamps and use the printed format first, then roasting location and label language. If both day and month orders are valid and the bag gives no format clues, it SHALL use the device's regional order.
+
+#### Scenario: Vertical date on imported coffee
+- **WHEN** a bag roasted in Florence shows a vertical "Tostato il 07/12/26" and the device uses month-first dates
+- **THEN** the scanner is instructed to prefer 7 December 2026
+
+#### Scenario: No format clues
+- **WHEN** the only clue is "Roasted on 07/12/26" and the device uses month-first dates
+- **THEN** the scanner is instructed to prefer July 12, 2026
 
 #### Scenario: Printed date
 - **WHEN** the label explicitly states an unambiguous roast date
