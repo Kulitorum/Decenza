@@ -1450,9 +1450,13 @@ bool ProfileManager::loadShotProfile(const QString& title, const QString& json) 
     if (!json.isEmpty()) {
         Profile saved = Profile::loadFromJsonString(json);
         if (!saved.title().trimmed().isEmpty() && saved.isValid()) {
-            // Frame-only equivalence omits limits and targets. A different plan
-            // owns neither the installed file nor its calibration.
-            if (!available || library.toJsonObject() != saved.toJsonObject())
+            // History captures the active plan after default flow limits are applied.
+            // Compare the same form without changing either input to activation.
+            const auto activePlan = [](Profile profile) {
+                profile.applyDefaultPressureFlowLimit();
+                return profile.toJsonObject();
+            };
+            if (!available || activePlan(library) != activePlan(saved))
                 return activateProfile(std::move(saved), {}, false);
         }
     }

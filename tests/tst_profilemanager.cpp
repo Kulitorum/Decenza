@@ -3863,6 +3863,12 @@ private slots:
                      qPrintable("uncapped pressure step: " + step.name));
         }
         QVERIFY2(pressureFrames >= 2, "default.json should carry several pressure frames");
+
+        // History stores the capped plan. It still belongs to the same calibration.
+        f.profileManager.refreshProfiles();
+        QCOMPARE(f.profileManager.findProfileByTitle(p.title()), QStringLiteral("default"));
+        QVERIFY(f.profileManager.loadShotProfile(p.title(), p.toJsonString()));
+        QCOMPARE(f.profileManager.baseProfileName(), QStringLiteral("default"));
     }
 
     // === renameProfile (in-place title rename) ===
