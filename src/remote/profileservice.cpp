@@ -201,6 +201,7 @@ QVariantMap ProfileService::profileCatalogInfoForTitle(const QString& title) con
         result.insert(QStringLiteral("filename"), row.value(QStringLiteral("name")));
         result.insert(QStringLiteral("title"), row.value(QStringLiteral("title")));
         result.insert(QStringLiteral("beverageType"), row.value(QStringLiteral("beverageType")));
+        result.insert(QStringLiteral("beverageGroup"), BeverageType::group(row.value(QStringLiteral("beverageType")).toString()));
         result.insert(QStringLiteral("hasKnowledgeBase"), row.value(QStringLiteral("hasKnowledgeBase")));
         result.insert(QStringLiteral("kbDerivedFrom"), row.value(QStringLiteral("kbDerivedFrom")));
         result.insert(QStringLiteral("espressoTemperatureC"), row.value(QStringLiteral("espressoTemperature")));

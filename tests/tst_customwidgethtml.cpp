@@ -587,7 +587,7 @@ void TestCustomWidgetHtml::homePresetActionsRunShippingSelectionAndStartPolicy()
             return "request-" + (++nextId);
         }
         var ProfileService = {
-            currentProfileSummary: {filename: "current.json"},
+            currentProfileSummary: {filename: "current.json", selectionToken: "live-plan"},
             loadProfile: function(filename) { return record("loadProfile", [filename]); }
         };
         var MachineControlService = {
@@ -649,9 +649,15 @@ void TestCustomWidgetHtml::homePresetActionsRunShippingSelectionAndStartPolicy()
     run(QStringLiteral("calls = []; MachineControlService.selectedRecipeId = -1; tapProfile('current.json')"));
     expectCalls(QJsonArray{QJsonObject{
         {QStringLiteral("name"), QStringLiteral("startEspresso")},
-        {QStringLiteral("args"), QJsonArray{QStringLiteral("context-A"), QStringLiteral("current.json")}}
+        {QStringLiteral("args"), QJsonArray{QStringLiteral("context-A"), QStringLiteral("live-plan")}}
     }});
 
+    run(QStringLiteral("calls = []; ProfileService.currentProfileSummary = {filename:'', selectionToken:'replay'}; startEspresso()"));
+    expectCalls(QJsonArray{QJsonObject{
+        {QStringLiteral("name"), QStringLiteral("startEspresso")},
+        {QStringLiteral("args"), QJsonArray{QStringLiteral("context-A"), QStringLiteral("replay")}}
+    }});
+    run(QStringLiteral("ProfileService.currentProfileSummary.filename = 'current.json'"));
     run(QStringLiteral("calls = []; tapSteamPitcher(1)"));
     expectCalls(QJsonArray{QJsonObject{
         {QStringLiteral("name"), QStringLiteral("selectSteamPitcher")},
@@ -2229,6 +2235,7 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
             currentProfile: {}, activeRecipe: {}, selectedProfileTitle: "", selectedRecipeName: "",
             preferences: {dyeBeanWeight: 18.0}, _openedDraft: {},
             hostWritePending: false, _profileLoadRequests: {}, _lastDialogLoadedProfileFilename: "",
+            originalProfileFilename: "londinium", previewProfile: {},
             showRecipeError: function(message) { this.error = message; },
             clearRecipeError: function() { this.error = ""; }
         };
@@ -2337,6 +2344,14 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
 
             // The bag on screen is no longer the active one.
             pick(adoptPackage, live(7, {activeBagId: 8}));
+
+            // Cancel must have nothing to roll back for an in-memory plan.
+            originalProfileFilename = "";
+            recipeActive = false;
+            ProfileService.profileCatalogInfoForTitle = title => ({filename: "other", title: title});
+            loadProfileByTitle("Other");
+            if (previewProfile.filename !== "other" || loads.length !== 1)
+                throw new Error("Historical preview changed the live profile");
         }
         JSON.stringify({sent: sent, log: log});
     )JS").arg(methods));

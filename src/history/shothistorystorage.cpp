@@ -2408,9 +2408,15 @@ qint64 ShotHistoryStorage::priorShotIdStatic(QSqlDatabase& db, PriorShot which,
     }
     for (const bool recipeOnly : { true, false }) {
         const auto inScope = [recipeOnly](const Row& r) { return r.sameRecipe || !recipeOnly; };
-        const auto analyze = [&](qint64 id) { return analyzeStoredShotStatic(db, id); };
+        bool failed = false;
+        const auto analyze = [&](qint64 id) {
+            const auto analysis = analyzeStoredShotStatic(db, id);
+            failed = !analysis;
+            return analysis;
+        };
         if (const Row* best = ShotMerit::bestOf(rows, inScope, analyze))
             return best->id;
+        if (failed) return 0;
     }
     return 0;
 }
@@ -2441,13 +2447,14 @@ void ShotHistoryStorage::requestPriorShotCurves(qint64 token, PriorShot which, c
     });
 }
 
-void ShotHistoryStorage::loadShotSamplesStatic(QSqlDatabase& db, qint64 shotId, ShotRecord* record)
+bool ShotHistoryStorage::loadShotSamplesStatic(QSqlDatabase& db, qint64 shotId, ShotRecord* record)
 {
     QSqlQuery q(db);
     q.prepare(QStringLiteral("SELECT data_blob FROM shot_samples WHERE shot_id = ?"));
     q.bindValue(0, shotId);
-    if (q.exec() && q.next())
-        decompressSampleData(q.value(0).toByteArray(), record);  // no corrected blob: nothing written
+    if (!q.exec()) return false;
+    if (q.next()) decompressSampleData(q.value(0).toByteArray(), record);
+    return !q.lastError().isValid();
 }
 
 QVariantMap ShotHistoryStorage::shotOutcomeStatic(QSqlDatabase& db, qint64 shotId)
@@ -2755,12 +2762,12 @@ ShotHistoryStorage::loadPortalCalibrationPointsStatic(QSqlDatabase& db, qint64 b
 
 namespace {
 
-void readShotPhases(QSqlDatabase& db, qint64 shotId, QList<HistoryPhaseMarker>& out)
+bool readShotPhases(QSqlDatabase& db, qint64 shotId, QList<HistoryPhaseMarker>& out)
 {
     QSqlQuery query(db);
     if (!query.prepare("SELECT time_offset, label, frame_number, is_flow_mode, transition_reason "
                        "FROM shot_phases WHERE shot_id = ? ORDER BY time_offset"))
-        return;
+        return false;
     query.bindValue(0, shotId);
     if (query.exec()) {
         while (query.next()) {
@@ -2773,6 +2780,7 @@ void readShotPhases(QSqlDatabase& db, qint64 shotId, QList<HistoryPhaseMarker>& 
             out.append(marker);
         }
     }
+    return !query.lastError().isValid();
 }
 
 // For shots predating migration 9, profile_kb_id was not stored in the DB.
@@ -2831,8 +2839,8 @@ ShotHistoryStorage::analyzeStoredShotStatic(QSqlDatabase& db, qint64 shotId)
         record.summary.beverageType = q.value(4).toString();
         record.profileKbId = q.value(5).toString();
     }
-    loadShotSamplesStatic(db, shotId, &record);
-    readShotPhases(db, shotId, record.phases);
+    if (!loadShotSamplesStatic(db, shotId, &record) || !readShotPhases(db, shotId, record.phases))
+        return std::nullopt;
     fillLegacyProfileKbId(record);
     const auto inputs = decenza::storage::detail::prepareAnalysisInputs(record.profileKbId,
                                                                          record.profileJson);

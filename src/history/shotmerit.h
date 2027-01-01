@@ -22,6 +22,7 @@ struct ShotMerit {
     qint64 ts = 0;
     int enjoyment = 0;      // 0 = unrated
     QString rejection;      // "tooLight" or "badged"; empty = neither
+    double targetG = 0;
     bool dialedIn = false;  // rated 75+, within 10% of its target weight, or has a TDS reading
     decenza::CriticismRank criticism;  // set by rank()
 
@@ -58,6 +59,7 @@ struct ShotMerit {
         // fallback for imports (#1236).
         const double yieldOverride = q.value(5).toDouble();
         const double target = yieldOverride > 0.0 ? yieldOverride : q.value(6).toString().toDouble();
+        m.targetG = target;
         m.dialedIn = m.isToReproduce()
             || (target > 0.0 && std::abs(finalWeight - target) <= 0.10 * target)
             || q.value(4).toDouble() > 0.0;
@@ -100,7 +102,9 @@ struct ShotMerit {
         for (Row& row : rows) {
             if (!accept(row) || row.isRatedBad())
                 continue;
-            row.rank(analyze(row.id));
+            const auto analysis = analyze(row.id);
+            if (!analysis) return nullptr;
+            row.rank(analysis);
             if (row.criticism == decenza::CriticismRank{})
                 return &row;
         }

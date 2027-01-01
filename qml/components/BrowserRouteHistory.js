@@ -83,7 +83,7 @@ function _copyFilter(source, depth) {
     if (!source || typeof source !== "object" || Array.isArray(source))
         return ({})
     var output = ({})
-    var stringFields = ["profileName", "beanBrand", "beanType", "grinderBrand", "grinderModel",
+    var stringFields = ["favoriteGroup", "profileName", "beanBrand", "beanType", "grinderBrand", "grinderModel",
                         "grinderBurrs", "grinderSetting", "roastLevel", "searchText", "recipeName",
                         "bagTerm", "sortField", "sortDirection", "bagLabel", "equipmentLabel"]
     for (var i = 0; i < stringFields.length; ++i) {
@@ -94,7 +94,7 @@ function _copyFilter(source, depth) {
         if (typeof source[key] === "string")
             output[key] = _stringArg(source[key], maximum)
     }
-    var numberFields = ["equipmentId", "minEnjoyment", "maxEnjoyment", "minDose", "maxDose",
+    var numberFields = ["doseBucket", "equipmentId", "minEnjoyment", "maxEnjoyment", "minDose", "maxDose",
                         "minYield", "maxYield", "targetWeight", "minDuration", "maxDuration",
                         "minTds", "maxTds", "minEy", "maxEy", "dateFrom", "dateTo",
                         "recipeId", "bagId"]

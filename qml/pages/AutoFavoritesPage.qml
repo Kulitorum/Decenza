@@ -32,11 +32,15 @@ T.Page {
         onFailed: message => actionError.show(message)
     }
 
-    Component.onCompleted: loadFavorites()
+    property string _requestKey: ""
     StackView.onActivated: loadFavorites()
 
     function loadFavorites() {
-        if (!HistoryService.ready) return
+        if (!HistoryService.ready || !visible) return
+        const key = JSON.stringify([preferences.autoFavoritesGroupBy, preferences.autoFavoritesMaxItems,
+                                    preferences.autoFavoritesHideUnrated, HistoryService.historyRevision])
+        if (_requestKey === key && _favoritesRequest) return
+        _requestKey = key
         _favoritesRequest = HistoryService.requestAutoFavorites(
             preferences.autoFavoritesGroupBy || "bean_profile",
             preferences.autoFavoritesMaxItems || 10)
@@ -44,7 +48,7 @@ T.Page {
 
     Connections {
         target: HistoryService
-        function onStateChanged() { if (HistoryService.ready) autoFavoritesPage.loadFavorites() }
+        function onStateChanged() { autoFavoritesPage._requestKey = ""; autoFavoritesPage.loadFavorites() }
         function onPreferencesChanged() { autoFavoritesPage.loadFavorites() }
         function onHistoryDataChanged() { if (autoFavoritesPage.visible) autoFavoritesPage.loadFavorites() }
         function onOperationCompleted(requestId, operation, success, result, reason) {
@@ -90,14 +94,7 @@ T.Page {
     readonly property var groupByIncludes: autoFavoritesPage.includesFor(autoFavoritesPage.preferences.autoFavoritesGroupBy)
 
 
-    // targetWeight is the selected shot's yield_override; legacy shots without one read 0.
-    // Approximates what applyLoadedShotMetadata applies on Load, which falls back to
-    // finalWeight only when the profile's targetWeight is also 0 (sub-gram, legacy rows only).
-    function favoriteYield(targetWeight, finalWeight) {
-        return targetWeight > 0 ? targetWeight : (finalWeight || 0)
-    }
-
-    function buildGroupByText(beanBrand, beanType, profileName, equipmentName, grinderBrand, grinderModel, grinderSetting, doseWeight, targetWeight, finalWeight, shotCount, avgEnjoyment) {
+    function buildGroupByText(beanBrand, beanType, profileName, equipmentName, grinderBrand, grinderModel, grinderSetting, doseWeight, displayYield, shotCount, avgEnjoyment) {
         var includes = autoFavoritesPage.groupByIncludes
         var parts = []
 
@@ -120,7 +117,7 @@ T.Page {
             if (pkg) parts.push(pkg)
         }
 
-        parts.push((doseWeight || 0).toFixed(1) + "g to " + favoriteYield(targetWeight, finalWeight).toFixed(1) + "g")
+        parts.push((doseWeight || 0).toFixed(1) + "g to " + displayYield.toFixed(1) + "g")
         parts.push(shotCount + " " + TranslationManager.translate("autofavorites.shots", "shots"))
         if (avgEnjoyment > 0)
             parts.push(avgEnjoyment + "% enjoyment")
@@ -227,7 +224,7 @@ T.Page {
                     favoriteDelegate.model.beanBrand, favoriteDelegate.model.beanType, favoriteDelegate.model.profileName,
                     favoriteDelegate.model.equipmentName,
                     favoriteDelegate.model.grinderBrand, favoriteDelegate.model.grinderModel, favoriteDelegate.model.grinderSetting,
-                    favoriteDelegate.model.doseWeightG, favoriteDelegate.model.targetWeightG, favoriteDelegate.model.finalWeightG,
+                    favoriteDelegate.model.doseWeightG, favoriteDelegate.model.displayYieldG,
                     favoriteDelegate.model.shotCount, favoriteDelegate.model.avgEnjoyment)
 
                 AccessibleMouseArea {
@@ -299,7 +296,7 @@ T.Page {
 
                             Text {
                                 text: (favoriteDelegate.model.doseWeightG || 0).toFixed(1) + "g \u2192 " +
-                                      autoFavoritesPage.favoriteYield(favoriteDelegate.model.targetWeightG, favoriteDelegate.model.finalWeightG).toFixed(1) + "g"
+                                      favoriteDelegate.model.displayYieldG.toFixed(1) + "g"
                                 font: Theme.labelFont
                                 color: Theme.textSecondaryColor
                                 Accessible.ignored: true
@@ -392,7 +389,7 @@ T.Page {
                             accessibleItem: showButton
                             onAccessibleClicked: {
                                 var includes = autoFavoritesPage.groupByIncludes
-                                var filter = {}
+                                var filter = {favoriteGroup: autoFavoritesPage.preferences.autoFavoritesGroupBy}
 
                                 if (includes.bean) {
                                     if (favoriteDelegate.model.beanBrand) filter.beanBrand = favoriteDelegate.model.beanBrand
@@ -410,19 +407,9 @@ T.Page {
                                 }
                                 if (includes.grindSetting && favoriteDelegate.model.grinderSetting)
                                     filter.grinderSetting = favoriteDelegate.model.grinderSetting
-                                // Weight mode groups on a 0.5 g dose bucket and an exact target
-                                // yield; mirror both so "Show" scopes to the card's shots.
-                                if (autoFavoritesPage.preferences.autoFavoritesGroupBy === "bean_profile_grinder_weight") {
-                                    let bucket = favoriteDelegate.model.doseBucket || 0
-                                    if (bucket > 0) {
-                                        filter.minDose = bucket - 0.25
-                                        filter.maxDose = bucket + 0.25
-                                    }
-                                    // The saved target (yield_override), not minYield/maxYield:
-                                    // those filter the actual pour weight.
-                                    let t = favoriteDelegate.model.targetWeightG || 0
-                                    if (t > 0)
-                                        filter.targetWeight = t
+                                if (filter.favoriteGroup === "bean_profile_grinder_weight") {
+                                    filter.doseBucket = favoriteDelegate.model.doseBucket
+                                    filter.targetWeight = favoriteDelegate.model.targetWeightG
                                 }
 
                                 var props = {}

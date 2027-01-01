@@ -621,7 +621,10 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
         ProfileManager* profiles = m_controller.profileManager();
         QString expectedRevision;
         if (!currentContext()
-            || fields.size() != 7
+            || fields.size() != 7 + fields.contains(QStringLiteral("profileTitle"))
+            || (fields.contains(QStringLiteral("profileTitle"))
+                && (fields.value(QStringLiteral("profileTitle")).metaType().id() != QMetaType::QString
+                    || m_controller.selectedRecipeId() > 0))
             || !fields.contains(QStringLiteral("expectedRevision"))
             || !validBrewRevision(fields.value(QStringLiteral("expectedRevision")),
                                   &expectedRevision)
@@ -673,8 +676,8 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
         // The dialog view revision also covers MainController-owned recipe
         // baselines. ProfileManager keeps its own canonical CAS revision for
         // the values it owns; both checks happen synchronously on this thread.
-        const BrewSettingsApplyResult applied = profiles->applyBrewSettings(current.revision,
-                                                                              values);
+        const BrewSettingsApplyResult applied = profiles->applyBrewSettings(
+            current.revision, values, fields.value(QStringLiteral("profileTitle")).toString());
         const QVariantMap snapshot = brewSettingsSnapshotMap(profiles->brewSettingsSnapshot(),
                                                               m_controller);
         const bool success = applied.status == BrewSettingsApplyStatus::Applied;
@@ -939,14 +942,13 @@ void NativeMachineControlServiceSource::execute(QString requestId, QString opera
     }
 
     if (operation == QLatin1String("start-espresso")) {
-        if (!onlyField(fields, QStringLiteral("profileFilename"))
-            || fields.value(QStringLiteral("profileFilename")).metaType().id() != QMetaType::QString) {
+        if (!onlyField(fields, QStringLiteral("selectionToken"))
+            || fields.value(QStringLiteral("selectionToken")).metaType().id() != QMetaType::QString) {
             finish(requestId, operation, false, QStringLiteral("Invalid espresso-start request."));
             return;
         }
-        const QString expectedFilename = fields.value(QStringLiteral("profileFilename")).toString();
-        if (expectedFilename.isEmpty()
-            || m_settings.app()->currentProfile() != expectedFilename
+        const QString token = fields.value(QStringLiteral("selectionToken")).toString();
+        if (!m_controller.profileManager()->matchesSelection(token)
             || m_controller.selectedRecipeId() > 0) {
             finish(requestId, operation, false,
                    QStringLiteral("The selected profile changed. Select it again before starting."));

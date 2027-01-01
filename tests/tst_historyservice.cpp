@@ -631,6 +631,8 @@ private slots:
         rows[2].enjoyment = 50;
         QCOMPARE(best(), &rows[2]);
         QCOMPARE(analyzed, 2);
+        QVERIFY(!ShotMerit::bestOf(rows, [](const ShotMerit&) { return true; },
+            [](qint64) -> std::optional<ShotAnalysis::DetectorResults> { return std::nullopt; }));
         rows[3].enjoyment = rows[4].enjoyment = 75;
         QCOMPARE(best(), &rows[3]);
         QCOMPARE(analyzed, 2);
@@ -732,6 +734,69 @@ private slots:
         const auto profile = cards("profile");
         QCOMPARE(profile.size(), 1);
         QCOMPARE(profile.first().toMap()["shotId"], updated["shotId"]);
+    }
+
+    void favoriteShowUsesExactWeightBucketAndEmptyKeys()
+    {
+        ShotHistoryStorage storage;
+        const QString path = m_tempDir.filePath("favorite-buckets.db");
+        QVERIFY(storage.initialize(path));
+        QTRY_VERIFY_WITH_TIMEOUT(storage.isReady(), 15000);
+        ShotSaveData shot;
+        shot.profileName = "Imported";
+        shot.profileJson = R"({"target_weight":"36"})";
+        shot.duration = 24;
+        shot.finalWeight = 34;
+        shot.compressedSamples = minimalShotSamples();
+        shot.sampleCount = 1;
+        auto save = [&] {
+            shot.uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            ++shot.timestamp;
+            return ShotHistoryStorage::saveShotStatic(path, shot);
+        };
+        shot.doseWeight = 18;
+        const auto first = save();
+        QVERIFY(first > 0);
+        shot.doseWeight = 18.25;
+        QVERIFY(save() > 0);
+        shot.doseWeight = 18;
+        shot.targetWeight = 36;
+        QVERIFY(save() > 0);
+        shot.targetWeight = 0;
+        shot.grinderSetting = "10";
+        QVERIFY(save() > 0);
+        shot.grinderSetting.clear();
+        shot.beanBrand = "Other";
+        QVERIFY(save() > 0);
+        const QString mode = "bean_profile_grinder_weight";
+        QSignalSpy ready(&storage, &ShotHistoryStorage::autoFavoritesRequestReady);
+        storage.requestAutoFavorites(mode, 10, "weights");
+        QVERIFY(ready.wait(15000));
+        const auto cards = ready.first().at(1).toList();
+        QCOMPARE(cards.size(), 5);
+        const auto card = cards.last().toMap();
+        QCOMPARE(card["shotId"].toLongLong(), first);
+        QCOMPARE(card["displayYieldG"].toDouble(), 36.0);
+        QCOMPARE(card["targetWeightG"].toDouble(), 0.0);
+        NativeHistoryServiceSource source(&storage, nullptr, {});
+        QSignalSpy page(&source, &HistoryStateSimpleSource::pageReady);
+        source.requestPage(QUuid::createUuid().toString(QUuid::WithoutBraces),
+            {{"favoriteGroup", mode}, {"profileName", "Imported"}, {"equipmentId", 0},
+             {"doseBucket", 18.0}, {"targetWeight", 0.0}}, 0, 50);
+        QTRY_COMPARE_WITH_TIMEOUT(page.size(), 1, 15000);
+        QCOMPARE(page.first().at(4).toString(), QString());
+        QCOMPARE(page.first().at(3).toInt(), 1);
+
+        // The candidates are still readable, but the detector query now fails.
+        ShotRowFixtures::withRawDb(path, "favorite_analysis_error", [](QSqlDatabase& db) {
+            QSqlQuery q(db);
+            QVERIFY(q.exec("ALTER TABLE shot_phases RENAME TO unavailable_phases"));
+        });
+        ready.clear();
+        storage.requestAutoFavorites(mode, 10, "missing-phases");
+        QVERIFY(ready.wait(15000));
+        QVERIFY(ready.first().at(1).toList().isEmpty());
+        QCOMPARE(ready.first().at(2).toString(), QStringLiteral("queryFailed"));
     }
 
     void favoriteDetailsExcludeUnlabeledShots()

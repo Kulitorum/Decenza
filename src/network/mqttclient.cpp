@@ -1011,7 +1011,7 @@ void MqttClient::setCurrentProfileFilename(const QString& filename)
     if (m_currentProfileFilename != filename) {
         m_currentProfileFilename = filename;
 
-        if (m_sessionUp && m_selectedTopics.contains("profile_filename") && !filename.isEmpty()) {
+        if (m_sessionUp && m_selectedTopics.contains("profile_filename")) {
             publishStateValue("profile_filename", filename);
             DIAG_DEBUG(NETWORK, "MqttClient") << "Published profile filename change:" << filename;
         }
@@ -1364,9 +1364,8 @@ void MqttClient::publishState()
         m_lastPublishedProfile = m_currentProfile;
     }
 
-    if (!m_currentProfileFilename.isEmpty()) {
-        publishStateValue("profile_filename", m_currentProfileFilename);
-    }
+    // Empty clears a retained filename while a historical copy is active.
+    publishStateValue("profile_filename", m_currentProfileFilename);
 
     // Steam mode reports what the MACHINE is doing: Ready/Steaming are On whatever we
     // last commanded. Below that it asks SteamHeaterPolicy, the only home of the rule.

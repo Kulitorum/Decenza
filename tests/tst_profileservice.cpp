@@ -298,6 +298,8 @@ private slots:
         QTRY_COMPARE(service->currentProfileSummary().value(QStringLiteral("filename")).toString(), filename);
         QCOMPARE(service->currentProfileSummary().value(QStringLiteral("espressoTemperatureC")).toDouble(), storedTemp);
         QCOMPARE(service->currentProfileSummary().value(QStringLiteral("targetWeightG")).toDouble(), storedYield);
+        const auto token = service->currentProfileSummary().value("selectionToken").toString();
+        QVERIFY(fixture.profileManager.matchesSelection(token));
         const QVariantMap catalog = service->profileCatalogInfoForTitle(title);
         QCOMPARE(catalog.value(QStringLiteral("espressoTemperatureC")).toDouble(), storedTemp);
         QCOMPARE(catalog.value(QStringLiteral("targetWeightG")).toDouble(), storedYield);
@@ -315,6 +317,8 @@ private slots:
         QCOMPARE(source.currentProfileSummary().value(QStringLiteral("targetWeightG")).toDouble(), editedYield);
         QTRY_COMPARE(service->currentProfileSummary().value(QStringLiteral("espressoTemperatureC")).toDouble(), editedTemp);
         QTRY_COMPARE(service->currentProfileSummary().value(QStringLiteral("targetWeightG")).toDouble(), editedYield);
+        QVERIFY(!fixture.profileManager.matchesSelection(token));
+        QVERIFY(fixture.profileManager.matchesSelection(service->currentProfileSummary().value("selectionToken").toString()));
         QCOMPARE(service->profileCatalogInfoForTitle(title), catalog);
         QVERIFY(stored.open(QIODevice::ReadOnly));
         QCOMPARE(stored.readAll(), savedBytes);

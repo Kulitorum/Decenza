@@ -586,7 +586,6 @@ private:
     void applyLoadedShotMetadata(qint64 shotId, const ShotRecord& shotRecord, qint64 matchedBagId,
                                  qint64 equipmentId, bool sameGrinder, const QString& requestId);
     void finishShotMetadataLoad(qint64 shotId, bool success, const QString& requestId);
-    void queueDoseWrite(double grams);
     void applyWaterRefillLevel();
     void applyRefillKitOverride();
     void applyHeaterTweaks();

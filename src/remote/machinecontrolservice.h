@@ -50,7 +50,7 @@ public:
     Q_INVOKABLE QString selectFlushPreset(int index, const QVariantMap& expectedPreset);
     Q_INVOKABLE QString startRecipe(const QString& expectedContextId, qint64 recipeId);
     Q_INVOKABLE QString startEspresso(const QString& expectedContextId,
-                                      const QString& profileFilename);
+                                      const QString& selectionToken);
     Q_INVOKABLE QString startSteam(const QString& expectedContextId, int pitcherIndex,
                                    const QVariantMap& expectedPreset);
     Q_INVOKABLE QString startHotWater(const QString& expectedContextId, int waterVesselIndex,

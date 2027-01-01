@@ -268,6 +268,8 @@ struct GrinderContext {
 };
 
 struct ShotFilter {
+    QString favoriteGroup;
+    double doseBucket = -1;
     QString profileName;
     QString beanBrand;
     QString beanType;
