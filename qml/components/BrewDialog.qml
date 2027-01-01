@@ -363,16 +363,13 @@ DecenzaDialog {
         // A historical copy has no filename to reload on Cancel. Stage its
         // replacement locally until the host accepts the revision on OK.
         if (!originalProfileFilename && !recipeActive) {
-            if (title === currentProfile.title) {
-                previewProfile = ({})
-                showValues(brewSnapshot)
-                return
-            }
+            // The installed plan can differ from its historical namesake.
             const next = ProfileService.profileCatalogInfoForTitle(title)
             if (!next.filename) return
+            const groupBefore = previewing ? previewProfile.beverageGroup : currentProfile.beverageGroup
             previewProfile = next
             temperatureValue = profileTemperature
-            if (anchorMode !== "ratio" || next.beverageGroup !== currentProfile.beverageGroup)
+            if (anchorMode !== "ratio" || next.beverageGroup !== groupBefore)
                 showYield({yieldMode: "none"})
             return
         }

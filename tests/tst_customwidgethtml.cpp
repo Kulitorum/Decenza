@@ -2350,9 +2350,21 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
             // Cancel must have nothing to roll back for an in-memory plan.
             originalProfileFilename = "";
             recipeActive = false;
-            ProfileService.profileCatalogInfoForTitle = title => ({filename: "other", title: title});
+            currentProfile = {title: "Other", beverageGroup: "espresso"};
+            ProfileService.profileCatalogInfoForTitle = title => ({
+                filename: title.toLowerCase(), title: title,
+                beverageGroup: title === "Tea" ? "tea" : "espresso"
+            });
+            loadProfileByTitle("Tea");
+            showYield({yieldMode: "ratio", yieldValue: 10});
+            loadProfileByTitle("Espresso");
+            if (anchorMode !== "none" || ratio === 10)
+                throw new Error("Tea ratio carried into espresso");
+            showYield({yieldMode: "ratio", yieldValue: 3});
             selectedProfileTitle = "Other";
             loadProfileByTitle("Other");
+            if (anchorMode !== "ratio" || ratio !== 3)
+                throw new Error("Lost ratio within espresso group");
             if (previewProfile.filename !== "other" || loads.length !== 1)
                 throw new Error("Historical preview changed the live profile");
             const checkPreview = () => {
@@ -2376,7 +2388,7 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
             saveApply();
             if (_applyRequestId !== "apply-preview") throw new Error("OK did not submit");
             seedFromSnapshot(live(11, {}));
-            if (previewing || selectedProfileTitle === "Other") throw new Error("Reload kept preview");
+            if (previewing || selectedProfileTitle !== currentProfile.title) throw new Error("Reload kept preview");
         }
         JSON.stringify({sent: sent, log: log});
     )JS").arg(methods));
