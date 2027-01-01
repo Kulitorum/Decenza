@@ -668,6 +668,7 @@ DecenzaDialog {
 
     ProfileInfoDialog {
         id: profileInfoDialog
+        previewProfile: root.previewing ? root.previewProfile : null
         brewTemperatureC: root.temperatureValue
         brewWeightG: root.targetValue
     }
@@ -867,7 +868,7 @@ DecenzaDialog {
                 Layout.preferredHeight: buttonSize
                 enabled: root.canWriteBrew
                 opacity: enabled ? 1 : 0.5
-                profileName: root.currentProfile.title || ""
+                profileName: profileInfoDialog.profile.title || ""
                 onClicked: profileInfoDialog.open()
             }
         }
@@ -928,7 +929,7 @@ DecenzaDialog {
                 Layout.preferredHeight: buttonSize
                 enabled: root.canWriteBrew
                 opacity: enabled ? 1 : 0.5
-                profileName: root.currentProfile.title || ""
+                profileName: profileInfoDialog.profile.title || ""
                 onClicked: profileInfoDialog.open()
             }
         }

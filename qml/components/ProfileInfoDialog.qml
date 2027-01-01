@@ -3,13 +3,15 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Decenza
 
-// Profile Info for the profile in use, with the values this shot is set to. A dialog, so Brew
+// Profile Info for the selected profile, with the values this shot is set to. A dialog, so Brew
 // Settings stays open behind it with its unsaved changes.
 DecenzaDialog {
     id: root
 
     property alias brewTemperatureC: info.brewTemperatureC
     property alias brewWeightG: info.brewWeightG
+    property var previewProfile: null
+    readonly property var profile: previewProfile || ProfileService.currentProfileSummary
 
     title: TranslationManager.translate("profileinfo.title", "Profile Info")
     header: null
@@ -41,9 +43,9 @@ DecenzaDialog {
             id: info
             Layout.fillWidth: true
             Layout.fillHeight: true
-            useCurrentProfile: true
-            profileFilename: ProfileService.currentProfileSummary.filename || ""
-            profileName: ProfileService.currentProfileSummary.title || ""
+            useCurrentProfile: !root.previewProfile
+            profileFilename: root.profile.filename || ""
+            profileName: root.profile.title || ""
         }
 
         RowLayout {
