@@ -251,15 +251,15 @@ DecenzaDialog {
     // Replaces the draft with the live setup.
     // Writes ONLY local root.* values, never Settings, so re-seeding can't stamp
     // dose/grind on a just-activated recipe.
-    function seedFromSnapshot(snapshot) {
+    function seedFromSnapshot(snapshot, keepPreview) {
         if (!snapshot || !snapshot.revision)
             return
-        previewProfile = ({})
+        if (!keepPreview) previewProfile = ({})
         brewSnapshot = snapshot
         brewDialogSnapshot = snapshot.brewDialog || ({})
         brewRevision = snapshot.revision
         clearRecipeError()
-        selectedProfileTitle = currentProfile.title || ""
+        selectedProfileTitle = previewing ? previewProfile.title : (currentProfile.title || "")
         selectedRecipeName = recipeActive ? (activeRecipe.name || "") : ""
         staleBrewSettings = false
         _observedBeanWeight = Number(preferences.dyeBeanWeight || 0)
@@ -301,13 +301,14 @@ DecenzaDialog {
             if (isTyped(field) && !replaced.includes(field))
                 typed[field] = draft[field]
         }
-        if (isTyped("temperatureC") && !replaced.includes("temperatureC"))
+        // A staged profile owns its defaults even if they match the opening values.
+        if ((previewing || isTyped("temperatureC")) && !replaced.includes("temperatureC"))
             Object.assign(typed, {hasTemperatureOverride: true, temperatureC: draft.temperatureC})
-        if ((isTyped("yieldMode") || isTyped("yieldValue")) && !replaced.includes("yieldValue"))
+        if ((previewing || isTyped("yieldMode") || isTyped("yieldValue")) && !replaced.includes("yieldValue"))
             Object.assign(typed, {yieldMode: draft.yieldMode, yieldValue: draft.yieldValue})
 
         const previous = brewSnapshot
-        seedFromSnapshot(snapshot)
+        seedFromSnapshot(snapshot, true)
         showValues(Object.assign({}, snapshot, typed))
         // Update would now save to another recipe or bag than the one on screen.
         const store = yieldPersistTarget === "recipe" ? "activeRecipeId" : "activeBagId"

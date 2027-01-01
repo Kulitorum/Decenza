@@ -2178,6 +2178,7 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
                                 QStringLiteral("function showYield("),
                                 QStringLiteral("function loadProfileByTitle("),
                                 QStringLiteral("function draftSnapshot("),
+                                QStringLiteral("function saveApply("),
                                 QStringLiteral("function reseedKeepingTyped("),
                                 QStringLiteral("function adoptBag("),
                                 QStringLiteral("function adoptProfile("),
@@ -2236,6 +2237,7 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
             preferences: {dyeBeanWeight: 18.0}, _openedDraft: {},
             hostWritePending: false, _profileLoadRequests: {}, _lastDialogLoadedProfileFilename: "",
             originalProfileFilename: "londinium", previewProfile: {},
+            get previewing() { return !!this.previewProfile.filename; },
             showRecipeError: function(message) { this.error = message; },
             clearRecipeError: function() { this.error = ""; }
         };
@@ -2349,9 +2351,32 @@ void TestCustomWidgetHtml::brewDialogAdoptsItsOwnSaveAndKeepsTheDraft()
             originalProfileFilename = "";
             recipeActive = false;
             ProfileService.profileCatalogInfoForTitle = title => ({filename: "other", title: title});
+            selectedProfileTitle = "Other";
             loadProfileByTitle("Other");
             if (previewProfile.filename !== "other" || loads.length !== 1)
                 throw new Error("Historical preview changed the live profile");
+            const checkPreview = () => {
+                if (previewProfile.filename !== "other" || selectedProfileTitle !== "Other")
+                    throw new Error("Partial refresh lost the staged profile");
+            };
+            adoptPackage(live(8, {activeBagId: 8, grindSetting: "11"}));
+            checkPreview();
+            adoptBag(live(9, {activeBagId: 9, doseG: 20, beanReplacements: "3"}));
+            checkPreview();
+            root._saveRequestId = "yield";
+            onCompleted("yield", "", true, "", {snapshot: live(10, {activeBagId: 9, doseG: 20})});
+            checkPreview();
+            var Keyboard = {commit: function() {}};
+            MachineControlService.ready = true;
+            MachineControlService.applyBrewSettings = function(revision, draft) {
+                if (revision !== "live-10" || draft.profileTitle !== "Other" || draft.doseG !== 20)
+                    throw new Error("Wrong setup on OK");
+                return "apply-preview";
+            };
+            saveApply();
+            if (_applyRequestId !== "apply-preview") throw new Error("OK did not submit");
+            seedFromSnapshot(live(11, {}));
+            if (previewing || selectedProfileTitle === "Other") throw new Error("Reload kept preview");
         }
         JSON.stringify({sent: sent, log: log});
     )JS").arg(methods));
