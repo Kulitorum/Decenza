@@ -90,7 +90,7 @@ T.Page {
     readonly property var groupByIncludes: autoFavoritesPage.includesFor(autoFavoritesPage.preferences.autoFavoritesGroupBy)
 
 
-    // targetWeight is the latest shot's yield_override; legacy shots without one read 0.
+    // targetWeight is the selected shot's yield_override; legacy shots without one read 0.
     // Approximates what applyLoadedShotMetadata applies on Load, which falls back to
     // finalWeight only when the profile's targetWeight is also 0 (sub-gram, legacy rows only).
     function favoriteYield(targetWeight, finalWeight) {
@@ -207,8 +207,7 @@ T.Page {
                 property string _beanText: BagName.shotFullName(favoriteDelegate.model)
                 property bool _hasBean: !!(favoriteDelegate.model.beanBrand || favoriteDelegate.model.beanType)
                 property bool _hasProfile: !!(favoriteDelegate.model.profileName && favoriteDelegate.model.profileName.length > 0)
-                // Recipe of the group's LATEST shot (history-recipe-identity), not of
-                // every shot in the group.
+                // A group label requires one matching recipe across the group.
                 property bool _hasRecipe: (favoriteDelegate.model.recipeId || 0) > 0
                     && !!favoriteDelegate.model.recipeName
                 property bool _recipeArchived: _hasRecipe && (favoriteDelegate.model.recipeArchived === true)
@@ -347,7 +346,7 @@ T.Page {
                                 ". " + favoriteDelegate._groupByText
                             accessibleItem: infoButton
                             onAccessibleClicked: {
-                                // doseBucket, not the latest shot's raw doseWeightG, so the Info
+                                // Use the group dose bucket so the Info
                                 // page's averages cover the shots the card aggregates.
                                 AppShell.autoFavoriteInfoRequested({
                                     shotId: favoriteDelegate.model.shotId,
@@ -437,15 +436,18 @@ T.Page {
                     Rectangle {
                         id: loadButton
                         enabled: HistoryService.ready && !autoFavoritesPage._waitingForShotLoad
-                        Layout.preferredWidth: Theme.scaled(70)
+                        Layout.preferredWidth: Math.max(Theme.scaled(104), loadLabel.implicitWidth + Theme.spacingMedium * 2)
                         Layout.preferredHeight: Theme.scaled(40)
                         radius: Theme.scaled(20)
                         color: Theme.primaryColor
                         Accessible.ignored: true
 
                         Text {
+                            id: loadLabel
                             anchors.centerIn: parent
-                            text: TranslationManager.translate("autofavorites.load", "Load")
+                            text: favoriteDelegate.model.isBest
+                                ? TranslationManager.translate("autofavorites.loadBest", "Load best")
+                                : TranslationManager.translate("autofavorites.loadLatest", "Load latest")
                             font.pixelSize: Theme.scaled(14)
                             font.bold: true
                             color: Theme.primaryContentColor
@@ -454,12 +456,10 @@ T.Page {
 
                         AccessibleMouseArea {
                             anchors.fill: parent
-                            accessibleName: TranslationManager.translate("autofavorites.load", "Load") +
-                                ". " + favoriteDelegate._groupByText
+                            accessibleName: loadLabel.text + ". " + favoriteDelegate._groupByText
                             accessibleItem: loadButton
                             onAccessibleClicked: {
                                 if (!HistoryService.ready || autoFavoritesPage._waitingForShotLoad) return
-                                // The host loads the latest saved raw dose from this shot.
                                 autoFavoritesPage._loadRequest = HistoryService.loadShotWithMetadata(favoriteDelegate.model.shotId)
                             }
                         }
@@ -471,7 +471,7 @@ T.Page {
                         id: favRecipeButton
                         // Name-aware: a dangling recipe_id (row gone after a transfer or
                         // partial restore) still offers to create one.
-                        visible: !favoriteDelegate._hasRecipe
+                        visible: !favoriteDelegate._hasRecipe && !favoriteDelegate.model.shotHasRecipe
                         Layout.preferredWidth: Theme.scaled(70)
                         Layout.preferredHeight: Theme.scaled(40)
                         radius: Theme.scaled(20)

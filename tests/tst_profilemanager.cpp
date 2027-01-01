@@ -1763,6 +1763,28 @@ private slots:
         f.profileManager.releaseShotLatch();
     }
 
+    // MainController isn't linked into this target. Guard the integration order
+    // separately from the profile activation and machine-frame tests below.
+    void shotLoadResolvesProfileBeforeApplyingOverrides() {
+        QFile file(QStringLiteral(DECENZA_SOURCE_DIR "/src/controllers/maincontroller.cpp"));
+        QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
+        const auto src = QString::fromUtf8(file.readAll());
+        const auto start = src.indexOf("void MainController::applyLoadedShotMetadata(");
+        const auto end = src.indexOf("\n}\n", start);
+        QVERIFY(start >= 0 && end > start);
+        const auto body = src.mid(start, end - start);
+        const auto load = body.indexOf("loadShotProfile(profileTitle, shotRecord.profileJson)");
+        QVERIFY(load > 0);
+        QVERIFY(body.indexOf("m_settings->") > load);
+        QVERIFY(!body.contains("enjoyment"));
+        for (const auto* action : {"setActiveBagKeepFields(", "sameGrinder || shotRecord.equipmentId <= 0",
+                                   "queueDoseWrite(shotRecord.summary.doseWeight)",
+                                   "armBrewTemperature(shotRecord.temperatureOverride)",
+                                   "setBrewRatioAnchor(shotRecord.yieldAnchorValue)",
+                                   "currentProfile().targetWeight()", "setBrewYieldOverride(shotRecord.targetWeight)"})
+            QVERIFY2(body.indexOf(QLatin1String(action)) > load, action);
+    }
+
     // MainController cannot be linked here, so hold its shot-time code to the snapshot by
     // source: one live read is enough to save a shot under a profile it never ran.
     void shotRecordingReadsOnlyTheShotsProfile() {
@@ -2222,7 +2244,59 @@ private slots:
         QCOMPARE(f.profileManager.getGroupTemperature(), afterFillEditC);
     }
 
-    // A shot or recipe carries a copy of its profile for when it is not installed.
+    void historyUsesTheSavedPlanWhileRecipesFollowTheLibrary() {
+        clearTestProfileStore();
+        McpTestFixture f;
+        auto& manager = f.profileManager;
+        const QString title = QStringLiteral("Replay");
+        loadDFlowProfile(f, title, 40.0, 88.0);
+        const QString saved = manager.currentProfile().toJsonString();
+        loadDFlowProfile(f, title, 36.0, 94.0);
+        const QString current = manager.currentProfile().toJsonString();
+        QVERIFY(manager.loadProfileByTitleOrJson(title, current));
+        const QString filename = manager.findProfileByTitle(title);
+        QVERIFY(!filename.isEmpty());
+        settleUploads(f);
+
+        QVERIFY(manager.loadShotProfile(title, saved));
+        QCOMPARE(manager.profileTargetWeight(), 40.0);
+        QCOMPARE(manager.profileTargetTemperature(), 88.0);
+        QVERIFY(manager.baseProfileName().isEmpty());
+        const auto frames = f.writesTo(DE1::Characteristic::FRAME_WRITE);
+        QVERIFY(!frames.isEmpty());
+        QCOMPARE(quint8(frames.first().at(3)), quint8(176));
+        QCOMPARE(f.settings.app()->currentProfile(), filename);
+        QVERIFY(manager.loadProfile(filename));
+        QCOMPARE(manager.profileTargetTemperature(), 94.0);
+        QVERIFY(manager.loadShotProfile(title, current));
+        QCOMPARE(manager.profileTargetWeight(), 36.0);
+        QVERIFY(manager.loadProfileByTitleOrJson(title, saved));
+        QCOMPARE(manager.profileTargetWeight(), 36.0);
+
+        QVERIFY(manager.loadShotProfile(title, {}));
+        {
+            ScopedWarningFilter malformed("JSON parse error");
+            QVERIFY(manager.loadShotProfile(title, QStringLiteral("broken")));
+        }
+        const QString unsupported = QStringLiteral(
+            R"({"title":"Replay","steps":[{"name":"test","unsupported_new_feature":7}]})");
+        QVERIFY(manager.loadShotProfile(title, unsupported));
+        QVERIFY(manager.loadShotProfile(title, QStringLiteral(R"({"title":"Replay"})")));
+        QCOMPARE(manager.profileTargetWeight(), 36.0);
+        QVERIFY(manager.renameProfile(filename, "Renamed Replay"));
+        QVERIFY(manager.loadShotProfile(title, saved));
+        QCOMPARE(manager.profileTargetWeight(), 40.0);
+        QCOMPARE(manager.findProfileByTitle("Renamed Replay"), filename);
+        QVERIFY(manager.findProfileByTitle(title).isEmpty());
+        QSignalSpy changed(&manager, &ProfileManager::currentProfileChanged);
+        QVERIFY(!manager.loadShotProfile(title, {}));
+        QVERIFY(!manager.loadShotProfile(title, QStringLiteral(R"({"title":"Replay"})")));
+        QCOMPARE(changed.count(), 0);
+        QCOMPARE(manager.profileTargetWeight(), 40.0);
+        clearTestProfileStore();
+    }
+
+    // A recipe carries a copy of its profile for when it is not installed.
     void aStoredProfileCopyIsInstalledAndCurrent() {
         clearTestProfileStore();
         McpTestFixture f;

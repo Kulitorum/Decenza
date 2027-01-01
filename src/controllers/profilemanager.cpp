@@ -1307,6 +1307,10 @@ bool ProfileManager::kbProfileSuitsRoast(const QString& profileTitle, const QStr
 // === Profile loading ===
 
 bool ProfileManager::loadProfile(const QString& profileName) {
+    return loadInstalledProfile(profileName, true);
+}
+
+bool ProfileManager::loadInstalledProfile(const QString& profileName, bool allowDefault) {
     QString path;
     bool found = false;
 
@@ -1371,6 +1375,8 @@ bool ProfileManager::loadProfile(const QString& profileName) {
     if (!found) {
         DIAG_WARN(PROFILES, "ProfileManager") << "loadProfile: Profile not found:" << profileName
                    << "(resolved:" << resolvedName << ")";
+        if (!allowDefault)
+            return false;
         emit profileLoadFailed(resolvedName);
         loadDefaultProfile();
         resolvedName = QStringLiteral("default");  // Track real default, not stale name
@@ -1464,22 +1470,35 @@ bool ProfileManager::loadProfileFromJson(const QString& jsonContent) {
         return false;
     }
 
+    const Profile candidate = Profile::loadFromJsonString(jsonContent);
+    return activateJsonProfile(candidate, candidate.title());
+}
+
+bool ProfileManager::loadShotProfile(const QString& title, const QString& json) {
+    if (!json.isEmpty()) {
+        const Profile saved = Profile::loadFromJsonString(json);
+        if (!saved.title().trimmed().isEmpty() && saved.isValid()) {
+            // A historical plan owns no library filename, even if the title matches.
+            return activateJsonProfile(saved, QString());
+        }
+    }
+    const QString installed = findProfileByTitle(title);
+    return !installed.isEmpty() && loadInstalledProfile(installed, false);
+}
+
+bool ProfileManager::activateJsonProfile(Profile candidate, const QString& baseName) {
+    if (candidate.title().isEmpty() || candidate.steps().isEmpty()) {
+        DIAG_WARN(PROFILES, "ProfileManager") << "loadProfileFromJson: Failed to parse profile JSON";
+        return false;
+    }
     // Fresh profile load = fresh retry budget (see loadProfile()).
     m_profileUploadRetryTimer.stop();
     m_profileUploadRetryAttempts = 0;
     m_lastUploadFailureReason.clear();
     updateProfileUploadRetrying();
 
-    setCurrentProfile(Profile::loadFromJsonString(jsonContent),
-                      QStringLiteral("loadProfileFromJson"));
-
-    if (m_currentProfile.title().isEmpty() || m_currentProfile.steps().isEmpty()) {
-        DIAG_WARN(PROFILES, "ProfileManager") << "loadProfileFromJson: Failed to parse profile JSON";
-        return false;
-    }
-
-    // Use title as base name since this profile isn't from a file
-    const QString outgoingName = std::exchange(m_baseProfileName, m_currentProfile.title());
+    setCurrentProfile(std::move(candidate), QStringLiteral("loadProfileFromJson"));
+    const QString outgoingName = std::exchange(m_baseProfileName, baseName);
     m_profileModified = false;
 
     if (m_settings) {

@@ -41,7 +41,7 @@ struct ShotMerit {
         return QStringLiteral(
             "s.id, s.timestamp, COALESCE(s.enjoyment, 0), s.final_weight, "
             "COALESCE(s.drink_tds, 0), COALESCE(s.yield_override, 0), "
-            "json_extract(s.profile_json, '$.target_weight'), "
+            "CASE WHEN json_valid(s.profile_json) THEN json_extract(s.profile_json, '$.target_weight') END, "
             "COALESCE(s.grind_issue_detected, 0) + COALESCE(s.channeling_detected, 0) "
             "+ COALESCE(s.pour_truncated_detected, 0) + COALESCE(s.skip_first_frame_detected, 0)");
     }
@@ -88,5 +88,22 @@ struct ShotMerit {
             }
         }
         return best;
+    }
+
+    // Eligible rows arrive newest first. Once a clean shot wins, no older
+    // shot can improve on it, even in a large unrated group.
+    template <typename Row, typename Accept, typename Analyze>
+    static const Row* bestOf(QList<Row>& rows, const Accept& accept, const Analyze& analyze)
+    {
+        if (const Row* best = pick(rows, Pick::Rated, accept))
+            return best;
+        for (Row& row : rows) {
+            if (!accept(row) || row.isRatedBad())
+                continue;
+            row.rank(analyze(row.id));
+            if (row.criticism == decenza::CriticismRank{})
+                return &row;
+        }
+        return pick(rows, Pick::Latest, accept);
     }
 };

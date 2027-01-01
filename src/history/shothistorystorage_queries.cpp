@@ -2,6 +2,7 @@
 
 #include "core/diagnosticlogging.h"
 #include "shothistorystorage.h"
+#include "shotmerit.h"
 #include "bagjoin.h"
 #include "equipmentjoin.h"
 #include "equipmentstorage.h"
@@ -1929,34 +1930,20 @@ void ShotHistoryStorage::requestAutoFavorites(const QString& groupBy, int maxIte
                           "AND COALESCE(s.yield_override, 0) = g.gb_yield_override";
     }
 
-    // dose_weight is always the raw latest shot's dose so dialing-in users see
-    // (and load) their most recent setting, even while the 0.5 g bucket keeps
-    // 18.1 / 18.2 shots collapsed into one card in weight mode.
-    //
-    // yield_override is the latest shot's saved target yield (for the chip's
-    // "dose → yield" display). Weight mode substitutes the group's exact bucket
-    // value, which is the same number by grouping. When the latest shot has no
-    // saved override (legacy rows), QML's favoriteYield() helper falls back to
-    // finalWeight.
-    //
-    // dose_bucket exposes the group's rounded dose separately so Info / Show
-    // can filter by the bucket range even though the card displays raw dose.
-    const QString yieldCol = weightAware ? "g.gb_yield_override AS yield_override" : "s.yield_override";
+    // Limit groups by recency before fetching candidates. MAX(id) uniquely
+    // identifies a group within this result even when timestamps tie.
     const QString bucketCol = weightAware ? "g.gb_dose_bucket AS dose_bucket" : "0 AS dose_bucket";
-
-    QString sql = QString(
-        // Recipe identity, same shape as the history list: the card shows the
-        // recipe that made the group's latest shot, and the id also gates the
-        // promote-to-recipe button.
-        "SELECT s.id, r.id AS recipe_id, r.name AS recipe_name, r.drink_type AS recipe_drink_type, "
+    const QString sql = QString(
+        "SELECT %5, g.group_id, g.max_ts, r.id AS recipe_id, r.name AS recipe_name, "
+        "r.drink_type AS recipe_drink_type, "
+        "EXISTS (SELECT 1 FROM recipes linked WHERE linked.id = s.recipe_id) AS shot_has_recipe, "
         "r.archived AS recipe_archived, "
         "s.profile_name, %7, "
         "COALESCE(s.equipment_id, 0) AS equipment_bucket, "
         "ep.name AS equipment_name, "
         "eg.brand AS grinder_brand, eg.model AS grinder_model, "
         "json_extract(eg.attrs, '$.burrs') AS grinder_burrs, s.grinder_setting, "
-        "s.dose_weight, s.final_weight, %5, %6, "
-        "s.timestamp, g.shot_count, g.avg_enjoyment "
+        "s.dose_weight, s.yield_override, %6, g.shot_count, g.avg_enjoyment "
         "FROM shots s %8 "
         "LEFT JOIN equipment_items eg ON eg.package_id = s.equipment_id AND eg.kind = 'grinder' "
         "LEFT JOIN equipment_packages ep ON ep.id = s.equipment_id "
@@ -1969,7 +1956,7 @@ void ShotHistoryStorage::requestAutoFavorites(const QString& groupBy, int maxIte
         // 1,100-shot database, exactly ONE group would qualify. A matching-profile
         // recipe may describe only some of the group's shots, which is coherent.
         "INNER JOIN ("
-        "  SELECT %1, MAX(timestamp) as max_ts, "
+        "  SELECT %1, MAX(timestamp) as max_ts, MAX(shots.id) AS group_id, "
         "  COUNT(*) as shot_count, "
         // The card may claim a recipe only when the group used exactly ONE.
         // COUNT(DISTINCT) ignores NULLs, deliberately: a card may mix recipe and
@@ -1982,8 +1969,8 @@ void ShotHistoryStorage::requestAutoFavorites(const QString& groupBy, int maxIte
         "  FROM shots %9 "
         "  WHERE (%10 IS NOT NULL AND %10 != '') "
         "     OR (profile_name IS NOT NULL AND profile_name != '') "
-        "  GROUP BY %2"
-        ") g ON s.timestamp = g.max_ts AND %3 "
+        "  GROUP BY %2 ORDER BY max_ts DESC, group_id DESC LIMIT %4"
+        ") g ON %3 "
         // AFTER the subquery that defines `g` — SQLite resolves joins left to
         // right, so referencing g.gb_recipe_id before `g` exists is a hard error
         // that empties the whole page ("no shots yet").
@@ -1993,11 +1980,12 @@ void ShotHistoryStorage::requestAutoFavorites(const QString& groupBy, int maxIte
         // recipe that outlived a profile switch instead of deactivating). Until
         // that is fixed, this stops the card contradicting the line below it.
         "  AND COALESCE(r.profile_title, '') = COALESCE(s.profile_name, '') "
-        "ORDER BY s.timestamp DESC "
-        "LIMIT %4"
-    ).arg(selectColumns, groupColumns, joinConditions, QString::number(maxItems), yieldCol, bucketCol,
+        "WHERE (%11 IS NOT NULL AND %11 != '') OR (s.profile_name IS NOT NULL AND s.profile_name != '') "
+        "ORDER BY g.max_ts DESC, g.group_id DESC, s.timestamp DESC, s.id DESC"
+    ).arg(selectColumns, groupColumns, joinConditions, QString::number(maxItems), ShotMerit::columns(), bucketCol,
           BagJoin::selectList({BagJoin::Field::Roaster, BagJoin::Field::Coffee}), BagJoin::joins(),
-          BagJoin::joins(QStringLiteral("shots")), BagJoin::col(BagJoin::Field::Roaster, QStringLiteral("shots")));
+          BagJoin::joins(QStringLiteral("shots")), BagJoin::col(BagJoin::Field::Roaster, QStringLiteral("shots")),
+          BagJoin::col(BagJoin::Field::Roaster));
 
     runDetachedDbThread([this, dbPath, sql, requestId, destroyed]() {
         QVariantList results;
@@ -2005,8 +1993,41 @@ void ShotHistoryStorage::requestAutoFavorites(const QString& groupBy, int maxIte
         if (!withTempDb(dbPath, "shs_raf", [&](QSqlDatabase& db) {
             QSqlQuery query(db);
             if (query.exec(sql)) {
+                // Keep only merit and a cursor position per candidate. Project the
+                // full card once from the same result, after choosing the winner.
+                struct Candidate : ShotMerit { int position; };
+                struct Group {
+                    qint64 id;
+                    int latest;
+                    QList<Candidate> eligible;
+                };
+                QList<Group> groups;
                 while (query.next()) {
+                    if (*destroyed) return;
+                    const qint64 id = query.value("group_id").toLongLong();
+                    if (groups.isEmpty() || groups.last().id != id)
+                        groups.append(Group{id, query.at(), {}});
+                    const ShotMerit merit = ShotMerit::read(query);
+                    if (merit.counts() && !merit.isRatedBad())
+                        groups.last().eligible.append(Candidate{merit, query.at()});
+                }
+                if (query.lastError().isValid()) {
+                    reason = QStringLiteral("queryFailed");
+                    return;
+                }
+                for (Group& group : groups) {
+                    if (*destroyed) return;
+                    const auto* best = ShotMerit::bestOf(group.eligible,
+                        [](const Candidate&) { return true; },
+                        [&](qint64 id) { return analyzeStoredShotStatic(db, id); });
+                    if (!query.seek(best ? best->position : group.latest)) {
+                        reason = QStringLiteral("queryFailed");
+                        results.clear();
+                        return;
+                    }
                     QVariantMap entry;
+                    entry["isBest"] = best != nullptr;
+                    entry["shotHasRecipe"] = query.value("shot_has_recipe").toBool();
                     entry["shotId"] = query.value("id").toLongLong();
                     entry["recipeId"] = query.value("recipe_id").toLongLong();
                     // UNCONDITIONAL, unlike the sparse emit elsewhere: a QML
@@ -2033,7 +2054,7 @@ void ShotHistoryStorage::requestAutoFavorites(const QString& groupBy, int maxIte
                     entry["finalWeightG"] = query.value("final_weight").toDouble();
                     entry["targetWeightG"] = query.value("yield_override").toDouble();
                     entry["doseBucket"] = query.value("dose_bucket").toDouble();
-                    entry["lastUsedTimestamp"] = query.value("timestamp").toLongLong();
+                    entry["lastUsedTimestamp"] = query.value("max_ts").toLongLong();
                     entry["shotCount"] = query.value("shot_count").toInt();
                     entry["avgEnjoyment"] = query.value("avg_enjoyment").toInt();
                     results.append(entry);

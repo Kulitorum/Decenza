@@ -233,7 +233,7 @@ T.Page {
                 visible: autoFavoriteInfoPage.shotId > 0
 
                 Accessible.role: Accessible.Graphic
-                Accessible.name: TranslationManager.translate("autofavoriteinfo.graph", "Most recent shot graph")
+                Accessible.name: TranslationManager.translate("autofavoriteinfo.selectedGraph", "Selected shot graph")
                 Accessible.focusable: true
                 Accessible.onPressAction: graphTapArea.clicked(null)
 
@@ -436,7 +436,7 @@ T.Page {
                     }
                 }
 
-                // The group's LATEST grind, the one Load applies; not an average like
+                // Load applies the selected shot's grind. This isn't an average like
                 // its neighbours. Hidden when the group holds one grind: the "Grind
                 // Setting:" row below already states it.
                 ColumnLayout {
@@ -444,11 +444,11 @@ T.Page {
                     visible: autoFavoriteInfoPage.grinderSetting !== ""
                              && !autoFavoriteInfoPage._groupHoldsOneGrind
                     Accessible.role: Accessible.StaticText
-                    Accessible.name: TranslationManager.translate("autofavoriteinfo.lastgrind", "Last Grind") + ": " +
+                    Accessible.name: TranslationManager.translate("autofavoriteinfo.selectedGrind", "Shot Grind") + ": " +
                         autoFavoriteInfoPage.grinderSetting
                     Tr {
-                        key: "autofavoriteinfo.lastgrind"
-                        fallback: "Last Grind"
+                        key: "autofavoriteinfo.selectedGrind"
+                        fallback: "Shot Grind"
                         font: Theme.captionFont
                         color: Theme.textSecondaryColor
                         Accessible.ignored: true

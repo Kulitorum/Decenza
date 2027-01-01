@@ -2408,14 +2408,8 @@ qint64 ShotHistoryStorage::priorShotIdStatic(QSqlDatabase& db, PriorShot which,
     }
     for (const bool recipeOnly : { true, false }) {
         const auto inScope = [recipeOnly](const Row& r) { return r.sameRecipe || !recipeOnly; };
-        if (const Row* best = ShotMerit::pick(rows, ShotMerit::Pick::Rated, inScope))
-            return best->id;
-        // 2-3 ms a shot on an SM-X210 (rankCandidates, dialing_blocks.cpp), on this worker.
-        for (Row& r : rows) {
-            if (inScope(r) && !r.isRatedBad())
-                r.rank(analyzeStoredShotStatic(db, r.id));
-        }
-        if (const Row* best = ShotMerit::pick(rows, ShotMerit::Pick::Latest, inScope))
+        const auto analyze = [&](qint64 id) { return analyzeStoredShotStatic(db, id); };
+        if (const Row* best = ShotMerit::bestOf(rows, inScope, analyze))
             return best->id;
     }
     return 0;

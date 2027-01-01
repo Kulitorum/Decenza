@@ -479,8 +479,9 @@ public slots:
     // which has no handlers, so the switch to default is silent: a known gap.
     bool loadProfile(const QString& profileName);
     Q_INVOKABLE bool loadProfileFromJson(const QString& jsonContent);
-    // The profile a shot or recipe names: the installed one, else its stored copy, which
-    // is installed. False: neither could be loaded, and the current profile stands.
+    // Replay the recorded plan in memory. Older shots can fall back to a library profile.
+    bool loadShotProfile(const QString& title, const QString& json);
+    // Recipes follow the installed version and install their stored copy if missing.
     bool loadProfileByTitleOrJson(const QString& title, const QString& json);
     void refreshProfiles();
     Q_INVOKABLE void uploadCurrentProfile();
@@ -596,6 +597,8 @@ private:
     static QVariantMap dialInDiffFor(const Profile& p);
 
     void loadDefaultProfile();
+    bool loadInstalledProfile(const QString& name, bool allowDefault);
+    bool activateJsonProfile(Profile candidate, const QString& baseName);
 
     // THE one place m_currentProfile is assigned. Every path that makes a profile current
     // goes through here, and `currentProfileAssignedOnlyBySetCurrentProfile`

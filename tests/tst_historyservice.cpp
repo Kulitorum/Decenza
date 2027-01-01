@@ -19,6 +19,7 @@
 #include "core/appsettings.h"
 #include "core/settings_network.h"
 #include "history/shothistorystorage.h"
+#include "history/shotmerit.h"
 #include "history/shothistory_types.h"
 #include "history/shotfileexport.h"
 #include "core/dbutils.h"
@@ -607,6 +608,132 @@ private slots:
         QVERIFY(!done.last().at(2).toBool());
     }
 
+    void favoriteMeritAvoidsUnnecessaryAnalysis()
+    {
+        QList<ShotMerit> rows;
+        for (int i = 1000; i > 0; --i) {
+            ShotMerit shot;
+            shot.id = shot.ts = i;
+            shot.dialedIn = true;
+            rows.append(shot);
+        }
+        int analyzed = 0;
+        auto best = [&] {
+            return ShotMerit::bestOf(rows, [](const ShotMerit&) { return true; }, [&](qint64 id) {
+                ++analyzed;
+                ShotAnalysis::DetectorResults d;
+                if (id == 999) d.flowTrend = QStringLiteral("rising");
+                return std::optional<ShotAnalysis::DetectorResults>(d);
+            });
+        };
+        rows[0].enjoyment = 49;
+        rows[1].enjoyment = 74;
+        rows[2].enjoyment = 50;
+        QCOMPARE(best(), &rows[2]);
+        QCOMPARE(analyzed, 2);
+        rows[3].enjoyment = rows[4].enjoyment = 75;
+        QCOMPARE(best(), &rows[3]);
+        QCOMPARE(analyzed, 2);
+    }
+
+    void autoFavoritesLoadBestOrLatest()
+    {
+        ShotHistoryStorage storage;
+        const QString path = m_tempDir.filePath("history-best.db");
+        QVERIFY(storage.initialize(path));
+        QTRY_VERIFY_WITH_TIMEOUT(storage.isReady(), 15000);
+        ShotSaveData shot;
+        shot.profileName = "Profile";
+        shot.beanBrand = "Roaster";
+        shot.beanType = "Coffee";
+        shot.profileJson = "{}";
+        shot.duration = 24;
+        shot.targetWeight = 36;
+        shot.finalWeight = 36;
+        shot.compressedSamples = minimalShotSamples();
+        shot.sampleCount = 1;
+        const auto save = [&](int time, double dose, int score) {
+            shot.uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            shot.timestamp = time;
+            shot.doseWeight = dose;
+            shot.espressoEnjoyment = score;
+            return ShotHistoryStorage::saveShotStatic(path, shot);
+        };
+        const qint64 winner = save(10, 18.2, 90);
+        QVERIFY(winner > 0);
+        shot.beanBrand = "roaster ";
+        QVERIFY(save(20, 18.1, 80) > 0);
+        QSignalSpy ready(&storage, &ShotHistoryStorage::autoFavoritesRequestReady);
+        const auto cards = [&](const QString& mode) {
+            storage.requestAutoFavorites(mode, 10, "list");
+            if (!ready.wait(15000)) return QVariantList{};
+            return ready.takeFirst().at(1).toList();
+        };
+        for (const auto& mode : {"bean", "profile", "bean_profile", "bean_profile_grinder",
+                                 "bean_profile_grinder_weight"}) {
+            const auto list = cards(mode);
+            QCOMPARE(list.size(), 1);
+            const auto card = list.first().toMap();
+            QCOMPARE(card["shotId"].toLongLong(), winner);
+            QVERIFY(card["isBest"].toBool());
+            QCOMPARE(card["doseWeightG"].toDouble(), 18.2);
+            QCOMPARE(card["lastUsedTimestamp"].toLongLong(), 20);
+            QCOMPARE(card["avgEnjoyment"].toInt(), 85);
+            QCOMPARE(card["shotCount"].toInt(), 2);
+        }
+        shot.profileJson.clear();
+        QVERIFY(save(30, 19, 40) > 0);
+        const qint64 fallback = save(30, 19, 20);
+        QVERIFY(fallback > 0);
+        const auto split = cards("bean_profile_grinder_weight");
+        QCOMPARE(split.size(), 2);
+        QCOMPARE(split.first().toMap()["shotId"].toLongLong(), fallback);
+        QVERIFY(!split.first().toMap()["isBest"].toBool());
+        QCOMPARE(split.last().toMap()["shotId"].toLongLong(), winner);
+
+        shot.grinderSetting = "different";
+        shot.finalWeight = 25;
+        shot.drinkTds = 9.0;
+        const qint64 tds = save(40, 18, 0);
+        QVERIFY(tds > 0);
+        const auto byGrind = cards("bean_profile_grinder");
+        QCOMPARE(byGrind.size(), 2);
+        QCOMPARE(byGrind.first().toMap()["shotId"].toLongLong(), tds);
+        QVERIFY(byGrind.first().toMap()["isBest"].toBool());
+
+        // The same shot can win on taste despite a badge. A newly rated
+        // shot must replace it on refresh, without changing group statistics.
+        ShotRowFixtures::withRawDb(path, "favorite_refresh", [](QSqlDatabase& db) {
+            QSqlQuery q(db);
+            QVERIFY(q.exec("INSERT INTO recipes (id, name, profile_title, drink_type, archived) "
+                           "VALUES (5, 'Morning', 'Profile', 'espresso', 0), "
+                           "(6, 'Evening', 'Profile', 'espresso', 0)"));
+            QVERIFY(q.exec("UPDATE shots SET recipe_id=5, channeling_detected=1 WHERE timestamp=10"));
+            QVERIFY(q.exec("UPDATE shots SET recipe_id=6, profile_json='broken' WHERE timestamp=20"));
+        });
+        const auto mixed = cards("profile");
+        QCOMPARE(mixed.size(), 1);
+        const auto card = mixed.first().toMap();
+        QCOMPARE(card["shotId"].toLongLong(), winner);
+        QCOMPARE(card["recipeId"].toLongLong(), 0);
+        QVERIFY(card["shotHasRecipe"].toBool());
+
+        ShotRowFixtures::withRawDb(path, "favorite_rerate", [](QSqlDatabase& db) {
+            QSqlQuery q(db);
+            QVERIFY(q.exec("UPDATE shots SET enjoyment=95, equipment_id=42 WHERE timestamp=20"));
+        });
+        const auto refreshed = cards("bean_profile");
+        QCOMPARE(refreshed.size(), 2);
+        const auto updated = refreshed.last().toMap();
+        QCOMPARE(updated["equipmentId"].toLongLong(), 42);
+        QCOMPARE(updated["recipeId"].toLongLong(), 6);
+        QCOMPARE(updated["doseWeightG"].toDouble(), 18.1);
+        QVERIFY(updated["isBest"].toBool());
+        const auto profile = cards("profile");
+        QCOMPARE(profile.size(), 1);
+        QCOMPARE(profile.first().toMap()["shotId"], updated["shotId"]);
+    }
+
     void favoriteDetailsExcludeUnlabeledShots()
     {
         ShotHistoryStorage storage;
@@ -925,6 +1052,17 @@ private slots:
         QVERIFY(pageReady.first().at(2).toList().isEmpty());
         QCOMPARE(pageReady.first().at(3).toInt(), 0);
         QCOMPARE(pageReady.first().at(4).toString(), QStringLiteral("Could not open shot database"));
+
+        // A failed group read must never look like a successful latest fallback.
+        QSignalSpy completed(&source, &HistoryStateSimpleSource::operationCompleted);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("withTempDb: DB open failed"));
+        const auto favoritesId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        source.requestAutoFavorites(favoritesId, QStringLiteral("bean_profile"), 10);
+        QTRY_COMPARE_WITH_TIMEOUT(completed.size(), 1, 15000);
+        QCOMPARE(completed.first().at(0).toString(), favoritesId);
+        QVERIFY(!completed.first().at(2).toBool());
+        QVERIFY(completed.first().at(3).toMap()["favorites"].toList().isEmpty());
+        QCOMPARE(completed.first().at(4).toString(), QStringLiteral("databaseUnavailable"));
     }
 
     void nativeLoadShotCallbackCompletesOnlyItsMatchingRequest()
@@ -938,6 +1076,7 @@ private slots:
         ShotSaveData shotData;
         shotData.uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
         shotData.timestamp = QDateTime::currentSecsSinceEpoch();
+        shotData.espressoEnjoyment = 20; // Explicit History selection bypasses favorite ranking.
         shotData.profileName = QStringLiteral("History load callback fixture");
         shotData.profileJson = QStringLiteral("{}");
         shotData.duration = 24.0;
@@ -980,6 +1119,15 @@ private slots:
         source.completeShotLoad(secondId, shotId, true);
         QCOMPARE(completed.size(), 2);
         QCOMPARE(completed.last().at(0).toString(), secondId);
+
+        const QString missing = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        source.loadShotWithMetadata(missing, shotId + 1);
+        source.completeShotLoad(missing, shotId + 1, false);
+        source.completeShotLoad(missing, shotId + 1, true);
+        QCOMPARE(completed.size(), 3);
+        QVERIFY(!completed.last().at(2).toBool());
+        QVERIFY(!completed.last().at(4).toString().isEmpty());
+        QCOMPARE(completed.last().at(0).toString(), missing);
     }
 
     void shotToolListsAsTheHistoryScreenDoes()
