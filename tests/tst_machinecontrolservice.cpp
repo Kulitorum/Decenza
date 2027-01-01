@@ -295,8 +295,9 @@ void tst_MachineControlService::hostErrorIsVisibleAndClearedOnNextRequest()
     QTRY_VERIFY(service->ready());
     QSignalSpy completed(service, &MachineControlService::completed);
 
-    const QString failedId = service->startEspresso(QStringLiteral("ctx"), QStringLiteral("default.tcl"));
+    const QString failedId = service->startEspresso(QStringLiteral("ctx"), QStringLiteral("live-plan"));
     QTRY_COMPARE(source.calls, 1);
+    QCOMPARE(source.fields.value("selectionToken").toString(), QStringLiteral("live-plan"));
     source.complete(failedId, QStringLiteral("start-espresso"), false, QStringLiteral("GHC is active"));
     QTRY_COMPARE(completed.size(), 1);
     QVERIFY(!completed.first().at(2).toBool());

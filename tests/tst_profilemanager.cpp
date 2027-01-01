@@ -28,6 +28,7 @@
 
 #include "mocks/McpTestFixture.h"
 #include "controllers/brewbaselinearmer.h"
+#include "controllers/shotsetup.h"
 #include "core/settings_ai.h"
 #include "core/settings_app.h"
 #include "core/settings_brew.h"
@@ -1763,6 +1764,49 @@ private slots:
         f.profileManager.releaseShotLatch();
     }
 
+    void historicalSetupUsesTheRequestedShotAndItsOverrides() {
+        BaselineFixture a;
+        auto& manager = a.f.profileManager;
+        a.dye->setDyeGrinderSetting("14");
+        ShotRecord shot;
+        shot.summary.id = 8;
+        shot.summary.enjoyment = 20;
+        shot.summary.profileName = "Uninstalled historical profile";
+        shot.summary.doseWeight = 19;
+        shot.grinderSetting = "9";
+        shot.equipmentId = 3;
+        shot.temperatureOverride = 88;
+        shot.yieldMode = "ratio";
+        shot.yieldAnchorValue = 2.2;
+        auto apply = [&](const ShotRecord& row, bool same) {
+            return restoreShotSetup(manager, &a.f.settings, *a.armer, 8, row, 17, 0, same);
+        };
+        const auto before = manager.brewSettingsSnapshot();
+        QVERIFY(!apply(ShotRecord{}, true));
+        QVERIFY(!apply(shot, true));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+        QCOMPARE(manager.brewSettingsSnapshot().revision, before.revision);
+        QCOMPARE(a.dye->activeBagId(), -1);
+        shot.profileJson = manager.currentProfile().toJsonString();
+        QVERIFY(apply(shot, false));
+        QTRY_COMPARE(a.dye->dyeBeanWeight(), 19.0);
+        QCOMPARE(a.dye->activeBagId(), 17);
+        QCOMPARE(a.dye->dyeGrinderSetting(), "14");
+        QCOMPARE(a.brew->temperatureOverride(), 88.0);
+        QCOMPARE(a.brew->brewYieldMode(), QStringLiteral("ratio"));
+        QCOMPARE(a.brew->brewYieldOverride(), 2.2);
+        shot.yieldMode = "absolute";
+        shot.targetWeight = 41;
+        shot.temperatureOverride = 84;
+        QVERIFY(apply(shot, true));
+        QCOMPARE(a.dye->dyeGrinderSetting(), "9");
+        QVERIFY(!a.brew->hasTemperatureOverride());
+        QCOMPARE(a.brew->brewYieldOverride(), 41.0);
+        shot.targetWeight = 36;
+        QVERIFY(apply(shot, true));
+        QVERIFY(!a.brew->hasBrewYieldOverride());
+    }
+
     // MainController cannot be linked here, so hold its shot-time code to the snapshot by
     // source: one live read is enough to save a shot under a profile it never ran.
     void shotRecordingReadsOnlyTheShotsProfile() {
@@ -2222,7 +2266,86 @@ private slots:
         QCOMPARE(f.profileManager.getGroupTemperature(), afterFillEditC);
     }
 
-    // A shot or recipe carries a copy of its profile for when it is not installed.
+    void historyUsesTheSavedPlanWhileRecipesFollowTheLibrary() {
+        clearTestProfileStore();
+        McpTestFixture f;
+        auto& manager = f.profileManager;
+        const QString title = QStringLiteral("Replay");
+        loadDFlowProfile(f, title, 40.0, 88.0);
+        const QString saved = manager.currentProfile().toJsonString();
+        loadDFlowProfile(f, title, 36.0, 94.0);
+        const QString current = manager.currentProfile().toJsonString();
+        QVERIFY(manager.loadProfileByTitleOrJson(title, current));
+        const QString filename = manager.findProfileByTitle(title);
+        QVERIFY(!filename.isEmpty());
+        settleUploads(f);
+
+        const QString installedToken = manager.selectionToken();
+        QVERIFY(manager.loadShotProfile(title, saved));
+        QVERIFY(!manager.matchesSelection(QString()));
+        QVERIFY(!manager.matchesSelection(installedToken));
+        QVERIFY(manager.matchesSelection(manager.selectionToken()));
+        QCOMPARE(manager.previousProfileName(), filename);
+        QCOMPARE(manager.profileTargetWeight(), 40.0);
+        QCOMPARE(manager.profileTargetTemperature(), 88.0);
+        QVERIFY(manager.baseProfileName().isEmpty());
+        const auto frames = f.writesTo(DE1::Characteristic::FRAME_WRITE);
+        QVERIFY(!frames.isEmpty());
+        QCOMPARE(quint8(frames.first().at(3)), quint8(176));
+        QCOMPARE(f.settings.app()->currentProfile(), filename);
+        QVERIFY(manager.loadProfile(filename));
+        QCOMPARE(manager.profileTargetTemperature(), 94.0);
+        f.settings.calibration()->setAutoFlowCalibration(true);
+        QVERIFY(f.settings.calibration()->setProfileFlowCalibration(filename, 1.15));
+        QVERIFY(manager.loadShotProfile(title, current));
+        QCOMPARE(manager.baseProfileName(), filename);
+        manager.latchForShot();
+        QCOMPARE(manager.shotBaseProfileName(), filename);
+        QCOMPARE(manager.takeFlowCalibrationLatch(), 1.15);
+        manager.releaseShotLatch();
+        QCOMPARE(manager.profileTargetWeight(), 36.0);
+        QVERIFY(manager.loadProfileByTitleOrJson(title, saved));
+        QCOMPARE(manager.profileTargetWeight(), 36.0);
+
+        const QStringList unusable = {
+            QString(), QStringLiteral("broken"), QStringLiteral(R"({"title":"Replay"})"),
+            QStringLiteral(R"({"title":"Replay","steps":[{"name":"test","unsupported_new_feature":7}]})")
+        };
+        for (const auto& copy : unusable) {
+            QVERIFY(manager.loadShotProfile(title, saved));
+            QCOMPARE(manager.profileTargetWeight(), 40.0);
+            ScopedWarningFilter malformed("JSON parse error");
+            QVERIFY(manager.loadShotProfile(title, copy));
+            QCOMPARE(manager.baseProfileName(), filename);
+            QCOMPARE(manager.profileTargetWeight(), 36.0);
+            QCOMPARE(manager.profileTargetTemperature(), 94.0);
+        }
+        const auto draft = manager.editorProfileDetail(filename);
+        QString reason;
+        QVERIFY(!manager.commitEditorDraft(filename, draft, draft["_sourceRevision"].toString(),
+                                           {}, true, &reason).isEmpty());
+        QSignalSpy clean(&manager, &ProfileManager::profileModifiedChanged);
+        QVERIFY(manager.loadShotProfile(title, saved));
+        QCOMPARE(clean.size(), 1);
+        QVERIFY(!manager.isProfileModified());
+        QVERIFY(manager.loadProfile(filename));
+        ProfileManager restarted(&f.settings, nullptr, nullptr);
+        QVERIFY(!restarted.isProfileModified());
+        QCOMPARE(restarted.baseProfileName(), filename);
+        QVERIFY(manager.renameProfile(filename, "Renamed Replay"));
+        QVERIFY(manager.loadShotProfile(title, saved));
+        QCOMPARE(manager.profileTargetWeight(), 40.0);
+        QCOMPARE(manager.findProfileByTitle("Renamed Replay"), filename);
+        QVERIFY(manager.findProfileByTitle(title).isEmpty());
+        QSignalSpy changed(&manager, &ProfileManager::currentProfileChanged);
+        QVERIFY(!manager.loadShotProfile(title, {}));
+        QVERIFY(!manager.loadShotProfile(title, QStringLiteral(R"({"title":"Replay"})")));
+        QCOMPARE(changed.count(), 0);
+        QCOMPARE(manager.profileTargetWeight(), 40.0);
+        clearTestProfileStore();
+    }
+
+    // A recipe carries a copy of its profile for when it is not installed.
     void aStoredProfileCopyIsInstalledAndCurrent() {
         clearTestProfileStore();
         McpTestFixture f;
@@ -2626,6 +2749,31 @@ private slots:
         f.settings.dye()->refreshBagCaches({{QStringLiteral("yieldValue"), 42.0},
                                             {QStringLiteral("yieldMode"), YieldSpec::modeAbsolute()}});
         QVERIFY(f.profileManager.brewSettingsSnapshot().revision != activeRecipeDoseRevision);
+    }
+
+    void historicalBrewPreviewOnlyAppliesAtTheExpectedRevision() {
+        clearTestProfileStore();
+        McpTestFixture f;
+        auto& manager = f.profileManager;
+        loadDFlowProfile(f, "Library choice", 36.0, 93.0);
+        QVERIFY(manager.saveProfile("library_choice"));
+        loadDFlowProfile(f, "History only", 45.0, 89.0);
+        QVERIFY(manager.loadShotProfile("History only", manager.currentProfile().toJsonString()));
+        const auto before = manager.brewSettingsSnapshot();
+        BrewSettingsValues values;
+        values.doseG = 18;
+        values.temperatureC = 93;
+        values.yieldMode = YieldSpec::modeNone();
+        QCOMPARE(manager.applyBrewSettings("stale", values, "Library choice").status,
+                 BrewSettingsApplyStatus::Conflict);
+        QCOMPARE(manager.applyBrewSettings(before.revision, values, "Missing").status,
+                 BrewSettingsApplyStatus::Invalid);
+        QCOMPARE(manager.brewSettingsSnapshot().revision, before.revision);
+        QCOMPARE(manager.applyBrewSettings(before.revision, values, "Library choice").status,
+                 BrewSettingsApplyStatus::Applied);
+        QCOMPARE(manager.baseProfileName(), QStringLiteral("library_choice"));
+        QCOMPARE(manager.profileTargetWeight(), 36.0);
+        clearTestProfileStore();
     }
 
     void guardedBrewSettingsApplyCommitsThroughNativePath() {
@@ -3715,6 +3863,12 @@ private slots:
                      qPrintable("uncapped pressure step: " + step.name));
         }
         QVERIFY2(pressureFrames >= 2, "default.json should carry several pressure frames");
+
+        // History stores the capped plan. It still belongs to the same calibration.
+        f.profileManager.refreshProfiles();
+        QCOMPARE(f.profileManager.findProfileByTitle(p.title()), QStringLiteral("default"));
+        QVERIFY(f.profileManager.loadShotProfile(p.title(), p.toJsonString()));
+        QCOMPARE(f.profileManager.baseProfileName(), QStringLiteral("default"));
     }
 
     // === renameProfile (in-place title rename) ===

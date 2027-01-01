@@ -185,6 +185,8 @@ public:
     double maxSettableFlow() const { return Profile::kMaxSettableFlow; }
     static QVariantMap dialInLabels() { return ProfileDialInText::labelMap(); }
     QString currentProfileTitle() const { return m_currentProfile.title(); }
+    QString selectionToken() const;
+    bool matchesSelection(const QString& token) const { return !token.isEmpty() && token == selectionToken(); }
     QString baseProfileName() const { return m_baseProfileName; }
     Q_INVOKABLE QString previousProfileName() const { return m_previousProfileName; }
     bool isProfileModified() const { return m_profileModified; }
@@ -250,7 +252,7 @@ public:
     // Why applyBrewSettings() would refuse these values as Invalid; empty when it would not.
     QString brewSettingsError(const BrewSettingsValues& values) const;
     BrewSettingsApplyResult applyBrewSettings(const QString& expectedRevision,
-                                              const BrewSettingsValues& values);
+                                              const BrewSettingsValues& values, const QString& previewTitle = {});
     // What the next shot brews at: the temperature override, except on a
     // cleaning/descale/calibrate profile, which never uses brew overrides.
     double getGroupTemperature() const;
@@ -479,8 +481,9 @@ public slots:
     // which has no handlers, so the switch to default is silent: a known gap.
     bool loadProfile(const QString& profileName);
     Q_INVOKABLE bool loadProfileFromJson(const QString& jsonContent);
-    // The profile a shot or recipe names: the installed one, else its stored copy, which
-    // is installed. False: neither could be loaded, and the current profile stands.
+    // Replay the recorded plan in memory. Older shots can fall back to a library profile.
+    bool loadShotProfile(const QString& title, const QString& json);
+    // Recipes follow the installed version and install their stored copy if missing.
     bool loadProfileByTitleOrJson(const QString& title, const QString& json);
     void refreshProfiles();
     Q_INVOKABLE void uploadCurrentProfile();
@@ -585,10 +588,7 @@ private:
     // KB resolution — see the definition for why picking one is wrong.
     const ProfileInfo* findProfileByTitleForKb(const QString& profileTitle) const;
 
-    // The non-consuming half of the four-step profile lookup: SAF storage, user
-    // folder, downloaded folder, `:/profiles`. Returns an invalid Profile when
-    // the filename is in none of them. loadProfile() keeps its own walk: it
-    // CONSUMES m_profileJsonCache with take(), which a read-only query must not.
+    // SAF, user, downloaded, then bundled. Does not consume the startup cache.
     Profile loadProfileByFilename(const QString& filename, bool* found = nullptr) const;
     bool persistUserProfile(const QString& filename, const Profile& profile);
     bool filenameTaken(const QString& filename) const;
@@ -596,6 +596,9 @@ private:
     static QVariantMap dialInDiffFor(const Profile& p);
 
     void loadDefaultProfile();
+    bool activateProfile(Profile candidate, const QString& baseName, bool installed, bool recommendDose = true);
+    bool retireDraft();
+    QString profileDigest() const;
 
     // THE one place m_currentProfile is assigned. Every path that makes a profile current
     // goes through here, and `currentProfileAssignedOnlyBySetCurrentProfile`

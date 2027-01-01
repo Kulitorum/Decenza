@@ -36,7 +36,7 @@ Size: S is a small change, M a normal feature, L a large one. Status is **Open**
 | 8 | Backflush reminder and guide | Beanie, NSX, Nova | M | [guide-backflush](../guide-backflush/proposal.md) |
 | 9 | Fill in a bag from a photo of its label | Beanie, WorkFlow | M-L | [scan-coffee-bag](../scan-coffee-bag/proposal.md) |
 | 10 | Set several wake days at once | Passione | S | Open |
-| 11 | "Load best" in Auto-Favorites | Passione | S | Open |
+| 11 | "Load best" in Auto-Favorites | Passione | S | [load-historical-shot-setup](../load-historical-shot-setup/proposal.md) |
 
 Numbers 4 and 5 are both small bag changes and would fit in one pull request.
 
@@ -130,7 +130,7 @@ Each is real but helps fewer people, or helps less often. Status is **Open** unt
 |---|---|---|---|---|
 | A custom button that activates a chosen recipe, or favorite recipes that keep their place | Beanie, Nova (pinned recipes) | S for the button, M for favorites | Custom widgets can load a chosen profile, not a recipe. Recipe pills move, because the last used goes first | Open |
 | Retry button when a refill kit gives up | Streamline | S | The refill dialog's **OK** only closes it; the app never asks the machine to refill. Needs a check on a machine with a kit | Open |
-| Restore the version of a profile that an old shot used | Streamline (keeps earlier versions) | S-M | Saving a profile overwrites it. Every shot stores its own copy, but loading a shot uses the current profile of that name when one exists | Open |
+| Restore the version of a profile that an old shot used | Streamline (keeps earlier versions) | S-M | Saving a profile overwrites it. Every shot stores its own copy, but loading a shot uses the current profile of that name when one exists | [load-historical-shot-setup](../load-historical-shot-setup/proposal.md) |
 | A "?" that labels the controls on screen | Streamline | M | Home relies on long-press and double-tap, which nothing on screen explains | Open |
 | Low-water warning on the sleep screen without turning it on first | Passione | S | The sleep screen's water readout is off by default | Open |
 | Bean age with freezer time taken out | Beanie | S | Worked out already, but given only to the AI | Open |

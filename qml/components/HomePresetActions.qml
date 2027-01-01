@@ -238,7 +238,7 @@ QtObject {
                 MachineControlService.selectedRecipeId))
         } else {
             trackControl(MachineControlService.startEspresso(SteamService.state.controlContextId,
-                ProfileService.currentProfileSummary.filename || ""))
+                ProfileService.currentProfileSummary.selectionToken || ""))
         }
     }
     function startSteam() {

@@ -677,7 +677,7 @@ private:
     static void decompressSampleData(const QByteArray& blob, ShotRecord* record,
                                       QByteArray* outCorrectedBlob = nullptr);
     // Only the curves of `shotId`, without the rest of its row.
-    static void loadShotSamplesStatic(QSqlDatabase& db, qint64 shotId, ShotRecord* record);
+    static bool loadShotSamplesStatic(QSqlDatabase& db, qint64 shotId, ShotRecord* record);
     void updateTotalShots();
     QString buildFilterQuery(const ShotFilter& filter, QVariantList& bindValues);
     ShotFilter parseFilterMap(const QVariantMap& filterMap);

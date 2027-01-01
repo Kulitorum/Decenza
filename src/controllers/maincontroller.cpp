@@ -7,6 +7,7 @@
 #include "history/shotwaterresult.h"
 #include <QScopeGuard>
 #include "shotsettings.h"
+#include "shotsetup.h"
 #include "steamautoflushcontroller.h"
 #include "drinksequencecontroller.h"
 #include "recipewatercontroller.h"
@@ -763,7 +764,7 @@ MainController::MainController(QNetworkAccessManager* networkManager,
 
     const auto pushCurrentProfile = [this] {
         m_mqttClient->setCurrentProfile(m_profileManager->currentProfile().title());
-        m_mqttClient->setCurrentProfileFilename(m_settings->app()->currentProfile());
+        m_mqttClient->setCurrentProfileFilename(m_profileManager->baseProfileName());
     };
     pushCurrentProfile(); // ProfileManager loaded the startup profile before MQTT was created.
     connect(m_profileManager, &ProfileManager::currentProfileChanged, m_mqttClient, pushCurrentProfile);
@@ -1120,136 +1121,28 @@ void MainController::loadShotWithMetadataForRequest(const QString& requestId, qi
 void MainController::applyLoadedShotMetadata(qint64 shotId, const ShotRecord& shotRecord,
                                              qint64 matchedBagId, qint64 equipmentId, bool sameGrinder,
                                              const QString& requestId) {
-    if (shotRecord.summary.id <= 0) {
-        DIAG_WARN(STORAGE, "MainController") << "applyLoadedShotMetadata: Shot not found or DB open failed for id:" << shotId;
+    if (!restoreShotSetup(*m_profileManager, m_settings, *m_brewBaseline, shotId, shotRecord,
+                          matchedBagId, equipmentId, sameGrinder)) {
+        DIAG_WARN(STORAGE, "MainController") << "Could not restore shot" << shotId;
         finishShotMetadataLoad(shotId, false, requestId);
         return;
     }
-
-    const QString profileTitle = shotRecord.summary.profileName;
-    if (!m_profileManager->loadProfileByTitleOrJson(profileTitle, shotRecord.profileJson)) {
-        // Before anything else changes: this shot's dose and yield on another profile
-        // would be neither setup.
-        finishShotMetadataLoad(shotId, false, requestId);
-        return;
-    }
-
-    if (m_settings) {
-        // bean-values "Loading a shot's settings writes no bean value": the
-        // shot's bag becomes active and its current values are the bean; a
-        // bean-less shot clears the bag and the bean. Selected FIRST, keeping
-        // the session fields, so the dial writes below land on the right bag.
-        if (matchedBagId > 0) {
-            m_settings->dye()->setActiveBagKeepFields(static_cast<int>(matchedBagId));
-        } else {
-            m_settings->dye()->setActiveBagId(-1);
-            // Already bag-less: setActiveBagId(-1) returns early, and a typed
-            // bean would survive. No bag is active, so nothing writes through.
-            m_settings->dye()->setDyeBeanBrand(QString());
-            m_settings->dye()->setDyeBeanType(QString());
-            m_settings->dye()->setDyeRoastDate(QString());
-            m_settings->dye()->setDyeRoastLevel(QString());
-            m_settings->dye()->setDyeBeanBaseId(QString());
-            m_settings->dye()->setDyeBeanBaseData(QString());
-        }
-        // The grinder is the active equipment package; the dye grinder
-        // identity setters are only its display cache. Switch BEFORE the dial
-        // writes, which also land on the active package's last dial. The dial
-        // is restored only onto the grinder it was dialed on; a shot with no
-        // package link predates packages and restores onto the current one.
-        if (equipmentId > 0)
-            m_settings->dye()->setActiveEquipmentId(equipmentId);
-        if (sameGrinder || shotRecord.equipmentId <= 0) {
-            m_settings->dye()->setDyeGrinderSetting(shotRecord.grinderSetting);
-            if (shotRecord.rpm > 0)
-                m_settings->dye()->setDyeGrinderRpm(static_cast<int>(shotRecord.rpm));
-        } else {
-            // One multi-arg call: the grind is free text, and chained .arg()
-            // would substitute into a "%n" the user typed.
-            const QString where = equipmentId > 0
-                ? QStringLiteral("now package %1, a different grinder").arg(equipmentId)
-                : QStringLiteral("no longer in inventory, so the equipment was not switched");
-            EQUIP_INFO_STDERR("Load", QStringLiteral("shot %1: grind \"%2\" was dialed on package %3, %4 - dial left unchanged")
-                                  .arg(QString::number(shotId), shotRecord.grinderSetting,
-                                       QString::number(shotRecord.equipmentId), where));
-        }
-        m_settings->dye()->setDyeBarista(shotRecord.barista);
-
-        // A shot replay does not CONSULT the dose ladder (dose-source-precedence)
-        // — it restores what that shot was pulled with. It does MOVE it, as
-        // intended: setDyeBeanWeight writes through to the bag selected above and
-        // stamps the active recipe, so the replayed dose IS what those rows hold.
-        queueDoseWrite(shotRecord.summary.doseWeight);
-        // Don't copy finalWeight/TDS/EY - those are shot results, not inputs
-
-        // A frozen historical value that matches the freshly-loaded profile's own
-        // default is NOT an override (older shots saved the default here), so the
-        // Shot Plan highlight can't latch on from a coincidental snapshot.
-        // The profile load or bag switch may have armed the active recipe's
-        // temperature; clearing that needs an upload too.
-        const bool hadTemperature = m_settings->brew()->hasTemperatureOverride();
-        bool hasOverrides = m_profileManager->armBrewTemperature(shotRecord.temperatureOverride)
-            || hadTemperature;
-
-        // Yield restore is anchor-aware (add-yield-ratio-anchor): a shot that
-        // carried a RATIO restores the ratio against today's dose. Absolute
-        // shots — including every legacy shot, whose backfilled "absolute"
-        // anchor may be a volume-profile fabrication — restore frozen grams,
-        // with the matches-the-profile-default comparison below.
-        if (shotRecord.yieldMode == QLatin1String("ratio")
-            && shotRecord.yieldAnchorValue > 0) {
-            m_settings->brew()->setBrewRatioAnchor(shotRecord.yieldAnchorValue);
-            hasOverrides = true;
-        } else if (shotRecord.targetWeight > 0
-            && qAbs(shotRecord.targetWeight
-                    - m_profileManager->currentProfile().targetWeight()) > 0.1) {
-            m_settings->brew()->setBrewYieldOverride(shotRecord.targetWeight);
-            hasOverrides = true;
-        } else if (shotRecord.summary.finalWeight > 0 && m_profileManager->currentProfile().targetWeight() <= 0) {
-            // Old shots from volume/timer-based profiles were saved with targetWeight=0.
-            // Use the actual yield so the user gets a meaningful weight target.
-            m_settings->brew()->setBrewYieldOverride(shotRecord.summary.finalWeight);
-            hasOverrides = true;
-        } else {
-            // The shot had no yield override: clear what the profile load re-armed
-            // from the recipe or bean, so the replay brews what it was pulled with.
-            m_settings->brew()->setBrewYieldOverride(0);
-        }
-        m_brewBaseline->settle();
-
-        DIAG_DEBUG(STORAGE, "MainController") << "Loaded shot metadata - brand:" << shotRecord.summary.beanBrand
-                 << "type:" << shotRecord.summary.beanType
-                 << "grinder:" << shotRecord.grinderModel << shotRecord.grinderSetting
-                 << "matchedBagId:" << matchedBagId
-                 << "equipmentId:" << shotRecord.equipmentId << "->" << equipmentId
-                 << "brewOverrides - temp:" << (shotRecord.temperatureOverride > 0 ? QString::number(shotRecord.temperatureOverride) : "none")
-                 << "target:" << (shotRecord.targetWeight > 0 ? QString::number(shotRecord.targetWeight)
-                    : (shotRecord.summary.finalWeight > 0 && m_profileManager->currentProfile().targetWeight() <= 0
-                       ? QString::number(shotRecord.summary.finalWeight) + " (from actual)"
-                       : "none"));
-
-        // The profile load uploaded its own values; send what replaced them.
-        if (hasOverrides) {
-            m_profileManager->uploadCurrentProfile();
-        }
-    }
+    DIAG_DEBUG(STORAGE, "MainController") << "Loaded shot metadata - brand:" << shotRecord.summary.beanBrand
+             << "type:" << shotRecord.summary.beanType
+             << "grinder:" << shotRecord.grinderModel << shotRecord.grinderSetting
+             << "matchedBagId:" << matchedBagId
+             << "equipmentId:" << shotRecord.equipmentId << "->" << equipmentId
+             << "brewOverrides - temp:" << (shotRecord.temperatureOverride > 0 ? QString::number(shotRecord.temperatureOverride) : "none")
+             << "target:" << (shotRecord.targetWeight > 0 ? QString::number(shotRecord.targetWeight)
+                : (shotRecord.summary.finalWeight > 0 && m_profileManager->currentProfile().targetWeight() <= 0
+                   ? QString::number(shotRecord.summary.finalWeight) + " (from actual)"
+                   : "none"));
 
     // Queue the success signal so it fires after the queued setDyeBeanWeight above
     // (Qt drains queued events FIFO per-thread); otherwise the brew dialog
     // AutoFavoritesPage opens would briefly show the profile default dose.
     QMetaObject::invokeMethod(this, [this, shotId, requestId]() {
         finishShotMetadataLoad(shotId, true, requestId);
-    }, Qt::QueuedConnection);
-}
-
-// Queued so it lands after loadProfile's own deferred setDyeBeanWeight(recommendedDose).
-void MainController::queueDoseWrite(double grams)
-{
-    if (grams <= 0)
-        return;
-    QPointer<Settings> settings(m_settings);
-    QMetaObject::invokeMethod(this, [settings, grams]() {
-        if (settings) settings->dye()->setDyeBeanWeight(grams);
     }, Qt::QueuedConnection);
 }
 

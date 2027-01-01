@@ -175,6 +175,7 @@ void NativeProfileServiceSource::publish(bool revisionChanged, bool rebuildCatal
         {QStringLiteral("title"), m_profiles.currentProfileTitle()},
         {QStringLiteral("editorType"), m_profiles.currentEditorType()},
         {QStringLiteral("filename"), m_profiles.baseProfileName()},
+        {QStringLiteral("selectionToken"), m_profiles.selectionToken()},
         {QStringLiteral("beverageType"), m_profiles.currentProfileBeverageType()},
         {QStringLiteral("beverageGroup"), m_profiles.currentProfileBeverageGroup()},
         {QStringLiteral("hasRecommendedDose"), m_profiles.profileHasRecommendedDose()},

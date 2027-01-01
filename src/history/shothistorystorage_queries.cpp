@@ -2,6 +2,7 @@
 
 #include "core/diagnosticlogging.h"
 #include "shothistorystorage.h"
+#include "shotmerit.h"
 #include "bagjoin.h"
 #include "equipmentjoin.h"
 #include "equipmentstorage.h"
@@ -137,6 +138,8 @@ QStringList ShotHistoryStorage::queryDistinctList(const QString& sql, const QVar
 ShotFilter ShotHistoryStorage::parseFilterMap(const QVariantMap& filterMap)
 {
     ShotFilter filter;
+    filter.favoriteGroup = filterMap.value("favoriteGroup").toString();
+    filter.doseBucket = filterMap.value("doseBucket", -1).toDouble();
     filter.profileName = filterMap.value("profileName").toString();
     filter.beanBrand = filterMap.value("beanBrand").toString();
     filter.beanType = filterMap.value("beanType").toString();
@@ -186,6 +189,39 @@ ShotFilter ShotHistoryStorage::parseFilterMap(const QVariantMap& filterMap)
     return filter;
 }
 
+static void appendFavoriteGroup(QStringList& conditions, QVariantList& bindValues,
+                                const QString& groupBy, const QString& beanBrand,
+                                const QString& beanType, const QString& profileName,
+                                qint64 equipmentId, const QString& grinderSetting,
+                                double doseBucket, double targetWeight)
+{
+    const QString shotsTable = QStringLiteral("shots");
+    conditions << QStringLiteral("(COALESCE(%1, '') != '' OR COALESCE(shots.profile_name, '') != '')")
+            .arg(BagJoin::col(BagJoin::Field::Roaster, shotsTable));
+
+    auto addCondition = [&](const QString& column, const QString& value) {
+        conditions << QString("COALESCE(shots.%1, '') = COALESCE(?, '')").arg(column);
+        bindValues << value;
+    };
+    auto addBean = [&]() {
+        conditions << BagJoin::identityMatchSql(QStringLiteral("?"), QStringLiteral("?"), shotsTable);
+        bindValues << beanBrand << beanType;
+    };
+
+    if (groupBy != "profile") addBean();
+    if (groupBy != "bean") addCondition("profile_name", profileName);
+    if (groupBy == "bean" || groupBy == "profile") return;
+
+    conditions << AdviceScope(equipmentId).sql(shotsTable);
+    if (groupBy == "bean_profile_grinder" || groupBy == "bean_profile_grinder_weight")
+        addCondition("grinder_setting", grinderSetting);
+    if (groupBy == "bean_profile_grinder_weight") {
+        conditions << "ROUND(COALESCE(shots.dose_weight, 0) * 2) / 2.0 = ?"
+                   << "COALESCE(shots.yield_override, 0) = ?";
+        bindValues << doseBucket << targetWeight;
+    }
+}
+
 // EVERY column here is qualified `shots.`, and new ones must be too. The data
 // query this feeds reads `FROM shots LEFT JOIN recipes r` (history-recipe-
 // identity), and the two tables collide on TEN names; SQLite rejects an
@@ -197,16 +233,21 @@ QString ShotHistoryStorage::buildFilterQuery(const ShotFilter& filter, QVariantL
 {
     QStringList conditions;
 
-    if (!filter.profileName.isEmpty()) {
+    const bool favorite = !filter.favoriteGroup.isEmpty();
+    if (favorite)
+        appendFavoriteGroup(conditions, bindValues, filter.favoriteGroup, filter.beanBrand,
+                            filter.beanType, filter.profileName, filter.equipmentId,
+                            filter.grinderSetting, filter.doseBucket, filter.targetWeight);
+    if (!favorite && !filter.profileName.isEmpty()) {
         conditions << "shots.profile_name = ?";
         bindValues << filter.profileName;
     }
     const QString shotsTable = QStringLiteral("shots");
-    if (!filter.beanBrand.isEmpty()) {
+    if (!favorite && !filter.beanBrand.isEmpty()) {
         conditions << BagJoin::fieldMatchSql(BagJoin::Field::Roaster, QStringLiteral("?"), shotsTable);
         bindValues << filter.beanBrand;
     }
-    if (!filter.beanType.isEmpty()) {
+    if (!favorite && !filter.beanType.isEmpty()) {
         conditions << BagJoin::fieldMatchSql(BagJoin::Field::Coffee, QStringLiteral("?"), shotsTable);
         bindValues << filter.beanType;
     }
@@ -237,9 +278,9 @@ QString ShotHistoryStorage::buildFilterQuery(const ShotFilter& filter, QVariantL
     // Exact package. Composes with the grinder identity conditions above; a
     // caller that knows the package (an auto-favourite card) gets the card's own
     // set rather than every basket that shares the grinder.
-    if (filter.equipmentId >= 0)
+    if (!favorite && filter.equipmentId >= 0)
         conditions << AdviceScope(filter.equipmentId).sql(QStringLiteral("shots"));
-    if (!filter.grinderSetting.isEmpty()) {
+    if (!favorite && !filter.grinderSetting.isEmpty()) {
         conditions << "shots.grinder_setting = ?";
         bindValues << filter.grinderSetting;
     }
@@ -315,7 +356,7 @@ QString ShotHistoryStorage::buildFilterQuery(const ShotFilter& filter, QVariantL
     if (filter.maxDose >= 0) { conditions << "shots.dose_weight <= ?"; bindValues << filter.maxDose; }
     if (filter.minYield >= 0) { conditions << "shots.final_weight >= ?"; bindValues << filter.minYield; }
     if (filter.maxYield >= 0) { conditions << "shots.final_weight <= ?"; bindValues << filter.maxYield; }
-    if (filter.targetWeight >= 0) { conditions << "COALESCE(shots.yield_override, 0) = ?"; bindValues << filter.targetWeight; }
+    if (!favorite && filter.targetWeight >= 0) { conditions << "COALESCE(shots.yield_override, 0) = ?"; bindValues << filter.targetWeight; }
     if (filter.minDuration >= 0) { conditions << "shots.duration_seconds >= ?"; bindValues << filter.minDuration; }
     if (filter.maxDuration >= 0) { conditions << "shots.duration_seconds <= ?"; bindValues << filter.maxDuration; }
     if (filter.minTds >= 0) { conditions << "shots.drink_tds >= ?"; bindValues << filter.minTds; }
@@ -1929,119 +1970,116 @@ void ShotHistoryStorage::requestAutoFavorites(const QString& groupBy, int maxIte
                           "AND COALESCE(s.yield_override, 0) = g.gb_yield_override";
     }
 
-    // dose_weight is always the raw latest shot's dose so dialing-in users see
-    // (and load) their most recent setting, even while the 0.5 g bucket keeps
-    // 18.1 / 18.2 shots collapsed into one card in weight mode.
-    //
-    // yield_override is the latest shot's saved target yield (for the chip's
-    // "dose → yield" display). Weight mode substitutes the group's exact bucket
-    // value, which is the same number by grouping. When the latest shot has no
-    // saved override (legacy rows), QML's favoriteYield() helper falls back to
-    // finalWeight.
-    //
-    // dose_bucket exposes the group's rounded dose separately so Info / Show
-    // can filter by the bucket range even though the card displays raw dose.
-    const QString yieldCol = weightAware ? "g.gb_yield_override AS yield_override" : "s.yield_override";
+    // Limit groups by recency before fetching candidates. MAX(id) uniquely
+    // identifies a group within this result even when timestamps tie.
     const QString bucketCol = weightAware ? "g.gb_dose_bucket AS dose_bucket" : "0 AS dose_bucket";
-
-    QString sql = QString(
-        // Recipe identity, same shape as the history list: the card shows the
-        // recipe that made the group's latest shot, and the id also gates the
-        // promote-to-recipe button.
-        "SELECT s.id, r.id AS recipe_id, r.name AS recipe_name, r.drink_type AS recipe_drink_type, "
-        "r.archived AS recipe_archived, "
-        "s.profile_name, %7, "
-        "COALESCE(s.equipment_id, 0) AS equipment_bucket, "
-        "ep.name AS equipment_name, "
-        "eg.brand AS grinder_brand, eg.model AS grinder_model, "
-        "json_extract(eg.attrs, '$.burrs') AS grinder_burrs, s.grinder_setting, "
-        "s.dose_weight, s.final_weight, %5, %6, "
-        "s.timestamp, g.shot_count, g.avg_enjoyment "
-        "FROM shots s %8 "
-        "LEFT JOIN equipment_items eg ON eg.package_id = s.equipment_id AND eg.kind = 'grinder' "
-        "LEFT JOIN equipment_packages ep ON ep.id = s.equipment_id "
-        // The recipe's own profile MUST equal the group's profile: a card is a
-        // bean+profile group, so a recipe on a different profile contradicts the
-        // line right below it (a 65-shot `D-Flow / Q` group was captioned with an
-        // A-Flow recipe that covered 3 of the 65).
-        //
-        // Deliberately NOT unanimity across the group: measured against a real
-        // 1,100-shot database, exactly ONE group would qualify. A matching-profile
-        // recipe may describe only some of the group's shots, which is coherent.
-        "INNER JOIN ("
-        "  SELECT %1, MAX(timestamp) as max_ts, "
-        "  COUNT(*) as shot_count, "
-        // The card may claim a recipe only when the group used exactly ONE.
-        // COUNT(DISTINCT) ignores NULLs, deliberately: a card may mix recipe and
-        // recipe-less shots. Two different recipes means no single answer, and
-        // the card says nothing.
-        "  COUNT(DISTINCT recipe_id) as gb_recipe_variants, "
-        "  MAX(recipe_id) as gb_recipe_id, "
-
-        "  AVG(CASE WHEN enjoyment > 0 THEN enjoyment ELSE NULL END) as avg_enjoyment "
-        "  FROM shots %9 "
-        "  WHERE (%10 IS NOT NULL AND %10 != '') "
-        "     OR (profile_name IS NOT NULL AND profile_name != '') "
-        "  GROUP BY %2"
-        ") g ON s.timestamp = g.max_ts AND %3 "
-        // AFTER the subquery that defines `g` — SQLite resolves joins left to
-        // right, so referencing g.gb_recipe_id before `g` exists is a hard error
-        // that empties the whole page ("no shots yet").
-        "LEFT JOIN recipes r ON r.id = g.gb_recipe_id AND g.gb_recipe_variants = 1 "
-        // Profile agreement is a GUARD, not the rule: shots exist whose
-        // profile_name disagrees with their active recipe's profile_title (a
-        // recipe that outlived a profile switch instead of deactivating). Until
-        // that is fixed, this stops the card contradicting the line below it.
-        "  AND COALESCE(r.profile_title, '') = COALESCE(s.profile_name, '') "
-        "ORDER BY s.timestamp DESC "
-        "LIMIT %4"
-    ).arg(selectColumns, groupColumns, joinConditions, QString::number(maxItems), yieldCol, bucketCol,
-          BagJoin::selectList({BagJoin::Field::Roaster, BagJoin::Field::Coffee}), BagJoin::joins(),
-          BagJoin::joins(QStringLiteral("shots")), BagJoin::col(BagJoin::Field::Roaster, QStringLiteral("shots")));
+    const QString sql = QString(
+        "SELECT %5, g.group_id, g.max_ts, g.recipe_id, %6, g.shot_count, g.avg_enjoyment "
+        "FROM shots s %7 INNER JOIN ("
+        " SELECT %1, MAX(timestamp) AS max_ts, MAX(shots.id) AS group_id, COUNT(*) AS shot_count, "
+        // Unlinked shots can coexist with a single recipe, but two recipes have no common label.
+        " CASE WHEN COUNT(DISTINCT recipe_id) = 1 THEN MAX(recipe_id) END AS recipe_id, "
+        " AVG(CASE WHEN enjoyment > 0 THEN enjoyment END) AS avg_enjoyment FROM shots %8 "
+        " WHERE COALESCE(%9, '') != '' OR COALESCE(profile_name, '') != '' "
+        " GROUP BY %2 ORDER BY max_ts DESC, group_id DESC LIMIT %4"
+        ") g ON %3 "
+        "WHERE COALESCE(%10, '') != '' OR COALESCE(s.profile_name, '') != '' "
+        "ORDER BY g.max_ts DESC, g.group_id DESC, s.timestamp DESC, s.id DESC"
+    ).arg(selectColumns, groupColumns, joinConditions, QString::number(maxItems), ShotMerit::columns(),
+          bucketCol, BagJoin::joins(), BagJoin::joins(QStringLiteral("shots")),
+          BagJoin::col(BagJoin::Field::Roaster, QStringLiteral("shots")), BagJoin::col(BagJoin::Field::Roaster));
 
     runDetachedDbThread([this, dbPath, sql, requestId, destroyed]() {
         QVariantList results;
-        QString reason;
+        QString reason = QStringLiteral("queryFailed");
         if (!withTempDb(dbPath, "shs_raf", [&](QSqlDatabase& db) {
-            QSqlQuery query(db);
-            if (query.exec(sql)) {
-                while (query.next()) {
-                    QVariantMap entry;
-                    entry["shotId"] = query.value("id").toLongLong();
-                    entry["recipeId"] = query.value("recipe_id").toLongLong();
-                    // UNCONDITIONAL, unlike the sparse emit elsewhere: a QML
-                    // ListModel takes its roles from the FIRST item appended, so a
-                    // newest favorite with no recipe would silently drop every later
-                    // row's recipe. Empty string means "no recipe"; the delegate
-                    // gates on recipeId AND a non-empty name.
-                    entry["recipeName"] = query.value("recipe_name").toString();
-                    entry["recipeDrinkType"] = query.value("recipe_drink_type").toString();
-                    entry["recipeArchived"] = query.value("recipe_archived").toInt() != 0;
-                    entry["profileName"] = query.value("profile_name").toString();
-                    entry["beanBrand"] = BagJoin::value(query, BagJoin::Field::Roaster);
-                    entry["beanType"] = BagJoin::value(query, BagJoin::Field::Coffee);
-                    // The bucket this group was keyed on. The card hands it back
-                    // to requestAutoFavoriteGroupDetails so the stats scope to the
-                    // same package the group boundary used.
-                    entry["equipmentId"] = query.value("equipment_bucket").toLongLong();
-                    entry["equipmentName"] = query.value("equipment_name").toString();
-                    entry["grinderBrand"] = query.value("grinder_brand").toString();
-                    entry["grinderModel"] = query.value("grinder_model").toString();
-                    entry["grinderBurrs"] = query.value("grinder_burrs").toString();
-                    entry["grinderSetting"] = query.value("grinder_setting").toString();
-                    entry["doseWeightG"] = query.value("dose_weight").toDouble();
-                    entry["finalWeightG"] = query.value("final_weight").toDouble();
-                    entry["targetWeightG"] = query.value("yield_override").toDouble();
-                    entry["doseBucket"] = query.value("dose_bucket").toDouble();
-                    entry["lastUsedTimestamp"] = query.value("timestamp").toLongLong();
-                    entry["shotCount"] = query.value("shot_count").toInt();
-                    entry["avgEnjoyment"] = query.value("avg_enjoyment").toInt();
-                    results.append(entry);
-                }
-            } else {
-                reason = QStringLiteral("queryFailed");
-                DIAG_WARN(STORAGE, "ShotHistoryStorage") << "Async getAutoFavorites query failed:" << query.lastError().text();
+            // Rank one group at a time. Read the winning cards in one batch
+            // from the same snapshot, without caching every row for seek().
+            if (!db.transaction()) return;
+            QSqlQuery rows(db);
+            rows.setForwardOnly(true);
+            if (!rows.exec(sql)) {
+                DIAG_WARN(STORAGE, "ShotHistoryStorage") << "Auto-Favorites query failed:" << rows.lastError().text();
+                return;
             }
+            QStringList slotsSql;
+            QVariantList binds;
+            bool more = rows.next();
+            while (more) {
+                const auto group = rows.value("group_id").toLongLong();
+                const auto recipe = rows.value("recipe_id");
+                const auto latest = ShotMerit::read(rows);
+                QVariantMap entry;
+                entry["doseBucket"] = rows.value("dose_bucket").toDouble();
+                entry["lastUsedTimestamp"] = rows.value("max_ts").toLongLong();
+                entry["shotCount"] = rows.value("shot_count").toInt();
+                entry["avgEnjoyment"] = rows.value("avg_enjoyment").toInt();
+                QList<ShotMerit> eligible;
+                do {
+                    if (*destroyed) return;
+                    const auto merit = ShotMerit::read(rows);
+                    if (merit.counts() && !merit.isRatedBad()) eligible.append(merit);
+                    more = rows.next();
+                } while (more && rows.value("group_id").toLongLong() == group);
+                const auto* best = ShotMerit::bestOf(eligible, [](const ShotMerit&) { return true; },
+                    [&](qint64 id) { return analyzeStoredShotStatic(db, id); });
+                if (!best && !eligible.isEmpty()) return;
+                const auto& selected = best ? *best : latest;
+                entry["isBest"] = best != nullptr;
+                entry["displayYieldG"] = selected.targetG;
+                slotsSql << QStringLiteral("(?,?,?)");
+                binds << results.size() << selected.id << recipe;
+                results.append(entry);
+            }
+            if (rows.lastError().isValid()) return;
+            rows.finish();
+            if (results.isEmpty()) {
+                if (db.commit()) reason.clear();
+                return;
+            }
+            QSqlQuery query(db);
+            query.setForwardOnly(true);
+            if (!query.prepare(QStringLiteral(
+                "WITH chosen(pos, shot_id, recipe_id) AS (VALUES %1) "
+                "SELECT s.id, r.id AS recipe_id, r.name AS recipe_name, r.drink_type AS recipe_drink_type, "
+                "EXISTS (SELECT 1 FROM recipes linked WHERE linked.id = s.recipe_id) AS shot_has_recipe, "
+                "r.archived AS recipe_archived, s.profile_name, %2, COALESCE(s.equipment_id, 0) AS equipment_bucket, "
+                "ep.name AS equipment_name, eg.brand AS grinder_brand, eg.model AS grinder_model, "
+                "json_extract(eg.attrs, '$.burrs') AS grinder_burrs, s.grinder_setting, "
+                "s.dose_weight, s.final_weight, s.yield_override FROM chosen JOIN shots s ON s.id = chosen.shot_id %3 "
+                "LEFT JOIN equipment_items eg ON eg.package_id = s.equipment_id AND eg.kind = 'grinder' "
+                "LEFT JOIN equipment_packages ep ON ep.id = s.equipment_id "
+                "LEFT JOIN recipes r ON r.id = chosen.recipe_id AND COALESCE(r.profile_title, '') = COALESCE(s.profile_name, '') "
+                "ORDER BY chosen.pos").arg(slotsSql.join(','), BagJoin::selectList(
+                    {BagJoin::Field::Roaster, BagJoin::Field::Coffee}), BagJoin::joins()))) return;
+            for (const auto& value : binds) query.addBindValue(value);
+            if (!query.exec()) return;
+            for (auto& card : results) {
+                if (!query.next()) return;
+                auto entry = card.toMap();
+                entry["shotHasRecipe"] = query.value("shot_has_recipe").toBool();
+                entry["shotId"] = query.value("id").toLongLong();
+                entry["recipeId"] = query.value("recipe_id").toLongLong();
+                entry["recipeName"] = query.value("recipe_name").toString();
+                entry["recipeDrinkType"] = query.value("recipe_drink_type").toString();
+                entry["recipeArchived"] = query.value("recipe_archived").toInt() != 0;
+                entry["profileName"] = query.value("profile_name").toString();
+                entry["beanBrand"] = BagJoin::value(query, BagJoin::Field::Roaster);
+                entry["beanType"] = BagJoin::value(query, BagJoin::Field::Coffee);
+                entry["equipmentId"] = query.value("equipment_bucket").toLongLong();
+                entry["equipmentName"] = query.value("equipment_name").toString();
+                entry["grinderBrand"] = query.value("grinder_brand").toString();
+                entry["grinderModel"] = query.value("grinder_model").toString();
+                entry["grinderBurrs"] = query.value("grinder_burrs").toString();
+                entry["grinderSetting"] = query.value("grinder_setting").toString();
+                entry["doseWeightG"] = query.value("dose_weight").toDouble();
+                entry["finalWeightG"] = query.value("final_weight").toDouble();
+                entry["targetWeightG"] = query.value("yield_override").toDouble();
+                if (entry["displayYieldG"].toDouble() <= 0) entry["displayYieldG"] = entry["finalWeightG"];
+                card = entry;
+            }
+            query.finish();
+            if (db.commit()) reason.clear();
         })) {
             reason = QStringLiteral("databaseUnavailable");
             if (*destroyed) return;
@@ -2052,6 +2090,7 @@ void ShotHistoryStorage::requestAutoFavorites(const QString& groupBy, int maxIte
         }
 
         if (*destroyed) return;
+        if (!reason.isEmpty()) results.clear();
         QMetaObject::invokeMethod(this, [this, results, requestId, reason, destroyed]() {
             if (*destroyed) {
                 DIAG_DEBUG(STORAGE, "ShotHistoryStorage") << "autoFavorites callback dropped (object destroyed)";
@@ -2082,49 +2121,10 @@ void ShotHistoryStorage::requestAutoFavoriteGroupDetails(const QString& groupBy,
     auto destroyed = m_destroyed;
 
     const QString shotsTable = QStringLiteral("shots");
-    QStringList conditions{
-        QStringLiteral("(COALESCE(%1, '') != '' OR COALESCE(profile_name, '') != '')")
-            .arg(BagJoin::col(BagJoin::Field::Roaster, shotsTable))
-    };
+    QStringList conditions;
     QVariantList bindValues;
-
-    auto addCondition = [&](const QString& column, const QString& value) {
-        conditions << QString("COALESCE(%1, '') = ?").arg(column);
-        bindValues << value;
-    };
-    auto addBean = [&]() {
-        conditions << BagJoin::identityMatchSql(QStringLiteral("?"), QStringLiteral("?"), shotsTable);
-        bindValues << beanBrand << beanType;
-    };
-
-    // Every mode that KEYS on the package must also scope its stats to it, or
-    // the card counts one package and its details average another. The two
-    // coarse modes (bean, profile) deliberately span packages.
-    if (groupBy == "bean") {
-        addBean();
-    } else if (groupBy == "profile") {
-        addCondition("profile_name", profileName);
-    } else if (groupBy == "bean_profile_grinder" || groupBy == "bean_profile_grinder_weight") {
-        addBean();
-        addCondition("profile_name", profileName);
-        conditions << AdviceScope(equipmentId).sql(QStringLiteral("shots"));
-        addCondition("grinder_setting", grinderSetting);
-        if (groupBy == "bean_profile_grinder_weight") {
-            // Match requestAutoFavorites's weight-mode bucketing exactly: the card
-            // displays the latest shot's raw dose, but the group boundary is the
-            // rounded bucket.
-            conditions << "ROUND(COALESCE(dose_weight, 0) * 2) / 2.0 = ?";
-            bindValues << doseBucket;
-            conditions << "COALESCE(yield_override, 0) = ?";
-            bindValues << targetWeight;
-        }
-    } else {
-        // bean_profile (default)
-        addBean();
-        addCondition("profile_name", profileName);
-        conditions << AdviceScope(equipmentId).sql(QStringLiteral("shots"));
-    }
-
+    appendFavoriteGroup(conditions, bindValues, groupBy, beanBrand, beanType, profileName,
+                        equipmentId, grinderSetting, doseBucket, targetWeight);
     QString whereClause = " WHERE " + conditions.join(" AND ");
 
     QString statsSql = "SELECT "

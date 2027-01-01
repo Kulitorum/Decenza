@@ -32,11 +32,15 @@ T.Page {
         onFailed: message => actionError.show(message)
     }
 
-    Component.onCompleted: loadFavorites()
+    property string _requestKey: ""
     StackView.onActivated: loadFavorites()
 
     function loadFavorites() {
-        if (!HistoryService.ready) return
+        if (!HistoryService.ready || !visible) return
+        const key = JSON.stringify([preferences.autoFavoritesGroupBy, preferences.autoFavoritesMaxItems,
+                                    preferences.autoFavoritesHideUnrated, HistoryService.historyRevision])
+        if (_requestKey === key && _favoritesRequest) return
+        _requestKey = key
         _favoritesRequest = HistoryService.requestAutoFavorites(
             preferences.autoFavoritesGroupBy || "bean_profile",
             preferences.autoFavoritesMaxItems || 10)
@@ -44,7 +48,7 @@ T.Page {
 
     Connections {
         target: HistoryService
-        function onStateChanged() { if (HistoryService.ready) autoFavoritesPage.loadFavorites() }
+        function onStateChanged() { autoFavoritesPage._requestKey = ""; autoFavoritesPage.loadFavorites() }
         function onPreferencesChanged() { autoFavoritesPage.loadFavorites() }
         function onHistoryDataChanged() { if (autoFavoritesPage.visible) autoFavoritesPage.loadFavorites() }
         function onOperationCompleted(requestId, operation, success, result, reason) {
@@ -90,14 +94,7 @@ T.Page {
     readonly property var groupByIncludes: autoFavoritesPage.includesFor(autoFavoritesPage.preferences.autoFavoritesGroupBy)
 
 
-    // targetWeight is the latest shot's yield_override; legacy shots without one read 0.
-    // Approximates what applyLoadedShotMetadata applies on Load, which falls back to
-    // finalWeight only when the profile's targetWeight is also 0 (sub-gram, legacy rows only).
-    function favoriteYield(targetWeight, finalWeight) {
-        return targetWeight > 0 ? targetWeight : (finalWeight || 0)
-    }
-
-    function buildGroupByText(beanBrand, beanType, profileName, equipmentName, grinderBrand, grinderModel, grinderSetting, doseWeight, targetWeight, finalWeight, shotCount, avgEnjoyment) {
+    function buildGroupByText(beanBrand, beanType, profileName, equipmentName, grinderBrand, grinderModel, grinderSetting, doseWeight, displayYield, shotCount, avgEnjoyment) {
         var includes = autoFavoritesPage.groupByIncludes
         var parts = []
 
@@ -120,7 +117,7 @@ T.Page {
             if (pkg) parts.push(pkg)
         }
 
-        parts.push((doseWeight || 0).toFixed(1) + "g to " + favoriteYield(targetWeight, finalWeight).toFixed(1) + "g")
+        parts.push((doseWeight || 0).toFixed(1) + "g to " + displayYield.toFixed(1) + "g")
         parts.push(shotCount + " " + TranslationManager.translate("autofavorites.shots", "shots"))
         if (avgEnjoyment > 0)
             parts.push(avgEnjoyment + "% enjoyment")
@@ -207,8 +204,7 @@ T.Page {
                 property string _beanText: BagName.shotFullName(favoriteDelegate.model)
                 property bool _hasBean: !!(favoriteDelegate.model.beanBrand || favoriteDelegate.model.beanType)
                 property bool _hasProfile: !!(favoriteDelegate.model.profileName && favoriteDelegate.model.profileName.length > 0)
-                // Recipe of the group's LATEST shot (history-recipe-identity), not of
-                // every shot in the group.
+                // A group label requires one matching recipe across the group.
                 property bool _hasRecipe: (favoriteDelegate.model.recipeId || 0) > 0
                     && !!favoriteDelegate.model.recipeName
                 property bool _recipeArchived: _hasRecipe && (favoriteDelegate.model.recipeArchived === true)
@@ -228,7 +224,7 @@ T.Page {
                     favoriteDelegate.model.beanBrand, favoriteDelegate.model.beanType, favoriteDelegate.model.profileName,
                     favoriteDelegate.model.equipmentName,
                     favoriteDelegate.model.grinderBrand, favoriteDelegate.model.grinderModel, favoriteDelegate.model.grinderSetting,
-                    favoriteDelegate.model.doseWeightG, favoriteDelegate.model.targetWeightG, favoriteDelegate.model.finalWeightG,
+                    favoriteDelegate.model.doseWeightG, favoriteDelegate.model.displayYieldG,
                     favoriteDelegate.model.shotCount, favoriteDelegate.model.avgEnjoyment)
 
                 AccessibleMouseArea {
@@ -300,7 +296,7 @@ T.Page {
 
                             Text {
                                 text: (favoriteDelegate.model.doseWeightG || 0).toFixed(1) + "g \u2192 " +
-                                      autoFavoritesPage.favoriteYield(favoriteDelegate.model.targetWeightG, favoriteDelegate.model.finalWeightG).toFixed(1) + "g"
+                                      favoriteDelegate.model.displayYieldG.toFixed(1) + "g"
                                 font: Theme.labelFont
                                 color: Theme.textSecondaryColor
                                 Accessible.ignored: true
@@ -347,7 +343,7 @@ T.Page {
                                 ". " + favoriteDelegate._groupByText
                             accessibleItem: infoButton
                             onAccessibleClicked: {
-                                // doseBucket, not the latest shot's raw doseWeightG, so the Info
+                                // Use the group dose bucket so the Info
                                 // page's averages cover the shots the card aggregates.
                                 AppShell.autoFavoriteInfoRequested({
                                     shotId: favoriteDelegate.model.shotId,
@@ -393,7 +389,7 @@ T.Page {
                             accessibleItem: showButton
                             onAccessibleClicked: {
                                 var includes = autoFavoritesPage.groupByIncludes
-                                var filter = {}
+                                var filter = {favoriteGroup: autoFavoritesPage.preferences.autoFavoritesGroupBy}
 
                                 if (includes.bean) {
                                     if (favoriteDelegate.model.beanBrand) filter.beanBrand = favoriteDelegate.model.beanBrand
@@ -411,19 +407,9 @@ T.Page {
                                 }
                                 if (includes.grindSetting && favoriteDelegate.model.grinderSetting)
                                     filter.grinderSetting = favoriteDelegate.model.grinderSetting
-                                // Weight mode groups on a 0.5 g dose bucket and an exact target
-                                // yield; mirror both so "Show" scopes to the card's shots.
-                                if (autoFavoritesPage.preferences.autoFavoritesGroupBy === "bean_profile_grinder_weight") {
-                                    let bucket = favoriteDelegate.model.doseBucket || 0
-                                    if (bucket > 0) {
-                                        filter.minDose = bucket - 0.25
-                                        filter.maxDose = bucket + 0.25
-                                    }
-                                    // The saved target (yield_override), not minYield/maxYield:
-                                    // those filter the actual pour weight.
-                                    let t = favoriteDelegate.model.targetWeightG || 0
-                                    if (t > 0)
-                                        filter.targetWeight = t
+                                if (filter.favoriteGroup === "bean_profile_grinder_weight") {
+                                    filter.doseBucket = favoriteDelegate.model.doseBucket
+                                    filter.targetWeight = favoriteDelegate.model.targetWeightG
                                 }
 
                                 var props = {}
@@ -437,15 +423,18 @@ T.Page {
                     Rectangle {
                         id: loadButton
                         enabled: HistoryService.ready && !autoFavoritesPage._waitingForShotLoad
-                        Layout.preferredWidth: Theme.scaled(70)
+                        Layout.preferredWidth: Math.max(Theme.scaled(104), loadLabel.implicitWidth + Theme.spacingMedium * 2)
                         Layout.preferredHeight: Theme.scaled(40)
                         radius: Theme.scaled(20)
                         color: Theme.primaryColor
                         Accessible.ignored: true
 
                         Text {
+                            id: loadLabel
                             anchors.centerIn: parent
-                            text: TranslationManager.translate("autofavorites.load", "Load")
+                            text: favoriteDelegate.model.isBest
+                                ? TranslationManager.translate("autofavorites.loadBest", "Load best")
+                                : TranslationManager.translate("autofavorites.loadLatest", "Load latest")
                             font.pixelSize: Theme.scaled(14)
                             font.bold: true
                             color: Theme.primaryContentColor
@@ -454,12 +443,10 @@ T.Page {
 
                         AccessibleMouseArea {
                             anchors.fill: parent
-                            accessibleName: TranslationManager.translate("autofavorites.load", "Load") +
-                                ". " + favoriteDelegate._groupByText
+                            accessibleName: loadLabel.text + ". " + favoriteDelegate._groupByText
                             accessibleItem: loadButton
                             onAccessibleClicked: {
                                 if (!HistoryService.ready || autoFavoritesPage._waitingForShotLoad) return
-                                // The host loads the latest saved raw dose from this shot.
                                 autoFavoritesPage._loadRequest = HistoryService.loadShotWithMetadata(favoriteDelegate.model.shotId)
                             }
                         }
@@ -471,7 +458,7 @@ T.Page {
                         id: favRecipeButton
                         // Name-aware: a dangling recipe_id (row gone after a transfer or
                         // partial restore) still offers to create one.
-                        visible: !favoriteDelegate._hasRecipe
+                        visible: !favoriteDelegate._hasRecipe && !favoriteDelegate.model.shotHasRecipe
                         Layout.preferredWidth: Theme.scaled(70)
                         Layout.preferredHeight: Theme.scaled(40)
                         radius: Theme.scaled(20)

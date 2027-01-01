@@ -463,6 +463,16 @@ void ProfileManager::releaseShotLatch() {
     emit targetWeightChanged();
 }
 
+QString ProfileManager::profileDigest() const {
+    const auto json = QJsonDocument(m_currentProfile.toJsonObject()).toJson(QJsonDocument::Compact);
+    return QString::fromLatin1(QCryptographicHash::hash(json, QCryptographicHash::Sha256).toHex());
+}
+
+QString ProfileManager::selectionToken() const {
+    if (m_currentProfile.steps().isEmpty()) return {};
+    return QString::number(m_brewLoadGeneration) + QLatin1Char('/') + profileDigest();
+}
+
 BrewSettingsSnapshot ProfileManager::brewSettingsSnapshot() const {
     BrewSettingsSnapshot snapshot;
     snapshot.profileTitle = m_currentProfile.title();
@@ -471,10 +481,7 @@ BrewSettingsSnapshot ProfileManager::brewSettingsSnapshot() const {
     snapshot.profileTargetWeightG = m_currentProfile.targetWeight();
     snapshot.profileTemperatureC = m_currentProfile.espressoTemperature();
 
-    const QByteArray profileJson = QJsonDocument(m_currentProfile.toJsonObject())
-                                       .toJson(QJsonDocument::Compact);
-    snapshot.profileContentSha256 = QString::fromLatin1(
-        QCryptographicHash::hash(profileJson, QCryptographicHash::Sha256).toHex());
+    snapshot.profileContentSha256 = profileDigest();
 
     if (m_settings) {
         const auto* dye = m_settings->dye();
@@ -561,7 +568,7 @@ QString ProfileManager::brewSettingsError(const BrewSettingsValues& values) cons
 }
 
 BrewSettingsApplyResult ProfileManager::applyBrewSettings(
-    const QString& expectedRevision, const BrewSettingsValues& values) {
+    const QString& expectedRevision, const BrewSettingsValues& values, const QString& previewTitle) {
     BrewSettingsApplyResult result;
     if (QThread::currentThread() != thread()) {
         result.error = QStringLiteral("Brew settings must be applied on the ProfileManager thread");
@@ -585,6 +592,16 @@ BrewSettingsApplyResult ProfileManager::applyBrewSettings(
         return result;
     }
 
+    if (!previewTitle.isEmpty()) {
+        const QString filename = findProfileByTitle(previewTitle);
+        bool found = false;
+        const Profile next = filename.isEmpty() ? Profile{} : loadProfileByFilename(filename, &found);
+        if (!m_baseProfileName.isEmpty() || !found || !next.isValid() || next.title() != previewTitle
+            || !activateProfile(next, filename, true, false)) {
+            result.error = QStringLiteral("Profile unavailable");
+            return result;
+        }
+    }
     activateBrewWithOverrides(values.doseG, values.yieldValue, values.yieldMode,
                               values.temperatureC, values.grindSetting, values.grindRpm);
     result.status = BrewSettingsApplyStatus::Applied;
@@ -872,15 +889,21 @@ QVariantMap ProfileManager::getCurrentProfile() const {
     return ProfileEditModel::toVariantMap(m_currentProfile);
 }
 
-void ProfileManager::markProfileClean() {
-    if (m_profileModified) {
-        m_profileModified = false;
-        emit profileModifiedChanged();
-        emit currentProfileChanged();  // Update the name (remove * prefix)
+bool ProfileManager::retireDraft() {
+    if (!m_profileModified) return true;
+    const QString path = profilesPath() + QStringLiteral("/_current.json");
+    if (QFile::exists(path) && !QFile::remove(path)) {
+        DIAG_WARN(PROFILES, "ProfileManager") << "Could not remove editor draft" << path;
+        return false;
+    }
+    m_profileModified = false;
+    return true;
+}
 
-        QString tempPath = profilesPath() + "/_current.json";
-        QFile::remove(tempPath);
-        DIAG_DEBUG(PROFILES, "ProfileManager") << "Profile marked clean, removed temp file";
+void ProfileManager::markProfileClean() {
+    if (m_profileModified && retireDraft()) {
+        emit profileModifiedChanged();
+        emit currentProfileChanged();
     }
 }
 
@@ -1199,8 +1222,6 @@ bool ProfileManager::isBuiltInFilename(const QString& filename) const {
 
 Profile ProfileManager::loadProfileByFilename(const QString& filename, bool* found) const {
     if (found) *found = true;
-    // SAF folder on Android. Does not consume m_profileJsonCache; see the
-    // declaration for why loadProfile() keeps its own walk.
     if (m_profileStorage && m_profileStorage->isConfigured()) {
         const QString jsonContent = m_profileStorage->readProfile(filename);
         if (!jsonContent.isEmpty())
@@ -1307,13 +1328,6 @@ bool ProfileManager::kbProfileSuitsRoast(const QString& profileTitle, const QStr
 // === Profile loading ===
 
 bool ProfileManager::loadProfile(const QString& profileName) {
-    QString path;
-    bool found = false;
-
-    // A candidate, so the profile can be REFUSED without having already
-    // replaced the active one.
-    Profile candidate;
-
     // Legacy settings entries may include the .json extension.
     QString resolvedName = profileName;
     if (resolvedName.endsWith(QLatin1String(".json"), Qt::CaseInsensitive))
@@ -1328,43 +1342,12 @@ bool ProfileManager::loadProfile(const QString& profileName) {
         }
     }
 
-    // 1. ProfileStorage (SAF folder on Android)
-    if (m_profileStorage && m_profileStorage->isConfigured()) {
-        // refreshProfiles()'s cache avoids a double read at startup.
-        QString jsonContent = m_profileJsonCache.take(resolvedName);
-        if (jsonContent.isEmpty()) {
-            jsonContent = m_profileStorage->readProfile(resolvedName);
-        }
-        if (!jsonContent.isEmpty()) {
-            candidate = Profile::loadFromJsonString(jsonContent);
-            found = true;
-            DIAG_DEBUG(PROFILES, "ProfileManager") << "Loaded profile from ProfileStorage:" << resolvedName;
-        }
-    }
-
-    if (!found) {
-        path = userProfilesPath() + "/" + resolvedName + ".json";
-        if (QFile::exists(path)) {
-            candidate = Profile::loadFromFile(path);
-            found = true;
-        }
-    }
-
-    if (!found) {
-        path = downloadedProfilesPath() + "/" + resolvedName + ".json";
-        if (QFile::exists(path)) {
-            candidate = Profile::loadFromFile(path);
-            found = true;
-        }
-    }
-
-    if (!found) {
-        path = ":/profiles/" + resolvedName + ".json";
-        if (QFile::exists(path)) {
-            candidate = Profile::loadFromFile(path);
-            found = true;
-        }
-    }
+    // Only a real selection consumes the SAF scan cache.
+    const QString cached = m_profileStorage && m_profileStorage->isConfigured()
+        ? m_profileJsonCache.take(resolvedName) : QString();
+    bool found = !cached.isEmpty();
+    Profile candidate = found ? Profile::loadFromJsonString(cached)
+                              : loadProfileByFilename(resolvedName, &found);
 
     // Should not happen: startup validation removes stale references from
     // favorites and currentProfile.
@@ -1372,8 +1355,8 @@ bool ProfileManager::loadProfile(const QString& profileName) {
         DIAG_WARN(PROFILES, "ProfileManager") << "loadProfile: Profile not found:" << profileName
                    << "(resolved:" << resolvedName << ")";
         emit profileLoadFailed(resolvedName);
-        loadDefaultProfile();
-        resolvedName = QStringLiteral("default");  // Track real default, not stale name
+        resolvedName = QStringLiteral("default");
+        candidate = Profile::loadFromFile(QStringLiteral(":/profiles/default.json"));
     }
 
     // Import paths already refuse an invalid profile (ProfileImporter,
@@ -1391,21 +1374,22 @@ bool ProfileManager::loadProfile(const QString& profileName) {
         return false;
     }
 
-    // After the refusal, which leaves the current profile's retry to run.
-    // So a stale retry from the previous profile doesn't count toward the new
-    // profile's attempt budget. Not in uploadCurrentProfile(): the retry timer
-    // calls it, so resetting there would make kMaxUploadRetryAttempts unreachable.
+    return activateProfile(std::move(candidate), resolvedName, true) && found;
+}
+
+bool ProfileManager::activateProfile(Profile candidate, const QString& resolvedName, bool installed, bool recommendDose) {
+    const bool wasModified = m_profileModified;
+    if (!retireDraft()) return false;
     m_profileUploadRetryTimer.stop();
     m_profileUploadRetryAttempts = 0;
     m_lastUploadFailureReason.clear();
     updateProfileUploadRetrying();
 
-    if (found)
-        setCurrentProfile(candidate, QStringLiteral("loadProfile ") + resolvedName);
+    setCurrentProfile(std::move(candidate), QStringLiteral("loadProfile ") + resolvedName);
 
     // Backfill empty notes from the built-in (handles imported copies from before
     // notes were added). In memory only: loading never writes the user's file.
-    if (found && m_currentProfile.profileNotes().isEmpty()) {
+    if (installed && m_currentProfile.profileNotes().isEmpty()) {
         QString builtInPath = ":/profiles/" + resolvedName + ".json";
         if (QFile::exists(builtInPath)) {
             Profile builtIn = Profile::loadFromFile(builtInPath);
@@ -1415,32 +1399,21 @@ bool ProfileManager::loadProfile(const QString& profileName) {
         }
     }
 
-    if (found && !m_baseProfileName.isEmpty() && m_baseProfileName != resolvedName)
+    if (!m_baseProfileName.isEmpty() && m_baseProfileName != resolvedName)
         m_previousProfileName = m_baseProfileName;
 
     // Filename without extension.
     const QString outgoingName = std::exchange(m_baseProfileName, resolvedName);
-    bool wasModified = m_profileModified;
-    m_profileModified = false;
-
-    // Remove stale temp file so next startup loads the correct profile
-    if (wasModified) {
-        QString tempPath = profilesPath() + "/_current.json";
-        QFile::remove(tempPath);
-    }
-
     if (m_settings) {
-        m_settings->app()->setCurrentProfile(resolvedName);
-        // So the UI shows the correct pill (-1: not a favorite).
-        int favoriteIndex = m_settings->app()->findFavoriteIndexByFilename(resolvedName);
-        DIAG_DEBUG(PROFILES, "ProfileManager") << "loadProfile:" << resolvedName << "favoriteIndex=" << favoriteIndex;
-        m_settings->app()->setSelectedFavoriteProfile(favoriteIndex);
+        auto* app = m_settings->app();
+        if (installed) app->setCurrentProfile(resolvedName);
+        app->setSelectedFavoriteProfile(installed ? app->findFavoriteIndexByFilename(resolvedName) : -1);
     }
 
     // A profile switch clears brew overrides; the startup load preserves
     // persisted ones.
     resetBrewOverridesForLoadedProfile(outgoingName);
-    applyRecommendedDoseIfProfileOwnsIt();
+    if (installed && recommendDose) applyRecommendedDoseIfProfileOwnsIt();
 
     syncMachineStateToCurrentProfile();
 
@@ -1454,8 +1427,7 @@ bool ProfileManager::loadProfile(const QString& profileName) {
         emit profileModifiedChanged();
     }
 
-    // Not found means the default was loaded instead: a load, but not the one asked for.
-    return found;
+    return true;
 }
 
 bool ProfileManager::loadProfileFromJson(const QString& jsonContent) {
@@ -1463,44 +1435,32 @@ bool ProfileManager::loadProfileFromJson(const QString& jsonContent) {
         DIAG_WARN(PROFILES, "ProfileManager") << "loadProfileFromJson: Empty JSON content";
         return false;
     }
-
-    // Fresh profile load = fresh retry budget (see loadProfile()).
-    m_profileUploadRetryTimer.stop();
-    m_profileUploadRetryAttempts = 0;
-    m_lastUploadFailureReason.clear();
-    updateProfileUploadRetrying();
-
-    setCurrentProfile(Profile::loadFromJsonString(jsonContent),
-                      QStringLiteral("loadProfileFromJson"));
-
-    if (m_currentProfile.title().isEmpty() || m_currentProfile.steps().isEmpty()) {
+    const Profile candidate = Profile::loadFromJsonString(jsonContent);
+    if (candidate.title().isEmpty() || candidate.steps().isEmpty()) {
         DIAG_WARN(PROFILES, "ProfileManager") << "loadProfileFromJson: Failed to parse profile JSON";
         return false;
     }
+    return activateProfile(candidate, candidate.title(), false);
+}
 
-    // Use title as base name since this profile isn't from a file
-    const QString outgoingName = std::exchange(m_baseProfileName, m_currentProfile.title());
-    m_profileModified = false;
-
-    if (m_settings) {
-        // Profiles loaded from JSON (e.g. shot history) are typically not favorites.
-        m_settings->app()->setSelectedFavoriteProfile(-1);
+bool ProfileManager::loadShotProfile(const QString& title, const QString& json) {
+    const QString installed = findProfileByTitle(title);
+    const Profile library = installed.isEmpty() ? Profile{} : loadProfileByFilename(installed);
+    const bool available = library.isValid() && library.title() == title;
+    if (!json.isEmpty()) {
+        Profile saved = Profile::loadFromJsonString(json);
+        if (!saved.title().trimmed().isEmpty() && saved.isValid()) {
+            // History captures the active plan after default flow limits are applied.
+            // Compare the same form without changing either input to activation.
+            const auto activePlan = [](Profile profile) {
+                profile.applyDefaultPressureFlowLimit();
+                return profile.toJsonObject();
+            };
+            if (!available || activePlan(library) != activePlan(saved))
+                return activateProfile(std::move(saved), {}, false);
+        }
     }
-    // New profile, no overrides: the caller (e.g. shot load) re-applies its own.
-    resetBrewOverridesForLoadedProfile(outgoingName);
-
-    syncMachineStateToCurrentProfile();
-
-    if (m_currentProfile.mode() == Profile::Mode::FrameBased) {
-        uploadCurrentProfile();
-    }
-
-    DIAG_DEBUG(PROFILES, "ProfileManager") << "Loaded profile from JSON:" << m_currentProfile.title()
-             << "with" << m_currentProfile.steps().size() << "steps";
-
-    emit currentProfileChanged();
-    emit targetWeightChanged();
-    return true;
+    return available && activateProfile(library, installed, true);
 }
 
 bool ProfileManager::loadProfileByTitleOrJson(const QString& title, const QString& json) {

@@ -194,9 +194,9 @@ QString MachineControlService::startRecipe(const QString& context, qint64 recipe
     return send(QStringLiteral("start-recipe"), {{QStringLiteral("recipeId"), recipeId}}, context);
 }
 
-QString MachineControlService::startEspresso(const QString& context, const QString& filename)
+QString MachineControlService::startEspresso(const QString& context, const QString& token)
 {
-    return send(QStringLiteral("start-espresso"), {{QStringLiteral("profileFilename"), filename}}, context);
+    return send(QStringLiteral("start-espresso"), {{QStringLiteral("selectionToken"), token}}, context);
 }
 
 QString MachineControlService::startSteam(const QString& context, int index,

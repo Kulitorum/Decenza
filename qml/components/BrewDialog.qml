@@ -28,7 +28,7 @@ DecenzaDialog {
     closePolicy: hostWritePending
                  ? Popup.NoAutoClose : Dialog.CloseOnEscape
     browserBackDismissible: !hostWritePending
-    browserUnloadDirty: visible && (brewSnapshotLoading || hostWritePending || staleBrewSettings
+    browserUnloadDirty: visible && (previewing || brewSnapshotLoading || hostWritePending || staleBrewSettings
         || JSON.stringify(draftSnapshot()) !== JSON.stringify(_openedDraft)
         || (_lastDialogLoadedProfileFilename.length > 0
             && _lastDialogLoadedProfileFilename !== originalProfileFilename))
@@ -38,7 +38,7 @@ DecenzaDialog {
     // header frame) or Accessible properties (Dialog doesn't derive from Item).
 
     property double temperatureValue: 0
-    readonly property double profileTemperature: Number(brewSnapshot.profileTemperatureC || 0)
+    readonly property double profileTemperature: Number(previewProfile.espressoTemperatureC ?? brewSnapshot.profileTemperatureC ?? 0)
 
     // Empty-scale virtual zero from the bean capture, so "Weigh" stores the cup as
     // a delta and a non-zeroed scale doesn't bake an offset into the cup weight.
@@ -53,7 +53,7 @@ DecenzaDialog {
     // Seeded from the persisted session anchor (brewYieldMode); mutated ONLY by
     // the user editing a row, never by a dose capture.
     property double targetValue: doseValue * ratio
-    readonly property double profileTargetWeight: Number(brewSnapshot.profileTargetWeightG || 0)
+    readonly property double profileTargetWeight: Number(previewProfile.targetWeightG ?? brewSnapshot.profileTargetWeightG ?? 0)
     property string anchorMode: "none"
     readonly property double anchorValue: anchorMode === "ratio" ? ratio : targetValue
 
@@ -100,6 +100,8 @@ DecenzaDialog {
 
     // Profile
     property string selectedProfileTitle: ""
+    property var previewProfile: ({})
+    readonly property bool previewing: !!previewProfile.filename
     property string originalProfileFilename: ""
 
     // An active recipe owns the profile/beans/equipment, so those rows hide and a
@@ -249,14 +251,15 @@ DecenzaDialog {
     // Replaces the draft with the live setup.
     // Writes ONLY local root.* values, never Settings, so re-seeding can't stamp
     // dose/grind on a just-activated recipe.
-    function seedFromSnapshot(snapshot) {
+    function seedFromSnapshot(snapshot, keepPreview) {
         if (!snapshot || !snapshot.revision)
             return
+        if (!keepPreview) previewProfile = ({})
         brewSnapshot = snapshot
         brewDialogSnapshot = snapshot.brewDialog || ({})
         brewRevision = snapshot.revision
         clearRecipeError()
-        selectedProfileTitle = currentProfile.title || ""
+        selectedProfileTitle = previewing ? previewProfile.title : (currentProfile.title || "")
         selectedRecipeName = recipeActive ? (activeRecipe.name || "") : ""
         staleBrewSettings = false
         _observedBeanWeight = Number(preferences.dyeBeanWeight || 0)
@@ -298,13 +301,14 @@ DecenzaDialog {
             if (isTyped(field) && !replaced.includes(field))
                 typed[field] = draft[field]
         }
-        if (isTyped("temperatureC") && !replaced.includes("temperatureC"))
+        // A staged profile owns its defaults even if they match the opening values.
+        if ((previewing || isTyped("temperatureC")) && !replaced.includes("temperatureC"))
             Object.assign(typed, {hasTemperatureOverride: true, temperatureC: draft.temperatureC})
-        if ((isTyped("yieldMode") || isTyped("yieldValue")) && !replaced.includes("yieldValue"))
+        if ((previewing || isTyped("yieldMode") || isTyped("yieldValue")) && !replaced.includes("yieldValue"))
             Object.assign(typed, {yieldMode: draft.yieldMode, yieldValue: draft.yieldValue})
 
         const previous = brewSnapshot
-        seedFromSnapshot(snapshot)
+        seedFromSnapshot(snapshot, true)
         showValues(Object.assign({}, snapshot, typed))
         // Update would now save to another recipe or bag than the one on screen.
         const store = yieldPersistTarget === "recipe" ? "activeRecipeId" : "activeBagId"
@@ -355,7 +359,21 @@ DecenzaDialog {
 
     function loadProfileByTitle(title) {
         // Loading the loaded profile again would drop its unsaved edits and what is dialed.
-        if (hostWritePending || title === (currentProfile.title || ""))
+        if (hostWritePending) return
+        // A historical copy has no filename to reload on Cancel. Stage its
+        // replacement locally until the host accepts the revision on OK.
+        if (!originalProfileFilename && !recipeActive) {
+            // The installed plan can differ from its historical namesake.
+            const next = ProfileService.profileCatalogInfoForTitle(title)
+            if (!next.filename) return
+            const groupBefore = previewing ? previewProfile.beverageGroup : currentProfile.beverageGroup
+            previewProfile = next
+            temperatureValue = profileTemperature
+            if (anchorMode !== "ratio" || next.beverageGroup !== groupBefore)
+                showYield({yieldMode: "none"})
+            return
+        }
+        if (title === (currentProfile.title || ""))
             return
         var filename = ProfileService.findProfileByTitle(title)
         if (filename.length > 0) {
@@ -417,7 +435,9 @@ DecenzaDialog {
                 || staleBrewSettings || !brewRevision)
             return
         Keyboard.commit()
-        const id = MachineControlService.applyBrewSettings(brewRevision, draftSnapshot(),
+        const draft = draftSnapshot()
+        if (previewing) draft.profileTitle = previewProfile.title
+        const id = MachineControlService.applyBrewSettings(brewRevision, draft,
                                                             SteamService.state.controlContextId)
         if (!id) {
             showRecipeError(TranslationManager.translate("brewDialog.applyFailed", "Couldn't apply brew settings"))
@@ -501,6 +521,7 @@ DecenzaDialog {
             AccessibilityManager.announce(announcement)
         }
 
+        previewProfile = ({})
         originalProfileFilename = currentProfile.filename || ""
         _lastDialogLoadedProfileFilename = ""
         showScaleWarning = false
@@ -647,6 +668,7 @@ DecenzaDialog {
 
     ProfileInfoDialog {
         id: profileInfoDialog
+        previewProfile: root.previewing ? root.previewProfile : null
         brewTemperatureC: root.temperatureValue
         brewWeightG: root.targetValue
     }
@@ -715,6 +737,7 @@ DecenzaDialog {
                     onClicked: {
                         // The active baseline: the recipe's or bag's own yield, else the
                         // profile's. Never edits stored values; Update does.
+                        root.previewProfile = ({})
                         root.showValues(Object.assign({}, root.brewSnapshot, {
                             doseG: root.liveDose,
                             hasTemperatureOverride: true,
@@ -845,7 +868,7 @@ DecenzaDialog {
                 Layout.preferredHeight: buttonSize
                 enabled: root.canWriteBrew
                 opacity: enabled ? 1 : 0.5
-                profileName: root.currentProfile.title || ""
+                profileName: profileInfoDialog.profile.title || ""
                 onClicked: profileInfoDialog.open()
             }
         }
@@ -906,7 +929,7 @@ DecenzaDialog {
                 Layout.preferredHeight: buttonSize
                 enabled: root.canWriteBrew
                 opacity: enabled ? 1 : 0.5
-                profileName: root.currentProfile.title || ""
+                profileName: profileInfoDialog.profile.title || ""
                 onClicked: profileInfoDialog.open()
             }
         }
@@ -1105,7 +1128,7 @@ DecenzaDialog {
                         // baseline return to the profile default; the raw stored offset
                         // (0 when unset) would enable this at delta 0. A recipe with no
                         // profile (hot water only) has no temperature to save.
-                        enabled: tempInput.overridden && root.canWriteBrew
+                        enabled: tempInput.overridden && root.canWriteBrew && !root.previewing
                                  && (!root.recipeActive || (root.activeRecipe.profileTitle || "").trim() !== "")
                         onClicked: root.persistTemperature()
                     }
